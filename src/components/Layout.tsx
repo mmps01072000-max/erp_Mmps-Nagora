@@ -58,7 +58,14 @@ interface SubMenuItem {
   labelEn: string;
 }
 
-const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
+export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
+  dashboard: [
+    { id: 'overview', labelHi: '1. प्रोफ़ाइल व स्कूल नोटिस (Profile & Notices)', labelEn: '1. Profile & School Notices' },
+    { id: 'summary', labelHi: '2. उपस्थिति, फीस व परीक्षा डैशबोर्ड', labelEn: '2. Attendance, Fees & Exam Summary' },
+    { id: 'modules_menu', labelHi: '3. अधिकृत मॉड्यूल्स व सब-मेनू', labelEn: '3. Allowed Modules & Sub-Menus' },
+    { id: 'schedule', labelHi: '4. समय-सारणी एवं वेतन रिकॉर्ड', labelEn: '4. Timetable & Salary Record' },
+    { id: 'leave', labelHi: '5. अवकाश आवेदन (Apply Leave)', labelEn: '5. Apply for Leave' },
+  ],
   students: [
     { id: 'directory', labelHi: '1. छात्र सूची (Student Directory)', labelEn: '1. Student Directory' },
     { id: 'bulk_edit', labelHi: '2. बल्क एडिट टेबल (Bulk Edit All)', labelEn: '2. Bulk Edit All Details' },
@@ -260,6 +267,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
   const [canvasTint, setCanvasTint] = useState<CanvasTintMode>('AUTO_MODULE');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [desktopNavOpen, setDesktopNavOpen] = useState(true);
   const [mobileWidePanMode, setMobileWidePanMode] = useState<boolean>(() => {
     return localStorage.getItem('mmps_mobile_wide_pan_mode') === 'true';
   });
@@ -268,6 +276,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     [activeTab]: true,
   });
   const [activeSubTabs, setActiveSubTabs] = useState<Record<string, string>>({
+    dashboard: 'overview',
     students: 'directory',
     attendance: 'register',
     finance: 'collect',
@@ -409,9 +418,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
       {/* Desktop Independent Scroll Sidebar & Mobile Slide-Over Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 lg:static lg:z-auto w-72 h-screen shrink-0 bg-gradient-to-b from-[#061236] via-[#0B1D51] to-[#132C7A] text-white flex flex-col border-r border-blue-950 shadow-xl transition-transform duration-200 overflow-hidden no-print ${
-          mobileNavOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        }`}
+        className={`fixed inset-y-0 left-0 z-50 lg:static lg:z-auto w-72 h-screen shrink-0 bg-gradient-to-b from-[#061236] via-[#0B1D51] to-[#132C7A] text-white flex flex-col border-r border-blue-950 shadow-xl transition-all duration-200 overflow-hidden no-print ${
+          mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
+        } ${desktopNavOpen ? 'lg:translate-x-0 lg:w-72' : 'lg:-translate-x-full lg:w-0 lg:border-r-0'}`}
       >
         {/* Top Rainbow / Royal Accent Strip */}
         <div className="h-2 shrink-0 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8]" />
@@ -428,8 +437,11 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           </div>
           <button
             type="button"
-            onClick={() => setMobileNavOpen(false)}
-            className="lg:hidden p-1.5 rounded-lg bg-white/15 text-white hover:bg-white/25 cursor-pointer"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setDesktopNavOpen(false);
+            }}
+            className="p-1.5 rounded-lg bg-white/15 text-white hover:bg-white/25 cursor-pointer"
             aria-label="Close navigation menu"
           >
             <X className="w-5 h-5" />
@@ -557,15 +569,23 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         <header className="w-full max-w-full bg-white/95 backdrop-blur-md border-b border-blue-200/80 px-2.5 sm:px-4 py-1.5 flex flex-col gap-1.5 shrink-0 shadow-2xs no-print overflow-x-hidden">
           {/* ROW 1 (Primary Always-Visible Bar): Menu/School Title + Session + Language + User Photo/Role/ID/Logout */}
           <div className="w-full flex flex-wrap items-center justify-between gap-2">
-            {/* Left: Hamburger + School Name + Current Module Badge */}
+            {/* Left: 3-Line Hamburger Menu Button (All Screens) + School Name + Current Module Badge */}
             <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
-                onClick={() => setMobileNavOpen(true)}
-                className="lg:hidden p-1.5 rounded-lg bg-[#0B1D51] text-white hover:bg-[#0018A8] cursor-pointer shrink-0"
-                aria-label="Open menu"
+                onClick={() => {
+                  if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+                    setDesktopNavOpen((prev) => !prev);
+                  } else {
+                    setMobileNavOpen((prev) => !prev);
+                  }
+                }}
+                title={lang === 'hi' ? 'मेनू और सब-मेनू खोलें / बंद करें' : 'Toggle Menu & Sub-Menus'}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B1D51] text-white hover:bg-[#0018A8] cursor-pointer shrink-0 shadow-2xs"
+                aria-label="Toggle navigation menu"
               >
-                <Menu className="w-4 h-4" />
+                <Menu className="w-4 h-4 text-amber-300" />
+                <span className="text-[11px] font-extrabold">{lang === 'hi' ? 'मेनू' : 'Menu'}</span>
               </button>
 
               <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold tracking-tight truncate">

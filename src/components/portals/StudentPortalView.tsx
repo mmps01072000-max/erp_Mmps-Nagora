@@ -1,22 +1,29 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowRight,
   Award,
+  BellRing,
   BookOpen,
   CalendarCheck,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Download,
   FileText,
   GraduationCap,
   IdCard,
   IndianRupee,
+  Layers,
   LogOut,
   MapPin,
   Megaphone,
+  Menu,
   Phone,
   Printer,
   Send,
   User as UserIcon,
+  X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
@@ -37,8 +44,8 @@ import { FeeRecord } from '../../types/erp';
 export const STUDENT_PORTAL_TABS = [
   {
     id: 'student_overview',
-    labelHi: '1. मेरी प्रोफ़ाइल व आईडी कार्ड',
-    labelEn: '1. My Profile & ID Card',
+    labelHi: '1. मुख्य डैशबोर्ड, प्रोफ़ाइल व आईडी कार्ड',
+    labelEn: '1. Main Dashboard, Profile & ID Card',
     icon: IdCard,
   },
   {
@@ -72,6 +79,99 @@ export const STUDENT_PORTAL_TABS = [
     icon: BookOpen,
   },
 ] as const;
+
+export const STUDENT_SUB_MENUS: Record<
+  string,
+  Array<{ id: string; labelHi: string; labelEn: string }>
+> = {
+  student_overview: [
+    {
+      id: 'main_dashboard',
+      labelHi: '1.1 मुख्य डैशबोर्ड व स्कूल नोटिस (Dashboard & Notices)',
+      labelEn: '1.1 Main Dashboard & School Notices',
+    },
+    {
+      id: 'student_profile',
+      labelHi: '1.2 मेरी संपूर्ण छात्र प्रोफ़ाइल (My Complete Profile)',
+      labelEn: '1.2 My Complete Student Profile',
+    },
+    {
+      id: 'digital_id_card',
+      labelHi: '1.3 डिजिटल क्यूआर आईडी कार्ड (Digital QR ID Card)',
+      labelEn: '1.3 Digital QR Student ID Card',
+    },
+  ],
+  student_attendance: [
+    {
+      id: 'att_summary',
+      labelHi: '2.1 उपस्थिति प्रतिशत व सारांश (Attendance % Summary)',
+      labelEn: '2.1 Attendance Percentage & Summary',
+    },
+    {
+      id: 'att_monthly',
+      labelHi: '2.2 मासिक उपस्थिति विवरण (Month-wise Attendance)',
+      labelEn: '2.2 Month-wise Attendance Summary',
+    },
+    {
+      id: 'att_daily',
+      labelHi: '2.3 दैनिक उपस्थिति रजिस्टर (Daily Attendance Log)',
+      labelEn: '2.3 Daily Attendance Register',
+    },
+  ],
+  student_fees: [
+    {
+      id: 'fee_ledger',
+      labelHi: '3.1 फीस खाता व बकाया विवरण (Fee Summary & Dues)',
+      labelEn: '3.1 Fee Ledger & Pending Dues',
+    },
+    {
+      id: 'fee_receipts',
+      labelHi: '3.2 जमा फीस रसीदें व प्रिंट (Paid Receipts & Print)',
+      labelEn: '3.2 Paid Fee Receipts & Print',
+    },
+  ],
+  student_admit_card: [
+    {
+      id: 'admit_view',
+      labelHi: '4.1 परीक्षा प्रवेश पत्र व समय-सारणी (Exam Admit Card)',
+      labelEn: '4.1 Exam Admit Card & Timetable',
+    },
+    {
+      id: 'admit_print',
+      labelHi: '4.2 प्रवेश पत्र प्रिंट / PDF डाउनलोड (Print / Download PDF)',
+      labelEn: '4.2 Print / Download Admit Card PDF',
+    },
+  ],
+  student_report_card: [
+    {
+      id: 'result_marks',
+      labelHi: '5.1 विषयवार अंक, प्रतिशत व ग्रेड (Subject Marks & Grade)',
+      labelEn: '5.1 Subject-wise Marks, % & Grade',
+    },
+    {
+      id: 'result_print',
+      labelHi: '5.2 वार्षिक प्रगति पत्रक प्रिंट / PDF (Print Report Card)',
+      labelEn: '5.2 Print / Download Report Card PDF',
+    },
+  ],
+  student_homework: [
+    {
+      id: 'hw_daily',
+      labelHi: '6.1 दैनिक गृहकार्य व असाइनमेंट (Daily Homework)',
+      labelEn: '6.1 Daily Homework & Assignments',
+    },
+    {
+      id: 'hw_timetable',
+      labelHi: '6.2 कक्षा समय-सारणी (Class Timetable)',
+      labelEn: '6.2 Class Period Timetable',
+    },
+    {
+      id: 'hw_leave_notice',
+      labelHi: '6.3 स्कूल नोटिस व अवकाश आवेदन (Notices & Leave Request)',
+      labelEn: '6.3 School Notices & Leave Application',
+    },
+  ],
+};
 
 export type StudentPortalTabId = (typeof STUDENT_PORTAL_TABS)[number]['id'];
 
@@ -111,6 +211,12 @@ export const StudentPortalView: React.FC = () => {
   const [activeTab, setActiveTab] = useState<string>(
     () => allowedStudentTabs[0]?.id || 'student_overview'
   );
+  const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState<boolean>(false);
+  const [expandedMenuId, setExpandedMenuId] = useState<string | null>(
+    () => allowedStudentTabs[0]?.id || 'student_overview'
+  );
+  const [activeSubMenuId, setActiveSubMenuId] = useState<string>('main_dashboard');
 
   // Resolve the logged-in Student record
   const currentStudent = useMemo(() => {
@@ -485,9 +591,36 @@ export const StudentPortalView: React.FC = () => {
   }, [academicOps.timetableEntries, currentStudent]);
 
   const studentNotices = useMemo(() => {
-    return coreDirectory.notices
+    const filtered = (coreDirectory.notices || [])
       .filter((n) => !n.targetRole || n.targetRole === 'ALL' || n.targetRole === 'STUDENT')
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    if (filtered.length > 0) return filtered;
+    return [
+      {
+        id: 'default_stu_notice_1',
+        titleHi: 'विद्यालय समय, यूनिफॉर्म एवं दैनिक उपस्थिति के संबंध में आवश्यक सूचना',
+        titleEn: 'Important Notice Regarding School Timing, Uniform & Daily Attendance',
+        contentHi:
+          'सभी विद्यार्थियों को सूचित किया जाता है कि प्रतिदिन निर्धारित स्कूल यूनिफॉर्म एवं आईडी कार्ड के साथ समय पर विद्यालय उपस्थित हों। 75% से अधिक उपस्थिति एवं समय पर गृहकार्य पूर्ण करना अनिवार्य है।',
+        contentEn:
+          'All students are hereby informed to attend school daily on time in proper school uniform with their ID card. Maintaining above 75% attendance and completing daily homework on time is mandatory.',
+        date: todayIso(),
+        targetRole: 'ALL' as const,
+        isImportant: true,
+      },
+      {
+        id: 'default_stu_notice_2',
+        titleHi: 'परीक्षा प्रवेश पत्र (Admit Card), फीस रसीद एवं रिपोर्ट कार्ड पोर्टल सूचना',
+        titleEn: 'Exam Admit Card, Fee Receipts & Report Card Portal Notice',
+        contentHi:
+          'छात्र इस पोर्टल के मेनू और सब-मेनू से अपनी दैनिक उपस्थिति (%), फीस की जमा रसीदें, परीक्षा प्रवेश पत्र (Admit Card), रिपोर्ट कार्ड एवं गृहकार्य कभी भी देख और डाउनलोड कर सकते हैं।',
+        contentEn:
+          'Students can view and download their daily attendance percentage, paid fee receipts, exam admit cards, report cards, and daily homework anytime using the portal menus and sub-menus.',
+        date: todayIso(),
+        targetRole: 'STUDENT' as const,
+        isImportant: false,
+      },
+    ];
   }, [coreDirectory.notices]);
 
   const myLeaveRequests = useMemo(() => {
@@ -629,14 +762,37 @@ export const StudentPortalView: React.FC = () => {
       {/* Top Royal Accent Strip */}
       <div className="h-2 shrink-0 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8] no-print" />
 
-      {/* Top Student Portal Header Bar Locked Inside Visible Screen: Session, Language, User Photo, Role, ID & Logout */}
+      {/* Top Student Portal Header Bar Locked Inside Visible Screen: 3-Line Menu Toggle + Session + Language + User Photo, Role, ID & Logout */}
       <header className="w-full max-w-full bg-white/95 backdrop-blur-md border-b-2 border-blue-200 px-2.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs shrink-0 z-30 no-print overflow-x-hidden">
-        <div className="flex items-center gap-2.5 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+          {/* 3-Line Hamburger Menu Button (मेनू व सब-मेनू टॉगल) */}
+          <button
+            type="button"
+            onClick={() => {
+              if (window.innerWidth < 1024) {
+                setMobileDrawerOpen((prev) => !prev);
+              } else {
+                setSidebarOpen((prev) => !prev);
+              }
+            }}
+            title={
+              lang === 'hi'
+                ? 'मेनू और सब-मेनू खोलें / बंद करें (Toggle Menu & Sub-Menus)'
+                : 'Open / Close Menu & Sub-Menus'
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#0B1D51] to-[#0018A8] hover:from-[#0018A8] hover:to-[#D90429] text-white shadow-xs cursor-pointer shrink-0 transition-all"
+          >
+            <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
+            <span className="text-[11px] sm:text-xs font-extrabold">
+              {lang === 'hi' ? 'मेनू' : 'Menu'}
+            </span>
+          </button>
+
           <div className="bg-white rounded-xl p-1 border-2 border-amber-400 shadow-2xs shrink-0">
             <img
               src={schoolLogo}
               alt="Madani Memorial Public School"
-              className="h-9 w-auto object-contain"
+              className="h-8 sm:h-9 w-auto object-contain"
               referrerPolicy="no-referrer"
             />
           </div>
@@ -752,9 +908,158 @@ export const StudentPortalView: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Content Area with full 2D horizontal + vertical touch scroll support */}
-      <main className="mmps-scroll-2d flex-1 min-h-0 w-full overflow-x-auto overflow-y-auto">
-        <div className="max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-5">
+      {/* Main Body Flex Wrapper: Left 3-Line Collapsible Menu + Sub-Menu Sidebar & Right Main Content */}
+      <div className="flex flex-1 min-h-0 overflow-hidden relative">
+        {/* Mobile Backdrop for 3-Line Menu Drawer */}
+        {mobileDrawerOpen && (
+          <div
+            className="fixed inset-0 bg-slate-950/60 backdrop-blur-xs z-40 lg:hidden no-print"
+            onClick={() => setMobileDrawerOpen(false)}
+          />
+        )}
+
+        {/* Left Sidebar Navigation with Collapsible Menus & Sub-Menus */}
+        <aside
+          className={`fixed lg:static inset-y-0 left-0 z-50 w-76 bg-gradient-to-b from-[#061236] via-[#0B1D51] to-[#132C7A] text-white flex flex-col shrink-0 transition-all duration-200 ease-in-out no-print shadow-2xl lg:shadow-lg border-r border-blue-900/60 ${
+            mobileDrawerOpen ? 'translate-x-0' : '-translate-x-full'
+          } ${
+            sidebarOpen
+              ? 'lg:translate-x-0 lg:w-76'
+              : 'lg:-translate-x-full lg:w-0 lg:overflow-hidden lg:border-r-0'
+          }`}
+        >
+          {/* Sidebar Header */}
+          <div className="p-3.5 border-b border-white/15 flex items-center justify-between gap-2 bg-white/5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center font-black shrink-0">
+                <Layers className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-xs font-black tracking-wide text-amber-300 uppercase truncate">
+                  {lang === 'hi' ? 'छात्र मेनू व सब-मेनू' : 'STUDENT MENU & SUB-MENU'}
+                </h2>
+                <p className="text-[10px] text-blue-200 truncate">
+                  {currentStudent
+                    ? `${currentStudent.firstName} (${currentStudent.className}-${currentStudent.section})`
+                    : displayLoginId}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setMobileDrawerOpen(false);
+                if (window.innerWidth >= 1024) setSidebarOpen(false);
+              }}
+              className="p-1.5 rounded-lg text-blue-200 hover:text-white hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Expandable Menu & Sub-Menu List */}
+          <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1.5">
+            {allowedStudentTabs.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              const subMenus = STUDENT_SUB_MENUS[tab.id] || [];
+              const isExpanded = expandedMenuId === tab.id || isActive;
+
+              return (
+                <div
+                  key={tab.id}
+                  className="rounded-xl overflow-hidden border border-white/10 bg-white/5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab(tab.id);
+                      setExpandedMenuId((prev) => (prev === tab.id ? null : tab.id));
+                      if (subMenus.length > 0) {
+                        setActiveSubMenuId(subMenus[0].id);
+                      }
+                    }}
+                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 text-left text-xs font-extrabold transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-gradient-to-r from-[#D90429] via-rose-600 to-amber-500 text-white shadow-md'
+                        : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Icon
+                        className={`w-4 h-4 shrink-0 ${
+                          isActive ? 'text-white' : 'text-amber-300'
+                        }`}
+                      />
+                      <span className="truncate leading-snug">
+                        {lang === 'hi' ? tab.labelHi : tab.labelEn}
+                      </span>
+                    </div>
+                    {subMenus.length > 0 &&
+                      (isExpanded ? (
+                        <ChevronDown className="w-4 h-4 shrink-0 opacity-90" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 shrink-0 opacity-75" />
+                      ))}
+                  </button>
+
+                  {/* Collapsible Sub-Menus (सब-मेनू) */}
+                  {subMenus.length > 0 && isExpanded && (
+                    <div className="bg-slate-950/45 px-2.5 py-2 space-y-1 border-t border-white/10">
+                      <div className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300/90">
+                        {lang === 'hi' ? 'सब-मेनू (Sub-Menus):' : 'Sub-Menus:'}
+                      </div>
+                      {subMenus.map((sub) => {
+                        const isSubActive = isActive && activeSubMenuId === sub.id;
+                        return (
+                          <button
+                            key={sub.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveTab(tab.id);
+                              setActiveSubMenuId(sub.id);
+                              setMobileDrawerOpen(false);
+                            }}
+                            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11px] font-bold transition-all cursor-pointer ${
+                              isSubActive
+                                ? 'bg-amber-400 text-slate-950 font-extrabold shadow-2xs'
+                                : 'text-blue-100/90 hover:bg-white/10 hover:text-amber-300'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                isSubActive ? 'bg-slate-950' : 'bg-amber-400'
+                              }`}
+                            />
+                            <span className="truncate">
+                              {lang === 'hi' ? sub.labelHi : sub.labelEn}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </nav>
+
+          {/* Sidebar Footer Quick Logout */}
+          <div className="p-3 border-t border-white/15 bg-slate-950/40">
+            <button
+              type="button"
+              onClick={signOut}
+              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-[#D90429] to-rose-700 hover:from-red-700 hover:to-rose-800 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+            >
+              <LogOut className="w-4 h-4" />
+              <span>{lang === 'hi' ? 'पोर्टल से लॉगआउट करें' : 'Logout from Portal'}</span>
+            </button>
+          </div>
+        </aside>
+
+        {/* Main Content Area with full 2D horizontal + vertical touch scroll support */}
+        <main className="mmps-scroll-2d flex-1 min-h-0 w-full overflow-x-auto overflow-y-auto">
+          <div className="max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-5">
         {!currentStudent ? (
           <div className="bg-white border-2 border-amber-300 rounded-2xl p-8 text-center space-y-3 shadow-sm">
             <h2 className="text-lg font-extrabold text-[#0B1D51]">
@@ -770,143 +1075,206 @@ export const StudentPortalView: React.FC = () => {
           </div>
         ) : (
           <>
-            {/* Top Student Hero Banner with Profile Photo, Personal Details & 3 Live KPI Cards */}
-            <div className="bg-gradient-to-r from-[#061236] via-[#0B1D51] to-[#132C7A] text-white rounded-2xl p-4 sm:p-6 shadow-lg border-2 border-amber-400/70">
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-                {/* Student Photo & Identity */}
-                <div className="lg:col-span-6 flex flex-col sm:flex-row items-center sm:items-start gap-4">
-                  <div className="relative shrink-0">
-                    {studentPhoto ? (
-                      <img
-                        src={studentPhoto}
-                        alt={`${currentStudent.firstName} ${currentStudent.lastName}`}
-                        className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl object-cover border-3 border-amber-400 shadow-md bg-white"
-                        referrerPolicy="no-referrer"
-                      />
-                    ) : (
-                      <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl bg-gradient-to-br from-amber-400 to-[#D90429] text-slate-950 font-black text-3xl flex flex-col items-center justify-center border-3 border-white shadow-md">
-                        <UserIcon className="w-10 h-10 mb-1" />
-                        <span className="text-xs font-extrabold">PHOTO</span>
-                      </div>
-                    )}
-                    <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 font-mono text-[10px] font-black whitespace-nowrap shadow">
-                      Roll: {currentStudent.rollNo || '—'}
-                    </span>
-                  </div>
-
-                  <div className="text-center sm:text-left space-y-1.5 min-w-0 flex-1">
-                    <div className="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/20 text-amber-300 text-[11px] font-extrabold">
-                      <span>
-                        {lang === 'hi' ? 'प्रवेश क्र. (Login ID):' : 'Admission No (Login ID):'}{' '}
-                        <strong className="font-mono text-white">
-                          {currentStudent.admissionNo}
-                        </strong>
+            {/* TOP MAIN PAGE HERO: Left = Student Profile Photo & Complete Profile Info | Right = Official School Notice Board in BOTH Hindi & English */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+              {/* LEFT COLUMN (5 Cols): Student Profile Photo + Complete Profile Information */}
+              <div className="lg:col-span-5 bg-gradient-to-br from-[#061236] via-[#0B1D51] to-[#132C7A] text-white rounded-2xl p-5 shadow-lg border-2 border-amber-400/80 flex flex-col justify-between">
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
+                    <div className="relative shrink-0">
+                      {studentPhoto ? (
+                        <img
+                          src={studentPhoto}
+                          alt={`${currentStudent.firstName} ${currentStudent.lastName}`}
+                          className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl object-cover border-3 border-amber-400 shadow-md bg-white"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl bg-gradient-to-br from-amber-400 to-[#D90429] text-slate-950 font-black text-3xl flex flex-col items-center justify-center border-3 border-white shadow-md">
+                          <UserIcon className="w-10 h-10 mb-1" />
+                          <span className="text-xs font-extrabold">PHOTO</span>
+                        </div>
+                      )}
+                      <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 font-mono text-[10px] font-black whitespace-nowrap shadow">
+                        Roll: {currentStudent.rollNo || '—'}
                       </span>
                     </div>
-                    <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                      {currentStudent.firstName} {currentStudent.lastName}
-                    </h2>
-                    <p className="text-xs sm:text-sm text-blue-100 font-semibold">
-                      {lang === 'hi' ? 'कक्षा' : 'Class'}:{' '}
-                      <strong className="text-amber-300">
-                        {currentStudent.className} ({currentStudent.section})
-                      </strong>{' '}
-                      · {lang === 'hi' ? 'पिता:' : 'Father:'}{' '}
-                      <strong className="text-white">{currentStudent.fatherName || '—'}</strong> ·{' '}
-                      {lang === 'hi' ? 'माता:' : 'Mother:'}{' '}
-                      <strong className="text-white">{currentStudent.motherName || '—'}</strong>
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1 text-[11px] text-blue-200">
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10">
-                        <MapPin className="w-3 h-3 text-amber-300" />
-                        {feeStats.villageName}
-                      </span>
-                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 font-mono">
-                        <Phone className="w-3 h-3 text-emerald-300" />
-                        {currentStudent.guardianPhone || '—'}
-                      </span>
-                      {currentStudent.sssmId && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 font-mono">
-                          समग्र ID: {currentStudent.sssmId}
+
+                    <div className="text-center sm:text-left space-y-1.5 min-w-0 flex-1">
+                      <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/20 text-amber-300 text-[11px] font-extrabold">
+                        <GraduationCap className="w-3.5 h-3.5" />
+                        <span>
+                          {lang === 'hi' ? 'लॉगिन ID / प्रवेश क्र.:' : 'Login ID / Adm No:'}{' '}
+                          <strong className="font-mono text-white">
+                            {currentStudent.admissionNo}
+                          </strong>
                         </span>
-                      )}
+                      </div>
+                      <h2 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+                        {currentStudent.firstName} {currentStudent.lastName}
+                      </h2>
+                      <p className="text-xs sm:text-sm text-amber-300 font-extrabold">
+                        {lang === 'hi' ? 'कक्षा एवं वर्ग:' : 'Class & Section:'}{' '}
+                        {currentStudent.className} - {currentStudent.section}
+                      </p>
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 pt-1 text-[11px] text-blue-100">
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10">
+                          <MapPin className="w-3 h-3 text-amber-300" />
+                          {feeStats.villageName}
+                        </span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-white/10 font-mono">
+                          <Phone className="w-3 h-3 text-emerald-300" />
+                          {currentStudent.guardianPhone || '—'}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Profile Key Details Table inside Hero */}
+                  <div className="grid grid-cols-2 gap-2 pt-3 border-t border-white/15 text-xs">
+                    <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
+                      <span className="text-[10px] text-blue-200 block">
+                        {lang === 'hi' ? 'पिता का नाम (Father)' : "Father's Name"}
+                      </span>
+                      <strong className="font-bold text-white truncate block">
+                        {currentStudent.fatherName || '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
+                      <span className="text-[10px] text-blue-200 block">
+                        {lang === 'hi' ? 'माता का नाम (Mother)' : "Mother's Name"}
+                      </span>
+                      <strong className="font-bold text-white truncate block">
+                        {currentStudent.motherName || '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
+                      <span className="text-[10px] text-blue-200 block">
+                        {lang === 'hi' ? 'जन्म तिथि (DOB)' : 'Date of Birth'}
+                      </span>
+                      <strong className="font-mono font-bold text-amber-300 truncate block">
+                        {currentStudent.dob || '—'}
+                      </strong>
+                    </div>
+                    <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
+                      <span className="text-[10px] text-blue-200 block">
+                        {lang === 'hi' ? 'समग्र ID (Samagra ID)' : 'Samagra SSSM ID'}
+                      </span>
+                      <strong className="font-mono font-bold text-emerald-300 truncate block">
+                        {currentStudent.sssmId || '—'}
+                      </strong>
                     </div>
                   </div>
                 </div>
 
-                {/* 3 Live Student KPI Cards: Attendance %, Fee Balance, Exam % */}
-                <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  {/* KPI 1: Attendance % */}
-                  <div className="bg-white/12 backdrop-blur-xs border border-emerald-400/40 rounded-xl p-3.5 flex flex-col justify-between">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-emerald-200">
-                        {lang === 'hi' ? 'उपस्थिति प्रतिशत' : 'Attendance %'}
-                      </span>
-                      <CalendarCheck className="w-4 h-4 text-emerald-300" />
-                    </div>
-                    <div className="my-1.5">
-                      <div className="text-2xl font-black font-mono text-emerald-300">
-                        {attendanceStats.percentage}%
+                <div className="mt-4 pt-3 border-t border-white/15 flex items-center justify-between text-[11px] text-blue-200">
+                  <span>
+                    {lang === 'hi' ? 'शैक्षणिक सत्र:' : 'Academic Session:'}{' '}
+                    <strong className="text-amber-300 font-mono">{activeSession}</strong>
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 font-extrabold">
+                    ● {currentStudent.status || 'ACTIVE'}
+                  </span>
+                </div>
+              </div>
+
+              {/* RIGHT COLUMN (7 Cols): Official School Notice Board in BOTH Hindi & English Simultaneously */}
+              <div className="lg:col-span-7 bg-white border-2 border-amber-400 rounded-2xl p-4 sm:p-5 shadow-md flex flex-col justify-between">
+                <div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pb-3 mb-3 border-b-2 border-amber-200">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D90429] to-amber-500 text-white flex items-center justify-center shadow-xs shrink-0">
+                        <BellRing className="w-5 h-5" />
                       </div>
-                      <div className="w-full h-2 bg-white/15 rounded-full overflow-hidden mt-1">
-                        <div
-                          className="h-full bg-gradient-to-r from-emerald-400 to-teal-300 rounded-full"
-                          style={{ width: `${Math.min(100, attendanceStats.percentage)}%` }}
-                        />
+                      <div>
+                        <h3 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                          📢 स्कूल सूचना पटल / OFFICIAL SCHOOL NOTICE BOARD
+                        </h3>
+                        <p className="text-[11px] font-bold text-slate-600">
+                          विद्यालय द्वारा जारी आधिकारिक सूचनाएं (हिन्दी एवं English दोनों भाषाओं में)
+                        </p>
                       </div>
                     </div>
-                    <p className="text-[11px] text-blue-100 font-semibold">
-                      {lang === 'hi' ? 'उपस्थित:' : 'Present:'}{' '}
-                      <strong>{attendanceStats.present + attendanceStats.late}</strong> /{' '}
-                      {attendanceStats.total} {lang === 'hi' ? 'दिन' : 'Days'}
-                    </p>
+                    <span className="px-2.5 py-1 rounded-lg bg-rose-100 text-[#D90429] text-xs font-extrabold border border-rose-200">
+                      {studentNotices.length} {lang === 'hi' ? 'सूचनाएं (Notices)' : 'Notices'}
+                    </span>
                   </div>
 
-                  {/* KPI 2: Fee Status */}
-                  <div className="bg-white/12 backdrop-blur-xs border border-amber-400/40 rounded-xl p-3.5 flex flex-col justify-between">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-amber-200">
-                        {lang === 'hi' ? 'फीस एवं बकाया' : 'Fee Status'}
-                      </span>
-                      <IndianRupee className="w-4 h-4 text-amber-300" />
-                    </div>
-                    <div className="my-1">
-                      <div className="text-xs text-blue-200">
-                        {lang === 'hi' ? 'जमा:' : 'Paid:'}{' '}
-                        <strong className="text-emerald-300 font-mono">
-                          {formatCurrency(feeStats.totalPaid)}
-                        </strong>
-                      </div>
-                      <div className="text-lg font-black font-mono text-amber-300 mt-0.5">
-                        {lang === 'hi' ? 'शेष:' : 'Due:'} {formatCurrency(feeStats.balanceDue)}
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-blue-100 font-semibold">
-                      {lang === 'hi' ? 'कुल रसीदें:' : 'Receipts:'}{' '}
-                      <strong>{feeStats.receipts.length}</strong>
-                    </p>
-                  </div>
+                  {/* Bilingual Notices List (Shows both Hindi and English for every notice) */}
+                  <div className="space-y-3 max-h-[270px] overflow-y-auto pr-1">
+                    {studentNotices.slice(0, 4).map((notice) => (
+                      <div
+                        key={notice.id}
+                        className={`p-3.5 rounded-xl border-2 transition-all ${
+                          notice.isImportant
+                            ? 'bg-gradient-to-r from-rose-50/90 via-amber-50/70 to-white border-rose-300'
+                            : 'bg-slate-50/90 border-blue-200'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                                notice.isImportant
+                                  ? 'bg-[#D90429] text-white'
+                                  : 'bg-[#0018A8] text-white'
+                              }`}
+                            >
+                              {notice.isImportant
+                                ? 'अति महत्वपूर्ण / IMPORTANT'
+                                : 'विद्यालय सूचना / NOTICE'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-extrabold">
+                              हिन्दी + English
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-mono font-bold text-slate-600">
+                            📅 {notice.date}
+                          </span>
+                        </div>
 
-                  {/* KPI 3: Exam Result % */}
-                  <div className="bg-white/12 backdrop-blur-xs border border-rose-400/40 rounded-xl p-3.5 flex flex-col justify-between">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold text-rose-200">
-                        {lang === 'hi' ? 'परीक्षा परिणाम' : 'Exam Result'}
-                      </span>
-                      <Award className="w-4 h-4 text-rose-300" />
-                    </div>
-                    <div className="my-1">
-                      <div className="text-2xl font-black font-mono text-white">
-                        {examData.percentage > 0 ? `${examData.percentage}%` : '—'}
+                        {/* Hindi Notice Block */}
+                        <div className="mb-2 pb-2 border-b border-slate-200/80">
+                          <div className="text-xs sm:text-sm font-black text-[#0B1D51] flex items-start gap-1.5">
+                            <span className="text-[#D90429] shrink-0">🇮🇳 हिन्दी:</span>
+                            <span>{notice.titleHi || notice.titleEn}</span>
+                          </div>
+                          <p className="text-xs text-slate-700 mt-0.5 leading-relaxed">
+                            {notice.contentHi || notice.contentEn}
+                          </p>
+                        </div>
+
+                        {/* English Notice Block */}
+                        <div>
+                          <div className="text-xs font-extrabold text-[#0018A8] flex items-start gap-1.5">
+                            <span className="shrink-0">🇬🇧 English:</span>
+                            <span>{notice.titleEn || notice.titleHi}</span>
+                          </div>
+                          <p className="text-[11px] sm:text-xs text-slate-600 mt-0.5 leading-relaxed">
+                            {notice.contentEn || notice.contentHi}
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-xs font-extrabold text-amber-300">
-                        {lang === 'hi' ? 'ग्रेड:' : 'Grade:'} {examData.grade}
-                      </div>
-                    </div>
-                    <p className="text-[11px] text-blue-100 font-semibold truncate">
-                      {activeExam?.name || (lang === 'hi' ? 'वार्षिक परीक्षा' : 'Annual Exam')}
-                    </p>
+                    ))}
                   </div>
+                </div>
+
+                <div className="mt-3 pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-600 font-semibold">
+                    {lang === 'hi'
+                      ? '💡 बाईं ओर ऊपर 3-लाइन (☰ मेनू) बटन से सभी मेनू और सब-मेनू खोलें।'
+                      : '💡 Use the top-left 3-line (☰ Menu) button to open all Menus & Sub-Menus.'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('student_homework')}
+                    className="inline-flex items-center gap-1 font-extrabold text-[#0018A8] hover:text-[#D90429] cursor-pointer"
+                  >
+                    <span>
+                      {lang === 'hi' ? 'सभी सूचनाएं व गृहकार्य देखें' : 'View All Notices & Homework'}
+                    </span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
               </div>
             </div>
@@ -921,7 +1289,10 @@ export const StudentPortalView: React.FC = () => {
                     <button
                       key={tab.id}
                       type="button"
-                      onClick={() => setActiveTab(tab.id)}
+                      onClick={() => {
+                        setActiveTab(tab.id);
+                        setExpandedMenuId(tab.id);
+                      }}
                       className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
                         isActive
                           ? 'bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white shadow-sm'
@@ -936,9 +1307,252 @@ export const StudentPortalView: React.FC = () => {
               </div>
             </div>
 
-            {/* TAB 1: MY PROFILE & DIGITAL QR ID CARD */}
+            {/* TAB 1: MAIN DASHBOARD (Attendance, Fees, Exam Result, Homework Summary + Menu/Sub-Menu Options + Profile & Digital QR ID Card) */}
             {activeTab === 'student_overview' && (
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+              <div className="space-y-6">
+                {/* 4-CARD STUDENT DASHBOARD SUMMARY: 1. Attendance, 2. Fees, 3. Exam Result, 4. Homework & Timetable */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {/* Card 1: Attendance Summary */}
+                  <div
+                    onClick={() => setActiveTab('student_attendance')}
+                    className="bg-white border-2 border-emerald-300 hover:border-emerald-500 rounded-2xl p-4 shadow-xs cursor-pointer transition-all flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                          1. उपस्थिति / Attendance
+                        </span>
+                        <CalendarCheck className="w-5 h-5 text-emerald-600" />
+                      </div>
+                      <div className="mt-3 flex items-baseline justify-between">
+                        <div className="text-2xl font-black font-mono text-emerald-700">
+                          {attendanceStats.percentage}%
+                        </div>
+                        <span className="text-xs font-bold text-slate-600">
+                          {attendanceStats.present + attendanceStats.late} / {attendanceStats.total}{' '}
+                          {lang === 'hi' ? 'दिन' : 'Days'}
+                        </span>
+                      </div>
+                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden mt-2">
+                        <div
+                          className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full"
+                          style={{ width: `${Math.min(100, attendanceStats.percentage)}%` }}
+                        />
+                      </div>
+                    </div>
+                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold text-emerald-700">
+                      <span>
+                        {lang === 'hi' ? 'मासिक व दैनिक रजिस्टर देखें' : 'View Attendance Register'}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+
+                  {/* Card 2: Fees & Receipts Summary */}
+                  <div
+                    onClick={() => setActiveTab('student_fees')}
+                    className="bg-white border-2 border-amber-300 hover:border-amber-500 rounded-2xl p-4 shadow-xs cursor-pointer transition-all flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-extrabold">
+                          2. फीस व रसीदें / Fees
+                        </span>
+                        <IndianRupee className="w-5 h-5 text-amber-600" />
+                      </div>
+                      <div className="mt-3 space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-600 font-semibold">
+                            {lang === 'hi' ? 'जमा फीस (Paid):' : 'Total Paid:'}
+                          </span>
+                          <strong className="font-mono font-extrabold text-emerald-700">
+                            {formatCurrency(feeStats.totalPaid)}
+                          </strong>
+                        </div>
+                        <div className="flex items-center justify-between text-sm">
+                          <span className="text-slate-700 font-bold">
+                            {lang === 'hi' ? 'शेष बकाया (Due):' : 'Balance Due:'}
+                          </span>
+                          <strong className="font-mono font-black text-[#D90429]">
+                            {formatCurrency(feeStats.balanceDue)}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold text-amber-800">
+                      <span>
+                        {lang === 'hi'
+                          ? `रसीदें डाउनलोड करें (${feeStats.receipts.length})`
+                          : `Download Receipts (${feeStats.receipts.length})`}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+
+                  {/* Card 3: Exam Result & Admit Card Summary */}
+                  <div
+                    onClick={() => setActiveTab('student_report_card')}
+                    className="bg-white border-2 border-rose-300 hover:border-rose-500 rounded-2xl p-4 shadow-xs cursor-pointer transition-all flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[11px] font-extrabold">
+                          3. एग्जाम रिजल्ट / Result
+                        </span>
+                        <Award className="w-5 h-5 text-[#D90429]" />
+                      </div>
+                      <div className="mt-3 flex items-baseline justify-between">
+                        <div className="text-2xl font-black font-mono text-[#0B1D51]">
+                          {examData.percentage > 0 ? `${examData.percentage}%` : '—'}
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-extrabold">
+                          {lang === 'hi' ? 'ग्रेड:' : 'Grade:'} {examData.grade}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 font-semibold mt-1 truncate">
+                        {activeExam?.name || (lang === 'hi' ? 'वार्षिक परीक्षा परिणाम' : 'Annual Exam Result')}
+                      </p>
+                    </div>
+                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold text-[#D90429]">
+                      <span>
+                        {lang === 'hi'
+                          ? 'रिपोर्ट कार्ड व प्रवेश पत्र देखें'
+                          : 'View Report & Admit Card'}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+
+                  {/* Card 4: Homework, Timetable & Leave Summary */}
+                  <div
+                    onClick={() => setActiveTab('student_homework')}
+                    className="bg-white border-2 border-blue-300 hover:border-blue-500 rounded-2xl p-4 shadow-xs cursor-pointer transition-all flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-md bg-blue-100 text-[#0018A8] text-[11px] font-extrabold">
+                          4. गृहकार्य व समय-सारणी
+                        </span>
+                        <BookOpen className="w-5 h-5 text-[#0018A8]" />
+                      </div>
+                      <div className="mt-3 flex items-baseline justify-between">
+                        <div className="text-2xl font-black font-mono text-[#0018A8]">
+                          {classHomework.length}
+                        </div>
+                        <span className="text-xs font-bold text-slate-600">
+                          {classTimetable.length} {lang === 'hi' ? 'कालांश (Periods)' : 'Periods'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-600 font-semibold mt-1">
+                        {lang === 'hi'
+                          ? `अवकाश आवेदन: ${myLeaveRequests.length}`
+                          : `Leave Requests: ${myLeaveRequests.length}`}
+                      </p>
+                    </div>
+                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold text-[#0018A8]">
+                      <span>
+                        {lang === 'hi' ? 'होमवर्क व टाइम-टेबल खोलें' : 'Open Homework & Timetable'}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </div>
+                  </div>
+                </div>
+
+                {/* INTERACTIVE STUDENT MENUS & SUB-MENUS EXPLORER GRID */}
+                <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-4 no-print">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#0B1D51] text-amber-300 flex items-center justify-center font-black">
+                        <Layers className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-black text-[#0B1D51]">
+                          {lang === 'hi'
+                            ? '📂 छात्र डैशबोर्ड मेनू एवं सब-मेनू विकल्प (Student Menus & Sub-Menus)'
+                            : '📂 Student Dashboard Menus & Sub-Menu Options'}
+                        </h3>
+                        <p className="text-xs text-slate-600">
+                          {lang === 'hi'
+                            ? 'किसी भी मेनू या उसके सब-मेनू पर क्लिक करके सीधे संबंधित रिकॉर्ड खोलें'
+                            : 'Click on any Menu or Sub-Menu option below to open the section directly'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (window.innerWidth < 1024) {
+                          setMobileDrawerOpen(true);
+                        } else {
+                          setSidebarOpen((prev) => !prev);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0018A8] text-xs font-extrabold border border-blue-200 cursor-pointer"
+                    >
+                      <Menu className="w-4 h-4" />
+                      <span>
+                        {lang === 'hi' ? 'साइडबार मेनू (☰) टॉगल करें' : 'Toggle Sidebar Menu (☰)'}
+                      </span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {allowedStudentTabs.map((tab) => {
+                      const Icon = tab.icon;
+                      const subMenus = STUDENT_SUB_MENUS[tab.id] || [];
+                      return (
+                        <div
+                          key={tab.id}
+                          className="rounded-xl border-2 border-slate-200 hover:border-blue-400 bg-slate-50/70 p-3.5 flex flex-col justify-between transition-all"
+                        >
+                          <div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveTab(tab.id);
+                                setExpandedMenuId(tab.id);
+                              }}
+                              className="w-full flex items-center justify-between gap-2 text-left font-black text-xs sm:text-sm text-[#0B1D51] hover:text-[#0018A8] cursor-pointer pb-2 border-b border-slate-200"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#0B1D51] to-[#0018A8] text-white flex items-center justify-center shrink-0">
+                                  <Icon className="w-4 h-4" />
+                                </div>
+                                <span className="truncate">
+                                  {lang === 'hi' ? tab.labelHi : tab.labelEn}
+                                </span>
+                              </div>
+                              <ArrowRight className="w-4 h-4 text-[#D90429] shrink-0" />
+                            </button>
+
+                            <div className="mt-2.5 space-y-1.5">
+                              {subMenus.map((sub) => (
+                                <button
+                                  key={sub.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setActiveTab(tab.id);
+                                    setExpandedMenuId(tab.id);
+                                    setActiveSubMenuId(sub.id);
+                                  }}
+                                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left text-xs font-bold text-slate-700 hover:text-[#0018A8] cursor-pointer transition-all"
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#D90429] shrink-0" />
+                                  <span className="truncate">
+                                    {lang === 'hi' ? sub.labelHi : sub.labelEn}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Complete Student Profile Details & Printable Digital QR ID Card */}
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Complete Student Profile Details */}
                 <div className="lg:col-span-7 bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-3">
@@ -1164,6 +1778,7 @@ export const StudentPortalView: React.FC = () => {
                       <span className="text-[#0B1D51]">Principal Sign</span>
                     </div>
                   </div>
+                </div>
                 </div>
               </div>
             )}
@@ -2064,23 +2679,27 @@ export const StudentPortalView: React.FC = () => {
                         No active notices posted.
                       </p>
                     ) : (
-                      <div className="space-y-2.5 max-h-64 overflow-y-auto">
+                      <div className="space-y-2.5 max-h-72 overflow-y-auto">
                         {studentNotices.map((n) => (
                           <div
                             key={n.id}
-                            className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1"
+                            className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5"
                           >
                             <div className="flex items-center justify-between text-[11px]">
                               <span className="font-extrabold text-[#D90429]">
-                                {lang === 'hi' ? n.titleHi || n.titleEn : n.titleEn || n.titleHi}
+                                🇮🇳 {n.titleHi || n.titleEn}
                               </span>
                               <span className="font-mono text-slate-500">{n.date}</span>
                             </div>
-                            <p className="text-xs text-slate-700">
-                              {lang === 'hi'
-                                ? n.contentHi || n.contentEn
-                                : n.contentEn || n.contentHi}
-                            </p>
+                            <p className="text-xs text-slate-800">{n.contentHi || n.contentEn}</p>
+                            <div className="pt-1 border-t border-amber-200/70">
+                              <div className="text-[11px] font-extrabold text-[#0018A8]">
+                                🇬🇧 {n.titleEn || n.titleHi}
+                              </div>
+                              <p className="text-[11px] text-slate-600">
+                                {n.contentEn || n.contentHi}
+                              </p>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -2192,8 +2811,9 @@ export const StudentPortalView: React.FC = () => {
             )}
           </>
         )}
-        </div>
-      </main>
+          </div>
+        </main>
+      </div>
     </div>
   );
 };
