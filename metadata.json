@@ -1,0 +1,6 @@
+{
+  "name": "Madani Memorial Public School ERP",
+  "description": "Bilingual Desktop School ERP for Madani Memorial Public School (Nagora, Badnawar, Dhar - M.P.) with real-time Firebase sync.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": []
+}

@@ -1,0 +1,612 @@
+export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'ACCOUNTANT' | 'CLERK';
+
+export type Language = 'en' | 'hi';
+
+export type ModuleId =
+  | 'core_directory'
+  | 'students_data'
+  | 'finance_data'
+  | 'academic_ops'
+  | 'access_control';
+
+export interface SchoolSettings {
+  schoolName: string;
+  tagLine: string;
+  address: string;
+  district: string;
+  state: string;
+  pinCode: string;
+  phone: string;
+  email: string;
+  affiliationBoard: string;
+  affiliationNo: string;
+  uDiseCode: string;
+  activeAcademicYear: string;
+  principalName: string;
+  logoPath: string;
+}
+
+export interface AcademicSession {
+  id: string;
+  name: string;
+  startDate?: string;
+  endDate?: string;
+  isActive: boolean;
+}
+
+export interface SchoolClass {
+  id: string;
+  name: string;
+  order?: number;
+  sections?: string[];
+}
+
+export interface SchoolSection {
+  id: string;
+  name: string;
+  className?: string;
+}
+
+export interface SubjectItem {
+  id: string;
+  name: string;
+  code?: string;
+  className?: string;
+  maxMarks?: number;
+}
+
+export interface Teacher {
+  id: string;
+  employeeId?: string;
+  name: string;
+  phone: string;
+  email?: string;
+  designation?: string;
+  qualification?: string;
+  subjects?: string[];
+  assignedClasses?: string[];
+  joiningDate?: string;
+  salary?: number;
+  photoUrl?: string;
+  isActive?: boolean;
+  loginUsername?: string;
+  loginPassword?: string;
+}
+
+export interface Notice {
+  id: string;
+  titleEn: string;
+  titleHi: string;
+  contentEn: string;
+  contentHi: string;
+  targetRole: string;
+  date: string;
+  isImportant: boolean;
+  createdBy?: string;
+}
+
+export interface HomeworkItem {
+  id: string;
+  className: string;
+  section: string;
+  subject: string;
+  title: string;
+  description: string;
+  dueDate: string;
+  assignedDate: string;
+  teacherName?: string;
+}
+
+export interface TransportRoute {
+  id: string;
+  routeName: string;
+  vehicleNo?: string;
+  driverName?: string;
+  driverPhone?: string;
+  stops?: string[];
+  monthlyFee?: number;
+  feeGroupId?: string;
+}
+
+export interface RouteFeeGroup {
+  id: string;
+  name: string;
+  monthlyFee: number;
+  description?: string;
+  /** Class-wise annual fee map for this village/category, e.g. { "Nursery": 5500, "Class 1": 7200 } */
+  classFees?: Record<string, number>;
+}
+
+export interface CoreDirectoryPayload {
+  settings: SchoolSettings;
+  sessions: AcademicSession[];
+  classes: SchoolClass[];
+  sections: SchoolSection[];
+  subjects: SubjectItem[];
+  teachers: Teacher[];
+  notices: Notice[];
+  homework: HomeworkItem[];
+  transportRoutes: TransportRoute[];
+  routeFeeGroups: RouteFeeGroup[];
+  customTemplateConfigs: Record<string, unknown>;
+}
+
+export interface StudentDocumentChecklist {
+  birthCertificate?: boolean;
+  aadharCard?: boolean;
+  samagraId?: boolean;
+  transferCertificate?: boolean;
+  marksheet?: boolean;
+  passportPhoto?: boolean;
+  bankPassbook?: boolean;
+  casteCertificate?: boolean;
+}
+
+export interface Student {
+  id: string;
+  admissionNo: string;
+  rollNo: string;
+  firstName: string;
+  lastName: string;
+  className: string;
+  section: string;
+  fatherName: string;
+  motherName: string;
+  guardianPhone: string;
+  address: string;
+  dob: string;
+  gender: string;
+  bloodGroup: string;
+  qrCodeToken: string;
+  isFeeConcession: boolean;
+  concessionPercent: number;
+  photoUrl: string;
+  sssmId: string;
+  familyId: string;
+  aadharNo: string;
+  caste: string;
+  busRouteId: string;
+  villageCategory?: string;
+  bankAccountNo: string;
+  ifscCode: string;
+  admissionDate?: string;
+  academicYear?: string;
+  status?: 'ACTIVE' | 'TC_ISSUED' | 'INACTIVE';
+  previousSchool?: string;
+  documentsSubmitted?: StudentDocumentChecklist;
+  tcNo?: string;
+  tcIssueDate?: string;
+  tcReason?: string;
+}
+
+export type AdmissionRequestStatus =
+  | 'NEW'
+  | 'FOLLOW_UP'
+  | 'TEST_SCHEDULED'
+  | 'APPROVED'
+  | 'ADMITTED'
+  | 'REJECTED';
+
+export interface AdmissionRequest {
+  id: string;
+  requestNo: string;
+  studentName: string;
+  fatherName: string;
+  motherName: string;
+  guardianPhone: string;
+  whatsappPhone?: string;
+  dob: string;
+  gender: string;
+  applyingClass: string;
+  villageCategory: string;
+  address: string;
+  previousSchool?: string;
+  previousPercentage?: string;
+  aadharNo?: string;
+  sssmId?: string;
+  caste?: string;
+  source: 'ONLINE_PORTAL' | 'WALK_IN' | 'WHATSAPP' | 'PHONE_CALL';
+  status: AdmissionRequestStatus;
+  followUpDate?: string;
+  notes?: string;
+  submittedAt: string;
+  admittedStudentId?: string;
+}
+
+export interface StudentsDataPayload {
+  students: Student[];
+  studentRouteMap: Record<string, string>;
+  studentCustomFees: Record<string, number>;
+  studentPreviousDues?: Record<string, number>;
+  studentDiscounts?: Record<string, number>;
+  admissionRequests?: AdmissionRequest[];
+}
+
+export interface SiblingFeeItem {
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  className: string;
+  routeName?: string;
+  tuitionAmount: number;
+  transportAmount: number;
+  previousDuesAmount: number;
+  otherAmount: number;
+  discountAmount: number;
+  /** Net Payable for this student before today's payment (after discount) */
+  totalPayableBeforePayment?: number;
+  /** Actual cash/online amount paid TODAY in this receipt */
+  paidNowAmount?: number;
+  /** Kept equal to paidNowAmount for backward compatibility */
+  netAmount: number;
+  balanceAfterPayment?: number;
+}
+
+export interface FeeRecord {
+  id: string;
+  studentId: string;
+  studentName: string;
+  admissionNo: string;
+  className: string;
+  receiptNo: string;
+  amount: number;
+  feeType: string;
+  paymentMode: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE';
+  paymentDate: string;
+  academicYear: string;
+  status: 'PAID' | 'PARTIAL' | 'PENDING';
+  remarks: string;
+  collectedBy: string;
+  // Advanced itemized breakdown fields
+  tuitionAmount?: number;
+  transportAmount?: number;
+  previousDuesAmount?: number;
+  otherAmount?: number;
+  otherLabel?: string;
+  discountAmount?: number;
+  grossAmount?: number;
+  balanceAfterPayment?: number;
+  routeName?: string;
+  installmentLabel?: string;
+  isSiblingCombined?: boolean;
+  siblingGroupId?: string;
+  siblingItems?: SiblingFeeItem[];
+}
+
+export interface FeeStructure {
+  id: string;
+  className: string;
+  academicYear: string;
+  tuitionFee: number;
+  admissionFee: number;
+  examFee: number;
+  annualFee: number;
+  computerFee?: number;
+  sportsFee?: number;
+  totalAnnualFee: number;
+}
+
+export interface ExpenseRecord {
+  id: string;
+  title: string;
+  category: string;
+  amount: number;
+  date: string;
+  paymentMode: string;
+  paidTo: string;
+  remarks?: string;
+  recordedBy?: string;
+}
+
+export interface SalaryRecord {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  month: string;
+  year: string;
+  basicSalary: number;
+  deductions: number;
+  bonus: number;
+  netPaid: number;
+  paymentDate: string;
+  paymentMode: string;
+  voucherNo: string;
+  status: 'PAID' | 'PENDING';
+}
+
+export interface FinanceDataPayload {
+  feeRecords: FeeRecord[];
+  feeStructures: FeeStructure[];
+  expenses: ExpenseRecord[];
+  salaries: SalaryRecord[];
+}
+
+export interface Exam {
+  id: string;
+  name: string;
+  academicYear: string;
+  className: string;
+  startDate: string;
+  endDate: string;
+  examType?: 'QUARTERLY' | 'HALF_YEARLY' | 'ANNUAL' | 'UNIT_TEST' | 'PRE_BOARD';
+  shiftTime?: string;
+  roomNo?: string;
+  passingPercent?: number;
+  status?: 'UPCOMING' | 'ONGOING' | 'COMPLETED' | 'RESULT_PUBLISHED';
+}
+
+export interface ExamScheduleItem {
+  id: string;
+  examId: string;
+  className: string;
+  subject: string;
+  SubjectCode?: string;
+  examDate: string; // YYYY-MM-DD
+  dayName: string;
+  shift: 'MORNING' | 'AFTERNOON';
+  startTime: string; // e.g. 09:00 AM
+  endTime: string;   // e.g. 12:00 PM
+  roomNo: string;
+  invigilatorName: string;
+  maxTheoryMarks: number;
+  maxPracticalMarks: number;
+  passingMarks: number;
+  syllabusNotes?: string;
+}
+
+export interface ExamAttendanceRecord {
+  id: string;
+  examId: string;
+  scheduleId?: string;
+  className: string;
+  section: string;
+  subject: string;
+  examDate: string;
+  studentId: string;
+  status: 'PRESENT' | 'ABSENT' | 'LEAVE' | 'UFM';
+  answerSheetNo?: string;
+  seatNo?: string;
+  remarks?: string;
+  invigilatorName?: string;
+}
+
+export interface ExamMark {
+  id: string;
+  examId: string;
+  studentId: string;
+  className: string;
+  subject: string;
+  maxMarks: number;
+  obtainedMarks: number;
+  theoryMarks?: number;
+  practicalMarks?: number;
+  maxTheoryMarks?: number;
+  maxPracticalMarks?: number;
+  isAbsent?: boolean;
+  grade?: string;
+  remarks?: string;
+}
+
+export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE';
+
+export interface StudentAttendanceRecord {
+  id: string;
+  studentId: string;
+  className: string;
+  section: string;
+  date: string; // YYYY-MM-DD
+  status: AttendanceStatus;
+  markedAt?: string;
+  markedBy?: string;
+  method?: 'REGISTER' | 'QR';
+}
+
+export interface TeacherAttendanceRecord {
+  id: string;
+  teacherId: string;
+  teacherName: string;
+  date: string;
+  status: AttendanceStatus;
+  checkInTime?: string;
+  checkOutTime?: string;
+}
+
+export interface TimetableEntry {
+  id: string;
+  className: string;
+  section: string;
+  day: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday';
+  periodNo: number;
+  startTime: string;
+  endTime: string;
+  subject: string;
+  teacherName: string;
+}
+
+export interface LeaveRequest {
+  id: string;
+  applicantType: 'STUDENT' | 'TEACHER';
+  applicantId: string;
+  applicantName: string;
+  classOrRole: string;
+  fromDate: string;
+  toDate: string;
+  reason: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedBy?: string;
+  createdAt: string;
+}
+
+export interface LibraryBook {
+  id: string;
+  accessionNo: string;
+  title: string;
+  author: string;
+  category: string;
+  totalCopies: number;
+  availableCopies: number;
+}
+
+export interface LibraryIssue {
+  id: string;
+  bookId: string;
+  bookTitle: string;
+  borrowerType: 'STUDENT' | 'TEACHER';
+  borrowerId: string;
+  borrowerName: string;
+  issueDate: string;
+  dueDate: string;
+  returnDate?: string;
+  status: 'ISSUED' | 'RETURNED';
+}
+
+export interface AcademicOpsPayload {
+  exams: Exam[];
+  examSchedules?: ExamScheduleItem[];
+  examAttendance?: ExamAttendanceRecord[];
+  examMarks: ExamMark[];
+  studentAttendance: StudentAttendanceRecord[];
+  teacherAttendance: TeacherAttendanceRecord[];
+  timetableEntries: TimetableEntry[];
+  leaveRequests: LeaveRequest[];
+  libraryBooks: LibraryBook[];
+  libraryIssues: LibraryIssue[];
+}
+
+export interface RoleDefinition {
+  role: UserRole;
+  label: string;
+  description: string;
+}
+
+export interface CredentialRecord {
+  id: string;
+  entityType: 'TEACHER' | 'STUDENT';
+  entityId: string;
+  name: string;
+  username: string;
+  password: string;
+  roleOrClass: string;
+  isActive: boolean;
+  updatedAt: string;
+}
+
+export interface AccessControlPayload {
+  roles: RoleDefinition[];
+  permissions: Record<string, string[]>;
+  credentials: CredentialRecord[];
+  superAdminConfigured: boolean;
+  updatedAt: string;
+}
+
+export interface MediaDoc {
+  schoolId: string;
+  mediaId: string;
+  entityType: 'STUDENT' | 'TEACHER' | 'SCHOOL_LOGO';
+  entityKey: string;
+  dataUri: string;
+  memberUids?: string[];
+  updatedByUid?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface AuthorizedEmailDoc {
+  id: string;
+  email: string;
+  displayName?: string;
+  role: UserRole;
+  isActive: boolean;
+  addedBy?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface MemberDoc {
+  userId: string;
+  schoolId: string;
+  email: string;
+  displayName: string;
+  role: UserRole;
+  authEmailKey: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type DocumentBorderStyle =
+  | 'ROYAL_DOUBLE'
+  | 'GOLD_ORNAMENTAL'
+  | 'MODERN_EXECUTIVE'
+  | 'TRICOLOR_ACADEMIC'
+  | 'MINIMAL_LETTERHEAD'
+  | 'NONE';
+
+export type DocumentHeaderLayout = 'CENTERED' | 'LEFT_LOGO' | 'DUAL_EMBLEM' | 'COMPACT';
+
+export type DocumentWatermarkMode = 'NONE' | 'LOGO' | 'TEXT' | 'BOTH' | 'TILED_TEXT';
+
+export type DocumentColorTheme = 'MMPS_ROYAL' | 'CLASSIC_BW' | 'GOLD_NAVY' | 'EMERALD_GOLD';
+
+export type DocumentPaperSize = 'A4_PORTRAIT' | 'A4_LANDSCAPE' | 'A5_PORTRAIT' | 'LEGAL_PORTRAIT';
+
+export type DocumentFontStyle = 'SERIF_FORMAL' | 'SANS_MODERN';
+
+export interface PrintStudioConfig {
+  borderStyle: DocumentBorderStyle;
+  headerLayout: DocumentHeaderLayout;
+  showLogo: boolean;
+  logoSize: 'SM' | 'MD' | 'LG';
+  watermarkMode: DocumentWatermarkMode;
+  watermarkText: string;
+  watermarkOpacity: number; // 0.04 to 0.25
+  colorTheme: DocumentColorTheme;
+  paperSize: DocumentPaperSize;
+  fontStyle: DocumentFontStyle;
+  docLang: 'EN' | 'HI' | 'BILINGUAL';
+  showQrVerify: boolean;
+  showSchoolStamp: boolean;
+  showStudentPhoto: boolean;
+  showSignatures: boolean;
+  leftSignLabel: string;
+  centerSignLabel: string;
+  rightSignLabel: string;
+  footerTagline: string;
+}
+
+export interface CustomDocumentTemplate {
+  id: string;
+  titleEn: string;
+  titleHi: string;
+  category: 'CERTIFICATE' | 'LETTER' | 'NOTICE' | 'STAFF' | 'CUSTOM';
+  subject: string;
+  body: string;
+  updatedAt: string;
+}
+
+export interface IssuedDocumentLog {
+  id: string;
+  refNo: string;
+  templateId: string;
+  templateTitle: string;
+  recipientType: 'STUDENT' | 'TEACHER' | 'GENERAL' | 'BULK_CLASS';
+  recipientName: string;
+  recipientMeta: string;
+  phone?: string;
+  issueDate: string;
+  issuedBy: string;
+  remarks?: string;
+}
+
+export type ActiveTab =
+  | 'dashboard'
+  | 'students'
+  | 'attendance'
+  | 'finance'
+  | 'exams'
+  | 'faculty'
+  | 'academics'
+  | 'operations'
+  | 'documents'
+  | 'reports'
+  | 'admin';

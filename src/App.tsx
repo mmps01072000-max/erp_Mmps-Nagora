@@ -1,0 +1,109 @@
+import React, { Component, ErrorInfo, ReactNode, useState } from 'react';
+import { ErpProvider } from './context/ErpContext';
+import { AuthGate } from './components/AuthGate';
+import { Layout } from './components/Layout';
+import { DashboardView } from './components/modules/DashboardView';
+import { StudentsView } from './components/modules/StudentsView';
+import { AttendanceView } from './components/modules/AttendanceView';
+import { FinanceView } from './components/modules/FinanceView';
+import { ExamsView } from './components/modules/ExamsView';
+import { FacultyView } from './components/modules/FacultyView';
+import { AcademicsView } from './components/modules/AcademicsView';
+import { OperationsView } from './components/modules/OperationsView';
+import { DocumentsView } from './components/modules/DocumentsView';
+import { ReportsView } from './components/modules/ReportsView';
+import { AdminCenterView } from './components/modules/AdminCenterView';
+import { PublicAdmissionPortal } from './components/PublicAdmissionPortal';
+import { OfflineIndicator } from './components/PWAControls';
+import { ActiveTab } from './types/erp';
+
+class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: '' };
+  }
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('ERP ErrorBoundary:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white border border-red-200 rounded-xl p-6 space-y-3">
+            <h2 className="text-base font-bold text-slate-900">Application Error</h2>
+            <p className="text-xs text-red-700 font-mono break-all">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer"
+            >
+              Reload Application
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+function ErpWorkspace() {
+  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+
+  return (
+    <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
+      {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
+      {activeTab === 'students' && <StudentsView />}
+      {activeTab === 'attendance' && <AttendanceView />}
+      {activeTab === 'finance' && <FinanceView />}
+      {activeTab === 'exams' && <ExamsView />}
+      {activeTab === 'faculty' && <FacultyView />}
+      {activeTab === 'academics' && <AcademicsView />}
+      {activeTab === 'operations' && <OperationsView />}
+      {activeTab === 'documents' && <DocumentsView />}
+      {activeTab === 'reports' && <ReportsView />}
+      {activeTab === 'admin' && <AdminCenterView />}
+    </Layout>
+  );
+}
+
+export default function App() {
+  const [isAdmissionPortal, setIsAdmissionPortal] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('portal') === 'admission';
+    } catch {
+      return false;
+    }
+  });
+
+  if (isAdmissionPortal) {
+    return (
+      <ErrorBoundary>
+        <PublicAdmissionPortal
+          onBackToErp={() => {
+            window.history.replaceState({}, '', window.location.pathname);
+            setIsAdmissionPortal(false);
+          }}
+        />
+      </ErrorBoundary>
+    );
+  }
+
+  return (
+    <ErrorBoundary>
+      <ErpProvider>
+        <AuthGate>
+          <ErpWorkspace />
+        </AuthGate>
+      </ErpProvider>
+      <OfflineIndicator />
+    </ErrorBoundary>
+  );
+}

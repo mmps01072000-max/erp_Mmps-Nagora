@@ -1,0 +1,134 @@
+{
+  "entities": {
+    "SchoolWorkspace": {
+      "title": "SchoolWorkspace",
+      "description": "Root workspace document for Madani Memorial Public School (mmps_nagora).",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "ownerEmail": { "type": "string", "format": "email", "maxLength": 256 },
+        "schoolName": { "type": "string", "maxLength": 256 },
+        "academicSession": { "type": "string", "maxLength": 64 },
+        "memberUids": { "type": "array" },
+        "lastUpdatedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerUid", "ownerEmail", "schoolName"]
+    },
+    "WorkspaceMember": {
+      "title": "WorkspaceMember",
+      "description": "Authorized school workspace member document.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128 },
+        "schoolId": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 256 },
+        "role": {
+          "type": "string",
+          "enum": ["SUPER_ADMIN", "ADMIN", "TEACHER", "ACCOUNTANT", "CLERK"]
+        },
+        "authEmailKey": { "type": "string", "maxLength": 256 },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId", "schoolId", "email", "role", "isActive"]
+    },
+    "AuthorizedEmail": {
+      "title": "AuthorizedEmail",
+      "description": "Pre-authorized Google account email allowed to join the school ERP workspace.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "format": "email", "maxLength": 256 },
+        "displayName": { "type": "string", "maxLength": 256 },
+        "role": {
+          "type": "string",
+          "enum": ["SUPER_ADMIN", "ADMIN", "TEACHER", "ACCOUNTANT", "CLERK"]
+        },
+        "isActive": { "type": "boolean" },
+        "addedBy": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["email", "role", "isActive"]
+    },
+    "SyncModule": {
+      "title": "SyncModule",
+      "description": "Real-time sync module document (core_directory, students_data, finance_data, academic_ops, access_control).",
+      "type": "object",
+      "properties": {
+        "moduleId": { "type": "string", "maxLength": 64 },
+        "schoolId": { "type": "string", "maxLength": 64 },
+        "payload": { "type": "object" },
+        "memberUids": { "type": "array" },
+        "lastClientWriteId": { "type": "string", "maxLength": 128 },
+        "updatedByDevice": { "type": "string", "maxLength": 128 },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["moduleId", "schoolId"]
+    },
+    "MediaAsset": {
+      "title": "MediaAsset",
+      "description": "Synced compressed JPEG photo/logo asset for students, teachers, and school crest.",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string", "maxLength": 64 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "entityType": {
+          "type": "string",
+          "enum": ["STUDENT", "TEACHER", "SCHOOL_LOGO"]
+        },
+        "entityKey": { "type": "string", "maxLength": 128 },
+        "dataUri": { "type": "string", "maxLength": 450000 },
+        "memberUids": { "type": "array" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["schoolId", "mediaId", "entityType", "entityKey", "dataUri"]
+    },
+    "LoginHandoff": {
+      "title": "LoginHandoff",
+      "description": "Short-lived 6-digit OAuth credential handoff code to sign in on Laptop from an authenticated Mobile Chrome session.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 12 },
+        "idToken": { "type": "string", "maxLength": 4096 },
+        "accessToken": { "type": "string", "maxLength": 4096 },
+        "email": { "type": "string", "maxLength": 256 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["code", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "#/entities/SchoolWorkspace" },
+      "description": "Root school workspace document."
+    },
+    "/schools/{schoolId}/members/{memberUid}": {
+      "schema": { "$ref": "#/entities/WorkspaceMember" },
+      "description": "Active workspace members keyed by Firebase Auth UID."
+    },
+    "/schools/{schoolId}/authorized_emails/{emailKey}": {
+      "schema": { "$ref": "#/entities/AuthorizedEmail" },
+      "description": "Authorized Google emails allowed to access the ERP on Android and Web."
+    },
+    "/schools/{schoolId}/sync_modules/{moduleId}": {
+      "schema": { "$ref": "#/entities/SyncModule" },
+      "description": "Real-time two-way synced ERP modules."
+    },
+    "/schools/{schoolId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/MediaAsset" },
+      "description": "Compressed base64 JPEG photos for students, teachers, and school logo."
+    },
+    "/schools/{schoolId}/login_handoffs/{code}": {
+      "schema": { "$ref": "#/entities/LoginHandoff" },
+      "description": "One-time 6-digit login handoff document for mobile-to-laptop sign-in."
+    }
+  }
+}

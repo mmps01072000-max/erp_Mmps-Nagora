@@ -1,0 +1,105 @@
+import { MediaDoc } from '../types/erp';
+
+export const DEFAULT_SCHOOL_CREST = '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg';
+
+export function resolveMediaUri(
+  uri: string | undefined | null,
+  mediaCache: Record<string, MediaDoc>,
+  fallback?: string
+): string | undefined {
+  if (!uri) return fallback;
+  if (uri.includes('school_crest_emblem')) return DEFAULT_SCHOOL_CREST;
+  if (uri.startsWith('cloud_media:')) {
+    const mediaId = uri.slice('cloud_media:'.length).trim();
+    const doc = mediaCache[mediaId];
+    return doc?.dataUri || fallback;
+  }
+  if (uri.startsWith('data:image/') || uri.startsWith('http://') || uri.startsWith('https://') || uri.startsWith('/')) {
+    return uri;
+  }
+  return fallback;
+}
+
+/**
+ * Compress an image File to a JPEG data URI <= 250KB for Firestore /media sync.
+ */
+export async function compressImageToDataUri(file: File, maxBytes = 250 * 1024): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable'));
+          return;
+        }
+
+        let maxDim = 640;
+        let quality = 0.85;
+
+        const attemptEncode = (): string => {
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        let result = attemptEncode();
+        // Estimate byte size from base64 length (~3/4 of chars after prefix)
+        const base64Size = (uri: string) => {
+          const idx = uri.indexOf(',');
+          return idx >= 0 ? Math.ceil(((uri.length - idx - 1) * 3) / 4) : uri.length;
+        };
+
+        while (base64Size(result) > maxBytes && quality > 0.35) {
+          quality -= 0.12;
+          result = attemptEncode();
+        }
+        while (base64Size(result) > maxBytes && maxDim > 240) {
+          maxDim = Math.round(maxDim * 0.75);
+          result = attemptEncode();
+        }
+
+        resolve(result);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function formatCurrency(amount: number): string {
+  return new Intl.NumberFormat('en-IN', {
+    style: 'currency',
+    currency: 'INR',
+    maximumFractionDigits: 0,
+  }).format(amount || 0);
+}
+
+export function todayIso(): string {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+export function generateId(prefix: string): string {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}

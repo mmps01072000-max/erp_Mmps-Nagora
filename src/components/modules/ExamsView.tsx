@@ -1,0 +1,3497 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Award,
+  Printer,
+  Plus,
+  FileText,
+  Calendar,
+  ClipboardCheck,
+  Grid,
+  Trophy,
+  Trash2,
+  Wand2,
+  Download,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  Users,
+} from 'lucide-react';
+import { useErp } from '../../context/ErpContext';
+import { Exam, ExamAttendanceRecord, ExamScheduleItem, Student } from '../../types/erp';
+import { DEFAULT_SCHOOL_CREST, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
+import { t } from '../../lib/i18n';
+import { PrintModal } from '../PrintModal';
+import { QRCodeSVG } from 'qrcode.react';
+import { CornerOrnament, SchoolStampSvg } from '../DocumentPaperCanvas';
+
+function computeGrade(pct: number): string {
+  if (pct >= 91) return 'A1';
+  if (pct >= 81) return 'A2';
+  if (pct >= 71) return 'B1';
+  if (pct >= 61) return 'B2';
+  if (pct >= 51) return 'C1';
+  if (pct >= 41) return 'C2';
+  if (pct >= 33) return 'D';
+  return 'E';
+}
+
+function computeDivision(pct: number, passedAll: boolean): string {
+  if (!passedAll || pct < 33) return 'FAIL';
+  if (pct >= 60) return '1st Division';
+  if (pct >= 45) return '2nd Division';
+  return '3rd Division';
+}
+
+function getDayNameBilingual(dateStr: string): string {
+  if (!dateStr) return '—';
+  const d = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return '—';
+  const days = [
+    'Sunday (रविवार)',
+    'Monday (सोमवार)',
+    'Tuesday (मंगलवार)',
+    'Wednesday (बुधवार)',
+    'Thursday (गुरुवार)',
+    'Friday (शुक्रवार)',
+    'Saturday (शनिवार)',
+  ];
+  return days[d.getDay()] || '—';
+}
+
+function addDaysSkippingSunday(startIso: string, offsetAcademicDays: number): string {
+  const base = new Date(`${startIso || todayIso()}T00:00:00`);
+  if (Number.isNaN(base.getTime())) return todayIso();
+  let added = 0;
+  while (base.getDay() === 0) {
+    base.setDate(base.getDate() + 1);
+  }
+  while (added < offsetAcademicDays) {
+    base.setDate(base.getDate() + 1);
+    if (base.getDay() !== 0) {
+      added += 1;
+    }
+  }
+  return base.toISOString().slice(0, 10);
+}
+
+type ExamSubTab = 'exams' | 'datesheet' | 'attendance' | 'seating' | 'marks' | 'results' | 'tc';
+
+export const ExamsView: React.FC = () => {
+  const {
+    lang,
+    activeSession,
+    coreDirectory,
+    studentsData,
+    academicOps,
+    mediaCache,
+    updateAcademicOps,
+    updateStudentsData,
+  } = useErp();
+
+  const [subTab, setSubTab] = useState<ExamSubTab>('exams');
+
+  React.useEffect(() => {
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<{ tab: string; subTab: string }>;
+      if (custom.detail?.tab === 'exams' && custom.detail?.subTab) {
+        setSubTab(custom.detail.subTab as ExamSubTab);
+      }
+    };
+    window.addEventListener('erp:select-subtab', handler);
+    return () => window.removeEventListener('erp:select-subtab', handler);
+  }, []);
+
+  // 1. Exam creation state
+  const [examName, setExamName] = useState('Annual Examination');
+  const [examClass, setExamClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
+  const [createForAllClasses, setCreateForAllClasses] = useState(false);
+  const [examType, setExamType] = useState<Exam['examType']>('ANNUAL');
+  const [startDate, setStartDate] = useState(todayIso());
+  const [endDate, setEndDate] = useState(addDaysSkippingSunday(todayIso(), 6));
+  const [examShiftTime, setExamShiftTime] = useState('09:00 AM - 12:00 PM');
+  const [examRoomNo, setExamRoomNo] = useState('Hall-1');
+  const [passingPercent, setPassingPercent] = useState(33);
+
+  // Active selected exam across all tabs
+  const [selectedExamId, setSelectedExamId] = useState('');
+
+  // 2. Date Sheet addition state
+  const [dsSubject, setDsSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
+  const [dsDate, setDsDate] = useState(todayIso());
+  const [dsShift, setDsShift] = useState<'MORNING' | 'AFTERNOON'>('MORNING');
+  const [dsStartTime, setDsStartTime] = useState('09:00 AM');
+  const [dsEndTime, setDsEndTime] = useState('12:00 PM');
+  const [dsRoomNo, setDsRoomNo] = useState('Hall-1');
+  const [dsInvigilator, setDsInvigilator] = useState('');
+  const [dsMaxTheory, setDsMaxTheory] = useState(80);
+  const [dsMaxPractical, setDsMaxPractical] = useState(20);
+  const [dsPassing, setDsPassing] = useState(33);
+  const [dsSyllabus, setDsSyllabus] = useState('');
+
+  // 3. Exam Attendance state
+  const [attSubject, setAttSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
+  const [attSerialPrefix, setAttSerialPrefix] = useState('MMPS-26-');
+
+  // 4. Seating Plan state
+  const [seatingRoom, setSeatingRoom] = useState('Exam Hall - 1');
+  const [seatingCols, setSeatingCols] = useState(4);
+  const [studentsPerBench, setStudentsPerBench] = useState<1 | 2>(2);
+
+  // 5. Marks Entry state
+  const [marksEntryMode, setMarksEntryMode] = useState<'SINGLE_SUBJECT' | 'ALL_SUBJECTS_GRID'>('SINGLE_SUBJECT');
+  const [selectedSubject, setSelectedSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
+  const [maxTheoryMarks, setMaxTheoryMarks] = useState(80);
+  const [maxPracticalMarks, setMaxPracticalMarks] = useState(20);
+
+  // 6 & 7. Print modals
+  const [printReport, setPrintReport] = useState<{
+    mode:
+      | 'PRAGATI_PATRA'
+      | 'CBSE_CARD'
+      | 'BULK_REPORT_CARDS'
+      | 'ADMIT_CARD'
+      | 'BULK_ADMIT_CARDS'
+      | 'DATE_SHEET'
+      | 'EXAM_ATTENDANCE_SHEET'
+      | 'SEATING_PLAN'
+      | 'INVIGILATION_CHART'
+      | 'TABULATION_GAZETTE'
+      | 'TC';
+    student?: Student;
+    tcReason?: string;
+    tcCharacter?: string;
+  } | null>(null);
+
+  const [tcStudentId, setTcStudentId] = useState('');
+  const [tcReason, setTcReason] = useState('Parent Transfer / Higher Studies');
+  const [tcCharacter, setTcCharacter] = useState('Exemplary / उत्तम');
+
+  const schedules = useMemo(() => academicOps.examSchedules || [], [academicOps.examSchedules]);
+  const examAttendances = useMemo(() => academicOps.examAttendance || [], [academicOps.examAttendance]);
+
+  const activeExam = useMemo(
+    () => academicOps.exams.find((e) => e.id === selectedExamId) || academicOps.exams[0],
+    [academicOps.exams, selectedExamId]
+  );
+
+  const activeExamSchedules = useMemo(() => {
+    if (!activeExam) return [];
+    return schedules
+      .filter((s) => s.examId === activeExam.id)
+      .sort((a, b) => a.examDate.localeCompare(b.examDate));
+  }, [schedules, activeExam]);
+
+  const examStudents = useMemo(() => {
+    if (!activeExam) return [];
+    return studentsData.students
+      .filter((s) => s.status !== 'TC_ISSUED' && s.className === activeExam.className)
+      .sort((a, b) => Number(a.rollNo || 0) - Number(b.rollNo || 0));
+  }, [studentsData.students, activeExam]);
+
+  const activeAttSchedule = useMemo(
+    () => activeExamSchedules.find((s) => s.subject === attSubject),
+    [activeExamSchedules, attSubject]
+  );
+
+  // Create Exam (Single class or All classes batch)
+  const handleCreateExam = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!examName.trim()) return;
+
+    const targetClasses = createForAllClasses
+      ? coreDirectory.classes.map((c) => c.name)
+      : [examClass];
+
+    const createdExams: Exam[] = targetClasses.map((clsName, idx) => ({
+      id: `${generateId('exm')}_${idx}`,
+      name: examName.trim(),
+      academicYear: activeSession,
+      className: clsName,
+      startDate,
+      endDate,
+      examType,
+      shiftTime: examShiftTime,
+      roomNo: examRoomNo,
+      passingPercent: Number(passingPercent),
+      status: 'UPCOMING',
+    }));
+
+    updateAcademicOps((prev) => ({
+      ...prev,
+      exams: [...createdExams, ...prev.exams],
+    }));
+    if (createdExams[0]) {
+      setSelectedExamId(createdExams[0].id);
+    }
+  };
+
+  const handleUpdateExamStatus = (examId: string, status: Exam['status']) => {
+    updateAcademicOps((prev) => ({
+      ...prev,
+      exams: prev.exams.map((ex) => (ex.id === examId ? { ...ex, status } : ex)),
+    }));
+  };
+
+  const handleDeleteExam = (examId: string) => {
+    updateAcademicOps((prev) => ({
+      ...prev,
+      exams: prev.exams.filter((ex) => ex.id !== examId),
+      examSchedules: (prev.examSchedules || []).filter((s) => s.examId !== examId),
+      examAttendance: (prev.examAttendance || []).filter((a) => a.examId !== examId),
+      examMarks: prev.examMarks.filter((m) => m.examId !== examId),
+    }));
+  };
+
+  // Auto-generate Date Sheet for all school subjects
+  const handleAutoGenerateDateSheet = () => {
+    if (!activeExam) return;
+    const baseDate = activeExam.startDate || todayIso();
+    const teachers = coreDirectory.teachers;
+
+    const generated: ExamScheduleItem[] = coreDirectory.subjects.map((sub, idx) => {
+      const dateStr = addDaysSkippingSunday(baseDate, idx);
+      const assignedTeacher =
+        teachers.find((t) => t.subjects?.includes(sub.name))?.name ||
+        teachers[idx % Math.max(1, teachers.length)]?.name ||
+        'Room Invigilator';
+      return {
+        id: generateId('esch'),
+        examId: activeExam.id,
+        className: activeExam.className,
+        subject: sub.name,
+        SubjectCode: sub.code || sub.name.slice(0, 3).toUpperCase(),
+        examDate: dateStr,
+        dayName: getDayNameBilingual(dateStr),
+        shift: 'MORNING',
+        startTime: '09:00 AM',
+        endTime: '12:00 PM',
+        roomNo: activeExam.roomNo || 'Hall-1',
+        invigilatorName: assignedTeacher,
+        maxTheoryMarks: 80,
+        maxPracticalMarks: 20,
+        passingMarks: 33,
+        syllabusNotes: 'Full Term Syllabus',
+      };
+    });
+
+    updateAcademicOps((prev) => {
+      const filtered = (prev.examSchedules || []).filter((s) => s.examId !== activeExam.id);
+      return {
+        ...prev,
+        examSchedules: [...filtered, ...generated],
+      };
+    });
+  };
+
+  const handleAddDateSheetRow = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeExam || !dsSubject) return;
+    const subObj = coreDirectory.subjects.find((s) => s.name === dsSubject);
+    const newItem: ExamScheduleItem = {
+      id: generateId('esch'),
+      examId: activeExam.id,
+      className: activeExam.className,
+      subject: dsSubject,
+      SubjectCode: subObj?.code || dsSubject.slice(0, 3).toUpperCase(),
+      examDate: dsDate,
+      dayName: getDayNameBilingual(dsDate),
+      shift: dsShift,
+      startTime: dsStartTime,
+      endTime: dsEndTime,
+      roomNo: dsRoomNo,
+      invigilatorName: dsInvigilator || 'Invigilator',
+      maxTheoryMarks: Number(dsMaxTheory),
+      maxPracticalMarks: Number(dsMaxPractical),
+      passingMarks: Number(dsPassing),
+      syllabusNotes: dsSyllabus,
+    };
+
+    updateAcademicOps((prev) => {
+      const existingList = prev.examSchedules || [];
+      const filtered = existingList.filter(
+        (s) => !(s.examId === activeExam.id && s.subject === dsSubject)
+      );
+      return {
+        ...prev,
+        examSchedules: [...filtered, newItem],
+      };
+    });
+  };
+
+  const handleUpdateScheduleField = (
+    scheduleId: string,
+    field: keyof ExamScheduleItem,
+    value: string | number
+  ) => {
+    updateAcademicOps((prev) => ({
+      ...prev,
+      examSchedules: (prev.examSchedules || []).map((item) => {
+        if (item.id !== scheduleId) return item;
+        const updated = { ...item, [field]: value };
+        if (field === 'examDate' && typeof value === 'string') {
+          updated.dayName = getDayNameBilingual(value);
+        }
+        return updated;
+      }),
+    }));
+  };
+
+  const handleDeleteScheduleRow = (scheduleId: string) => {
+    updateAcademicOps((prev) => ({
+      ...prev,
+      examSchedules: (prev.examSchedules || []).filter((s) => s.id !== scheduleId),
+    }));
+  };
+
+  // 3. Exam Hall Attendance handlers
+  const getStudentExamAttendance = (studentId: string, subjectName: string): ExamAttendanceRecord | undefined => {
+    if (!activeExam) return undefined;
+    return examAttendances.find(
+      (a) => a.examId === activeExam.id && a.subject === subjectName && a.studentId === studentId
+    );
+  };
+
+  const handleUpsertExamAttendance = (
+    student: Student,
+    updates: Partial<ExamAttendanceRecord>
+  ) => {
+    if (!activeExam) return;
+    const examDate = activeAttSchedule?.examDate || activeExam.startDate || todayIso();
+    updateAcademicOps((prev) => {
+      const list = [...(prev.examAttendance || [])];
+      const idx = list.findIndex(
+        (a) => a.examId === activeExam.id && a.subject === attSubject && a.studentId === student.id
+      );
+      const current: ExamAttendanceRecord =
+        idx >= 0
+          ? list[idx]
+          : {
+              id: generateId('eatt'),
+              examId: activeExam.id,
+              scheduleId: activeAttSchedule?.id || '',
+              className: student.className,
+              section: student.section,
+              subject: attSubject,
+              examDate,
+              studentId: student.id,
+              status: 'PRESENT',
+              answerSheetNo: '',
+              seatNo: '',
+              remarks: '',
+              invigilatorName: activeAttSchedule?.invigilatorName || '',
+            };
+      const nextRecord: ExamAttendanceRecord = { ...current, ...updates };
+      if (idx >= 0) list[idx] = nextRecord;
+      else list.push(nextRecord);
+
+      // If marked ABSENT in Exam Attendance, also flag isAbsent on examMarks so marks sheet stays synced
+      const marksList = [...prev.examMarks];
+      if (updates.status === 'ABSENT') {
+        const mIdx = marksList.findIndex(
+          (m) => m.examId === activeExam.id && m.studentId === student.id && m.subject === attSubject
+        );
+        const totalMax = (activeAttSchedule?.maxTheoryMarks ?? 80) + (activeAttSchedule?.maxPracticalMarks ?? 20);
+        const absentMark = {
+          id: mIdx >= 0 ? marksList[mIdx].id : generateId('mrk'),
+          examId: activeExam.id,
+          studentId: student.id,
+          className: student.className,
+          subject: attSubject,
+          maxMarks: totalMax,
+          obtainedMarks: 0,
+          theoryMarks: 0,
+          practicalMarks: 0,
+          isAbsent: true,
+          grade: 'AB',
+          remarks: 'Absent in Exam',
+        };
+        if (mIdx >= 0) marksList[mIdx] = absentMark;
+        else marksList.push(absentMark);
+      }
+
+      return { ...prev, examAttendance: list, examMarks: marksList };
+    });
+  };
+
+  const handleMarkAllExamPresent = () => {
+    if (!activeExam) return;
+    const examDate = activeAttSchedule?.examDate || activeExam.startDate || todayIso();
+    updateAcademicOps((prev) => {
+      const list = [...(prev.examAttendance || [])];
+      examStudents.forEach((stu, i) => {
+        const idx = list.findIndex(
+          (a) => a.examId === activeExam.id && a.subject === attSubject && a.studentId === stu.id
+        );
+        const copyNo = `${attSerialPrefix}${1001 + i}`;
+        const seat = `R${(i % 4) + 1}-B${Math.floor(i / 4) + 1}`;
+        const rec: ExamAttendanceRecord =
+          idx >= 0
+            ? {
+                ...list[idx],
+                status: 'PRESENT',
+                answerSheetNo: list[idx].answerSheetNo || copyNo,
+                seatNo: list[idx].seatNo || seat,
+              }
+            : {
+                id: generateId('eatt'),
+                examId: activeExam.id,
+                scheduleId: activeAttSchedule?.id || '',
+                className: stu.className,
+                section: stu.section,
+                subject: attSubject,
+                examDate,
+                studentId: stu.id,
+                status: 'PRESENT',
+                answerSheetNo: copyNo,
+                seatNo: seat,
+                remarks: '',
+                invigilatorName: activeAttSchedule?.invigilatorName || '',
+              };
+        if (idx >= 0) list[idx] = rec;
+        else list.push(rec);
+      });
+      return { ...prev, examAttendance: list };
+    });
+  };
+
+  // 5. Marks Entry handlers (Theory + Practical + Absent support)
+  const handleSaveDetailedMark = (
+    studentId: string,
+    subjectName: string,
+    theory: number,
+    practical: number,
+    customMaxTheory?: number,
+    customMaxPractical?: number,
+    remarksText?: string
+  ) => {
+    if (!activeExam) return;
+    const sched = activeExamSchedules.find((s) => s.subject === subjectName);
+    const mTheory = customMaxTheory ?? sched?.maxTheoryMarks ?? maxTheoryMarks;
+    const mPrac = customMaxPractical ?? sched?.maxPracticalMarks ?? maxPracticalMarks;
+    const totalMax = mTheory + mPrac;
+    const safeTheory = Math.max(0, Math.min(mTheory, Number.isNaN(theory) ? 0 : theory));
+    const safePrac = Math.max(0, Math.min(mPrac, Number.isNaN(practical) ? 0 : practical));
+    const totalObt = safeTheory + safePrac;
+    const pct = totalMax > 0 ? (totalObt / totalMax) * 100 : 0;
+    const grade = computeGrade(pct);
+
+    updateAcademicOps((prev) => {
+      const idx = prev.examMarks.findIndex(
+        (m) => m.examId === activeExam.id && m.studentId === studentId && m.subject === subjectName
+      );
+      const prevEntry = idx >= 0 ? prev.examMarks[idx] : undefined;
+      const entry = {
+        id: prevEntry ? prevEntry.id : generateId('mrk'),
+        examId: activeExam.id,
+        studentId,
+        className: activeExam.className,
+        subject: subjectName,
+        maxMarks: totalMax,
+        maxTheoryMarks: mTheory,
+        maxPracticalMarks: mPrac,
+        theoryMarks: safeTheory,
+        practicalMarks: safePrac,
+        obtainedMarks: totalObt,
+        isAbsent: false,
+        grade,
+        remarks: remarksText !== undefined ? remarksText : prevEntry?.remarks || '',
+      };
+      const next = [...prev.examMarks];
+      if (idx >= 0) next[idx] = entry;
+      else next.push(entry);
+      return { ...prev, examMarks: next };
+    });
+  };
+
+  // 6. Tabulation Broadsheet & Ranks computation
+  const studentBroadsheetRows = useMemo(() => {
+    if (!activeExam) return [];
+    const subjectsList = coreDirectory.subjects.map((s) => s.name);
+    const passPct = activeExam.passingPercent || 33;
+
+    const rawRows = examStudents.map((stu) => {
+      let totalObt = 0;
+      let totalMax = 0;
+      let failedSubjects = 0;
+      let absentCount = 0;
+
+      const subjectCells = subjectsList.map((subName) => {
+        const mark = academicOps.examMarks.find(
+          (m) => m.examId === activeExam.id && m.studentId === stu.id && m.subject === subName
+        );
+        const att = examAttendances.find(
+          (a) => a.examId === activeExam.id && a.studentId === stu.id && a.subject === subName
+        );
+        const sched = activeExamSchedules.find((s) => s.subject === subName);
+        const subMax = mark?.maxMarks || (sched ? sched.maxTheoryMarks + sched.maxPracticalMarks : 100);
+        const isAbs = Boolean(mark?.isAbsent || att?.status === 'ABSENT');
+        const obt = isAbs ? 0 : mark?.obtainedMarks ?? 0;
+        const hasEntry = Boolean(mark || isAbs);
+
+        if (hasEntry) {
+          totalObt += obt;
+          totalMax += subMax;
+          const subPct = subMax > 0 ? (obt / subMax) * 100 : 0;
+          if (isAbs || subPct < passPct) {
+            failedSubjects += 1;
+          }
+          if (isAbs) absentCount += 1;
+        }
+
+        return {
+          subject: subName,
+          hasEntry,
+          isAbsent: isAbs,
+          theory: mark?.theoryMarks,
+          practical: mark?.practicalMarks,
+          obtained: obt,
+          max: subMax,
+          grade: isAbs ? 'AB' : mark ? mark.grade || computeGrade((obt / subMax) * 100) : '—',
+        };
+      });
+
+      const pct = totalMax > 0 ? (totalObt / totalMax) * 100 : 0;
+      const passedAll = totalMax > 0 && failedSubjects === 0;
+      const resultStatus: 'PASS' | 'SUPPLEMENTARY' | 'FAIL' | 'PENDING' =
+        totalMax === 0
+          ? 'PENDING'
+          : failedSubjects === 0
+          ? 'PASS'
+          : failedSubjects === 1
+          ? 'SUPPLEMENTARY'
+          : 'FAIL';
+
+      return {
+        student: stu,
+        subjectCells,
+        totalObt,
+        totalMax,
+        pct,
+        grade: totalMax > 0 ? computeGrade(pct) : '—',
+        division: totalMax > 0 ? computeDivision(pct, passedAll) : '—',
+        resultStatus,
+        failedSubjects,
+        absentCount,
+        rank: 0,
+      };
+    });
+
+    // Assign Class Ranks by descending percentage among passing students
+    const sortedForRank = [...rawRows]
+      .filter((r) => r.totalMax > 0 && r.resultStatus === 'PASS')
+      .sort((a, b) => b.pct - a.pct);
+
+    sortedForRank.forEach((r, idx) => {
+      r.rank = idx + 1;
+    });
+
+    return rawRows;
+  }, [activeExam, coreDirectory.subjects, examStudents, academicOps.examMarks, examAttendances, activeExamSchedules]);
+
+  const handleExportBroadsheetCsv = () => {
+    if (!activeExam) return;
+    const subjectsList = coreDirectory.subjects.map((s) => s.name);
+    const headers = [
+      'Roll No',
+      'Admission No',
+      'Student Name',
+      'Father Name',
+      ...subjectsList,
+      'Total Obtained',
+      'Max Marks',
+      'Percentage',
+      'Grade',
+      'Division',
+      'Result',
+      'Rank',
+    ];
+    const rows = studentBroadsheetRows.map((r) => [
+      r.student.rollNo,
+      r.student.admissionNo,
+      `${r.student.firstName} ${r.student.lastName}`,
+      r.student.fatherName,
+      ...r.subjectCells.map((c) => (c.isAbsent ? 'AB' : c.hasEntry ? String(c.obtained) : '-')),
+      String(r.totalObt),
+      String(r.totalMax),
+      `${r.pct.toFixed(1)}%`,
+      r.grade,
+      r.division,
+      r.resultStatus,
+      r.rank > 0 ? String(r.rank) : '-',
+    ]);
+    const csv = [headers, ...rows]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MMPS_${activeExam.name.replace(/\s+/g, '_')}_${activeExam.className}_Broadsheet.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const schoolLogo = resolveMediaUri(coreDirectory.settings.logoPath, mediaCache, DEFAULT_SCHOOL_CREST);
+
+  return (
+    <div className="space-y-5 max-w-7xl mx-auto">
+      {/* Top Header & Active Exam Selector Bar */}
+      <div className="bg-gradient-to-r from-rose-50/90 via-white to-blue-50/90 border-2 border-rose-200/80 rounded-2xl p-4 shadow-sm space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-md bg-gradient-to-r from-[#D90429] to-rose-700 text-white text-[11px] font-extrabold uppercase shadow-2xs">
+                A-to-Z Examination Controller
+              </span>
+              <span className="text-xs font-mono text-[#0018A8] font-bold">· Session {activeSession}</span>
+            </div>
+            <h1 className="text-xl font-extrabold text-[#0B1D51] mt-1">
+              {lang === 'hi'
+                ? 'परीक्षा नियंत्रण कक्ष — समय-सारणी, प्रवेश पत्र, परीक्षा उपस्थिति एवं प्रगति पत्रक'
+                : 'Complete Examination Management — Date Sheet, Admit Cards, Attendance & Report Cards'}
+            </h1>
+          </div>
+
+          {/* Global Active Exam & Class Switcher */}
+          <div className="flex flex-wrap items-center gap-2 bg-gradient-to-r from-blue-50 to-indigo-50 p-2 rounded-xl border border-blue-200">
+            <span className="text-xs font-extrabold text-[#0B1D51] pl-1">Active Exam:</span>
+            <select
+              value={activeExam?.id || ''}
+              onChange={(e) => setSelectedExamId(e.target.value)}
+              className="h-9 px-3 text-xs font-bold border border-blue-300 rounded-lg bg-white text-[#0B1D51]"
+            >
+              {academicOps.exams.length === 0 && <option value="">No Exam Created Yet</option>}
+              {academicOps.exams.map((ex) => (
+                <option key={ex.id} value={ex.id}>
+                  {ex.name} — {ex.className} ({ex.academicYear})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* 7 Colorful Sub-Tab Navigation Buttons */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-rose-200/60">
+          {(
+            [
+              ['exams', '1. Exams & Terms (परीक्षाएं)', Award, 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
+              ['datesheet', '2. Date Sheet (समय-सारणी)', Calendar, 'bg-blue-50 text-[#0018A8] border-blue-200 hover:bg-blue-100'],
+              ['attendance', '3. Exam Attendance (परीक्षा उपस्थिति)', ClipboardCheck, 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
+              ['seating', '4. Seating & Duty (बैठक/ड्यूटी)', Grid, 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'],
+              ['marks', '5. Marks Entry (अंक प्रविष्टि)', FileText, 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
+              ['results', '6. Broadsheet, Admit & Report Cards', Trophy, 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'],
+              ['tc', '7. Transfer Certificate (TC)', Users, 'bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100'],
+            ] as const
+          ).map(([id, label, Icon, inactiveColor]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSubTab(id)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl border cursor-pointer transition-all whitespace-nowrap ${
+                subTab === id
+                  ? 'bg-gradient-to-r from-[#D90429] via-[#9333EA] to-[#0018A8] text-white border-transparent shadow-md'
+                  : inactiveColor
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* =====================================================================
+          SUB-TAB 1: EXAMS & TERMS SETUP
+         ===================================================================== */}
+      {subTab === 'exams' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleCreateExam}
+            className="lg:col-span-4 bg-white border border-slate-200 rounded-2xl p-5 space-y-3.5 shadow-2xs"
+          >
+            <div className="border-b border-slate-100 pb-2.5">
+              <h2 className="text-sm font-extrabold text-[#0B1D51]">
+                Create New Examination (नई परीक्षा बनाएं)
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Schedule Unit Test, Quarterly, Half-Yearly, Pre-Board, or Annual Exam.
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Exam Title</label>
+              <input
+                required
+                value={examName}
+                onChange={(e) => setExamName(e.target.value)}
+                placeholder="e.g. Annual Examination 2026-27"
+                className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Target Class</label>
+                <select
+                  disabled={createForAllClasses}
+                  value={examClass}
+                  onChange={(e) => setExamClass(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                >
+                  {coreDirectory.classes.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Exam Type</label>
+                <select
+                  value={examType}
+                  onChange={(e) => setExamType(e.target.value as Exam['examType'])}
+                  className="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="UNIT_TEST">Unit Test (मासिक टेस्ट)</option>
+                  <option value="QUARTERLY">Quarterly (त्रैमासिक)</option>
+                  <option value="HALF_YEARLY">Half Yearly (अर्धवार्षिक)</option>
+                  <option value="PRE_BOARD">Pre-Board (प्री-बोर्ड)</option>
+                  <option value="ANNUAL">Annual (वार्षिक परीक्षा)</option>
+                </select>
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 p-2.5 rounded-lg bg-blue-50/70 border border-blue-200 text-xs font-semibold text-[#0B1D51] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={createForAllClasses}
+                onChange={(e) => setCreateForAllClasses(e.target.checked)}
+                className="rounded"
+              />
+              <span>Create for ALL Classes at once (सभी कक्षाओं के लिए एक साथ बनाएं)</span>
+            </label>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Start Date</label>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">End Date</label>
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-2">
+              <div className="col-span-2">
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Default Shift Time</label>
+                <input
+                  value={examShiftTime}
+                  onChange={(e) => setExamShiftTime(e.target.value)}
+                  placeholder="09:00 AM - 12:00 PM"
+                  className="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">Pass %</label>
+                <input
+                  type="number"
+                  value={passingPercent}
+                  onChange={(e) => setPassingPercent(Number(e.target.value))}
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Default Exam Hall / Room</label>
+              <input
+                value={examRoomNo}
+                onChange={(e) => setExamRoomNo(e.target.value)}
+                placeholder="Hall-1 / Room 101"
+                className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{createForAllClasses ? 'Create Exam for All Classes' : 'Create Examination'}</span>
+            </button>
+          </form>
+
+          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#0B1D51]">
+                  Scheduled Examinations ({academicOps.exams.length})
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  Click any exam to configure Date Sheet, mark Exam Hall Attendance, or enter Marks.
+                </p>
+              </div>
+            </div>
+
+            {academicOps.exams.length === 0 ? (
+              <div className="p-10 text-center text-sm text-slate-500">
+                No examinations scheduled yet. Use the form on the left to create an exam.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {academicOps.exams.map((ex) => {
+                  const exSchedCount = schedules.filter((s) => s.examId === ex.id).length;
+                  const exMarksCount = academicOps.examMarks.filter((m) => m.examId === ex.id).length;
+                  const isSelected = activeExam?.id === ex.id;
+                  return (
+                    <div
+                      key={ex.id}
+                      className={`p-4 flex flex-wrap items-center justify-between gap-3 text-xs transition-colors ${
+                        isSelected ? 'bg-blue-50/50' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-extrabold text-[#0B1D51] text-sm">
+                            {ex.name} — <span className="text-[#D90429]">{ex.className}</span>
+                          </span>
+                          <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
+                            {ex.examType || 'ANNUAL'}
+                          </span>
+                          <select
+                            value={ex.status || 'UPCOMING'}
+                            onChange={(e) =>
+                              handleUpdateExamStatus(ex.id, e.target.value as Exam['status'])
+                            }
+                            className="h-6 px-2 rounded border border-slate-200 text-[10px] font-bold bg-white text-[#0018A8]"
+                          >
+                            <option value="UPCOMING">UPCOMING</option>
+                            <option value="ONGOING">ONGOING</option>
+                            <option value="COMPLETED">COMPLETED</option>
+                            <option value="RESULT_PUBLISHED">RESULT PUBLISHED</option>
+                          </select>
+                        </div>
+                        <p className="text-slate-500 font-mono text-[11px]">
+                          📅 {ex.startDate} to {ex.endDate} · ⏰ {ex.shiftTime || '09:00 AM - 12:00 PM'} · 🏛️{' '}
+                          {ex.roomNo || 'Hall-1'} · Date Sheet: <strong>{exSchedCount} subjects</strong> · Marks:{' '}
+                          <strong>{exMarksCount} entries</strong>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedExamId(ex.id);
+                            setSubTab('datesheet');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-[#0018A8] font-bold cursor-pointer hover:bg-blue-100"
+                        >
+                          Date Sheet
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedExamId(ex.id);
+                            setSubTab('attendance');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 font-bold cursor-pointer hover:bg-emerald-100"
+                        >
+                          Attendance
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedExamId(ex.id);
+                            setSubTab('marks');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#0B1D51] text-white font-bold cursor-pointer hover:bg-[#0018A8]"
+                        >
+                          Enter Marks
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedExamId(ex.id);
+                            setSubTab('results');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-[#D90429] text-white font-bold cursor-pointer hover:bg-red-700"
+                        >
+                          Results &amp; Admit Cards
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteExam(ex.id)}
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                          title="Delete Exam"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 2: SUBJECT-WISE DATE SHEET & EXAM TIMETABLE
+         ===================================================================== */}
+      {subTab === 'datesheet' && (
+        <div className="space-y-5">
+          {!activeExam ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+              Please create an examination in Step 1 first.
+            </div>
+          ) : (
+            <>
+              {/* Quick Add / Auto-Generate Date Sheet Bar */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                  <div>
+                    <h2 className="text-sm font-extrabold text-[#0B1D51]">
+                      Subject-Wise Date Sheet &amp; Timetable — {activeExam.name} ({activeExam.className})
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Set exam dates, shift timings, room numbers, invigilators, and theory/practical marks breakdown.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAutoGenerateDateSheet}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-bold cursor-pointer shadow-sm"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      <span>1-Click Auto-Generate All Subjects Date Sheet</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={activeExamSchedules.length === 0}
+                      onClick={() => setPrintReport({ mode: 'DATE_SHEET' })}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Official Date Sheet (समय-सारणी प्रिंट)</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Add / Update Single Subject Schedule Form */}
+                <form onSubmit={handleAddDateSheetRow} className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 text-xs">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Subject</label>
+                    <select
+                      value={dsSubject}
+                      onChange={(e) => setDsSubject(e.target.value)}
+                      className="w-full h-9 px-2 border border-slate-300 rounded-lg bg-white font-semibold"
+                    >
+                      {coreDirectory.subjects.map((s) => (
+                        <option key={s.id} value={s.name}>
+                          {s.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Exam Date</label>
+                    <input
+                      type="date"
+                      value={dsDate}
+                      onChange={(e) => setDsDate(e.target.value)}
+                      className="w-full h-9 px-2 font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Shift</label>
+                    <select
+                      value={dsShift}
+                      onChange={(e) => setDsShift(e.target.value as 'MORNING' | 'AFTERNOON')}
+                      className="w-full h-9 px-2 border border-slate-300 rounded-lg bg-white"
+                    >
+                      <option value="MORNING">Morning (प्रातः)</option>
+                      <option value="AFTERNOON">Afternoon (दोपहर)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Start - End Time</label>
+                    <div className="flex gap-1">
+                      <input
+                        value={dsStartTime}
+                        onChange={(e) => setDsStartTime(e.target.value)}
+                        placeholder="09:00 AM"
+                        className="w-1/2 h-9 px-1.5 font-mono text-[11px] border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        value={dsEndTime}
+                        onChange={(e) => setDsEndTime(e.target.value)}
+                        placeholder="12:00 PM"
+                        className="w-1/2 h-9 px-1.5 font-mono text-[11px] border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Hall / Room</label>
+                    <input
+                      value={dsRoomNo}
+                      onChange={(e) => setDsRoomNo(e.target.value)}
+                      placeholder="Hall-1"
+                      className="w-full h-9 px-2 border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Invigilator (वीक्षक)</label>
+                    <input
+                      list="faculty-list-ds"
+                      value={dsInvigilator}
+                      onChange={(e) => setDsInvigilator(e.target.value)}
+                      placeholder="Teacher Name"
+                      className="w-full h-9 px-2 border border-slate-300 rounded-lg"
+                    />
+                    <datalist id="faculty-list-ds">
+                      {coreDirectory.teachers.map((t) => (
+                        <option key={t.id} value={t.name} />
+                      ))}
+                    </datalist>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">Theory + Prac Max</label>
+                    <div className="flex gap-1">
+                      <input
+                        type="number"
+                        value={dsMaxTheory}
+                        onChange={(e) => setDsMaxTheory(Number(e.target.value))}
+                        title="Max Theory Marks"
+                        className="w-1/2 h-9 px-1.5 font-mono border border-slate-300 rounded-lg"
+                      />
+                      <input
+                        type="number"
+                        value={dsMaxPractical}
+                        onChange={(e) => setDsMaxPractical(Number(e.target.value))}
+                        title="Max Practical Marks"
+                        className="w-1/2 h-9 px-1.5 font-mono border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex items-end">
+                    <button
+                      type="submit"
+                      className="w-full h-9 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white font-bold cursor-pointer flex items-center justify-center gap-1"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>Add Subject</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+
+              {/* Editable Date Sheet Table */}
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                {activeExamSchedules.length === 0 ? (
+                  <div className="p-10 text-center space-y-3">
+                    <p className="text-sm text-slate-600 font-semibold">
+                      No subject schedule added for {activeExam.name} ({activeExam.className}) yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleAutoGenerateDateSheet}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Wand2 className="w-4 h-4" />
+                      <span>Auto-Generate Complete Date Sheet Now</span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-[#0B1D51] text-white text-[11px] uppercase">
+                          <th className="py-3 px-3">S.No</th>
+                          <th className="py-3 px-3">Subject &amp; Code</th>
+                          <th className="py-3 px-3">Exam Date</th>
+                          <th className="py-3 px-3">Day (दिन)</th>
+                          <th className="py-3 px-3">Timing</th>
+                          <th className="py-3 px-3">Room / Hall</th>
+                          <th className="py-3 px-3">Invigilator (वीक्षक)</th>
+                          <th className="py-3 px-3">Theory / Prac</th>
+                          <th className="py-3 px-3 text-right">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {activeExamSchedules.map((sch, index) => (
+                          <tr key={sch.id} className="hover:bg-slate-50">
+                            <td className="py-2.5 px-3 font-mono font-bold text-slate-500">{index + 1}</td>
+                            <td className="py-2.5 px-3">
+                              <div className="font-bold text-[#0B1D51]">{sch.subject}</div>
+                              <div className="text-[10px] font-mono text-slate-500">Code: {sch.SubjectCode || '—'}</div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                type="date"
+                                value={sch.examDate}
+                                onChange={(e) => handleUpdateScheduleField(sch.id, 'examDate', e.target.value)}
+                                className="h-8 px-2 font-mono border border-slate-200 rounded bg-white text-xs"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 font-medium text-slate-700">{sch.dayName}</td>
+                            <td className="py-2.5 px-3">
+                              <div className="flex items-center gap-1">
+                                <input
+                                  value={sch.startTime}
+                                  onChange={(e) => handleUpdateScheduleField(sch.id, 'startTime', e.target.value)}
+                                  className="w-20 h-8 px-1.5 font-mono border border-slate-200 rounded text-[11px]"
+                                />
+                                <span>-</span>
+                                <input
+                                  value={sch.endTime}
+                                  onChange={(e) => handleUpdateScheduleField(sch.id, 'endTime', e.target.value)}
+                                  className="w-20 h-8 px-1.5 font-mono border border-slate-200 rounded text-[11px]"
+                                />
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                value={sch.roomNo}
+                                onChange={(e) => handleUpdateScheduleField(sch.id, 'roomNo', e.target.value)}
+                                className="w-24 h-8 px-2 border border-slate-200 rounded text-xs"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <input
+                                list="faculty-list-ds"
+                                value={sch.invigilatorName}
+                                onChange={(e) => handleUpdateScheduleField(sch.id, 'invigilatorName', e.target.value)}
+                                className="w-36 h-8 px-2 border border-slate-200 rounded text-xs"
+                              />
+                            </td>
+                            <td className="py-2.5 px-3 font-mono">
+                              <div className="flex items-center gap-1">
+                                <input
+                                  type="number"
+                                  value={sch.maxTheoryMarks}
+                                  onChange={(e) =>
+                                    handleUpdateScheduleField(sch.id, 'maxTheoryMarks', Number(e.target.value))
+                                  }
+                                  className="w-14 h-8 px-1.5 border border-slate-200 rounded text-center"
+                                />
+                                <span>+</span>
+                                <input
+                                  type="number"
+                                  value={sch.maxPracticalMarks}
+                                  onChange={(e) =>
+                                    handleUpdateScheduleField(sch.id, 'maxPracticalMarks', Number(e.target.value))
+                                  }
+                                  className="w-14 h-8 px-1.5 border border-slate-200 rounded text-center"
+                                />
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setAttSubject(sch.subject);
+                                    setSubTab('attendance');
+                                  }}
+                                  className="px-2 py-1 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 font-bold text-[11px] cursor-pointer"
+                                >
+                                  Attendance
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteScheduleRow(sch.id)}
+                                  className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 3: SUBJECT-WISE EXAM HALL ATTENDANCE & ANSWER SHEET REGISTER
+         ===================================================================== */}
+      {subTab === 'attendance' && (
+        <div className="space-y-4">
+          {!activeExam ? (
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
+              Create an examination first to mark subject-wise exam attendance.
+            </div>
+          ) : (
+            <>
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-2xs">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-500 uppercase">Select Paper / Subject</label>
+                      <select
+                        value={attSubject}
+                        onChange={(e) => setAttSubject(e.target.value)}
+                        className="h-9 px-3 text-xs font-bold border border-slate-300 rounded-lg bg-white text-[#0B1D51] mt-0.5"
+                      >
+                        {coreDirectory.subjects.map((sub) => (
+                          <option key={sub.id} value={sub.name}>
+                            {sub.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="text-xs bg-slate-50 px-3.5 py-2 rounded-xl border border-slate-200">
+                      <span className="text-slate-500">Scheduled Date:</span>{' '}
+                      <strong className="font-mono text-[#0018A8]">
+                        {activeAttSchedule?.examDate || activeExam.startDate} ({activeAttSchedule?.dayName || getDayNameBilingual(activeExam.startDate)})
+                      </strong>{' '}
+                      · <span className="text-slate-500">Room:</span>{' '}
+                      <strong>{activeAttSchedule?.roomNo || activeExam.roomNo || 'Hall-1'}</strong> ·{' '}
+                      <span className="text-slate-500">Invigilator:</span>{' '}
+                      <strong>{activeAttSchedule?.invigilatorName || 'Assigned Teacher'}</strong>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex items-center gap-1">
+                      <span className="text-[11px] font-semibold text-slate-600">Copy Prefix:</span>
+                      <input
+                        value={attSerialPrefix}
+                        onChange={(e) => setAttSerialPrefix(e.target.value)}
+                        className="w-24 h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleMarkAllExamPresent}
+                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                    >
+                      ✓ Mark All Present &amp; Auto-Assign Copy No.
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrintReport({ mode: 'EXAM_ATTENDANCE_SHEET' })}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Print Hall Sign Sheet (उपस्थिति पत्रक)</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Summary KPI Counters for Current Paper */}
+                {(() => {
+                  const total = examStudents.length;
+                  let present = 0;
+                  let absent = 0;
+                  let leave = 0;
+                  examStudents.forEach((stu) => {
+                    const rec = getStudentExamAttendance(stu.id, attSubject);
+                    if (!rec || rec.status === 'PRESENT') present += 1;
+                    else if (rec.status === 'ABSENT') absent += 1;
+                    else leave += 1;
+                  });
+                  return (
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                        <p className="text-[11px] text-slate-500 font-semibold">Total Registered ({activeExam.className})</p>
+                        <p className="text-lg font-extrabold text-[#0B1D51] font-mono">{total}</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                        <p className="text-[11px] text-emerald-700 font-semibold">Present in Exam Hall (उपस्थित)</p>
+                        <p className="text-lg font-extrabold text-emerald-800 font-mono">{present}</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-red-50 border border-red-200">
+                        <p className="text-[11px] text-[#D90429] font-semibold">Absent in Paper (अनुपस्थित)</p>
+                        <p className="text-lg font-extrabold text-[#D90429] font-mono">{absent}</p>
+                      </div>
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                        <p className="text-[11px] text-amber-800 font-semibold">Medical / Leave / UFM</p>
+                        <p className="text-lg font-extrabold text-amber-900 font-mono">{leave}</p>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+                {examStudents.length === 0 ? (
+                  <div className="p-8 text-center text-sm text-slate-500">
+                    No students enrolled in {activeExam.className}.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-[#0B1D51] text-white text-[11px] uppercase">
+                          <th className="py-3 px-4">Roll No</th>
+                          <th className="py-3 px-3">Adm No</th>
+                          <th className="py-3 px-3">Candidate Name</th>
+                          <th className="py-3 px-3">Exam Attendance Status</th>
+                          <th className="py-3 px-3">Answer Sheet / Copy No. (उत्तर पुस्तिका क्र.)</th>
+                          <th className="py-3 px-3">Seat / Bench No.</th>
+                          <th className="py-3 px-4">Invigilator Remarks</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {examStudents.map((stu, idx) => {
+                          const rec = getStudentExamAttendance(stu.id, attSubject);
+                          const status = rec?.status || 'PRESENT';
+                          return (
+                            <tr key={stu.id} className={status === 'ABSENT' ? 'bg-red-50/40' : 'hover:bg-slate-50'}>
+                              <td className="py-2.5 px-4 font-mono font-bold text-[#0018A8]">{stu.rollNo}</td>
+                              <td className="py-2.5 px-3 font-mono text-slate-600">{stu.admissionNo}</td>
+                              <td className="py-2.5 px-3 font-bold text-slate-900">
+                                {stu.firstName} {stu.lastName}
+                                <span className="block text-[10px] font-normal text-slate-500">
+                                  F: {stu.fatherName}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <div className="inline-flex items-center gap-1">
+                                  {(
+                                    [
+                                      ['PRESENT', 'P (उपस्थित)', 'bg-emerald-600 text-white'],
+                                      ['ABSENT', 'AB (अनुपस्थित)', 'bg-[#D90429] text-white'],
+                                      ['LEAVE', 'LEAVE', 'bg-amber-600 text-white'],
+                                    ] as const
+                                  ).map(([st, lbl, activeCls]) => (
+                                    <button
+                                      key={st}
+                                      type="button"
+                                      onClick={() => handleUpsertExamAttendance(stu, { status: st })}
+                                      className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer border ${
+                                        status === st
+                                          ? `${activeCls} border-transparent`
+                                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      {lbl}
+                                    </button>
+                                  ))}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <input
+                                  value={rec?.answerSheetNo ?? ''}
+                                  onChange={(e) =>
+                                    handleUpsertExamAttendance(stu, { answerSheetNo: e.target.value })
+                                  }
+                                  placeholder={`${attSerialPrefix}${1001 + idx}`}
+                                  className="w-36 h-8 px-2.5 font-mono text-xs border border-slate-200 rounded-lg bg-white"
+                                />
+                              </td>
+                              <td className="py-2.5 px-3">
+                                <input
+                                  value={rec?.seatNo ?? ''}
+                                  onChange={(e) => handleUpsertExamAttendance(stu, { seatNo: e.target.value })}
+                                  placeholder={`R${(idx % 4) + 1}-B${Math.floor(idx / 4) + 1}`}
+                                  className="w-24 h-8 px-2 font-mono text-xs border border-slate-200 rounded-lg bg-white"
+                                />
+                              </td>
+                              <td className="py-2.5 px-4">
+                                <input
+                                  value={rec?.remarks ?? ''}
+                                  onChange={(e) => handleUpsertExamAttendance(stu, { remarks: e.target.value })}
+                                  placeholder="Optional note"
+                                  className="w-full h-8 px-2 text-xs border border-slate-200 rounded-lg bg-white"
+                                />
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 4: SEATING PLAN & INVIGILATION DUTY CHART
+         ===================================================================== */}
+      {subTab === 'seating' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left: Visual Exam Hall Seating Arrangement */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#0B1D51]">
+                  Exam Hall Seating Plan Generator (परीक्षा कक्ष बैठक व्यवस्था)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Auto-arrange class roll numbers across benches &amp; rows for room door display.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPrintReport({ mode: 'SEATING_PLAN' })}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Room Seating Chart</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Hall / Room Name</label>
+                <input
+                  value={seatingRoom}
+                  onChange={(e) => setSeatingRoom(e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Row Columns (कतारें)</label>
+                <select
+                  value={seatingCols}
+                  onChange={(e) => setSeatingCols(Number(e.target.value))}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value={2}>2 Rows</option>
+                  <option value={3}>3 Rows</option>
+                  <option value={4}>4 Rows</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-slate-600 font-semibold mb-1">Candidates per Bench</label>
+                <select
+                  value={studentsPerBench}
+                  onChange={(e) => setStudentsPerBench(Number(e.target.value) as 1 | 2)}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value={1}>1 Student / Bench</option>
+                  <option value={2}>2 Students / Bench</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-xl bg-slate-900 text-white text-center text-xs font-bold tracking-wider uppercase">
+              📋 BLACKBOARD / INVIGILATOR PODIUM — {seatingRoom} ({activeExam?.className || 'Class'})
+            </div>
+
+            {examStudents.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                No students in {activeExam?.className || 'selected class'} to arrange on benches.
+              </div>
+            ) : (
+              <div
+                className="grid gap-3"
+                style={{ gridTemplateColumns: `repeat(${seatingCols}, minmax(0, 1fr))` }}
+              >
+                {(() => {
+                  const benches: Student[][] = [];
+                  for (let i = 0; i < examStudents.length; i += studentsPerBench) {
+                    benches.push(examStudents.slice(i, i + studentsPerBench));
+                  }
+                  return benches.map((pair, bIdx) => (
+                    <div
+                      key={`bench_${bIdx}`}
+                      className="p-2.5 rounded-xl border-2 border-[#0B1D51]/20 bg-slate-50 space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between text-[10px] font-mono font-bold text-[#0018A8] border-b border-slate-200 pb-1">
+                        <span>BENCH #{bIdx + 1}</span>
+                        <span>R{(bIdx % seatingCols) + 1}</span>
+                      </div>
+                      {pair.map((stu) => (
+                        <div
+                          key={stu.id}
+                          className="p-1.5 rounded bg-white border border-slate-200 text-[11px] flex items-center justify-between gap-1"
+                        >
+                          <span className="font-bold text-slate-900 truncate">
+                            {stu.firstName} {stu.lastName}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded bg-red-50 text-[#D90429] font-mono font-bold text-[10px] shrink-0">
+                            Roll {stu.rollNo}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ));
+                })()}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Invigilator Duty Chart */}
+          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-2xs">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#0B1D51]">
+                  Invigilator Duty Register (वीक्षक ड्यूटी चार्ट)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Date-wise teacher invigilation duties synced from Date Sheet.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={schedules.length === 0}
+                onClick={() => setPrintReport({ mode: 'INVIGILATION_CHART' })}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#D90429] disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Duty Order</span>
+              </button>
+            </div>
+
+            {activeExamSchedules.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                Create the Date Sheet in Tab 2 to auto-populate Invigilator Duties.
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 text-xs">
+                {activeExamSchedules.map((sch) => (
+                  <div key={sch.id} className="py-2.5 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="font-bold text-[#0B1D51]">
+                        {sch.invigilatorName || 'Unassigned Teacher'}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {sch.subject} ({sch.className}) · Room: <strong>{sch.roomNo}</strong>
+                      </p>
+                    </div>
+                    <div className="text-right font-mono text-[11px]">
+                      <div className="font-bold text-[#D90429]">{sch.examDate}</div>
+                      <div className="text-slate-500">
+                        {sch.startTime} - {sch.endTime}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 5: ADVANCED MARKS ENTRY (SINGLE SUBJECT + ALL-SUBJECTS MATRIX)
+         ===================================================================== */}
+      {subTab === 'marks' && (
+        <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+          <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 bg-slate-50">
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Toggle Single Subject vs All-Subjects Master Grid */}
+              <div className="inline-flex p-1 rounded-xl bg-white border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => setMarksEntryMode('SINGLE_SUBJECT')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                    marksEntryMode === 'SINGLE_SUBJECT'
+                      ? 'bg-[#0B1D51] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Subject-Wise (Theory + Practical)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMarksEntryMode('ALL_SUBJECTS_GRID')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer ${
+                    marksEntryMode === 'ALL_SUBJECTS_GRID'
+                      ? 'bg-[#D90429] text-white'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  All-Subjects Master Matrix (सभी विषय एक साथ)
+                </button>
+              </div>
+
+              {marksEntryMode === 'SINGLE_SUBJECT' && (
+                <>
+                  <select
+                    value={selectedSubject}
+                    onChange={(e) => {
+                      const sub = e.target.value;
+                      setSelectedSubject(sub);
+                      const sch = activeExamSchedules.find((s) => s.subject === sub);
+                      if (sch) {
+                        setMaxTheoryMarks(sch.maxTheoryMarks);
+                        setMaxPracticalMarks(sch.maxPracticalMarks);
+                      }
+                    }}
+                    className="h-9 px-3 text-xs font-bold border border-slate-300 rounded-lg bg-white text-[#0B1D51]"
+                  >
+                    {coreDirectory.subjects.map((sub) => (
+                      <option key={sub.id} value={sub.name}>
+                        {sub.name}
+                      </option>
+                    ))}
+                  </select>
+
+                  <div className="flex items-center gap-1.5 text-xs">
+                    <span className="text-slate-500 font-semibold">Theory Max:</span>
+                    <input
+                      type="number"
+                      value={maxTheoryMarks}
+                      onChange={(e) => setMaxTheoryMarks(Number(e.target.value))}
+                      className="w-16 h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                    />
+                    <span className="text-slate-500 font-semibold">+ Prac Max:</span>
+                    <input
+                      type="number"
+                      value={maxPracticalMarks}
+                      onChange={(e) => setMaxPracticalMarks(Number(e.target.value))}
+                      className="w-16 h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+
+            <span className="text-xs font-semibold text-slate-500">
+              Auto-saves on typing/blur · Real-time cloud sync
+            </span>
+          </div>
+
+          {!activeExam ? (
+            <div className="p-8 text-center text-sm text-slate-500">Create an exam first to enter marks.</div>
+          ) : examStudents.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              No students found in {activeExam.className}.
+            </div>
+          ) : marksEntryMode === 'SINGLE_SUBJECT' ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#0B1D51] text-white text-[11px] uppercase">
+                    <th className="py-3 px-4">Roll No</th>
+                    <th className="py-3 px-3">Student Name</th>
+                    <th className="py-3 px-3">Exam Attendance</th>
+                    <th className="py-3 px-3">Theory (/{maxTheoryMarks})</th>
+                    <th className="py-3 px-3">Practical/Proj (/{maxPracticalMarks})</th>
+                    <th className="py-3 px-3">Total (/{maxTheoryMarks + maxPracticalMarks})</th>
+                    <th className="py-3 px-3">Grade &amp; Status</th>
+                    <th className="py-3 px-4">Teacher Remarks</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {examStudents.map((s) => {
+                    const existing = academicOps.examMarks.find(
+                      (m) =>
+                        m.examId === activeExam.id &&
+                        m.studentId === s.id &&
+                        m.subject === selectedSubject
+                    );
+                    const att = getStudentExamAttendance(s.id, selectedSubject);
+                    const isAbs = Boolean(existing?.isAbsent || att?.status === 'ABSENT');
+                    const thVal =
+                      existing?.theoryMarks !== undefined
+                        ? existing.theoryMarks
+                        : existing?.obtainedMarks ?? '';
+                    const prVal = existing?.practicalMarks ?? 0;
+                    const totVal = existing?.obtainedMarks ?? 0;
+                    const totalMax = maxTheoryMarks + maxPracticalMarks;
+                    const pct = totalMax > 0 ? (totVal / totalMax) * 100 : 0;
+                    const passed = !isAbs && pct >= (activeExam.passingPercent || 33);
+
+                    return (
+                      <tr key={s.id} className={isAbs ? 'bg-red-50/40' : 'hover:bg-slate-50'}>
+                        <td className="py-2.5 px-4 font-mono font-bold text-[#0018A8]">{s.rollNo}</td>
+                        <td className="py-2.5 px-3 font-bold text-slate-900">
+                          {s.firstName} {s.lastName}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          {isAbs ? (
+                            <span className="px-2 py-0.5 rounded bg-red-100 text-[#D90429] font-bold text-[11px]">
+                              ABSENT (AB)
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[11px]">
+                              PRESENT
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="number"
+                            disabled={isAbs}
+                            min={0}
+                            max={maxTheoryMarks}
+                            key={`th_${activeExam.id}_${s.id}_${selectedSubject}_${thVal}`}
+                            defaultValue={isAbs ? 0 : thVal}
+                            onBlur={(e) => {
+                              if (e.target.value !== '') {
+                                handleSaveDetailedMark(
+                                  s.id,
+                                  selectedSubject,
+                                  Number(e.target.value),
+                                  Number(prVal || 0)
+                                );
+                              }
+                            }}
+                            placeholder="0"
+                            className="w-20 h-8 px-2.5 font-mono border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <input
+                            type="number"
+                            disabled={isAbs}
+                            min={0}
+                            max={maxPracticalMarks}
+                            key={`pr_${activeExam.id}_${s.id}_${selectedSubject}_${prVal}`}
+                            defaultValue={isAbs ? 0 : prVal}
+                            onBlur={(e) => {
+                              if (e.target.value !== '') {
+                                handleSaveDetailedMark(
+                                  s.id,
+                                  selectedSubject,
+                                  Number(thVal || 0),
+                                  Number(e.target.value)
+                                );
+                              }
+                            }}
+                            placeholder="0"
+                            className="w-20 h-8 px-2.5 font-mono border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
+                          />
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-extrabold text-sm text-[#0B1D51]">
+                          {isAbs ? 'AB' : existing ? totVal : '—'}
+                        </td>
+                        <td className="py-2.5 px-3 font-mono">
+                          {isAbs ? (
+                            <span className="font-bold text-[#D90429]">AB (FAIL)</span>
+                          ) : existing ? (
+                            <span className={passed ? 'font-bold text-emerald-700' : 'font-bold text-[#D90429]'}>
+                              {existing.grade} · {passed ? 'PASS' : 'FAIL'}
+                            </span>
+                          ) : (
+                            '—'
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <input
+                            defaultValue={existing?.remarks || ''}
+                            onBlur={(e) =>
+                              handleSaveDetailedMark(
+                                s.id,
+                                selectedSubject,
+                                Number(thVal || 0),
+                                Number(prVal || 0),
+                                undefined,
+                                undefined,
+                                e.target.value
+                              )
+                            }
+                            placeholder="Good / Needs improvement"
+                            className="w-full h-8 px-2 text-xs border border-slate-200 rounded-lg"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            /* All-Subjects Master Matrix Grid */
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#0B1D51] text-white text-[11px] uppercase">
+                    <th className="py-3 px-3">Roll</th>
+                    <th className="py-3 px-3">Student Name</th>
+                    {coreDirectory.subjects.map((sub) => (
+                      <th key={sub.id} className="py-3 px-2 text-center">
+                        {sub.name}
+                        <span className="block text-[9px] font-mono text-blue-200">/100</span>
+                      </th>
+                    ))}
+                    <th className="py-3 px-3 text-right">Total</th>
+                    <th className="py-3 px-3 text-center">% / Grade</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {studentBroadsheetRows.map((row) => (
+                    <tr key={row.student.id} className="hover:bg-slate-50">
+                      <td className="py-2 px-3 font-mono font-bold text-[#0018A8]">{row.student.rollNo}</td>
+                      <td className="py-2 px-3 font-bold text-slate-900 whitespace-nowrap">
+                        {row.student.firstName} {row.student.lastName}
+                      </td>
+                      {coreDirectory.subjects.map((sub) => {
+                        const existing = academicOps.examMarks.find(
+                          (m) =>
+                            m.examId === activeExam.id &&
+                            m.studentId === row.student.id &&
+                            m.subject === sub.name
+                        );
+                        const isAbs = Boolean(
+                          existing?.isAbsent ||
+                            getStudentExamAttendance(row.student.id, sub.name)?.status === 'ABSENT'
+                        );
+                        return (
+                          <td key={sub.id} className="py-2 px-2 text-center">
+                            {isAbs ? (
+                              <span className="inline-block w-16 py-1 rounded bg-red-100 text-[#D90429] font-mono font-bold text-xs">
+                                AB
+                              </span>
+                            ) : (
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                key={`grid_${activeExam.id}_${row.student.id}_${sub.name}_${existing?.obtainedMarks ?? ''}`}
+                                defaultValue={existing?.obtainedMarks ?? ''}
+                                onBlur={(e) => {
+                                  if (e.target.value !== '') {
+                                    handleSaveDetailedMark(
+                                      row.student.id,
+                                      sub.name,
+                                      Number(e.target.value),
+                                      0,
+                                      100,
+                                      0
+                                    );
+                                  }
+                                }}
+                                placeholder="—"
+                                className="w-16 h-8 px-1.5 text-center font-mono border border-slate-300 rounded-lg focus:border-[#0018A8]"
+                              />
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className="py-2 px-3 text-right font-mono font-extrabold text-[#0B1D51]">
+                        {row.totalObt}/{row.totalMax}
+                      </td>
+                      <td className="py-2 px-3 text-center font-mono font-bold text-[#D90429]">
+                        {row.totalMax > 0 ? `${row.pct.toFixed(1)}% (${row.grade})` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 6: TABULATION BROADSHEET, TOPPERS MERIT LIST & CERTIFICATES
+         ===================================================================== */}
+      {subTab === 'results' && (
+        <div className="space-y-5">
+          {/* Top Merit Podium & Bulk Print Actions */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-2xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#0B1D51]">
+                  Master Result Broadsheet, Class Toppers &amp; Printable Certificates —{' '}
+                  {activeExam ? `${activeExam.name} (${activeExam.className})` : ''}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Automatic Rank calculation, Pass/Supplementary/Fail analysis, Bulk Admit Cards &amp; MP Pragati Patra.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={examStudents.length === 0}
+                  onClick={() => setPrintReport({ mode: 'BULK_ADMIT_CARDS' })}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-bold cursor-pointer shadow-sm"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print All Admit Cards (सभी प्रवेश पत्र)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={examStudents.length === 0}
+                  onClick={() => setPrintReport({ mode: 'BULK_REPORT_CARDS' })}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-600 via-[#D90429] to-[#0B1D51] text-white text-xs font-bold cursor-pointer shadow-sm"
+                >
+                  <Award className="w-3.5 h-3.5" />
+                  <span>Print All Report Cards (सभी प्रगति पत्रक)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={studentBroadsheetRows.length === 0}
+                  onClick={() => setPrintReport({ mode: 'TABULATION_GAZETTE' })}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Result Gazette (परीक्षाफल सारणी)</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={studentBroadsheetRows.length === 0}
+                  onClick={handleExportBroadsheetCsv}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#0018A8]" />
+                  <span>Export Result CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Class Result Analytics + Top 3 Merit Holders */}
+            {(() => {
+              const appeared = studentBroadsheetRows.filter((r) => r.totalMax > 0);
+              const passed = appeared.filter((r) => r.resultStatus === 'PASS');
+              const supp = appeared.filter((r) => r.resultStatus === 'SUPPLEMENTARY');
+              const failed = appeared.filter((r) => r.resultStatus === 'FAIL');
+              const passRate = appeared.length > 0 ? ((passed.length / appeared.length) * 100).toFixed(1) : '0.0';
+              const topThree = [...passed].sort((a, b) => b.pct - a.pct).slice(0, 3);
+
+              return (
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+                  <div className="lg:col-span-5 grid grid-cols-2 gap-2.5 text-xs">
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <p className="text-emerald-700 font-semibold">Passed (उत्तीर्ण)</p>
+                      <p className="text-xl font-extrabold text-emerald-900 font-mono">
+                        {passed.length} <span className="text-xs font-normal">({passRate}%)</span>
+                      </p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                      <p className="text-amber-800 font-semibold">Supplementary (पूरक)</p>
+                      <p className="text-xl font-extrabold text-amber-900 font-mono">{supp.length}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-red-50 border border-red-200">
+                      <p className="text-[#D90429] font-semibold">Failed (अनुत्तीर्ण)</p>
+                      <p className="text-xl font-extrabold text-[#D90429] font-mono">{failed.length}</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
+                      <p className="text-[#0018A8] font-semibold">Total Evaluated</p>
+                      <p className="text-xl font-extrabold text-[#0B1D51] font-mono">
+                        {appeared.length}/{studentBroadsheetRows.length}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {topThree.length === 0 ? (
+                      <div className="sm:col-span-3 p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center text-xs text-slate-500">
+                        Enter student marks in Tab 5 to view Top 3 Class Rank Holders.
+                      </div>
+                    ) : (
+                      topThree.map((tRow, idx) => (
+                        <div
+                          key={tRow.student.id}
+                          className="p-3.5 rounded-xl bg-gradient-to-br from-[#0B1D51] to-[#0018A8] text-white flex flex-col justify-between"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="px-2 py-0.5 rounded bg-[#D90429] text-white font-mono text-[10px] font-extrabold">
+                              🏆 RANK #{idx + 1}
+                            </span>
+                            <span className="font-mono text-xs text-rose-200">Roll {tRow.student.rollNo}</span>
+                          </div>
+                          <div className="my-2">
+                            <p className="font-extrabold text-sm truncate">
+                              {tRow.student.firstName} {tRow.student.lastName}
+                            </p>
+                            <p className="text-[11px] text-blue-200 truncate">F: {tRow.student.fatherName}</p>
+                          </div>
+                          <div className="flex items-center justify-between border-t border-white/15 pt-1.5 font-mono text-xs">
+                            <span className="font-extrabold text-amber-300">{tRow.pct.toFixed(1)}%</span>
+                            <span>
+                              {tRow.totalObt}/{tRow.totalMax} ({tRow.grade})
+                            </span>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+          </div>
+
+          {/* Master Tabulation Broadsheet & Individual Certificate Buttons */}
+          <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xs">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#0B1D51] text-white text-[11px] uppercase">
+                    <th className="py-3 px-3">Rank</th>
+                    <th className="py-3 px-3">Roll / Adm</th>
+                    <th className="py-3 px-3">Student Name</th>
+                    {coreDirectory.subjects.map((sub) => (
+                      <th key={sub.id} className="py-3 px-2 text-center">
+                        {sub.code || sub.name.slice(0, 3)}
+                      </th>
+                    ))}
+                    <th className="py-3 px-3 text-right">Total</th>
+                    <th className="py-3 px-3 text-center">% / Div</th>
+                    <th className="py-3 px-3 text-center">Result</th>
+                    <th className="py-3 px-4 text-right">Print Admit &amp; Report Cards</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {studentBroadsheetRows.map((row) => (
+                    <tr key={row.student.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-3 font-mono font-extrabold text-[#D90429]">
+                        {row.rank > 0 ? `#${row.rank}` : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 font-mono">
+                        <div className="font-bold text-[#0018A8]">Roll: {row.student.rollNo}</div>
+                        <div className="text-[10px] text-slate-500">{row.student.admissionNo}</div>
+                      </td>
+                      <td className="py-2.5 px-3 font-bold text-slate-900">
+                        {row.student.firstName} {row.student.lastName}
+                        <span className="block text-[10px] font-normal text-slate-500">
+                          F: {row.student.fatherName}
+                        </span>
+                      </td>
+                      {row.subjectCells.map((cell) => (
+                        <td key={cell.subject} className="py-2.5 px-2 text-center font-mono">
+                          {cell.isAbsent ? (
+                            <span className="px-1.5 py-0.5 rounded bg-red-100 text-[#D90429] font-bold text-[10px]">
+                              AB
+                            </span>
+                          ) : cell.hasEntry ? (
+                            <span className="font-semibold text-slate-800">{cell.obtained}</span>
+                          ) : (
+                            <span className="text-slate-300">—</span>
+                          )}
+                        </td>
+                      ))}
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-[#0B1D51]">
+                        {row.totalMax > 0 ? `${row.totalObt}/${row.totalMax}` : '—'}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono">
+                        {row.totalMax > 0 ? (
+                          <div>
+                            <span className="font-extrabold text-[#0018A8]">{row.pct.toFixed(1)}%</span>
+                            <span className="block text-[10px] text-slate-500">
+                              {row.grade} · {row.division}
+                            </span>
+                          </div>
+                        ) : (
+                          '—'
+                        )}
+                      </td>
+                      <td className="py-2.5 px-3 text-center">
+                        {row.resultStatus === 'PASS' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold text-[10px]">
+                            <CheckCircle2 className="w-3 h-3" /> PASS
+                          </span>
+                        )}
+                        {row.resultStatus === 'SUPPLEMENTARY' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px]">
+                            <AlertCircle className="w-3 h-3" /> SUPP
+                          </span>
+                        )}
+                        {row.resultStatus === 'FAIL' && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 text-[#D90429] border border-red-200 font-bold text-[10px]">
+                            <XCircle className="w-3 h-3" /> FAIL
+                          </span>
+                        )}
+                        {row.resultStatus === 'PENDING' && (
+                          <span className="text-slate-400 text-[10px]">Pending</span>
+                        )}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <div className="inline-flex flex-wrap gap-1 justify-end">
+                          <button
+                            type="button"
+                            onClick={() => setPrintReport({ mode: 'ADMIT_CARD', student: row.student })}
+                            className="px-2.5 py-1 rounded-lg bg-blue-50 text-[#0018A8] border border-blue-200 hover:bg-blue-100 font-bold cursor-pointer"
+                          >
+                            Admit Card
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPrintReport({ mode: 'PRAGATI_PATRA', student: row.student })}
+                            className="px-2.5 py-1 rounded-lg bg-red-50 text-[#D90429] border border-red-200 hover:bg-red-100 font-bold cursor-pointer"
+                          >
+                            MP Pragati Patra
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setPrintReport({ mode: 'CBSE_CARD', student: row.student })}
+                            className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 font-semibold cursor-pointer"
+                          >
+                            CBSE Card
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 7: TRANSFER CERTIFICATE (TC)
+         ===================================================================== */}
+      {subTab === 'tc' && (
+        <div className="bg-white border border-slate-200 rounded-2xl p-6 max-w-2xl space-y-4 shadow-2xs">
+          <h2 className="text-sm font-extrabold text-[#0B1D51] flex items-center gap-2">
+            <FileText className="w-4 h-4 text-[#D90429]" />
+            <span>Transfer Certificate (स्थानांतरण प्रमाण पत्र / TC) Generator</span>
+          </h2>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 mb-1">Select Student</label>
+            <select
+              value={tcStudentId}
+              onChange={(e) => setTcStudentId(e.target.value)}
+              className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg bg-white"
+            >
+              <option value="">-- Choose Student --</option>
+              {studentsData.students.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.admissionNo} · {s.firstName} {s.lastName} ({s.className})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">Reason for Leaving</label>
+              <input
+                value={tcReason}
+                onChange={(e) => setTcReason(e.target.value)}
+                className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">General Conduct</label>
+              <input
+                value={tcCharacter}
+                onChange={(e) => setTcCharacter(e.target.value)}
+                className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+          </div>
+          <div className="flex gap-3">
+            <button
+              type="button"
+              disabled={!tcStudentId}
+              onClick={() => {
+                const stu = studentsData.students.find((s) => s.id === tcStudentId);
+                if (!stu) return;
+                updateStudentsData((prev) => ({
+                  ...prev,
+                  students: prev.students.map((s) =>
+                    s.id === stu.id ? { ...s, status: 'TC_ISSUED' } : s
+                  ),
+                }));
+                setPrintReport({ mode: 'TC', student: stu, tcReason, tcCharacter });
+              }}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] disabled:opacity-50 text-white text-xs font-bold cursor-pointer shadow-sm"
+            >
+              <Printer className="w-4 h-4" />
+              <span>Issue &amp; Print Official TC</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          ALL PRINTABLE EXAMINATION DOCUMENTS & CERTIFICATES MODAL
+         ===================================================================== */}
+      {printReport && (
+        <PrintModal
+          title={`Official Designer Exam Document — ${printReport.mode.replace(/_/g, ' ')}`}
+          onClose={() => setPrintReport(null)}
+          defaultOrientation={
+            printReport.mode === 'TABULATION_GAZETTE' || printReport.mode === 'SEATING_PLAN'
+              ? 'LANDSCAPE'
+              : 'PORTRAIT'
+          }
+          defaultPerPage={printReport.mode === 'BULK_ADMIT_CARDS' ? 2 : 1}
+          items={
+            printReport.mode === 'BULK_ADMIT_CARDS'
+              ? examStudents.map((stu) => (
+                  <div
+                    key={stu.id}
+                    className="relative doc-guilloche-blue p-6 max-w-3xl mx-auto text-slate-900 break-inside-avoid overflow-hidden shadow-md"
+                    style={{
+                      border: '4px solid #0B1D51',
+                      boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5.5px #D90429',
+                    }}
+                  >
+                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                      <img src={schoolLogo} alt="" className="w-64 h-64 object-contain opacity-8" referrerPolicy="no-referrer" />
+                    </div>
+                    <div className="relative z-10 space-y-3.5">
+                      <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                      <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-3">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img src={schoolLogo} alt="Madani Memorial Public School" className="h-14 w-auto max-w-[250px] object-contain bg-white px-2 py-1 rounded-lg border border-slate-200 shrink-0" referrerPolicy="no-referrer" />
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                              UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Recognised by M.P. Board
+                            </p>
+                            <p className="text-[11px] font-semibold text-slate-700 truncate">
+                              {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="inline-block px-3.5 py-1 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold uppercase tracking-wider border border-amber-300 shadow-2xs">
+                            प्रवेश-पत्र / ADMIT CARD
+                          </span>
+                          <p className="text-[11px] font-mono font-bold text-[#0B1D51] mt-1">
+                            {activeExam?.name || 'Annual Examination'} · {activeSession}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-stretch justify-between gap-3 bg-white/95 border-2 border-blue-200 rounded-xl p-3.5 shadow-2xs">
+                        <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                          <div className="bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-100">
+                            <span className="text-[10px] font-bold uppercase text-slate-500 block">Candidate Name (विद्यार्थी का नाम)</span>
+                            <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
+                          </div>
+                          <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                            <span className="text-[10px] font-bold uppercase text-rose-700 block">Exam Roll No. (अनुक्रमांक)</span>
+                            <span className="font-mono font-black text-base text-[#D90429]">{stu.rollNo || '—'}</span>
+                          </div>
+                          <div><span className="text-slate-500 font-semibold">Father&apos;s Name (पिता):</span> <strong className="text-slate-900">{stu.fatherName || '—'}</strong></div>
+                          <div><span className="text-slate-500 font-semibold">Mother&apos;s Name (माता):</span> <strong className="text-slate-900">{stu.motherName || '—'}</strong></div>
+                          <div><span className="text-slate-500 font-semibold">Class &amp; Sec (कक्षा):</span> <strong className="text-[#0018A8]">{stu.className} ({stu.section})</strong></div>
+                          <div><span className="text-slate-500 font-semibold">Scholar / Adm No.:</span> <strong className="font-mono text-slate-900">{stu.admissionNo}</strong></div>
+                          <div><span className="text-slate-500 font-semibold">Date of Birth:</span> <strong className="font-mono">{stu.dob || '—'}</strong></div>
+                          <div><span className="text-slate-500 font-semibold">Exam Center / Hall:</span> <strong className="font-mono text-[#D90429]">{activeExam?.roomNo || 'MMPS Main Exam Hall'}</strong></div>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="w-21 h-26 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
+                            {resolveMediaUri(stu.photoUrl, mediaCache) ? (
+                              <img src={resolveMediaUri(stu.photoUrl, mediaCache)} alt="Student" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                            ) : (
+                              <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
+                            )}
+                          </div>
+                          <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
+                            <QRCodeSVG value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`} size={56} />
+                            <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">VERIFIED</span>
+                          </div>
+                        </div>
+                      </div>
+                      {activeExamSchedules.length > 0 && (
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <p className="text-[11px] font-extrabold text-[#0B1D51] uppercase tracking-wide">
+                              📅 Subject-Wise Examination Schedule (विषयवार परीक्षा समय-सारणी):
+                            </p>
+                            <span className="text-[10px] font-mono font-bold text-[#D90429]">Reporting Time: 15 Mins Before Shift</span>
+                          </div>
+                          <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-white">
+                            <thead>
+                              <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
+                                <th className="border border-slate-400 p-1.5 text-left">S.No</th>
+                                <th className="border border-slate-400 p-1.5 text-left">Subject (विषय)</th>
+                                <th className="border border-slate-400 p-1.5 text-left">Exam Date (दिनांक)</th>
+                                <th className="border border-slate-400 p-1.5 text-left">Day (वार)</th>
+                                <th className="border border-slate-400 p-1.5 text-left">Timing (समय)</th>
+                                <th className="border border-slate-400 p-1.5 text-left">Hall</th>
+                                <th className="border border-slate-400 p-1.5 text-center">Invigilator Sign</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {activeExamSchedules.map((sch, idx) => (
+                                <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
+                                  <td className="border border-slate-300 p-1.5 font-mono font-bold">{idx + 1}</td>
+                                  <td className="border border-slate-300 p-1.5 font-extrabold text-[#0B1D51]">{sch.subject}</td>
+                                  <td className="border border-slate-300 p-1.5 font-mono font-extrabold text-[#D90429]">{sch.examDate}</td>
+                                  <td className="border border-slate-300 p-1.5">{sch.dayName}</td>
+                                  <td className="border border-slate-300 p-1.5 font-mono">{sch.startTime} - {sch.endTime}</td>
+                                  <td className="border border-slate-300 p-1.5 font-semibold">{sch.roomNo}</td>
+                                  <td className="border border-slate-300 p-1.5" />
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                      <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-3 py-1.5 text-[10px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                        <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। बिना प्रवेश पत्र परीक्षा में बैठने की अनुमति नहीं होगी।</span>
+                      </div>
+                      <div className="pt-2 flex items-end justify-between text-xs font-bold">
+                        <div className="border-t-2 border-slate-700 w-32 pt-1 text-center text-slate-800">Candidate Sign</div>
+                        <div className="border-t-2 border-[#0018A8] w-36 pt-1 text-center text-[#0018A8]">Class Teacher / Clerk</div>
+                        <SchoolStampSvg schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'} city="NAGORA · BADNAWAR · DHAR" color="#0B1D51" />
+                        <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">Principal Seal &amp; Sign</div>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              : printReport.mode === 'BULK_REPORT_CARDS'
+              ? examStudents.map((stu) => {
+                  const bRow = studentBroadsheetRows.find((r) => r.student.id === stu.id);
+                  const stuMarks = academicOps.examMarks.filter(
+                    (m) => m.studentId === stu.id && (!activeExam || m.examId === activeExam.id)
+                  );
+                  const totalObt = bRow ? bRow.totalObt : stuMarks.reduce((s, m) => s + m.obtainedMarks, 0);
+                  const totalMax = bRow ? bRow.totalMax : stuMarks.reduce((s, m) => s + m.maxMarks, 0);
+                  const pct = totalMax > 0 ? ((totalObt / totalMax) * 100).toFixed(1) : '0.0';
+                  const overallGrade = computeGrade(Number(pct));
+                  return (
+                    <div
+                      key={stu.id}
+                      className="relative doc-guilloche-gold p-7 max-w-3xl mx-auto text-slate-900 break-inside-avoid overflow-hidden shadow-lg"
+                      style={{
+                        border: '4.5px solid #0B1D51',
+                        boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 6px #D97706',
+                      }}
+                    >
+                      <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+                      <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+                      <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+                      <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+                      <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                        <img src={schoolLogo} alt="" className="w-76 h-76 object-contain opacity-8" referrerPolicy="no-referrer" />
+                      </div>
+                      <div className="relative z-10 space-y-4">
+                        <div className="h-2.5 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                        <div className="flex items-center justify-between gap-4 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <img src={schoolLogo} alt="Madani Memorial Public School" className="h-16 w-auto max-w-[270px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200 shrink-0" referrerPolicy="no-referrer" />
+                            <div className="min-w-0">
+                              <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                                UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Reg. No: {coreDirectory.settings.affiliationNo || 'MP-DHAR'}
+                              </p>
+                              <p className="text-xs font-bold text-[#0B1D51] truncate">
+                                {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
+                              </p>
+                              <p className="text-[10.5px] text-slate-600">
+                                Phone: {coreDirectory.settings.phone || '+91 98260-00000'} · Academic Session: <strong>{activeSession}</strong>
+                              </p>
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="inline-block px-3 py-1 rounded-lg bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-amber-300 font-mono text-xs font-extrabold border border-amber-400">
+                              {bRow && bRow.rank > 0 ? `🏆 CLASS RANK #${bRow.rank}` : `GRADE: ${overallGrade}`}
+                            </div>
+                            <p className="text-[10px] font-mono font-bold text-slate-600 mt-1">Issued: {todayIso()}</p>
+                          </div>
+                        </div>
+                        <div className="text-center">
+                          <div className="inline-block px-7 py-1.5 rounded-xl bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border-2 border-amber-400 shadow-sm">
+                            <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
+                              वार्षिक प्रगति-पत्रक / ANNUAL ACADEMIC REPORT CARD
+                            </h2>
+                            <p className="text-[10.5px] font-bold text-amber-200">
+                              {activeExam?.name || 'Annual Examination'} · Academic Session {activeSession}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-stretch justify-between gap-3.5 bg-white/95 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
+                          <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
+                            <div className="sm:col-span-2 bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-200">
+                              <span className="text-[10px] font-bold uppercase text-slate-500 block">Student Name (विद्यार्थी का नाम)</span>
+                              <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
+                            </div>
+                            <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                              <span className="text-[10px] font-bold uppercase text-rose-700 block">Roll No. (रोल नं.)</span>
+                              <span className="font-mono font-black text-sm text-[#D90429]">{stu.rollNo || '—'}</span>
+                            </div>
+                            <div><span className="text-slate-500 font-semibold">Class &amp; Sec:</span> <strong className="text-[#0018A8]">{stu.className} - {stu.section}</strong></div>
+                            <div><span className="text-slate-500 font-semibold">Scholar / Adm No:</span> <strong className="font-mono text-slate-900">{stu.admissionNo}</strong></div>
+                            <div><span className="text-slate-500 font-semibold">Date of Birth:</span> <strong className="font-mono">{stu.dob || '—'}</strong></div>
+                            <div><span className="text-slate-500 font-semibold">Father&apos;s Name:</span> <strong className="text-slate-900">{stu.fatherName || '—'}</strong></div>
+                            <div><span className="text-slate-500 font-semibold">Mother&apos;s Name:</span> <strong className="text-slate-900">{stu.motherName || '—'}</strong></div>
+                            <div><span className="text-slate-500 font-semibold">Samagra SSSM ID:</span> <strong className="font-mono">{stu.sssmId || '—'}</strong></div>
+                          </div>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <div className="w-21 h-26 border-2 border-[#0B1D51] ring-2 ring-amber-400 rounded-lg overflow-hidden bg-slate-50 flex items-center justify-center">
+                              {resolveMediaUri(stu.photoUrl, mediaCache) ? (
+                                <img src={resolveMediaUri(stu.photoUrl, mediaCache)} alt="Student" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                              ) : (
+                                <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
+                              )}
+                            </div>
+                            <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
+                              <QRCodeSVG value={`MMPS-RESULT|ADM:${stu.admissionNo}|NAME:${stu.firstName}|CLS:${stu.className}|PCT:${pct}%|RES:${bRow?.resultStatus || 'PASS'}`} size={56} />
+                              <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">SCAN RESULT</span>
+                            </div>
+                          </div>
+                        </div>
+                        <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                          <thead>
+                            <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
+                              <th className="border border-slate-400 p-2 text-left">S.No</th>
+                              <th className="border border-slate-400 p-2 text-left">Subject (विषय)</th>
+                              <th className="border border-slate-400 p-2 text-right">Max Marks (पूर्णांक)</th>
+                              <th className="border border-slate-400 p-2 text-right">Theory (लिखित)</th>
+                              <th className="border border-slate-400 p-2 text-right">Practical / Project</th>
+                              <th className="border border-slate-400 p-2 text-right">Total Obtained (प्राप्तांक)</th>
+                              <th className="border border-slate-400 p-2 text-center">Grade (ग्रेड)</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {stuMarks.length === 0 ? (
+                              <tr>
+                                <td colSpan={7} className="border border-slate-300 p-4 text-center text-slate-500">
+                                  Subject marks will appear here once entered in Tab 5 (Marks Entry).
+                                </td>
+                              </tr>
+                            ) : (
+                              stuMarks.map((m, idx) => (
+                                <tr key={m.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/45'}>
+                                  <td className="border border-slate-300 p-2 font-mono font-bold">{idx + 1}</td>
+                                  <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">{m.subject}</td>
+                                  <td className="border border-slate-300 p-2 text-right font-mono">{m.maxMarks}</td>
+                                  <td className="border border-slate-300 p-2 text-right font-mono">{m.isAbsent ? 'AB' : m.theoryMarks ?? m.obtainedMarks}</td>
+                                  <td className="border border-slate-300 p-2 text-right font-mono">{m.isAbsent ? '—' : m.practicalMarks ?? 0}</td>
+                                  <td className="border border-slate-300 p-2 text-right font-mono font-extrabold text-slate-900">{m.isAbsent ? 'AB' : m.obtainedMarks}</td>
+                                  <td className="border border-slate-300 p-2 text-center font-mono font-extrabold text-[#0018A8]">{m.isAbsent ? 'AB' : m.grade}</td>
+                                </tr>
+                              ))
+                            )}
+                            <tr className="bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 font-extrabold text-sm">
+                              <td className="border-2 border-[#0B1D51] p-2 text-[#0B1D51]" colSpan={2}>GRAND TOTAL (महायोग)</td>
+                              <td className="border-2 border-[#0B1D51] p-2 text-right font-mono">{totalMax}</td>
+                              <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#0018A8]" colSpan={2}>Percentage (प्रतिशत): {pct}%</td>
+                              <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#D90429] text-base">{totalObt}</td>
+                              <td className="border-2 border-[#0B1D51] p-2 text-center font-mono text-[#0B1D51]">{overallGrade}</td>
+                            </tr>
+                          </tbody>
+                        </table>
+                        <div className="grid grid-cols-3 gap-2.5 text-xs">
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-center">
+                            <span className="text-[10px] font-bold uppercase text-emerald-700 block">Final Result (परीक्षाफल)</span>
+                            <strong className="text-sm font-black text-emerald-900">{bRow?.resultStatus || 'PASS (उत्तीर्ण)'}</strong>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-blue-50 border-2 border-blue-300 text-center">
+                            <span className="text-[10px] font-bold uppercase text-[#0018A8] block">Division (श्रेणी)</span>
+                            <strong className="text-sm font-black text-[#0B1D51]">{bRow?.division || '1st Division'}</strong>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-center">
+                            <span className="text-[10px] font-bold uppercase text-amber-800 block">Promotion Status (कक्षोन्नति)</span>
+                            <strong className="text-sm font-black text-[#D90429]">{bRow?.resultStatus === 'FAIL' ? 'Needs Improvement' : 'Promoted to Next Class'}</strong>
+                          </div>
+                        </div>
+                        <div className="pt-3 flex items-end justify-between text-xs font-bold">
+                          <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center text-[#0B1D51]">Class Teacher Sign</div>
+                          <div className="border-t-2 border-slate-700 w-36 pt-1 text-center text-slate-700">Parent / Guardian Sign</div>
+                          <SchoolStampSvg schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'} city="NAGORA · BADNAWAR · DHAR" color="#0B1D51" />
+                          <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">Principal Seal &amp; Sign</div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })
+              : undefined
+          }
+        >
+          {/* 1. PRINT OFFICIAL DATE SHEET */}
+          {printReport.mode === 'DATE_SHEET' && activeExam && (
+            <div
+              className="relative doc-guilloche-blue p-8 max-w-3xl mx-auto text-slate-900 space-y-4 overflow-hidden shadow-md"
+              style={{
+                border: '4px solid #0B1D51',
+                boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5.5px #D90429',
+              }}
+            >
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+
+              {/* Center Watermark */}
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                <img
+                  src={schoolLogo}
+                  alt=""
+                  className="w-72 h-72 object-contain opacity-8"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+
+              <div className="relative z-10 space-y-4">
+                <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                <div className="flex items-center justify-between bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-3.5">
+                  <img
+                    src={schoolLogo}
+                    alt="Madani Memorial Public School"
+                    className="h-16 w-auto max-w-[320px] object-contain bg-white px-2 py-1 rounded-lg border border-slate-200"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="text-right text-xs font-mono">
+                    <p className="font-extrabold text-[#D90429] text-sm">OFFICIAL EXAMINATION TIME-TABLE</p>
+                    <p className="font-bold text-[#0018A8]">Session: {activeSession}</p>
+                    <p className="text-slate-600">Issued: {todayIso()}</p>
+                  </div>
+                </div>
+
+                <div className="text-center">
+                  <div className="inline-block px-6 py-1.5 rounded-lg bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white border-2 border-amber-400 shadow-2xs">
+                    <h3 className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
+                      {activeExam.name} — परीक्षा समय-सारणी (Date Sheet)
+                    </h3>
+                  </div>
+                  <p className="text-xs font-extrabold text-[#D90429] mt-1.5">
+                    Class (कक्षा): {activeExam.className} · Default Shift: {activeExam.shiftTime || '09:00 AM - 12:00 PM'}
+                  </p>
+                </div>
+
+                <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white/95">
+                  <thead>
+                    <tr className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white">
+                      <th className="border border-slate-400 p-2 text-left">S.No</th>
+                      <th className="border border-slate-400 p-2 text-left">Date (दिनांक)</th>
+                      <th className="border border-slate-400 p-2 text-left">Day (दिन)</th>
+                      <th className="border border-slate-400 p-2 text-left">Subject (विषय)</th>
+                      <th className="border border-slate-400 p-2 text-left">Timing (समय)</th>
+                      <th className="border border-slate-400 p-2 text-left">Hall / Room</th>
+                      <th className="border border-slate-400 p-2 text-center">Max Marks</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {activeExamSchedules.map((sch, i) => (
+                      <tr key={sch.id} className={i % 2 === 0 ? 'bg-white' : 'bg-blue-50/60'}>
+                        <td className="border border-slate-300 p-2 font-mono font-bold">{i + 1}</td>
+                        <td className="border border-slate-300 p-2 font-mono font-extrabold text-[#D90429]">
+                          {sch.examDate}
+                        </td>
+                        <td className="border border-slate-300 p-2 font-medium">{sch.dayName}</td>
+                        <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">
+                          {sch.subject} ({sch.SubjectCode})
+                        </td>
+                        <td className="border border-slate-300 p-2 font-mono">
+                          {sch.startTime} - {sch.endTime}
+                        </td>
+                        <td className="border border-slate-300 p-2 font-semibold">{sch.roomNo}</td>
+                        <td className="border border-slate-300 p-2 text-center font-mono font-bold">
+                          {sch.maxTheoryMarks + sch.maxPracticalMarks}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <div className="text-[11px] bg-amber-50/90 border border-amber-300 rounded-xl p-3 text-slate-700 space-y-1">
+                  <p className="font-extrabold text-[#0B1D51]">परीक्षा निर्देश (Important Instructions):</p>
+                  <p>1. सभी विद्यार्थी परीक्षा समय से 15 मिनट पूर्व अपने परीक्षा कक्ष में प्रवेश पत्र (Admit Card) के साथ उपस्थित हों।</p>
+                  <p>2. परीक्षा कक्ष में मोबाइल, स्मार्टवॉच, कैलकुलेटर या किसी भी प्रकार की अनुचित सामग्री लाना वर्जित है।</p>
+                </div>
+
+                <div className="pt-4 flex items-end justify-between text-xs font-bold">
+                  <div className="border-t-2 border-[#0B1D51] w-40 pt-1 text-center text-[#0B1D51]">
+                    Exam Controller Sign
+                  </div>
+                  <SchoolStampSvg
+                    schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                    city="NAGORA · BADNAWAR · DHAR"
+                    color="#0B1D51"
+                  />
+                  <div className="border-t-2 border-[#D90429] w-44 pt-1 text-center text-[#D90429]">
+                    Principal Seal &amp; Signature
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 2. PRINT EXAM HALL ATTENDANCE & ANSWER COPY SIGNATURE REGISTER */}
+          {printReport.mode === 'EXAM_ATTENDANCE_SHEET' && activeExam && (
+            <div
+              className="relative doc-guilloche-blue p-7 max-w-4xl mx-auto text-slate-900 space-y-4 overflow-hidden"
+              style={{
+                border: '4px solid #0B1D51',
+                boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5px #059669',
+              }}
+            >
+              <CornerOrnament color="#0B1D51" accentColor="#059669" position="tl" />
+              <CornerOrnament color="#0B1D51" accentColor="#059669" position="tr" />
+              <CornerOrnament color="#0B1D51" accentColor="#059669" position="bl" />
+              <CornerOrnament color="#0B1D51" accentColor="#059669" position="br" />
+
+              <div className="flex items-center justify-between bg-gradient-to-r from-emerald-50 via-white to-blue-50 border-2 border-emerald-200 rounded-xl p-3">
+                <img
+                  src={schoolLogo}
+                  alt="Madani Memorial Public School"
+                  className="h-14 w-auto max-w-[300px] object-contain bg-white p-1 rounded border border-slate-200"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="text-right text-xs font-mono">
+                  <p className="font-extrabold text-[#D90429]">EXAM HALL ATTENDANCE &amp; ANSWER COPY REGISTER</p>
+                  <p className="font-bold text-[#0018A8]">
+                    {activeExam.name} · {activeExam.className}
+                  </p>
+                  <p>
+                    Subject: <strong>{attSubject}</strong> · Date:{' '}
+                    <strong>{activeAttSchedule?.examDate || activeExam.startDate}</strong>
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-xs bg-amber-50/90 p-2.5 rounded-lg border border-amber-300 font-bold text-[#0B1D51]">
+                <div>Room / Hall: {activeAttSchedule?.roomNo || activeExam.roomNo || 'Hall-1'}</div>
+                <div>Timing: {activeAttSchedule ? `${activeAttSchedule.startTime} - ${activeAttSchedule.endTime}` : activeExam.shiftTime}</div>
+                <div>Invigilator: {activeAttSchedule?.invigilatorName || '____________________'}</div>
+              </div>
+
+              <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                <thead>
+                  <tr className="bg-gradient-to-r from-[#0B1D51] to-[#065F46] text-white">
+                    <th className="border border-slate-400 p-2 text-left">Roll No</th>
+                    <th className="border border-slate-400 p-2 text-left">Adm No</th>
+                    <th className="border border-slate-400 p-2 text-left">Candidate Name</th>
+                    <th className="border border-slate-400 p-2 text-center">Seat No</th>
+                    <th className="border border-slate-400 p-2 text-left">Answer Copy No. (उत्तर पुस्तिका क्र.)</th>
+                    <th className="border border-slate-400 p-2 text-center">Status</th>
+                    <th className="border border-slate-400 p-2 text-center w-36">Candidate Signature (हस्ताक्षर)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {examStudents.map((stu, idx) => {
+                    const rec = getStudentExamAttendance(stu.id, attSubject);
+                    return (
+                      <tr key={stu.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-emerald-50/40'}>
+                        <td className="border border-slate-300 p-2 font-mono font-bold text-[#D90429]">{stu.rollNo}</td>
+                        <td className="border border-slate-300 p-2 font-mono">{stu.admissionNo}</td>
+                        <td className="border border-slate-300 p-2 font-bold text-[#0B1D51]">
+                          {stu.firstName} {stu.lastName}
+                        </td>
+                        <td className="border border-slate-300 p-2 text-center font-mono">
+                          {rec?.seatNo || '—'}
+                        </td>
+                        <td className="border border-slate-300 p-2 font-mono font-bold text-[#0018A8]">
+                          {rec?.answerSheetNo || ''}
+                        </td>
+                        <td className="border border-slate-300 p-2 text-center font-bold">
+                          {rec?.status || 'PRESENT'}
+                        </td>
+                        <td className="border border-slate-300 p-2" />
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              <div className="pt-6 flex items-end justify-between text-xs font-bold">
+                <div className="border-t-2 border-[#0B1D51] w-44 pt-1 text-center">
+                  Room Invigilator Sign (वीक्षक)
+                </div>
+                <SchoolStampSvg
+                  schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                  city="NAGORA · BADNAWAR · DHAR"
+                  color="#0B1D51"
+                />
+                <div className="border-t-2 border-[#D90429] w-44 pt-1 text-center text-[#D90429]">
+                  Center Superintendent / Principal
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 3. PRINT ROOM SEATING PLAN */}
+          {printReport.mode === 'SEATING_PLAN' && activeExam && (
+            <div
+              className="relative doc-guilloche-gold p-7 max-w-4xl mx-auto text-slate-900 space-y-4 overflow-hidden"
+              style={{
+                border: '4px solid #0B1D51',
+                boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5px #D97706',
+              }}
+            >
+              <CornerOrnament color="#0B1D51" accentColor="#D97706" position="tl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D97706" position="tr" />
+              <CornerOrnament color="#0B1D51" accentColor="#D97706" position="bl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D97706" position="br" />
+
+              <div className="flex items-center justify-between bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl p-3">
+                <img
+                  src={schoolLogo}
+                  alt="Madani Memorial Public School"
+                  className="h-14 w-auto max-w-[300px] object-contain bg-white p-1 rounded border border-slate-200"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="text-right text-xs font-mono">
+                  <p className="font-extrabold text-[#D90429] text-sm">EXAM HALL SEATING ARRANGEMENT (बैठक व्यवस्था)</p>
+                  <p className="font-bold text-[#0018A8]">
+                    {seatingRoom} · {activeExam.className}
+                  </p>
+                  <p>{activeExam.name} ({activeSession})</p>
+                </div>
+              </div>
+
+              <div
+                className="grid gap-3"
+                style={{ gridTemplateColumns: `repeat(${seatingCols}, minmax(0, 1fr))` }}
+              >
+                {(() => {
+                  const benches: Student[][] = [];
+                  for (let i = 0; i < examStudents.length; i += studentsPerBench) {
+                    benches.push(examStudents.slice(i, i + studentsPerBench));
+                  }
+                  return benches.map((pair, bIdx) => (
+                    <div
+                      key={`p_bench_${bIdx}`}
+                      className="p-2.5 bg-white border-2 border-[#0B1D51] rounded-xl space-y-1.5 shadow-2xs"
+                    >
+                      <div className="text-[10px] font-mono font-extrabold text-white bg-gradient-to-r from-[#0B1D51] to-[#0018A8] px-2 py-0.5 rounded flex justify-between">
+                        <span>BENCH #{bIdx + 1}</span>
+                        <span>ROW {(bIdx % seatingCols) + 1}</span>
+                      </div>
+                      {pair.map((stu) => (
+                        <div key={stu.id} className="text-xs flex justify-between font-bold bg-amber-50/70 px-1.5 py-1 rounded border border-amber-200">
+                          <span className="text-[#0B1D51] truncate">
+                            {stu.firstName} {stu.lastName}
+                          </span>
+                          <span className="font-mono font-extrabold text-[#D90429] shrink-0">Roll: {stu.rollNo}</span>
+                        </div>
+                      ))}
+                    </div>
+                  ));
+                })()}
+              </div>
+            </div>
+          )}
+
+          {/* 4. PRINT INVIGILATION DUTY CHART */}
+          {printReport.mode === 'INVIGILATION_CHART' && activeExam && (
+            <div
+              className="relative doc-guilloche-blue p-7 max-w-3xl mx-auto text-slate-900 space-y-4 overflow-hidden"
+              style={{
+                border: '4px solid #0B1D51',
+                boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5px #D90429',
+              }}
+            >
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+
+              <div className="flex items-center justify-between bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-3">
+                <img
+                  src={schoolLogo}
+                  alt="Madani Memorial Public School"
+                  className="h-14 w-auto max-w-[300px] object-contain bg-white p-1 rounded border border-slate-200"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="text-right text-xs font-mono">
+                  <p className="font-extrabold text-[#D90429] text-sm">INVIGILATION DUTY ORDER (वीक्षक ड्यूटी चार्ट)</p>
+                  <p className="font-bold text-[#0018A8]">{activeExam.name} · {activeSession}</p>
+                </div>
+              </div>
+              <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                <thead>
+                  <tr className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white">
+                    <th className="border border-slate-400 p-2 text-left">Date &amp; Day</th>
+                    <th className="border border-slate-400 p-2 text-left">Timing</th>
+                    <th className="border border-slate-400 p-2 text-left">Class &amp; Subject</th>
+                    <th className="border border-slate-400 p-2 text-left">Room</th>
+                    <th className="border border-slate-400 p-2 text-left">Invigilator Name</th>
+                    <th className="border border-slate-400 p-2 text-center">Teacher Sign</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeExamSchedules.map((sch, idx) => (
+                    <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
+                      <td className="border border-slate-300 p-2 font-mono">
+                        <strong className="text-[#D90429]">{sch.examDate}</strong> ({sch.dayName})
+                      </td>
+                      <td className="border border-slate-300 p-2 font-mono">
+                        {sch.startTime} - {sch.endTime}
+                      </td>
+                      <td className="border border-slate-300 p-2 font-bold text-[#0B1D51]">
+                        {sch.className} · {sch.subject}
+                      </td>
+                      <td className="border border-slate-300 p-2 font-semibold">{sch.roomNo}</td>
+                      <td className="border border-slate-300 p-2 font-extrabold text-[#0018A8]">
+                        {sch.invigilatorName}
+                      </td>
+                      <td className="border border-slate-300 p-2 w-28" />
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* 5. PRINT MASTER TABULATION GAZETTE */}
+          {printReport.mode === 'TABULATION_GAZETTE' && activeExam && (
+            <div
+              className="relative doc-guilloche-gold p-6 max-w-5xl mx-auto text-slate-900 space-y-4 overflow-hidden"
+              style={{
+                border: '4px solid #0B1D51',
+                boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5px #D90429',
+              }}
+            >
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+
+              <div className="flex items-center justify-between bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl p-3">
+                <img
+                  src={schoolLogo}
+                  alt="Madani Memorial Public School"
+                  className="h-14 w-auto max-w-[300px] object-contain bg-white p-1 rounded border border-slate-200"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="text-right text-xs font-mono">
+                  <p className="font-extrabold text-[#D90429] text-sm">MASTER RESULT TABULATION REGISTER (परीक्षाफल गजट)</p>
+                  <p className="font-bold text-[#0018A8]">
+                    {activeExam.name} — {activeExam.className} ({activeSession})
+                  </p>
+                </div>
+              </div>
+              <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-white">
+                <thead>
+                  <tr className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white">
+                    <th className="border border-slate-400 p-1.5">Rank</th>
+                    <th className="border border-slate-400 p-1.5">Roll</th>
+                    <th className="border border-slate-400 p-1.5 text-left">Student Name</th>
+                    {coreDirectory.subjects.map((sub) => (
+                      <th key={sub.id} className="border border-slate-400 p-1.5 text-center">
+                        {sub.name}
+                      </th>
+                    ))}
+                    <th className="border border-slate-400 p-1.5 text-right">Total</th>
+                    <th className="border border-slate-400 p-1.5 text-center">%</th>
+                    <th className="border border-slate-400 p-1.5 text-center">Division</th>
+                    <th className="border border-slate-400 p-1.5 text-center">Result</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {studentBroadsheetRows.map((row, idx) => (
+                    <tr key={row.student.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/40'}>
+                      <td className="border border-slate-300 p-1.5 text-center font-mono font-extrabold text-[#D90429]">
+                        {row.rank > 0 ? `#${row.rank}` : '—'}
+                      </td>
+                      <td className="border border-slate-300 p-1.5 text-center font-mono font-bold text-[#0018A8]">{row.student.rollNo}</td>
+                      <td className="border border-slate-300 p-1.5 font-bold text-[#0B1D51]">
+                        {row.student.firstName} {row.student.lastName}
+                      </td>
+                      {row.subjectCells.map((c) => (
+                        <td key={c.subject} className="border border-slate-300 p-1.5 text-center font-mono">
+                          {c.isAbsent ? 'AB' : c.hasEntry ? c.obtained : '—'}
+                        </td>
+                      ))}
+                      <td className="border border-slate-300 p-1.5 text-right font-mono font-extrabold">
+                        {row.totalObt}/{row.totalMax}
+                      </td>
+                      <td className="border border-slate-300 p-1.5 text-center font-mono font-bold text-[#0018A8]">
+                        {row.pct.toFixed(1)}%
+                      </td>
+                      <td className="border border-slate-300 p-1.5 text-center font-semibold">{row.division}</td>
+                      <td className="border border-slate-300 p-1.5 text-center font-extrabold text-emerald-800">{row.resultStatus}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {/* 6. DESIGNER SINGLE OR BULK ADMIT CARDS (ROYAL ORNAMENTAL FRAME + WATERMARK + QR + DATE SHEET + ROUND SEAL) */}
+          {(printReport.mode === 'ADMIT_CARD' || printReport.mode === 'BULK_ADMIT_CARDS') && (
+            <div className="space-y-8">
+              {(printReport.mode === 'BULK_ADMIT_CARDS'
+                ? examStudents
+                : printReport.student
+                ? [printReport.student]
+                : []
+              ).map((stu) => (
+                <div
+                  key={stu.id}
+                  className="relative doc-guilloche-blue p-6 max-w-3xl mx-auto text-slate-900 break-inside-avoid overflow-hidden shadow-md"
+                  style={{
+                    border: '4px solid #0B1D51',
+                    boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5.5px #D90429',
+                  }}
+                >
+                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+
+                  {/* Watermark Logo */}
+                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                    <img
+                      src={schoolLogo}
+                      alt=""
+                      className="w-64 h-64 object-contain opacity-8"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+
+                  <div className="relative z-10 space-y-3.5">
+                    {/* Top Gradient Ribbon */}
+                    <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+
+                    {/* Header Banner */}
+                    <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={schoolLogo}
+                          alt="Madani Memorial Public School"
+                          className="h-14 w-auto max-w-[250px] object-contain bg-white px-2 py-1 rounded-lg border border-slate-200 shrink-0"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                            UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Recognised by M.P. Board
+                          </p>
+                          <p className="text-[11px] font-semibold text-slate-700 truncate">
+                            {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
+                          </p>
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="inline-block px-3.5 py-1 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold uppercase tracking-wider border border-amber-300 shadow-2xs">
+                          प्रवेश-पत्र / ADMIT CARD
+                        </span>
+                        <p className="text-[11px] font-mono font-bold text-[#0B1D51] mt-1">
+                          {activeExam?.name || 'Annual Examination'} · {activeSession}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Candidate Profile Card + Photo + QR Code */}
+                    <div className="flex items-stretch justify-between gap-3 bg-white/95 border-2 border-blue-200 rounded-xl p-3.5 shadow-2xs">
+                      <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
+                        <div className="bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-100">
+                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Candidate Name (विद्यार्थी का नाम)</span>
+                          <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
+                        </div>
+                        <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                          <span className="text-[10px] font-bold uppercase text-rose-700 block">Exam Roll No. (अनुक्रमांक)</span>
+                          <span className="font-mono font-black text-base text-[#D90429]">{stu.rollNo || '—'}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Father&apos;s Name (पिता):</span>{' '}
+                          <strong className="text-slate-900">{stu.fatherName || '—'}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Mother&apos;s Name (माता):</span>{' '}
+                          <strong className="text-slate-900">{stu.motherName || '—'}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Class &amp; Sec (कक्षा):</span>{' '}
+                          <strong className="text-[#0018A8]">{stu.className} ({stu.section})</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Scholar / Adm No.:</span>{' '}
+                          <strong className="font-mono text-slate-900">{stu.admissionNo}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
+                          <strong className="font-mono">{stu.dob || '—'}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Exam Center / Hall:</span>{' '}
+                          <strong className="font-mono text-[#D90429]">{activeExam?.roomNo || 'MMPS Main Exam Hall'}</strong>
+                        </div>
+                      </div>
+
+                      {/* Photo + QR Verification */}
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <div className="w-21 h-26 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
+                          {resolveMediaUri(stu.photoUrl, mediaCache) ? (
+                            <img
+                              src={resolveMediaUri(stu.photoUrl, mediaCache)}
+                              alt="Student"
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
+                          )}
+                        </div>
+                        <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
+                          <QRCodeSVG
+                            value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`}
+                            size={56}
+                          />
+                          <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">VERIFIED</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Subject-Wise Date Sheet Table inside Admit Card */}
+                    {activeExamSchedules.length > 0 && (
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <p className="text-[11px] font-extrabold text-[#0B1D51] uppercase tracking-wide">
+                            📅 Subject-Wise Examination Schedule (विषयवार परीक्षा समय-सारणी):
+                          </p>
+                          <span className="text-[10px] font-mono font-bold text-[#D90429]">
+                            Reporting Time: 15 Mins Before Shift
+                          </span>
+                        </div>
+                        <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-white">
+                          <thead>
+                            <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
+                              <th className="border border-slate-400 p-1.5 text-left">S.No</th>
+                              <th className="border border-slate-400 p-1.5 text-left">Subject (विषय)</th>
+                              <th className="border border-slate-400 p-1.5 text-left">Exam Date (दिनांक)</th>
+                              <th className="border border-slate-400 p-1.5 text-left">Day (वार)</th>
+                              <th className="border border-slate-400 p-1.5 text-left">Timing (समय)</th>
+                              <th className="border border-slate-400 p-1.5 text-left">Hall</th>
+                              <th className="border border-slate-400 p-1.5 text-center">Invigilator Sign</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {activeExamSchedules.map((sch, idx) => (
+                              <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
+                                <td className="border border-slate-300 p-1.5 font-mono font-bold">{idx + 1}</td>
+                                <td className="border border-slate-300 p-1.5 font-extrabold text-[#0B1D51]">
+                                  {sch.subject}
+                                </td>
+                                <td className="border border-slate-300 p-1.5 font-mono font-extrabold text-[#D90429]">
+                                  {sch.examDate}
+                                </td>
+                                <td className="border border-slate-300 p-1.5">{sch.dayName}</td>
+                                <td className="border border-slate-300 p-1.5 font-mono">
+                                  {sch.startTime} - {sch.endTime}
+                                </td>
+                                <td className="border border-slate-300 p-1.5 font-semibold">{sch.roomNo}</td>
+                                <td className="border border-slate-300 p-1.5" />
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+
+                    {/* Instructions Strip */}
+                    <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-3 py-1.5 text-[10px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                      <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। बिना प्रवेश पत्र परीक्षा में बैठने की अनुमति नहीं होगी।</span>
+                    </div>
+
+                    {/* Footer Signatures + Principal Round Stamp */}
+                    <div className="pt-2 flex items-end justify-between text-xs font-bold">
+                      <div className="border-t-2 border-slate-700 w-32 pt-1 text-center text-slate-800">
+                        Candidate Sign
+                      </div>
+                      <div className="border-t-2 border-[#0018A8] w-36 pt-1 text-center text-[#0018A8]">
+                        Class Teacher / Clerk
+                      </div>
+                      <SchoolStampSvg
+                        schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                        city="NAGORA · BADNAWAR · DHAR"
+                        color="#0B1D51"
+                      />
+                      <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
+                        Principal Seal &amp; Sign
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* 7. DESIGNER TRANSFER CERTIFICATE (TC) */}
+          {printReport.mode === 'TC' && printReport.student && (
+            <div
+              className="relative doc-guilloche-gold p-8 max-w-3xl mx-auto text-slate-900 space-y-4 overflow-hidden shadow-md"
+              style={{
+                border: '4px solid #0B1D51',
+                boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 6px #D90429',
+              }}
+            >
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+              <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+
+              {/* Center Watermark */}
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                <img
+                  src={schoolLogo}
+                  alt=""
+                  className="w-72 h-72 object-contain opacity-8"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+
+              <div className="relative z-10 space-y-4">
+                <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl p-4">
+                  <img
+                    src={schoolLogo}
+                    alt="Madani Memorial Public School"
+                    className="h-18 w-auto max-w-[340px] object-contain bg-white px-2 py-1 rounded-lg border border-slate-200"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="text-right text-xs font-mono">
+                    <p className="font-extrabold text-[#0018A8]">
+                      UDISE: {coreDirectory.settings.uDiseCode || '23240905204'}
+                    </p>
+                    <p className="text-slate-700 font-bold">
+                      Affiliation: {coreDirectory.settings.affiliationNo || 'MP-DHAR-MMPS'}
+                    </p>
+                    <p className="text-[#D90429] font-bold">Session: {activeSession}</p>
+                  </div>
+                </div>
+
+                <div className="text-center">
+                  <span className="inline-block px-6 py-1.5 rounded-lg bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white text-sm font-extrabold uppercase tracking-wider border-2 border-amber-400">
+                    शाला स्थानांतरण प्रमाण-पत्र / TRANSFER CERTIFICATE (TC)
+                  </span>
+                </div>
+
+                <div className="flex justify-between text-xs font-mono bg-white/90 px-3.5 py-2 rounded-lg border border-slate-300">
+                  <span>
+                    TC Serial No: <strong className="text-[#D90429]">TC/{activeSession}/{printReport.student.admissionNo}</strong>
+                  </span>
+                  <span>
+                    Scholar / Admission No: <strong className="text-[#0018A8]">{printReport.student.admissionNo}</strong>
+                  </span>
+                  <span>
+                    Issue Date: <strong>{todayIso()}</strong>
+                  </span>
+                </div>
+
+                <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white/95">
+                  <tbody>
+                    {[
+                      ['1. Name of Student (विद्यार्थी का नाम)', `${printReport.student.firstName} ${printReport.student.lastName}`],
+                      ["2. Father's Name (पिता का नाम)", printReport.student.fatherName || '—'],
+                      ["3. Mother's Name (माता का नाम)", printReport.student.motherName || '—'],
+                      ['4. Date of Birth (जन्म तिथि)', printReport.student.dob || '—'],
+                      ['5. Samagra SSSM ID & Aadhar No.', `SSSM: ${printReport.student.sssmId || '—'} · Aadhar: ${printReport.student.aadharNo || '—'}`],
+                      ['6. Caste / Category & Nationality', `${printReport.student.caste || 'General'} · Indian (भारतीय)`],
+                      ['7. Class Last Studied (अंतिम अध्ययनरत कक्षा)', `${printReport.student.className} (Section ${printReport.student.section})`],
+                      ['8. School / Board Examination Result', 'Passed & Promoted to Next Higher Class (उत्तीर्ण)'],
+                      ['9. Reason for Leaving the School (छोड़ने का कारण)', printReport.tcReason || 'Parent Request / Higher Studies'],
+                      ['10. General Conduct & Character (आचरण एवं चरित्र)', printReport.tcCharacter || 'Exemplary (उत्तम)'],
+                    ].map(([lbl, val], idx) => (
+                      <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/50'}>
+                        <td className="border border-slate-300 px-3 py-2 font-semibold text-slate-700 w-[48%]">{lbl}</td>
+                        <td className="border border-slate-300 px-3 py-2 font-extrabold text-[#0B1D51]">{val}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+
+                <p className="text-[11px] italic text-slate-700">
+                  Certified that the above entries are verified from the official Scholar Register of Madani Memorial Public School, Nagora.
+                </p>
+
+                <div className="pt-6 flex items-end justify-between text-xs font-bold text-[#0B1D51]">
+                  <div className="flex items-end gap-3">
+                    <div className="p-1 bg-white border border-slate-300 rounded">
+                      <QRCodeSVG
+                        value={`MMPS-TC|ADM:${printReport.student.admissionNo}|NAME:${printReport.student.firstName}|DATE:${todayIso()}`}
+                        size={52}
+                      />
+                    </div>
+                    <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center">Class Teacher / Clerk</div>
+                  </div>
+                  <SchoolStampSvg
+                    schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                    city="NAGORA · BADNAWAR · DHAR"
+                    color="#0B1D51"
+                  />
+                  <div className="border-t-2 border-[#D90429] w-44 pt-1 text-center text-[#D90429]">
+                    Principal Seal &amp; Signature
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 8. DESIGNER MP PRAGATI PATRA / CBSE PROGRESS REPORT CARD (SINGLE & BULK CLASS PRINT) */}
+          {(printReport.mode === 'PRAGATI_PATRA' ||
+            printReport.mode === 'CBSE_CARD' ||
+            printReport.mode === 'BULK_REPORT_CARDS') && (
+            <div className="space-y-8">
+              {(printReport.mode === 'BULK_REPORT_CARDS'
+                ? examStudents
+                : printReport.student
+                ? [printReport.student]
+                : []
+              ).map((stu) => {
+                const bRow = studentBroadsheetRows.find((r) => r.student.id === stu.id);
+                const stuMarks = academicOps.examMarks.filter(
+                  (m) => m.studentId === stu.id && (!activeExam || m.examId === activeExam.id)
+                );
+                const totalObt = bRow ? bRow.totalObt : stuMarks.reduce((s, m) => s + m.obtainedMarks, 0);
+                const totalMax = bRow ? bRow.totalMax : stuMarks.reduce((s, m) => s + m.maxMarks, 0);
+                const pct = totalMax > 0 ? ((totalObt / totalMax) * 100).toFixed(1) : '0.0';
+                const overallGrade = computeGrade(Number(pct));
+                const isCbse = printReport.mode === 'CBSE_CARD';
+
+                return (
+                  <div
+                    key={stu.id}
+                    className="relative doc-guilloche-gold p-7 max-w-3xl mx-auto text-slate-900 break-inside-avoid overflow-hidden shadow-lg"
+                    style={{
+                      border: '4.5px solid #0B1D51',
+                      boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 6px #D97706',
+                    }}
+                  >
+                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+
+                    {/* Center Watermark */}
+                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                      <img
+                        src={schoolLogo}
+                        alt=""
+                        className="w-76 h-76 object-contain opacity-8"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+
+                    <div className="relative z-10 space-y-4">
+                      {/* Top Royal Tricolor / Gold Ribbon */}
+                      <div className="h-2.5 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+
+                      {/* School Header Banner */}
+                      <div className="flex items-center justify-between gap-4 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
+                        <div className="flex items-center gap-3 min-w-0">
+                          <img
+                            src={schoolLogo}
+                            alt="Madani Memorial Public School"
+                            className="h-16 w-auto max-w-[270px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                              UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Reg. No: {coreDirectory.settings.affiliationNo || 'MP-DHAR'}
+                            </p>
+                            <p className="text-xs font-bold text-[#0B1D51] truncate">
+                              {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
+                            </p>
+                            <p className="text-[10.5px] text-slate-600">
+                              Phone: {coreDirectory.settings.phone || '+91 98260-00000'} · Academic Session: <strong>{activeSession}</strong>
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Class Rank Badge */}
+                        <div className="text-right shrink-0">
+                          <div className="inline-block px-3 py-1 rounded-lg bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-amber-300 font-mono text-xs font-extrabold border border-amber-400">
+                            {bRow && bRow.rank > 0 ? `🏆 CLASS RANK #${bRow.rank}` : `GRADE: ${overallGrade}`}
+                          </div>
+                          <p className="text-[10px] font-mono font-bold text-slate-600 mt-1">
+                            Issued: {todayIso()}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Report Card Title Ribbon */}
+                      <div className="text-center">
+                        <div className="inline-block px-7 py-1.5 rounded-xl bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border-2 border-amber-400 shadow-sm">
+                          <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
+                            {isCbse
+                              ? 'SCHOLASTIC PROGRESS REPORT CARD · प्रगति पत्रक'
+                              : 'वार्षिक प्रगति-पत्रक / ANNUAL ACADEMIC REPORT CARD'}
+                          </h2>
+                          <p className="text-[10.5px] font-bold text-amber-200">
+                            {activeExam?.name || 'Annual Examination'} · Academic Session {activeSession}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Student Profile Details + Photo + QR */}
+                      <div className="flex items-stretch justify-between gap-3.5 bg-white/95 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
+                        <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
+                          <div className="sm:col-span-2 bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-200">
+                            <span className="text-[10px] font-bold uppercase text-slate-500 block">Student Name (विद्यार्थी का नाम)</span>
+                            <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
+                          </div>
+                          <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                            <span className="text-[10px] font-bold uppercase text-rose-700 block">Roll No. (रोल नं.)</span>
+                            <span className="font-mono font-black text-sm text-[#D90429]">{stu.rollNo || '—'}</span>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold">Class &amp; Sec:</span>{' '}
+                            <strong className="text-[#0018A8]">{stu.className} - {stu.section}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold">Scholar / Adm No:</span>{' '}
+                            <strong className="font-mono text-slate-900">{stu.admissionNo}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
+                            <strong className="font-mono">{stu.dob || '—'}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold">Father&apos;s Name:</span>{' '}
+                            <strong className="text-slate-900">{stu.fatherName || '—'}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold">Mother&apos;s Name:</span>{' '}
+                            <strong className="text-slate-900">{stu.motherName || '—'}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 font-semibold">Samagra SSSM ID:</span>{' '}
+                            <strong className="font-mono">{stu.sssmId || '—'}</strong>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <div className="w-21 h-26 border-2 border-[#0B1D51] ring-2 ring-amber-400 rounded-lg overflow-hidden bg-slate-50 flex items-center justify-center">
+                            {resolveMediaUri(stu.photoUrl, mediaCache) ? (
+                              <img
+                                src={resolveMediaUri(stu.photoUrl, mediaCache)}
+                                alt="Student"
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            ) : (
+                              <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
+                            )}
+                          </div>
+                          <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
+                            <QRCodeSVG
+                              value={`MMPS-RESULT|ADM:${stu.admissionNo}|NAME:${stu.firstName}|CLS:${stu.className}|PCT:${pct}%|RES:${bRow?.resultStatus || 'PASS'}`}
+                              size={56}
+                            />
+                            <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">SCAN RESULT</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Scholastic Marks Table */}
+                      <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                        <thead>
+                          <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
+                            <th className="border border-slate-400 p-2 text-left">S.No</th>
+                            <th className="border border-slate-400 p-2 text-left">Subject (विषय)</th>
+                            <th className="border border-slate-400 p-2 text-right">Max Marks (पूर्णांक)</th>
+                            <th className="border border-slate-400 p-2 text-right">Theory (लिखित)</th>
+                            <th className="border border-slate-400 p-2 text-right">Practical / Project</th>
+                            <th className="border border-slate-400 p-2 text-right">Total Obtained (प्राप्तांक)</th>
+                            <th className="border border-slate-400 p-2 text-center">Grade (ग्रेड)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {stuMarks.length === 0 ? (
+                            <tr>
+                              <td colSpan={7} className="border border-slate-300 p-4 text-center text-slate-500">
+                                Subject marks will appear here once entered in Tab 5 (Marks Entry).
+                              </td>
+                            </tr>
+                          ) : (
+                            stuMarks.map((m, idx) => (
+                              <tr key={m.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/45'}>
+                                <td className="border border-slate-300 p-2 font-mono font-bold">{idx + 1}</td>
+                                <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">{m.subject}</td>
+                                <td className="border border-slate-300 p-2 text-right font-mono">{m.maxMarks}</td>
+                                <td className="border border-slate-300 p-2 text-right font-mono">
+                                  {m.isAbsent ? 'AB' : m.theoryMarks ?? m.obtainedMarks}
+                                </td>
+                                <td className="border border-slate-300 p-2 text-right font-mono">
+                                  {m.isAbsent ? '—' : m.practicalMarks ?? 0}
+                                </td>
+                                <td className="border border-slate-300 p-2 text-right font-mono font-extrabold text-slate-900">
+                                  {m.isAbsent ? 'AB' : m.obtainedMarks}
+                                </td>
+                                <td className="border border-slate-300 p-2 text-center font-mono font-extrabold text-[#0018A8]">
+                                  {m.isAbsent ? 'AB' : m.grade}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                          <tr className="bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 font-extrabold text-sm">
+                            <td className="border-2 border-[#0B1D51] p-2 text-[#0B1D51]" colSpan={2}>
+                              GRAND TOTAL (महायोग)
+                            </td>
+                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono">{totalMax}</td>
+                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#0018A8]" colSpan={2}>
+                              Percentage (प्रतिशत): {pct}%
+                            </td>
+                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#D90429] text-base">
+                              {totalObt}
+                            </td>
+                            <td className="border-2 border-[#0B1D51] p-2 text-center font-mono text-[#0B1D51]">
+                              {overallGrade}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+
+                      {/* Co-Scholastic & Personality Development Strip */}
+                      <div className="grid grid-cols-4 gap-2 text-[11px] bg-blue-50/70 p-2.5 border border-blue-200 rounded-xl">
+                        <div>
+                          <span className="text-slate-500 block text-[10px]">Discipline (अनुशासन)</span>
+                          <strong className="text-[#0B1D51]">A1 · Exemplary</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block text-[10px]">Regularity &amp; Punctuality</span>
+                          <strong className="text-[#0B1D51]">A1 · Regular</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block text-[10px]">Cleanliness &amp; Uniform</span>
+                          <strong className="text-[#0B1D51]">A1 · Very Good</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 block text-[10px]">Sports &amp; Cultural</span>
+                          <strong className="text-[#0B1D51]">A · Active</strong>
+                        </div>
+                      </div>
+
+                      {/* Final Result, Division & Promotion Outcome Banner */}
+                      <div className="grid grid-cols-3 gap-2.5 text-xs">
+                        <div className="p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-center">
+                          <span className="text-[10px] font-bold uppercase text-emerald-700 block">Final Result (परीक्षाफल)</span>
+                          <strong className="text-sm font-black text-emerald-900">{bRow?.resultStatus || 'PASS (उत्तीर्ण)'}</strong>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-blue-50 border-2 border-blue-300 text-center">
+                          <span className="text-[10px] font-bold uppercase text-[#0018A8] block">Division (श्रेणी)</span>
+                          <strong className="text-sm font-black text-[#0B1D51]">{bRow?.division || '1st Division'}</strong>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-center">
+                          <span className="text-[10px] font-bold uppercase text-amber-800 block">Promotion Status (कक्षोन्नति)</span>
+                          <strong className="text-sm font-black text-[#D90429]">
+                            {bRow?.resultStatus === 'FAIL' ? 'Needs Improvement' : 'Promoted to Next Class'}
+                          </strong>
+                        </div>
+                      </div>
+
+                      {/* Grading Scale Legend */}
+                      <div className="text-[9.5px] font-mono text-slate-600 bg-white/80 px-3 py-1 rounded border border-slate-200 text-center">
+                        <strong>Grading Scale:</strong> A1 (91-100% Outstanding) · A2 (81-90% Excellent) · B1 (71-80% Very Good) · B2 (61-70% Good) · C1 (51-60% Above Avg) · C2 (41-50% Average) · D (33-40% Pass) · E (&lt;33% Needs Improvement)
+                      </div>
+
+                      {/* Official Signatures + Principal Round Seal */}
+                      <div className="pt-3 flex items-end justify-between text-xs font-bold">
+                        <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center text-[#0B1D51]">
+                          Class Teacher Sign
+                        </div>
+                        <div className="border-t-2 border-slate-700 w-36 pt-1 text-center text-slate-700">
+                          Parent / Guardian Sign
+                        </div>
+                        <SchoolStampSvg
+                          schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                          city="NAGORA · BADNAWAR · DHAR"
+                          color="#0B1D51"
+                        />
+                        <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
+                          Principal Seal &amp; Sign
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </PrintModal>
+      )}
+    </div>
+  );
+};

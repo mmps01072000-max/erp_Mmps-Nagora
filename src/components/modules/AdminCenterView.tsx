@@ -1,0 +1,894 @@
+import React, { useState } from 'react';
+import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw } from 'lucide-react';
+import { useErp } from '../../context/ErpContext';
+import { UserRole } from '../../types/erp';
+import { DEFAULT_SCHOOL_CREST, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
+import { SUPER_ADMIN_EMAIL } from '../../lib/firebase';
+
+const ALL_MODULES = [
+  'dashboard',
+  'students',
+  'attendance',
+  'finance',
+  'exams',
+  'faculty',
+  'academics',
+  'operations',
+  'documents',
+  'admin',
+];
+
+const ROLES: UserRole[] = ['SUPER_ADMIN', 'ADMIN', 'TEACHER', 'ACCOUNTANT', 'CLERK'];
+
+export const AdminCenterView: React.FC = () => {
+  const {
+    userRole,
+    coreDirectory,
+    studentsData,
+    financeData,
+    academicOps,
+    accessControl,
+    authorizedEmails,
+    mediaCache,
+    lastSyncedAt,
+    updateCoreDirectory,
+    updateStudentsData,
+    updateFinanceData,
+    updateAcademicOps,
+    updateAccessControl,
+    uploadMediaPhoto,
+    addAuthorizedEmail,
+    toggleAuthorizedEmail,
+    updateAuthorizedEmailRole,
+    removeAuthorizedEmail,
+    resetSuperAdminPin,
+    forceFullSync,
+  } = useErp();
+
+  const [newEmail, setNewEmail] = useState('');
+  const [newDisplayName, setNewDisplayName] = useState('');
+  const [newRole, setNewRole] = useState<UserRole>('TEACHER');
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+
+  const [settingsDraft, setSettingsDraft] = useState(coreDirectory.settings);
+
+  // Super Admin PIN Reset state
+  const [newAdminPin, setNewAdminPin] = useState('');
+  const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
+
+  // Credential Edit / Create state
+  const [credSearch, setCredSearch] = useState('');
+  const [editingCredId, setEditingCredId] = useState<string | null>(null);
+  const [editCredName, setEditCredName] = useState('');
+  const [editCredUsername, setEditCredUsername] = useState('');
+  const [editCredPassword, setEditCredPassword] = useState('');
+  const [editCredRoleOrClass, setEditCredRoleOrClass] = useState('');
+  const [showAddCred, setShowAddCred] = useState(false);
+  const [newCredEntityType, setNewCredEntityType] = useState<'TEACHER' | 'STUDENT'>('TEACHER');
+  const [newCredName, setNewCredName] = useState('');
+  const [newCredUsername, setNewCredUsername] = useState('');
+  const [newCredPassword, setNewCredPassword] = useState('');
+  const [newCredRoleOrClass, setNewCredRoleOrClass] = useState('Teacher');
+
+  if (userRole !== 'SUPER_ADMIN') {
+    return (
+      <div className="max-w-lg mx-auto bg-white border border-red-200 rounded-xl p-8 text-center">
+        <h2 className="text-base font-bold text-slate-900">Super Admin Access Required</h2>
+        <p className="text-xs text-slate-600 mt-2">
+          Only the school owner ({SUPER_ADMIN_EMAIL}) can access the Super Admin Control Center.
+        </p>
+      </div>
+    );
+  }
+
+  const handleAddAuthorizedEmail = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newEmail.trim()) return;
+    await addAuthorizedEmail(newEmail, newRole, newDisplayName);
+    setNewEmail('');
+    setNewDisplayName('');
+  };
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingLogo(true);
+    try {
+      const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'mmps_logo', file);
+      setSettingsDraft((prev) => ({ ...prev, logoPath: uri }));
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, logoPath: uri },
+      }));
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleSaveSettings = (e: React.FormEvent) => {
+    e.preventDefault();
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      settings: settingsDraft,
+    }));
+  };
+
+  const togglePermission = (role: UserRole, modId: string) => {
+    if (role === 'SUPER_ADMIN') return;
+    updateAccessControl((prev) => {
+      const current = prev.permissions[role] || [];
+      const exists = current.includes(modId);
+      const nextList = exists ? current.filter((x) => x !== modId) : [...current, modId];
+      return {
+        ...prev,
+        permissions: { ...prev.permissions, [role]: nextList },
+      };
+    });
+  };
+
+  const handleGenerateStudentCredentials = () => {
+    updateAccessControl((prev) => {
+      const existingIds = new Set(prev.credentials.map((c) => c.entityId));
+      const newCreds = studentsData.students
+        .filter((s) => !existingIds.has(s.id))
+        .map((s) => ({
+          id: generateId('cred'),
+          entityType: 'STUDENT' as const,
+          entityId: s.id,
+          name: `${s.firstName} ${s.lastName}`,
+          username: s.admissionNo || `STU${s.id.slice(-4)}`,
+          password: `MMPS@${(s.guardianPhone || '1234').slice(-4)}`,
+          roleOrClass: `${s.className}-${s.section}`,
+          isActive: true,
+          updatedAt: new Date().toISOString(),
+        }));
+      return {
+        ...prev,
+        credentials: [...prev.credentials, ...newCreds],
+      };
+    });
+  };
+
+  const handleForceSync = async () => {
+    setSyncingNow(true);
+    try {
+      await forceFullSync();
+    } finally {
+      setSyncingNow(false);
+    }
+  };
+
+  const handleDownloadFullBackup = () => {
+    const backupPayload = {
+      schoolId: 'mmps_nagora',
+      exportedAt: new Date().toISOString(),
+      coreDirectory,
+      studentsData,
+      financeData,
+      academicOps,
+      accessControl,
+    };
+    const blob = new Blob([JSON.stringify(backupPayload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MMPS_Nagora_ERP_Full_Backup_${todayIso()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setBackupMessage('Full school backup (.json) downloaded to your computer successfully.');
+  };
+
+  const handleRestoreFromBackup = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (parsed.coreDirectory) updateCoreDirectory(() => parsed.coreDirectory);
+      if (parsed.studentsData) updateStudentsData(() => parsed.studentsData);
+      if (parsed.financeData) updateFinanceData(() => parsed.financeData);
+      if (parsed.academicOps) updateAcademicOps(() => parsed.academicOps);
+      if (parsed.accessControl) updateAccessControl(() => parsed.accessControl);
+      setBackupMessage('Backup file restored and queued for cloud sync with Android & Web.');
+    } catch {
+      setBackupMessage('Invalid backup JSON file.');
+    }
+    e.target.value = '';
+  };
+
+  const handleClearDummyData = () => {
+    if (resetConfirmText.trim().toUpperCase() !== 'CLEAR') return;
+    // Clear students, fee receipts, expenses, salaries, exams, attendance, teachers, notices, homework
+    // while keeping School Settings, Sessions, Classes, Sections, Subjects, and Permissions intact
+    updateStudentsData(() => ({
+      students: [],
+      studentRouteMap: {},
+      studentCustomFees: {},
+    }));
+    updateFinanceData((prev) => ({
+      ...prev,
+      feeRecords: [],
+      expenses: [],
+      salaries: [],
+    }));
+    updateAcademicOps(() => ({
+      exams: [],
+      examSchedules: [],
+      examAttendance: [],
+      examMarks: [],
+      studentAttendance: [],
+      teacherAttendance: [],
+      timetableEntries: [],
+      leaveRequests: [],
+      libraryBooks: [],
+      libraryIssues: [],
+    }));
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: [],
+      notices: [],
+      homework: [],
+      transportRoutes: [],
+    }));
+    updateAccessControl((prev) => ({
+      ...prev,
+      credentials: [],
+    }));
+    setResetConfirmText('');
+    setBackupMessage('All dummy records cleared! School profile, classes, sections & subjects are ready for original data import.');
+  };
+
+  const schoolLogo = resolveMediaUri(settingsDraft.logoPath || coreDirectory.settings.logoPath, mediaCache, DEFAULT_SCHOOL_CREST);
+
+  return (
+    <div className="space-y-6 max-w-7xl mx-auto">
+      <div className="bg-gradient-to-r from-[#0B1D51] via-[#1E1B4B] to-[#D90429] text-white rounded-2xl p-5 shadow-md border border-indigo-950/20 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-300/40 text-amber-200 text-[10px] font-black uppercase tracking-wider mb-1">
+            Royal Super Admin Security · Two-Way Mobile &amp; Web Cloud Sync
+          </span>
+          <h1 className="text-xl font-extrabold text-white flex items-center gap-2">
+            <ShieldCheck className="w-5 h-5 text-amber-300" />
+            <span>Super Admin Control Center</span>
+          </h1>
+          <p className="text-xs text-indigo-100 mt-0.5">
+            Authorized Google Emails for Mobile &amp; Desktop, Role Permissions Matrix, Credentials &amp; School Profile
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleForceSync}
+          disabled={syncingNow}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shadow-sm"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
+          <span>{syncingNow ? 'Pushing All Modules...' : 'Force Full Sync'}</span>
+        </button>
+      </div>
+
+      {/* 1. Authorized Google Emails */}
+      <div className="bg-white/95 border-2 border-indigo-200/80 rounded-2xl p-5 space-y-4 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Authorized Google Emails (/schools/mmps_nagora/authorized_emails)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Grant Mobile Android &amp; Desktop Web ERP access to staff Google accounts.
+            </p>
+          </div>
+          <span className="text-xs font-mono text-slate-500">Owner: {SUPER_ADMIN_EMAIL}</span>
+        </div>
+
+        <form onSubmit={handleAddAuthorizedEmail} className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <input
+            required
+            type="email"
+            value={newEmail}
+            onChange={(e) => setNewEmail(e.target.value)}
+            placeholder="staff@gmail.com"
+            className="h-9 px-3 text-xs border border-slate-200 rounded-lg"
+          />
+          <input
+            value={newDisplayName}
+            onChange={(e) => setNewDisplayName(e.target.value)}
+            placeholder="Staff Display Name"
+            className="h-9 px-3 text-xs border border-slate-200 rounded-lg"
+          />
+          <select
+            value={newRole}
+            onChange={(e) => setNewRole(e.target.value as UserRole)}
+            className="h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white"
+          >
+            <option value="ADMIN">Admin / Principal</option>
+            <option value="TEACHER">Teacher</option>
+            <option value="ACCOUNTANT">Accountant</option>
+            <option value="CLERK">Clerk</option>
+          </select>
+          <button
+            type="submit"
+            className="h-9 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer flex items-center justify-center gap-1.5"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Authorize Google Account</span>
+          </button>
+        </form>
+
+        <div className="overflow-x-auto border-t border-slate-200 pt-2">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="text-slate-500 border-b border-slate-200">
+                <th className="py-2 px-3">Google Email</th>
+                <th className="py-2 px-3">Name</th>
+                <th className="py-2 px-3">Assigned Role</th>
+                <th className="py-2 px-3">Status</th>
+                <th className="py-2 px-3 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {authorizedEmails.map((item) => (
+                <tr key={item.id}>
+                  <td className="py-2.5 px-3 font-mono font-medium text-slate-900">{item.email}</td>
+                  <td className="py-2.5 px-3 text-slate-700">{item.displayName || '—'}</td>
+                  <td className="py-2.5 px-3">
+                    <select
+                      value={item.role}
+                      onChange={(e) => updateAuthorizedEmailRole(item.id, e.target.value as UserRole)}
+                      className="h-7 px-2 border border-slate-200 rounded bg-white text-xs"
+                    >
+                      <option value="ADMIN">ADMIN</option>
+                      <option value="TEACHER">TEACHER</option>
+                      <option value="ACCOUNTANT">ACCOUNTANT</option>
+                      <option value="CLERK">CLERK</option>
+                    </select>
+                  </td>
+                  <td className="py-2.5 px-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleAuthorizedEmail(item.id, !item.isActive)}
+                      className={`px-2.5 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                        item.isActive
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                          : 'bg-slate-100 border-slate-200 text-slate-500'
+                      }`}
+                    >
+                      {item.isActive ? 'ACTIVE' : 'DISABLED'}
+                    </button>
+                  </td>
+                  <td className="py-2.5 px-3 text-right">
+                    <button
+                      type="button"
+                      onClick={() => removeAuthorizedEmail(item.id)}
+                      className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </td>
+                </tr>
+              ))}
+              {authorizedEmails.length === 0 && (
+                <tr>
+                  <td colSpan={5} className="py-4 text-center text-slate-500">
+                    No secondary staff emails authorized yet.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 2. Roles & Permissions Matrix */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <h2 className="text-sm font-bold text-slate-900">Roles &amp; Permissions Matrix</h2>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <th className="py-2.5 px-3">Role</th>
+                {ALL_MODULES.map((m) => (
+                  <th key={m} className="py-2.5 px-2 text-center capitalize">{m}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {ROLES.map((role) => {
+                const perms = accessControl.permissions[role] || [];
+                return (
+                  <tr key={role}>
+                    <td className="py-2.5 px-3 font-mono font-semibold text-slate-900">{role}</td>
+                    {ALL_MODULES.map((mod) => (
+                      <td key={mod} className="py-2.5 px-2 text-center">
+                        <input
+                          type="checkbox"
+                          disabled={role === 'SUPER_ADMIN'}
+                          checked={role === 'SUPER_ADMIN' || perms.includes(mod)}
+                          onChange={() => togglePermission(role, mod)}
+                          className="cursor-pointer"
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 3. School Settings & Credentials */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <form onSubmit={handleSaveSettings} className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-sm">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-bold text-slate-900">School Profile &amp; Official Brand Logo</h2>
+            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded bg-red-50 text-[#D90429] border border-red-200">
+              MMPS Red &amp; Blue Theme
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
+            <img
+              src={schoolLogo}
+              alt="Madani Memorial Public School"
+              className="h-16 w-auto max-w-[280px] rounded-lg border border-slate-200 object-contain bg-white px-3 py-1.5 shadow-sm"
+              referrerPolicy="no-referrer"
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer hover:bg-slate-100">
+                <Camera className="w-3.5 h-3.5 text-[#0018A8]" />
+                <span>{uploadingLogo ? 'Uploading...' : 'Upload Custom Logo'}</span>
+                <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+              </label>
+              <button
+                type="button"
+                onClick={async () => {
+                  setUploadingLogo(true);
+                  try {
+                    const res = await fetch(DEFAULT_SCHOOL_CREST);
+                    const blob = await res.blob();
+                    const file = new File([blob], 'Mmps_Logo_and_Name.jpeg', { type: 'image/jpeg' });
+                    const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'mmps_official_logo', file);
+                    setSettingsDraft((prev) => ({ ...prev, logoPath: uri }));
+                    updateCoreDirectory((prev) => ({
+                      ...prev,
+                      settings: { ...prev.settings, logoPath: uri },
+                    }));
+                  } finally {
+                    setUploadingLogo(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-bold cursor-pointer shadow-sm"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${uploadingLogo ? 'animate-spin' : ''}`} />
+                <span>Sync Official MMPS Logo</span>
+              </button>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <div className="col-span-2">
+              <label className="block text-slate-600 mb-1">School Name</label>
+              <input value={settingsDraft.schoolName} onChange={(e) => setSettingsDraft({ ...settingsDraft, schoolName: e.target.value })} className="w-full h-9 px-3 border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">Address / Village</label>
+              <input value={settingsDraft.address} onChange={(e) => setSettingsDraft({ ...settingsDraft, address: e.target.value })} className="w-full h-9 px-3 border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">District</label>
+              <input value={settingsDraft.district} onChange={(e) => setSettingsDraft({ ...settingsDraft, district: e.target.value })} className="w-full h-9 px-3 border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">UDISE Code</label>
+              <input value={settingsDraft.uDiseCode} onChange={(e) => setSettingsDraft({ ...settingsDraft, uDiseCode: e.target.value })} className="w-full h-9 px-3 font-mono border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">Affiliation No.</label>
+              <input value={settingsDraft.affiliationNo} onChange={(e) => setSettingsDraft({ ...settingsDraft, affiliationNo: e.target.value })} className="w-full h-9 px-3 font-mono border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">Phone</label>
+              <input value={settingsDraft.phone} onChange={(e) => setSettingsDraft({ ...settingsDraft, phone: e.target.value })} className="w-full h-9 px-3 font-mono border border-slate-200 rounded-lg" />
+            </div>
+            <div>
+              <label className="block text-slate-600 mb-1">Principal Name</label>
+              <input value={settingsDraft.principalName} onChange={(e) => setSettingsDraft({ ...settingsDraft, principalName: e.target.value })} className="w-full h-9 px-3 border border-slate-200 rounded-lg" />
+            </div>
+          </div>
+          <button type="submit" className="px-5 py-2.5 rounded-lg bg-gradient-to-r from-[#0B1D51] to-[#0018A8] hover:from-[#D90429] hover:to-[#0018A8] text-white text-xs font-bold cursor-pointer transition-all shadow-sm">
+            Save School Settings
+          </button>
+        </form>
+
+        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4 shadow-sm">
+          {/* Super Admin Direct PIN Reset Box */}
+          <div className="p-3.5 rounded-xl bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white space-y-2.5">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-rose-300" />
+                <span className="text-xs font-bold">Super Admin Access PIN Reset (सुपर एडमिन पिन रीसेट / बदलें)</span>
+              </div>
+              <span className="text-[10px] font-mono bg-white/15 px-2 py-0.5 rounded">{SUPER_ADMIN_EMAIL}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={newAdminPin}
+                onChange={(e) => setNewAdminPin(e.target.value)}
+                placeholder="Enter new 4+ digit Super Admin PIN..."
+                className="flex-1 h-8 px-3 text-xs font-mono text-slate-900 bg-white rounded-lg border-0"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (newAdminPin.trim().length < 4) {
+                    setPinSavedMsg('PIN must be at least 4 characters.');
+                    return;
+                  }
+                  resetSuperAdminPin(newAdminPin.trim());
+                  setNewAdminPin('');
+                  setPinSavedMsg('Super Admin Login PIN updated successfully!');
+                }}
+                className="h-8 px-3 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                Update Admin PIN
+              </button>
+            </div>
+            {pinSavedMsg && (
+              <p className="text-[11px] text-emerald-200 font-semibold">{pinSavedMsg}</p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-amber-700" />
+              <span>Staff &amp; Student Login Credentials ({accessControl.credentials.length})</span>
+            </h2>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowAddCred((prev) => !prev)}
+                className="px-2.5 py-1.5 rounded-lg bg-[#0B1D51] text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Login</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleGenerateStudentCredentials}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium cursor-pointer"
+              >
+                Auto-Generate Student Logins
+              </button>
+            </div>
+          </div>
+
+          {showAddCred && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!newCredName.trim() || !newCredUsername.trim() || !newCredPassword.trim()) return;
+                const cred = {
+                  id: generateId('cred'),
+                  entityType: newCredEntityType,
+                  entityId: generateId('ent'),
+                  name: newCredName.trim(),
+                  username: newCredUsername.trim(),
+                  password: newCredPassword.trim(),
+                  roleOrClass: newCredRoleOrClass.trim() || newCredEntityType,
+                  isActive: true,
+                  updatedAt: new Date().toISOString(),
+                };
+                updateAccessControl((prev) => ({
+                  ...prev,
+                  credentials: [cred, ...prev.credentials],
+                }));
+                setNewCredName('');
+                setNewCredUsername('');
+                setNewCredPassword('');
+                setShowAddCred(false);
+              }}
+              className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs"
+            >
+              <div className="font-bold text-slate-800">Create New Login ID &amp; Password</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <select
+                  value={newCredEntityType}
+                  onChange={(e) => setNewCredEntityType(e.target.value as 'TEACHER' | 'STUDENT')}
+                  className="h-8 px-2 border border-slate-200 rounded bg-white"
+                >
+                  <option value="TEACHER">STAFF / TEACHER</option>
+                  <option value="STUDENT">STUDENT</option>
+                </select>
+                <input
+                  required
+                  value={newCredName}
+                  onChange={(e) => setNewCredName(e.target.value)}
+                  placeholder="Full Name *"
+                  className="h-8 px-2.5 border border-slate-200 rounded bg-white"
+                />
+                <input
+                  value={newCredRoleOrClass}
+                  onChange={(e) => setNewCredRoleOrClass(e.target.value)}
+                  placeholder="Role or Class"
+                  className="h-8 px-2.5 border border-slate-200 rounded bg-white"
+                />
+                <input
+                  required
+                  value={newCredUsername}
+                  onChange={(e) => setNewCredUsername(e.target.value)}
+                  placeholder="Login ID / Username *"
+                  className="h-8 px-2.5 font-mono border border-slate-200 rounded bg-white"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  required
+                  value={newCredPassword}
+                  onChange={(e) => setNewCredPassword(e.target.value)}
+                  placeholder="Password / PIN *"
+                  className="flex-1 h-8 px-2.5 font-mono border border-slate-200 rounded bg-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setNewCredPassword(`MMPS@${Math.floor(1000 + Math.random() * 8999)}`)}
+                  className="h-8 px-2.5 rounded border border-slate-300 bg-white text-[11px] font-semibold cursor-pointer"
+                >
+                  Auto PIN
+                </button>
+                <button
+                  type="submit"
+                  className="h-8 px-3 rounded bg-[#0018A8] text-white font-bold cursor-pointer"
+                >
+                  Save Credential
+                </button>
+              </div>
+            </form>
+          )}
+
+          <input
+            type="text"
+            value={credSearch}
+            onChange={(e) => setCredSearch(e.target.value)}
+            placeholder="Search credentials by name, username, class or role..."
+            className="w-full h-8 px-3 text-xs border border-slate-200 rounded-lg"
+          />
+
+          <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 text-xs">
+            {accessControl.credentials.length === 0 ? (
+              <p className="text-slate-500 py-6 text-center">No credentials generated yet.</p>
+            ) : (
+              accessControl.credentials
+                .filter((c) => {
+                  const q = credSearch.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    c.name.toLowerCase().includes(q) ||
+                    c.username.toLowerCase().includes(q) ||
+                    c.roleOrClass.toLowerCase().includes(q)
+                  );
+                })
+                .map((c) => {
+                  const isEditing = editingCredId === c.id;
+                  return (
+                    <div key={c.id} className="py-2.5 flex flex-col gap-2">
+                      {isEditing ? (
+                        <div className="p-2.5 rounded-lg bg-blue-50/60 border border-blue-200 space-y-2">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <input
+                              value={editCredName}
+                              onChange={(e) => setEditCredName(e.target.value)}
+                              placeholder="Name"
+                              className="h-8 px-2 border border-slate-300 rounded bg-white text-xs"
+                            />
+                            <input
+                              value={editCredRoleOrClass}
+                              onChange={(e) => setEditCredRoleOrClass(e.target.value)}
+                              placeholder="Role / Class"
+                              className="h-8 px-2 border border-slate-300 rounded bg-white text-xs"
+                            />
+                            <input
+                              value={editCredUsername}
+                              onChange={(e) => setEditCredUsername(e.target.value)}
+                              placeholder="Username"
+                              className="h-8 px-2 font-mono border border-slate-300 rounded bg-white text-xs"
+                            />
+                            <input
+                              value={editCredPassword}
+                              onChange={(e) => setEditCredPassword(e.target.value)}
+                              placeholder="New Password"
+                              className="h-8 px-2 font-mono border border-slate-300 rounded bg-white text-xs"
+                            />
+                          </div>
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditCredPassword(`MMPS@${Math.floor(1000 + Math.random() * 8999)}`)
+                              }
+                              className="px-2.5 py-1 rounded border border-slate-300 bg-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Generate Random PIN</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingCredId(null)}
+                              className="px-2.5 py-1 rounded border border-slate-300 bg-white text-[11px] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextUser = editCredUsername.trim() || c.username;
+                                const nextPass = editCredPassword.trim() || c.password;
+                                const nextName = editCredName.trim() || c.name;
+                                const nextRole = editCredRoleOrClass.trim() || c.roleOrClass;
+                                updateAccessControl((prev) => ({
+                                  ...prev,
+                                  credentials: prev.credentials.map((item) =>
+                                    item.id === c.id
+                                      ? {
+                                          ...item,
+                                          name: nextName,
+                                          roleOrClass: nextRole,
+                                          username: nextUser,
+                                          password: nextPass,
+                                          updatedAt: new Date().toISOString(),
+                                        }
+                                      : item
+                                  ),
+                                }));
+                                // Also sync teacher directory if linked to a teacher
+                                if (c.entityType === 'TEACHER') {
+                                  updateCoreDirectory((prev) => ({
+                                    ...prev,
+                                    teachers: prev.teachers.map((tItem) =>
+                                      tItem.id === c.entityId
+                                        ? {
+                                            ...tItem,
+                                            name: nextName,
+                                            loginUsername: nextUser,
+                                            loginPassword: nextPass,
+                                          }
+                                        : tItem
+                                    ),
+                                  }));
+                                }
+                                setEditingCredId(null);
+                              }}
+                              className="px-3 py-1 rounded bg-[#0018A8] text-white text-[11px] font-bold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Save className="w-3 h-3" />
+                              <span>Save &amp; Update Password</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="font-semibold text-slate-900">{c.name}</p>
+                            <p className="text-slate-500">
+                              {c.entityType} · {c.roleOrClass}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <div className="text-right font-mono">
+                              <div className="text-slate-800 font-semibold">ID: {c.username}</div>
+                              <div className="text-[#0018A8]">Pass: {c.password}</div>
+                            </div>
+                            <div className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                title="Edit ID / Reset Password"
+                                onClick={() => {
+                                  setEditingCredId(c.id);
+                                  setEditCredName(c.name);
+                                  setEditCredRoleOrClass(c.roleOrClass);
+                                  setEditCredUsername(c.username);
+                                  setEditCredPassword(c.password);
+                                }}
+                                className="p-1.5 rounded border border-slate-200 hover:bg-blue-50 text-[#0018A8] cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                title="Delete Credential"
+                                onClick={() =>
+                                  updateAccessControl((prev) => ({
+                                    ...prev,
+                                    credentials: prev.credentials.filter((item) => item.id !== c.id),
+                                  }))
+                                }
+                                className="p-1.5 rounded border border-slate-200 hover:bg-red-50 text-red-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+            )}
+          </div>
+          <div className="pt-3 border-t border-slate-200 text-[11px] text-slate-500 font-mono flex justify-between">
+            <span>Synced Media Objects: {Object.keys(mediaCache).length}</span>
+            <span>Last Sync: {lastSyncedAt || 'Ready'}</span>
+          </div>
+        </div>
+      </div>
+
+      {/* 4. Data Safety, Offline JSON Backup & Clear Dummy Data */}
+      <div className="bg-white border-2 border-[#0B1D51]/15 rounded-xl p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Download className="w-4 h-4 text-[#0018A8]" />
+              <span>Data Backup &amp; Fresh Start (डेटा बैकअप और डमी डेटा क्लीनअप)</span>
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Download a 100% complete local backup of all school records to your computer anytime, or clear dummy test records before importing original Excel/CSV student data.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadFullBackup}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-bold cursor-pointer shadow-sm"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Full Backup (.JSON)</span>
+            </button>
+            <label className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer">
+              <Upload className="w-3.5 h-3.5 text-[#0018A8]" />
+              <span>Restore Backup (.JSON)</span>
+              <input type="file" accept=".json,application/json" onChange={handleRestoreFromBackup} className="hidden" />
+            </label>
+          </div>
+        </div>
+
+        {backupMessage && (
+          <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
+            <span>{backupMessage}</span>
+          </div>
+        )}
+
+        <div className="border-t border-slate-200 pt-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-red-50/50 p-3.5 rounded-lg border border-red-100">
+          <div className="space-y-0.5">
+            <p className="text-xs font-bold text-[#D90429] flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4" />
+              <span>Clear All Dummy Test Data (डमी रिकॉर्ड्स हटाएं)</span>
+            </p>
+            <p className="text-[11px] text-slate-600">
+              Removes sample students, fee receipts, attendance, exams, teachers &amp; notices while keeping School Profile, Logo, Classes, Sections, Subjects &amp; Authorized Emails safe.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              value={resetConfirmText}
+              onChange={(e) => setResetConfirmText(e.target.value)}
+              placeholder='Type "CLEAR" to confirm'
+              className="h-9 w-40 px-3 text-xs font-mono border border-red-300 rounded-lg bg-white"
+            />
+            <button
+              type="button"
+              disabled={resetConfirmText.trim().toUpperCase() !== 'CLEAR'}
+              onClick={handleClearDummyData}
+              className="h-9 px-4 rounded-lg bg-[#D90429] disabled:bg-slate-300 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              Clear Dummy Data
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};

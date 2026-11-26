@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1D51" />
+      <stop offset="55%" stop-color="#0018A8" />
+      <stop offset="100%" stop-color="#D90429" />
+    </linearGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDE68A" />
+      <stop offset="50%" stop-color="#F59E0B" />
+      <stop offset="100%" stop-color="#D97706" />
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed rounded background -->
+  <rect width="512" height="512" rx="96" fill="url(#bgGrad)" />
+  <!-- Inner gold crest frame -->
+  <rect x="44" y="44" width="424" height="424" rx="76" fill="none" stroke="url(#goldGrad)" stroke-width="10" />
+  <!-- White royal shield -->
+  <path d="M256 88 L390 132 L390 258 C390 340 330 398 256 426 C182 398 122 340 122 258 L122 132 Z" fill="#FFFFFF" stroke="url(#goldGrad)" stroke-width="8" />
+  <!-- Top Crimson Banner inside shield -->
+  <path d="M138 144 L256 106 L374 144 L374 196 L138 196 Z" fill="#D90429" />
+  <text x="256" y="176" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="38" fill="#FFFFFF" letter-spacing="3">MMPS</text>
+  <!-- Open book & academic torch silhouette -->
+  <path d="M174 232 C204 222 232 226 256 242 C280 226 308 222 338 232 L338 308 C308 298 280 302 256 318 C232 302 204 298 174 308 Z" fill="#0B1D51" />
+  <path d="M186 244 C208 238 230 242 250 254 L250 304 C230 293 208 290 186 296 Z" fill="#EFF6FF" />
+  <path d="M326 244 C304 238 282 242 262 254 L262 304 C282 293 304 290 326 296 Z" fill="#EFF6FF" />
+  <!-- Bottom ERP Pill -->
+  <rect x="174" y="336" width="164" height="42" rx="21" fill="#0018A8" />
+  <text x="256" y="365" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="24" fill="#FDE68A" letter-spacing="2">ERP</text>
+</svg>

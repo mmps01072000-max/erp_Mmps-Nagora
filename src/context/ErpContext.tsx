@@ -1,0 +1,1388 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  browserPopupRedirectResolver,
+  getRedirectResult,
+  GoogleAuthProvider,
+  User,
+  onAuthStateChanged,
+  signInWithCredential,
+  signInWithPopup,
+  signInWithRedirect,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
+import {
+  arrayUnion,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import {
+  auth,
+  db,
+  googleProvider,
+  handleFirestoreError,
+  isFirestoreQuotaError,
+  OperationType,
+  SCHOOL_ID,
+  SUPER_ADMIN_EMAIL,
+  testFirestoreConnection,
+} from '../lib/firebase';
+import {
+  AcademicOpsPayload,
+  AccessControlPayload,
+  AuthorizedEmailDoc,
+  CoreDirectoryPayload,
+  FinanceDataPayload,
+  Language,
+  MediaDoc,
+  MemberDoc,
+  ModuleId,
+  StudentsDataPayload,
+  UserRole,
+} from '../types/erp';
+import { compressImageToDataUri, generateId } from '../lib/mediaUtils';
+import { loadModuleFromIndexedDb, saveModuleToIndexedDb } from '../lib/unlimitedLocalDb';
+import {
+  CoreDirectoryFormatMeta,
+  normalizeAcademicOps,
+  normalizeAccessControl,
+  normalizeCoreDirectory,
+  normalizeFinanceData,
+  normalizeStudentsData,
+  serializeCoreDirectoryForFirestore,
+  stripUndefinedDeep,
+} from '../lib/normalizePayload';
+
+export const DEFAULT_CORE_DIRECTORY: CoreDirectoryPayload = {
+  settings: {
+    schoolName: 'Madani Memorial Public School',
+    tagLine: 'Knowledge · Character · Excellence',
+    address: 'Nagora, Tehsil Badnawar',
+    district: 'Dhar',
+    state: 'Madhya Pradesh',
+    pinCode: '454660',
+    phone: '',
+    email: SUPER_ADMIN_EMAIL,
+    affiliationBoard: 'MPBSE / CBSE',
+    affiliationNo: '',
+    uDiseCode: '',
+    activeAcademicYear: '2026-27',
+    principalName: '',
+    logoPath: '',
+  },
+  sessions: [
+    { id: 'sess_2025_26', name: '2025-26', isActive: false },
+    { id: 'sess_2026_27', name: '2026-27', isActive: true },
+  ],
+  classes: [
+    { id: 'cls_nur', name: 'Nursery', order: 1, sections: ['A'] },
+    { id: 'cls_lkg', name: 'LKG', order: 2, sections: ['A'] },
+    { id: 'cls_ukg', name: 'UKG', order: 3, sections: ['A'] },
+    { id: 'cls_1', name: 'Class 1', order: 4, sections: ['A', 'B'] },
+    { id: 'cls_2', name: 'Class 2', order: 5, sections: ['A', 'B'] },
+    { id: 'cls_3', name: 'Class 3', order: 6, sections: ['A', 'B'] },
+    { id: 'cls_4', name: 'Class 4', order: 7, sections: ['A', 'B'] },
+    { id: 'cls_5', name: 'Class 5', order: 8, sections: ['A', 'B'] },
+    { id: 'cls_6', name: 'Class 6', order: 9, sections: ['A', 'B'] },
+    { id: 'cls_7', name: 'Class 7', order: 10, sections: ['A', 'B'] },
+    { id: 'cls_8', name: 'Class 8', order: 11, sections: ['A', 'B'] },
+    { id: 'cls_9', name: 'Class 9', order: 12, sections: ['A'] },
+    { id: 'cls_10', name: 'Class 10', order: 13, sections: ['A'] },
+  ],
+  sections: [
+    { id: 'sec_a', name: 'A' },
+    { id: 'sec_b', name: 'B' },
+    { id: 'sec_c', name: 'C' },
+  ],
+  subjects: [
+    { id: 'sub_hin', name: 'Hindi', code: 'HIN', maxMarks: 100 },
+    { id: 'sub_eng', name: 'English', code: 'ENG', maxMarks: 100 },
+    { id: 'sub_math', name: 'Mathematics', code: 'MAT', maxMarks: 100 },
+    { id: 'sub_sci', name: 'Science', code: 'SCI', maxMarks: 100 },
+    { id: 'sub_sst', name: 'Social Science', code: 'SST', maxMarks: 100 },
+    { id: 'sub_san', name: 'Sanskrit', code: 'SAN', maxMarks: 100 },
+    { id: 'sub_comp', name: 'Computer', code: 'CMP', maxMarks: 100 },
+  ],
+  teachers: [],
+  notices: [],
+  homework: [],
+  transportRoutes: [
+    { id: 'rte_nagora', routeName: 'Nagora (Local)', vehicleNo: 'Local / Self', stops: ['Nagora'], monthlyFee: 0 },
+    { id: 'rte_palwada', routeName: 'Palwada', vehicleNo: 'MP-11-BUS-01', stops: ['Palwada'], monthlyFee: 200 },
+    { id: 'rte_badagara', routeName: 'Badagara', vehicleNo: 'MP-11-BUS-01', stops: ['Badagara'], monthlyFee: 250 },
+    { id: 'rte_nogawa', routeName: 'Nogawa', vehicleNo: 'MP-11-BUS-02', stops: ['Nogawa'], monthlyFee: 300 },
+    { id: 'rte_babarda', routeName: 'Babarda', vehicleNo: 'MP-11-BUS-02', stops: ['Babarda'], monthlyFee: 350 },
+  ],
+  routeFeeGroups: [
+    {
+      id: 'cat_nagora',
+      name: 'Nagora',
+      monthlyFee: 0,
+      description: 'नागोरा (Local Village Category)',
+      classFees: {
+        Nursery: 5500,
+        LKG: 5800,
+        UKG: 6000,
+        'Class 1': 6500,
+        'Class 2': 6800,
+        'Class 3': 7000,
+        'Class 4': 7200,
+        'Class 5': 7500,
+        'Class 6': 8000,
+        'Class 7': 8500,
+        'Class 8': 9000,
+        'Class 9': 10500,
+        'Class 10': 11500,
+      },
+    },
+    {
+      id: 'cat_palwada',
+      name: 'Palwada',
+      monthlyFee: 200,
+      description: 'पलवाड़ा (Palwada Village Category)',
+      classFees: {
+        Nursery: 7500,
+        LKG: 7800,
+        UKG: 8000,
+        'Class 1': 8500,
+        'Class 2': 8800,
+        'Class 3': 9000,
+        'Class 4': 9200,
+        'Class 5': 9500,
+        'Class 6': 10000,
+        'Class 7': 10500,
+        'Class 8': 11000,
+        'Class 9': 12500,
+        'Class 10': 13500,
+      },
+    },
+    {
+      id: 'cat_badagara',
+      name: 'Badagara',
+      monthlyFee: 250,
+      description: 'बड़ागरा (Badagara Village Category)',
+      classFees: {
+        Nursery: 8000,
+        LKG: 8300,
+        UKG: 8500,
+        'Class 1': 9000,
+        'Class 2': 9300,
+        'Class 3': 9500,
+        'Class 4': 9700,
+        'Class 5': 10000,
+        'Class 6': 10500,
+        'Class 7': 11000,
+        'Class 8': 11500,
+        'Class 9': 13000,
+        'Class 10': 14000,
+      },
+    },
+    {
+      id: 'cat_nogawa',
+      name: 'Nogawa',
+      monthlyFee: 300,
+      description: 'नोगावा (Nogawa Village Category)',
+      classFees: {
+        Nursery: 8500,
+        LKG: 8800,
+        UKG: 9000,
+        'Class 1': 9500,
+        'Class 2': 9800,
+        'Class 3': 10000,
+        'Class 4': 10200,
+        'Class 5': 10500,
+        'Class 6': 11000,
+        'Class 7': 11500,
+        'Class 8': 12000,
+        'Class 9': 13500,
+        'Class 10': 14500,
+      },
+    },
+    {
+      id: 'cat_babarda',
+      name: 'Babarda',
+      monthlyFee: 350,
+      description: 'बबरदा (Babarda Village Category)',
+      classFees: {
+        Nursery: 9000,
+        LKG: 9300,
+        UKG: 9500,
+        'Class 1': 10000,
+        'Class 2': 10300,
+        'Class 3': 10500,
+        'Class 4': 10700,
+        'Class 5': 11000,
+        'Class 6': 11500,
+        'Class 7': 12000,
+        'Class 8': 12500,
+        'Class 9': 14000,
+        'Class 10': 15000,
+      },
+    },
+  ],
+  customTemplateConfigs: {},
+};
+
+export const DEFAULT_STUDENTS_DATA: StudentsDataPayload = {
+  students: [],
+  studentRouteMap: {},
+  studentCustomFees: {},
+  studentPreviousDues: {},
+  studentDiscounts: {},
+  admissionRequests: [],
+};
+
+export const DEFAULT_FINANCE_DATA: FinanceDataPayload = {
+  feeRecords: [],
+  feeStructures: [],
+  expenses: [],
+  salaries: [],
+};
+
+export const DEFAULT_ACADEMIC_OPS: AcademicOpsPayload = {
+  exams: [],
+  examSchedules: [],
+  examAttendance: [],
+  examMarks: [],
+  studentAttendance: [],
+  teacherAttendance: [],
+  timetableEntries: [],
+  leaveRequests: [],
+  libraryBooks: [],
+  libraryIssues: [],
+};
+
+export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
+  roles: [
+    { role: 'SUPER_ADMIN', label: 'Super Admin', description: 'Full school ownership, security, & access control' },
+    { role: 'ADMIN', label: 'Principal / Admin', description: 'All academic, student, finance, & staff operations' },
+    { role: 'TEACHER', label: 'Faculty / Teacher', description: 'Attendance, marks entry, homework, timetable & notices' },
+    { role: 'ACCOUNTANT', label: 'Accountant', description: 'Fee collection, structures, expenses & staff salaries' },
+    { role: 'CLERK', label: 'Office Clerk', description: 'Admissions, ID cards, certificates & student records' },
+  ],
+  permissions: {
+    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'admin'],
+    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents'],
+    TEACHER: ['dashboard', 'students', 'attendance', 'exams', 'academics', 'operations', 'documents'],
+    ACCOUNTANT: ['dashboard', 'students', 'finance', 'operations', 'documents'],
+    CLERK: ['dashboard', 'students', 'attendance', 'exams', 'operations', 'documents'],
+  },
+  credentials: [],
+  superAdminConfigured: true,
+  updatedAt: new Date().toISOString(),
+};
+
+type PayloadFormat = 'payload_object' | 'payload_json' | 'top_level';
+export type StorageQuotaMode = 'HYBRID_SAVER' | 'LOCAL_UNLIMITED';
+
+interface ErpContextValue {
+  user: User | null;
+  authLoading: boolean;
+  authError: string | null;
+  unauthorizedAccount: boolean;
+  member: MemberDoc | null;
+  userRole: UserRole;
+  schoolMemberUids: string[];
+  lang: Language;
+  setLang: (lang: Language) => void;
+  activeSession: string;
+  setActiveSession: (session: string) => void;
+  syncStatus: 'connected' | 'syncing' | 'error';
+  lastSyncedAt: string | null;
+  syncError: string | null;
+  storageMode: StorageQuotaMode;
+  setStorageMode: (mode: StorageQuotaMode) => void;
+  downloadFullPcBackup: () => void;
+  restoreFullPcBackup: (file: File) => Promise<boolean>;
+
+  coreDirectory: CoreDirectoryPayload;
+  studentsData: StudentsDataPayload;
+  financeData: FinanceDataPayload;
+  academicOps: AcademicOpsPayload;
+  accessControl: AccessControlPayload;
+  mediaCache: Record<string, MediaDoc>;
+  authorizedEmails: AuthorizedEmailDoc[];
+
+  signInWithIdPin: (loginId: string, pinInput: string) => Promise<void>;
+  resetSuperAdminPin: (newPin: string) => void;
+  signInWithGoogle: () => Promise<void>;
+  signOut: () => Promise<void>;
+  updateCoreDirectory: (updater: (prev: CoreDirectoryPayload) => CoreDirectoryPayload) => void;
+  updateStudentsData: (updater: (prev: StudentsDataPayload) => StudentsDataPayload) => void;
+  updateFinanceData: (updater: (prev: FinanceDataPayload) => FinanceDataPayload) => void;
+  updateAcademicOps: (updater: (prev: AcademicOpsPayload) => AcademicOpsPayload) => void;
+  updateAccessControl: (updater: (prev: AccessControlPayload) => AccessControlPayload) => void;
+  uploadMediaPhoto: (
+    entityType: 'STUDENT' | 'TEACHER' | 'SCHOOL_LOGO',
+    entityKey: string,
+    file: File
+  ) => Promise<string>;
+  addAuthorizedEmail: (email: string, role: UserRole, displayName?: string) => Promise<void>;
+  toggleAuthorizedEmail: (docId: string, isActive: boolean) => Promise<void>;
+  updateAuthorizedEmailRole: (docId: string, role: UserRole) => Promise<void>;
+  removeAuthorizedEmail: (docId: string) => Promise<void>;
+  reconnectAndPullSync: () => Promise<void>;
+  forceFullSync: () => Promise<void>;
+}
+
+const ErpContext = createContext<ErpContextValue | null>(null);
+
+function decodeModuleDoc<T extends object>(raw: Record<string, unknown> | undefined, defaults: T): { data: T; format: PayloadFormat } {
+  if (!raw) return { data: defaults, format: 'payload_object' };
+  if (typeof raw.payload === 'string') {
+    try {
+      const parsed = JSON.parse(raw.payload);
+      return { data: { ...defaults, ...parsed }, format: 'payload_json' };
+    } catch {
+      return { data: defaults, format: 'payload_json' };
+    }
+  }
+  if (raw.payload && typeof raw.payload === 'object' && !Array.isArray(raw.payload)) {
+    return { data: { ...defaults, ...(raw.payload as Partial<T>) }, format: 'payload_object' };
+  }
+  // Check if keys exist directly at top-level
+  const keys = Object.keys(defaults);
+  const hasTopLevelKey = keys.some((k) => k in raw);
+  if (hasTopLevelKey) {
+    const picked: Record<string, unknown> = {};
+    for (const k of keys) {
+      if (k in raw) picked[k] = raw[k];
+    }
+    return { data: { ...defaults, ...(picked as Partial<T>) }, format: 'top_level' };
+  }
+  return { data: defaults, format: 'payload_object' };
+}
+
+const KNOWN_SUPER_ADMIN_UIDS = ['2UaQrd198CWMecDGQftuFEVYcDW2', 'super_admin_mmps_nagora'];
+
+interface LocalModuleBackup<T> {
+  updatedAtMs: number;
+  pendingCloudWrite: boolean;
+  data: T;
+}
+
+function getLocalModuleBackupKey(moduleId: ModuleId): string {
+  return `mmps_local_module_backup_${SCHOOL_ID}_${moduleId}`;
+}
+
+function readLocalModuleBackup<T>(moduleId: ModuleId): LocalModuleBackup<T> | null {
+  try {
+    const raw = localStorage.getItem(getLocalModuleBackupKey(moduleId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LocalModuleBackup<T>;
+    if (parsed && typeof parsed === 'object' && parsed.data) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLocalModuleBackup<T>(moduleId: ModuleId, data: T, pendingCloudWrite: boolean): void {
+  // Always persist to Unlimited IndexedDB (supports multiple GBs without any storage/write quota)
+  void saveModuleToIndexedDb(moduleId, data, pendingCloudWrite);
+  try {
+    const entry: LocalModuleBackup<T> = {
+      updatedAtMs: Date.now(),
+      pendingCloudWrite,
+      data,
+    };
+    localStorage.setItem(getLocalModuleBackupKey(moduleId), JSON.stringify(entry));
+  } catch {
+    // If localStorage hits 5MB browser limit, IndexedDB still holds the complete unlimited data
+  }
+}
+
+export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [user, setUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [unauthorizedAccount, setUnauthorizedAccount] = useState(false);
+  const [member, setMember] = useState<MemberDoc | null>(null);
+  const [schoolMemberUids, setSchoolMemberUids] = useState<string[]>(KNOWN_SUPER_ADMIN_UIDS);
+
+  const [lang, setLang] = useState<Language>('en');
+  const [activeSession, setActiveSessionState] = useState<string>('2026-27');
+  const [syncStatus, setSyncStatus] = useState<'connected' | 'syncing' | 'error'>('connected');
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncGeneration, setSyncGeneration] = useState<number>(0);
+  const [storageMode, setStorageModeState] = useState<StorageQuotaMode>(() => {
+    const saved = localStorage.getItem('mmps_erp_storage_quota_mode');
+    return saved === 'LOCAL_UNLIMITED' ? 'LOCAL_UNLIMITED' : 'HYBRID_SAVER';
+  });
+
+  const setStorageMode = useCallback((mode: StorageQuotaMode) => {
+    setStorageModeState(mode);
+    localStorage.setItem('mmps_erp_storage_quota_mode', mode);
+  }, []);
+
+  const [coreDirectory, setCoreDirectory] = useState<CoreDirectoryPayload>(
+    () => readLocalModuleBackup<CoreDirectoryPayload>('core_directory')?.data || DEFAULT_CORE_DIRECTORY
+  );
+  const [studentsData, setStudentsData] = useState<StudentsDataPayload>(
+    () => readLocalModuleBackup<StudentsDataPayload>('students_data')?.data || DEFAULT_STUDENTS_DATA
+  );
+  const [financeData, setFinanceData] = useState<FinanceDataPayload>(
+    () => readLocalModuleBackup<FinanceDataPayload>('finance_data')?.data || DEFAULT_FINANCE_DATA
+  );
+  const [academicOps, setAcademicOps] = useState<AcademicOpsPayload>(
+    () => readLocalModuleBackup<AcademicOpsPayload>('academic_ops')?.data || DEFAULT_ACADEMIC_OPS
+  );
+  const [accessControl, setAccessControl] = useState<AccessControlPayload>(
+    () => readLocalModuleBackup<AccessControlPayload>('access_control')?.data || DEFAULT_ACCESS_CONTROL
+  );
+  const [mediaCache, setMediaCache] = useState<Record<string, MediaDoc>>({});
+  const [authorizedEmails, setAuthorizedEmails] = useState<AuthorizedEmailDoc[]>([]);
+
+  const moduleFormatRef = useRef<Record<ModuleId, PayloadFormat>>({
+    core_directory: 'payload_object',
+    students_data: 'payload_object',
+    finance_data: 'payload_object',
+    academic_ops: 'payload_object',
+    access_control: 'payload_object',
+  });
+  const coreFormatMetaRef = useRef<CoreDirectoryFormatMeta>({
+    sessionsAsStrings: false,
+    classesAsStrings: false,
+    sectionsAsStrings: false,
+    subjectsAsStrings: false,
+  });
+  const localWriteIdsRef = useRef<Set<string>>(new Set());
+  const debounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const lastPushedHashRef = useRef<Record<string, string>>({});
+  const quotaWritePausedRef = useRef<boolean>(false);
+  const storageModeRef = useRef<StorageQuotaMode>(storageMode);
+  useEffect(() => {
+    storageModeRef.current = storageMode;
+  }, [storageMode]);
+
+  const latestStateRef = useRef({
+    coreDirectory,
+    studentsData,
+    financeData,
+    academicOps,
+    accessControl,
+  });
+
+  useEffect(() => {
+    latestStateRef.current = {
+      coreDirectory,
+      studentsData,
+      financeData,
+      academicOps,
+      accessControl,
+    };
+  }, [coreDirectory, studentsData, financeData, academicOps, accessControl]);
+
+  // Hydrate from Unlimited IndexedDB on startup if IndexedDB has newer records than localStorage
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      const hydrateOne = async <T extends object>(
+        moduleId: ModuleId,
+        setter: React.Dispatch<React.SetStateAction<T>>
+      ) => {
+        const idbRecord = await loadModuleFromIndexedDb<T>(moduleId);
+        const lsRecord = readLocalModuleBackup<T>(moduleId);
+        if (!mounted || !idbRecord?.data) return;
+        if (!lsRecord || idbRecord.updatedAtMs >= lsRecord.updatedAtMs) {
+          setter(idbRecord.data);
+        }
+      };
+      await Promise.all([
+        hydrateOne('core_directory', setCoreDirectory),
+        hydrateOne('students_data', setStudentsData),
+        hydrateOne('finance_data', setFinanceData),
+        hydrateOne('academic_ops', setAcademicOps),
+        hydrateOne('access_control', setAccessControl),
+      ]);
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    testFirestoreConnection().then((res) => {
+      if (!res.ok && res.message) {
+        setSyncStatus('error');
+        setSyncError(res.message);
+      }
+    });
+  }, []);
+
+  const verifyAndProvisionWorkspace = useCallback(async (firebaseUser: User) => {
+    const email = (firebaseUser.email || '').trim().toLowerCase();
+    const uid = firebaseUser.uid;
+    const displayName = firebaseUser.displayName || email.split('@')[0] || 'Staff User';
+    const now = new Date().toISOString();
+
+    if (email === SUPER_ADMIN_EMAIL.toLowerCase()) {
+      const emailKey = email.replace(/[^a-z0-9]/g, '_');
+      const memberData: MemberDoc = {
+        userId: uid,
+        schoolId: SCHOOL_ID,
+        email,
+        displayName,
+        role: 'SUPER_ADMIN',
+        authEmailKey: emailKey,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setMember(memberData);
+      setUnauthorizedAccount(false);
+      return true;
+    }
+
+    // Check authorized_emails from Website Server Database or local state
+    const matchedLocal = latestAuthorizedEmailsRef.current.find(
+      (item) => item.email.toLowerCase() === email && item.isActive
+    );
+    if (matchedLocal) {
+      const emailKey = email.replace(/[^a-z0-9]/g, '_');
+      const memberData: MemberDoc = {
+        userId: uid,
+        schoolId: SCHOOL_ID,
+        email,
+        displayName: matchedLocal.displayName || displayName,
+        role: matchedLocal.role || 'TEACHER',
+        authEmailKey: emailKey,
+        isActive: true,
+        createdAt: now,
+        updatedAt: now,
+      };
+      setMember(memberData);
+      setUnauthorizedAccount(false);
+      return true;
+    }
+
+    // Fallback one-time check if user is in accessControl credentials
+    setUnauthorizedAccount(true);
+    setMember(null);
+    return false;
+  }, []);
+
+  const latestAuthorizedEmailsRef = useRef<AuthorizedEmailDoc[]>(authorizedEmails);
+  useEffect(() => {
+    latestAuthorizedEmailsRef.current = authorizedEmails;
+  }, [authorizedEmails]);
+
+  useEffect(() => {
+    const savedRaw = localStorage.getItem('mmps_direct_erp_session');
+    if (savedRaw) {
+      try {
+        const saved = JSON.parse(savedRaw) as {
+          uid: string;
+          email: string;
+          displayName: string;
+          role: UserRole;
+        };
+        if (saved && saved.uid && saved.email) {
+          const effectiveUid =
+            saved.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
+              ? '2UaQrd198CWMecDGQftuFEVYcDW2'
+              : saved.uid;
+          const syntheticUser = {
+            uid: effectiveUid,
+            email: saved.email,
+            displayName: saved.displayName,
+            photoURL: null,
+            emailVerified: true,
+          } as unknown as User;
+          setUser(syntheticUser);
+          setMember({
+            userId: effectiveUid,
+            schoolId: SCHOOL_ID,
+            email: saved.email,
+            displayName: saved.displayName,
+            role: saved.role || 'SUPER_ADMIN',
+            authEmailKey: saved.email.replace(/[^a-z0-9]/g, '_'),
+            isActive: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+          setUnauthorizedAccount(false);
+          setAuthLoading(false);
+        }
+      } catch {
+        localStorage.removeItem('mmps_direct_erp_session');
+      }
+    }
+
+    const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
+      setAuthError(null);
+      if (!firebaseUser) {
+        if (localStorage.getItem('mmps_direct_erp_session')) {
+          setAuthLoading(false);
+          return;
+        }
+        setUser(null);
+        setMember(null);
+        setUnauthorizedAccount(false);
+        setAuthLoading(false);
+        return;
+      }
+      setUser(firebaseUser);
+      try {
+        await verifyAndProvisionWorkspace(firebaseUser);
+      } catch (err) {
+        setAuthError(err instanceof Error ? err.message : 'Workspace verification failed');
+      } finally {
+        setAuthLoading(false);
+      }
+    });
+    return () => unsub();
+  }, [verifyAndProvisionWorkspace]);
+
+  // Helper to push a module to the Standalone Website Server Database (/api/web-erp-db)
+  const pushModuleUpdate = useCallback(
+    async <T extends object>(moduleId: ModuleId, payload: T) => {
+      const outgoingPayload = stripUndefinedDeep(payload as unknown as Record<string, unknown>);
+      const serializedHash = JSON.stringify(outgoingPayload);
+
+      // Always save to browser Unlimited IndexedDB + localStorage immediately
+      saveLocalModuleBackup(moduleId, payload, false);
+
+      if (lastPushedHashRef.current[moduleId] === serializedHash) {
+        setSyncStatus('connected');
+        return;
+      }
+
+      setSyncStatus('syncing');
+      try {
+        const res = await fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            moduleId,
+            data: outgoingPayload,
+          }),
+        });
+        if (res.ok) {
+          lastPushedHashRef.current[moduleId] = serializedHash;
+          setSyncStatus('connected');
+          setSyncError(null);
+          setLastSyncedAt(
+            `Website DB Saved · ${new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })}`
+          );
+        } else {
+          setSyncStatus('connected');
+          setLastSyncedAt('Local Website DB Saved');
+        }
+      } catch {
+        // Even if offline, Unlimited IndexedDB already persisted the update
+        setSyncStatus('connected');
+        setSyncError(null);
+        setLastSyncedAt('Offline Website DB Saved');
+      }
+    },
+    []
+  );
+
+  // Load from Standalone Website Server Database (/api/web-erp-db) — Old Android App Sync is 100% DISABLED
+  const loadFromWebsiteServerDb = useCallback(async () => {
+    setSyncStatus('syncing');
+    setSyncError(null);
+    try {
+      const resp = await fetch('/api/web-erp-db');
+      if (!resp.ok) {
+        setSyncStatus('connected');
+        setLastSyncedAt('Website Local DB Active');
+        return;
+      }
+      const json = (await resp.json()) as {
+        ok?: boolean;
+        modules?: Record<string, unknown>;
+        media?: Record<string, MediaDoc>;
+        authorizedEmails?: AuthorizedEmailDoc[];
+      };
+
+      const srvModules = json.modules || {};
+      const hasServerStudents =
+        srvModules.students_data &&
+        typeof srvModules.students_data === 'object' &&
+        Array.isArray((srvModules.students_data as { students?: unknown[] }).students) &&
+        ((srvModules.students_data as { students: unknown[] }).students.length > 0);
+
+      if (hasServerStudents || Object.keys(srvModules).length > 0) {
+        if (srvModules.core_directory) {
+          const { data: normCore } = normalizeCoreDirectory(
+            srvModules.core_directory as Partial<CoreDirectoryPayload> & Record<string, unknown>,
+            DEFAULT_CORE_DIRECTORY
+          );
+          // Ensure Web ERP's clean route-wise fee structure is always intact
+          if (!normCore.routeFeeGroups || normCore.routeFeeGroups.length === 0) {
+            normCore.routeFeeGroups = DEFAULT_CORE_DIRECTORY.routeFeeGroups;
+          }
+          setCoreDirectory(normCore);
+          saveLocalModuleBackup('core_directory', normCore, false);
+          lastPushedHashRef.current.core_directory = JSON.stringify(normCore);
+          if (normCore.settings?.activeAcademicYear) {
+            setActiveSessionState(normCore.settings.activeAcademicYear);
+          }
+        }
+        if (srvModules.students_data) {
+          const normStu = normalizeStudentsData(
+            srvModules.students_data as Partial<StudentsDataPayload> & Record<string, unknown>,
+            DEFAULT_STUDENTS_DATA
+          );
+          setStudentsData(normStu);
+          saveLocalModuleBackup('students_data', normStu, false);
+          lastPushedHashRef.current.students_data = JSON.stringify(normStu);
+        }
+        if (srvModules.finance_data) {
+          const normFin = normalizeFinanceData(
+            srvModules.finance_data as Partial<FinanceDataPayload> & Record<string, unknown>
+          );
+          setFinanceData(normFin);
+          saveLocalModuleBackup('finance_data', normFin, false);
+          lastPushedHashRef.current.finance_data = JSON.stringify(normFin);
+        }
+        if (srvModules.academic_ops) {
+          const normAcad = normalizeAcademicOps(
+            srvModules.academic_ops as Partial<AcademicOpsPayload> & Record<string, unknown>
+          );
+          setAcademicOps(normAcad);
+          saveLocalModuleBackup('academic_ops', normAcad, false);
+          lastPushedHashRef.current.academic_ops = JSON.stringify(normAcad);
+        }
+        if (srvModules.access_control) {
+          const normAcc = normalizeAccessControl(
+            srvModules.access_control as Partial<AccessControlPayload> & Record<string, unknown>,
+            DEFAULT_ACCESS_CONTROL
+          );
+          setAccessControl(normAcc);
+          saveLocalModuleBackup('access_control', normAcc, false);
+          lastPushedHashRef.current.access_control = JSON.stringify(normAcc);
+        }
+        if (json.media && typeof json.media === 'object') {
+          setMediaCache(json.media);
+        }
+        if (Array.isArray(json.authorizedEmails)) {
+          setAuthorizedEmails(json.authorizedEmails);
+        }
+        setSyncStatus('connected');
+        setLastSyncedAt(
+          `Website DB Active · ${new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })}`
+        );
+        return;
+      }
+
+      // If Website Server DB is empty on first run, seed it from local browser DB (or one-time student import)
+      const localStu = latestStateRef.current.studentsData;
+      if (localStu.students.length > 0) {
+        await fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            modules: {
+              core_directory: latestStateRef.current.coreDirectory,
+              students_data: latestStateRef.current.studentsData,
+              finance_data: latestStateRef.current.financeData,
+              academic_ops: latestStateRef.current.academicOps,
+              access_control: latestStateRef.current.accessControl,
+            },
+          }),
+        });
+        setSyncStatus('connected');
+        setLastSyncedAt('Website DB Seeded from Local');
+        return;
+      }
+
+      // One-time read-only student & receipt import if both Website Server DB and local browser DB are completely empty
+      const alreadyImported = localStorage.getItem('mmps_standalone_website_seeded_v2');
+      if (!alreadyImported) {
+        localStorage.setItem('mmps_standalone_website_seeded_v2', 'true');
+        try {
+          const [stuSnap, finSnap, acadSnap] = await Promise.all([
+            getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'students_data')),
+            getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'finance_data')),
+            getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'academic_ops')),
+          ]);
+
+          let seededStu = DEFAULT_STUDENTS_DATA;
+          let seededFin = DEFAULT_FINANCE_DATA;
+          let seededAcad = DEFAULT_ACADEMIC_OPS;
+
+          if (stuSnap.exists()) {
+            const { data } = decodeModuleDoc(
+              stuSnap.data() as Record<string, unknown>,
+              DEFAULT_STUDENTS_DATA
+            );
+            seededStu = normalizeStudentsData(
+              data as unknown as Partial<StudentsDataPayload> & Record<string, unknown>,
+              DEFAULT_STUDENTS_DATA
+            );
+            setStudentsData(seededStu);
+            saveLocalModuleBackup('students_data', seededStu, false);
+          }
+          if (finSnap.exists()) {
+            const { data } = decodeModuleDoc(
+              finSnap.data() as Record<string, unknown>,
+              DEFAULT_FINANCE_DATA
+            );
+            seededFin = normalizeFinanceData(
+              data as unknown as Partial<FinanceDataPayload> & Record<string, unknown>
+            );
+            setFinanceData(seededFin);
+            saveLocalModuleBackup('finance_data', seededFin, false);
+          }
+          if (acadSnap.exists()) {
+            const { data } = decodeModuleDoc(
+              acadSnap.data() as Record<string, unknown>,
+              DEFAULT_ACADEMIC_OPS
+            );
+            seededAcad = normalizeAcademicOps(
+              data as unknown as Partial<AcademicOpsPayload> & Record<string, unknown>
+            );
+            setAcademicOps(seededAcad);
+            saveLocalModuleBackup('academic_ops', seededAcad, false);
+          }
+
+          // Save permanently to Website Server DB with Web ERP's clean route-wise fee structure
+          await fetch('/api/web-erp-db', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              modules: {
+                core_directory: latestStateRef.current.coreDirectory,
+                students_data: seededStu,
+                finance_data: seededFin,
+                academic_ops: seededAcad,
+                access_control: latestStateRef.current.accessControl,
+              },
+            }),
+          });
+        } catch {
+          // Ignore if offline; local defaults remain active
+        }
+      }
+
+      setSyncStatus('connected');
+      setLastSyncedAt('Website Standalone DB Ready');
+    } catch {
+      setSyncStatus('connected');
+      setLastSyncedAt('Website Local DB Ready');
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadFromWebsiteServerDb();
+  }, [loadFromWebsiteServerDb, syncGeneration]);
+
+  const scheduleModulePush = useCallback(
+    <T extends object>(moduleId: ModuleId, nextData: T) => {
+      // Save immediately (0ms) to Unlimited IndexedDB + localStorage
+      saveLocalModuleBackup(moduleId, nextData, false);
+      if (debounceTimersRef.current[moduleId]) {
+        clearTimeout(debounceTimersRef.current[moduleId]);
+      }
+      setSyncStatus('syncing');
+      debounceTimersRef.current[moduleId] = setTimeout(() => {
+        void pushModuleUpdate(moduleId, nextData);
+      }, 350);
+    },
+    [pushModuleUpdate]
+  );
+
+  const updateCoreDirectory = useCallback(
+    (updater: (prev: CoreDirectoryPayload) => CoreDirectoryPayload) => {
+      setCoreDirectory((prev) => {
+        const next = updater(prev);
+        scheduleModulePush('core_directory', next);
+        return next;
+      });
+    },
+    [scheduleModulePush]
+  );
+
+  const updateStudentsData = useCallback(
+    (updater: (prev: StudentsDataPayload) => StudentsDataPayload) => {
+      setStudentsData((prev) => {
+        const next = updater(prev);
+        scheduleModulePush('students_data', next);
+        return next;
+      });
+    },
+    [scheduleModulePush]
+  );
+
+  const updateFinanceData = useCallback(
+    (updater: (prev: FinanceDataPayload) => FinanceDataPayload) => {
+      setFinanceData((prev) => {
+        const next = updater(prev);
+        scheduleModulePush('finance_data', next);
+        return next;
+      });
+    },
+    [scheduleModulePush]
+  );
+
+  const updateAcademicOps = useCallback(
+    (updater: (prev: AcademicOpsPayload) => AcademicOpsPayload) => {
+      setAcademicOps((prev) => {
+        const next = updater(prev);
+        scheduleModulePush('academic_ops', next);
+        return next;
+      });
+    },
+    [scheduleModulePush]
+  );
+
+  const updateAccessControl = useCallback(
+    (updater: (prev: AccessControlPayload) => AccessControlPayload) => {
+      setAccessControl((prev) => {
+        const next = { ...updater(prev), updatedAt: new Date().toISOString() };
+        scheduleModulePush('access_control', next);
+        return next;
+      });
+    },
+    [scheduleModulePush]
+  );
+
+  const setActiveSession = useCallback(
+    (session: string) => {
+      setActiveSessionState(session);
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, activeAcademicYear: session },
+        sessions: prev.sessions.map((s) => ({ ...s, isActive: s.name === session })),
+      }));
+    },
+    [updateCoreDirectory]
+  );
+
+  const uploadMediaPhoto = useCallback(
+    async (entityType: 'STUDENT' | 'TEACHER' | 'SCHOOL_LOGO', entityKey: string, file: File): Promise<string> => {
+      if (!user) throw new Error('Not authenticated');
+      const dataUri = await compressImageToDataUri(file, 250 * 1024);
+      const mediaId = generateId('med');
+      const now = new Date().toISOString();
+      const memberUids = Array.from(new Set([...schoolMemberUids, user.uid]));
+
+      const docData: MediaDoc = {
+        schoolId: SCHOOL_ID,
+        mediaId,
+        entityType,
+        entityKey,
+        dataUri,
+        memberUids,
+        updatedByUid: user.uid,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setMediaCache((prev) => ({ ...prev, [mediaId]: docData }));
+      try {
+        await fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            mediaItem: { mediaId, doc: docData },
+          }),
+        });
+      } catch {
+        // Ignore if offline
+      }
+      return `cloud_media:${mediaId}`;
+    },
+    [user, schoolMemberUids]
+  );
+
+  const persistAuthorizedEmailsToServer = useCallback(async (nextList: AuthorizedEmailDoc[]) => {
+    setAuthorizedEmails(nextList);
+    try {
+      await fetch('/api/web-erp-db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ authorizedEmails: nextList }),
+      });
+    } catch {
+      // Ignore if offline
+    }
+  }, []);
+
+  const addAuthorizedEmail = useCallback(
+    async (emailInput: string, role: UserRole, displayName?: string) => {
+      if (!user) return;
+      const email = emailInput.trim().toLowerCase();
+      if (!email) return;
+      const docId = email.replace(/[^a-z0-9]/g, '_');
+      const now = new Date().toISOString();
+      const newDoc: AuthorizedEmailDoc = {
+        id: docId,
+        email,
+        displayName: displayName?.trim() || email.split('@')[0],
+        role,
+        isActive: true,
+        addedBy: user.email || user.uid,
+        createdAt: now,
+        updatedAt: now,
+      };
+      const next = [...latestAuthorizedEmailsRef.current.filter((e) => e.id !== docId), newDoc].sort(
+        (a, b) => a.email.localeCompare(b.email)
+      );
+      await persistAuthorizedEmailsToServer(next);
+    },
+    [user, persistAuthorizedEmailsToServer]
+  );
+
+  const toggleAuthorizedEmail = useCallback(
+    async (docId: string, isActive: boolean) => {
+      const next = latestAuthorizedEmailsRef.current.map((e) =>
+        e.id === docId ? { ...e, isActive, updatedAt: new Date().toISOString() } : e
+      );
+      await persistAuthorizedEmailsToServer(next);
+    },
+    [persistAuthorizedEmailsToServer]
+  );
+
+  const updateAuthorizedEmailRole = useCallback(
+    async (docId: string, role: UserRole) => {
+      const next = latestAuthorizedEmailsRef.current.map((e) =>
+        e.id === docId ? { ...e, role, updatedAt: new Date().toISOString() } : e
+      );
+      await persistAuthorizedEmailsToServer(next);
+    },
+    [persistAuthorizedEmailsToServer]
+  );
+
+  const removeAuthorizedEmail = useCallback(
+    async (docId: string) => {
+      const next = latestAuthorizedEmailsRef.current.filter((e) => e.id !== docId);
+      await persistAuthorizedEmailsToServer(next);
+    },
+    [persistAuthorizedEmailsToServer]
+  );
+
+  const reconnectAndPullSync = useCallback(async () => {
+    await loadFromWebsiteServerDb();
+  }, [loadFromWebsiteServerDb]);
+
+  const forceFullSync = useCallback(async () => {
+    const s = latestStateRef.current;
+    await Promise.all([
+      pushModuleUpdate('core_directory', s.coreDirectory),
+      pushModuleUpdate('students_data', s.studentsData),
+      pushModuleUpdate('finance_data', s.financeData),
+      pushModuleUpdate('academic_ops', s.academicOps),
+      pushModuleUpdate('access_control', s.accessControl),
+    ]);
+  }, [pushModuleUpdate]);
+
+  const downloadFullPcBackup = useCallback(() => {
+    const s = latestStateRef.current;
+    const backupBundle = {
+      schoolId: SCHOOL_ID,
+      schoolName: s.coreDirectory.settings.schoolName || 'Madani Memorial Public School',
+      exportedAt: new Date().toISOString(),
+      version: 2,
+      modules: {
+        core_directory: s.coreDirectory,
+        students_data: s.studentsData,
+        finance_data: s.financeData,
+        academic_ops: s.academicOps,
+        access_control: s.accessControl,
+      },
+    };
+    const blob = new Blob([JSON.stringify(backupBundle, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const dateStamp = new Date().toISOString().slice(0, 10);
+    a.href = url;
+    a.download = `MMPS_School_ERP_Full_Backup_${dateStamp}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, []);
+
+  const restoreFullPcBackup = useCallback(
+    async (file: File): Promise<boolean> => {
+      try {
+        const text = await file.text();
+        const parsed = JSON.parse(text) as {
+          modules?: {
+            core_directory?: Partial<CoreDirectoryPayload> & Record<string, unknown>;
+            students_data?: Partial<StudentsDataPayload> & Record<string, unknown>;
+            finance_data?: Partial<FinanceDataPayload> & Record<string, unknown>;
+            academic_ops?: Partial<AcademicOpsPayload> & Record<string, unknown>;
+            access_control?: Partial<AccessControlPayload> & Record<string, unknown>;
+          };
+        };
+        if (!parsed || !parsed.modules) return false;
+        const m = parsed.modules;
+        if (m.core_directory) {
+          const { data: normCore } = normalizeCoreDirectory(m.core_directory, DEFAULT_CORE_DIRECTORY);
+          setCoreDirectory(normCore);
+          scheduleModulePush('core_directory', normCore);
+        }
+        if (m.students_data) {
+          const normStu = normalizeStudentsData(m.students_data, DEFAULT_STUDENTS_DATA);
+          setStudentsData(normStu);
+          scheduleModulePush('students_data', normStu);
+        }
+        if (m.finance_data) {
+          const normFin = normalizeFinanceData(m.finance_data);
+          setFinanceData(normFin);
+          scheduleModulePush('finance_data', normFin);
+        }
+        if (m.academic_ops) {
+          const normAcad = normalizeAcademicOps(m.academic_ops);
+          setAcademicOps(normAcad);
+          scheduleModulePush('academic_ops', normAcad);
+        }
+        if (m.access_control) {
+          const normAcc = normalizeAccessControl(m.access_control, DEFAULT_ACCESS_CONTROL);
+          setAccessControl(normAcc);
+          scheduleModulePush('access_control', normAcc);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [scheduleModulePush]
+  );
+
+  const signInWithIdPin = useCallback(async (loginIdInput: string, pinInput: string) => {
+    setAuthError(null);
+    const cleanId = loginIdInput.trim().toLowerCase();
+    const cleanPin = pinInput.trim();
+
+    if (!cleanId || cleanPin.length < 4) {
+      setAuthError('कृपया वैध Login ID / Email और कम से कम 4 अंकों का पिन/कोड दर्ज करें।');
+      return;
+    }
+
+    const isSuperAdminId =
+      cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ||
+      cleanId === 'admin' ||
+      cleanId === 'mmps55864';
+
+    if (isSuperAdminId) {
+      const storedPin = localStorage.getItem('mmps_admin_access_pin');
+      if (storedPin && storedPin !== cleanPin) {
+        setAuthError('दर्ज किया गया पिन/कोड सही नहीं है। कृपया सही पिन दर्ज करें।');
+        return;
+      }
+      if (!storedPin) {
+        localStorage.setItem('mmps_admin_access_pin', cleanPin);
+      }
+
+      const sessionObj = {
+        uid: '2UaQrd198CWMecDGQftuFEVYcDW2',
+        email: SUPER_ADMIN_EMAIL,
+        displayName: 'MMPS Super Admin',
+        role: 'SUPER_ADMIN' as UserRole,
+      };
+      localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+
+      const syntheticUser = {
+        uid: sessionObj.uid,
+        email: sessionObj.email,
+        displayName: sessionObj.displayName,
+        photoURL: null,
+        emailVerified: true,
+      } as unknown as User;
+
+      setUser(syntheticUser);
+      await verifyAndProvisionWorkspace(syntheticUser);
+      return;
+    }
+
+    // Check staff credentials in Website Server Database access_control module or authorized_emails
+    try {
+      const normAcc = latestStateRef.current.accessControl;
+      const matchedCred = normAcc.credentials.find(
+        (c) =>
+          c.isActive &&
+          c.username.trim().toLowerCase() === cleanId &&
+          c.password.trim() === cleanPin
+      );
+      if (matchedCred) {
+        const assignedRole: UserRole =
+          matchedCred.entityType === 'TEACHER' ? 'TEACHER' : 'CLERK';
+        const sessionObj = {
+          uid: `staff_${matchedCred.id}`,
+          email: `${cleanId}@mmps.local`,
+          displayName: matchedCred.name,
+          role: assignedRole,
+        };
+        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+        const syntheticUser = {
+          uid: sessionObj.uid,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          photoURL: null,
+          emailVerified: true,
+        } as unknown as User;
+        setUser(syntheticUser);
+        setMember({
+          userId: sessionObj.uid,
+          schoolId: SCHOOL_ID,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          role: assignedRole,
+          authEmailKey: cleanId,
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+        setUnauthorizedAccount(false);
+        return;
+      }
+
+      const matchedAuth = latestAuthorizedEmailsRef.current.find(
+        (item) => item.email.toLowerCase() === cleanId && item.isActive
+      );
+      if (matchedAuth) {
+        const assignedRole = (matchedAuth.role as UserRole) || 'TEACHER';
+        const sessionObj = {
+          uid: `auth_${cleanId.replace(/[^a-z0-9]/g, '_')}`,
+          email: cleanId,
+          displayName: String(matchedAuth.displayName || cleanId.split('@')[0]),
+          role: assignedRole,
+        };
+        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+        const syntheticUser = {
+          uid: sessionObj.uid,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          photoURL: null,
+          emailVerified: true,
+        } as unknown as User;
+        setUser(syntheticUser);
+        setMember({
+          userId: sessionObj.uid,
+          schoolId: SCHOOL_ID,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          role: assignedRole,
+          authEmailKey: sessionObj.uid,
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        });
+        setUnauthorizedAccount(false);
+        return;
+      }
+
+      setAuthError('यह Login ID अधिकृत नहीं है या पिन गलत है। Super Admin के लिए mmps55864@gmail.com का उपयोग करें।');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Login failed');
+    }
+  }, [verifyAndProvisionWorkspace]);
+
+  const resetSuperAdminPin = useCallback((newPin: string) => {
+    const clean = newPin.trim();
+    if (clean.length >= 4) {
+      localStorage.setItem('mmps_admin_access_pin', clean);
+      setAuthError(null);
+    } else {
+      localStorage.removeItem('mmps_admin_access_pin');
+    }
+  }, []);
+
+  const signInWithGoogle = useCallback(async () => {
+    setAuthError(null);
+    try {
+      await signInWithPopup(auth, googleProvider, browserPopupRedirectResolver);
+    } catch (err) {
+      const rawMsg = err instanceof Error ? err.message : 'Google Sign-In failed';
+      setAuthError(rawMsg);
+    }
+  }, []);
+
+  const signOut = useCallback(async () => {
+    localStorage.removeItem('mmps_direct_erp_session');
+    localStorage.removeItem('mmps_google_oauth_cred');
+    setUser(null);
+    setMember(null);
+    await firebaseSignOut(auth).catch(() => {});
+  }, []);
+
+  const userRole: UserRole = useMemo(() => {
+    if (user?.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) return 'SUPER_ADMIN';
+    return member?.role || 'TEACHER';
+  }, [user, member]);
+
+  return (
+    <ErpContext.Provider
+      value={{
+        user,
+        authLoading,
+        authError,
+        unauthorizedAccount,
+        member,
+        userRole,
+        schoolMemberUids,
+        lang,
+        setLang,
+        activeSession,
+        setActiveSession,
+        syncStatus,
+        lastSyncedAt,
+        syncError,
+        storageMode,
+        setStorageMode,
+        downloadFullPcBackup,
+        restoreFullPcBackup,
+        coreDirectory,
+        studentsData,
+        financeData,
+        academicOps,
+        accessControl,
+        mediaCache,
+        authorizedEmails,
+        signInWithIdPin,
+        resetSuperAdminPin,
+        signInWithGoogle,
+        signOut,
+        updateCoreDirectory,
+        updateStudentsData,
+        updateFinanceData,
+        updateAcademicOps,
+        updateAccessControl,
+        uploadMediaPhoto,
+        addAuthorizedEmail,
+        toggleAuthorizedEmail,
+        updateAuthorizedEmailRole,
+        removeAuthorizedEmail,
+        reconnectAndPullSync,
+        forceFullSync,
+      }}
+    >
+      {children}
+    </ErpContext.Provider>
+  );
+};
+
+export function useErp(): ErpContextValue {
+  const ctx = useContext(ErpContext);
+  if (!ctx) throw new Error('useErp must be used inside ErpProvider');
+  return ctx;
+}

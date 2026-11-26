@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+    --font-body: "DM Sans", "Noto Sans Devanagari", system-ui, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  body {
+    font-family: var(--font-body);
+  }
+
+  h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono, .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Subtle decorative certificate & document backgrounds */
+.doc-guilloche-blue {
+  background-color: #f8faff;
+  background-image: radial-gradient(#1d4ed8 0.45px, transparent 0.45px), radial-gradient(#d90429 0.45px, #f8faff 0.45px);
+  background-size: 22px 22px;
+  background-position: 0 0, 11px 11px;
+}
+
+.doc-guilloche-gold {
+  background-color: #fffdf5;
+  background-image: radial-gradient(#d97706 0.45px, transparent 0.45px), radial-gradient(#0b1d51 0.45px, #fffdf5 0.45px);
+  background-size: 22px 22px;
+  background-position: 0 0, 11px 11px;
+}
+
+.doc-guilloche-emerald {
+  background-color: #f4fdf9;
+  background-image: radial-gradient(#059669 0.45px, transparent 0.45px), radial-gradient(#b45309 0.45px, #f4fdf9 0.45px);
+  background-size: 22px 22px;
+  background-position: 0 0, 11px 11px;
+}
+
+#mmps-global-print-stage {
+  display: none;
+}
+
+.mmps-a4-page-sheet {
+  box-sizing: border-box;
+  width: 100%;
+  background: #ffffff;
+}
+
+.mmps-page-break {
+  page-break-after: always;
+  break-after: page;
+}
+
+@media print {
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  /* When printing via our dedicated print stage, hide the entire app UI (#root) so only the clean A4 document sheets print */
+  body.mmps-printing-now > *:not(#mmps-global-print-stage) {
+    display: none !important;
+  }
+
+  body.mmps-printing-now > #mmps-global-print-stage {
+    display: block !important;
+    position: static !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  .no-print {
+    display: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .mmps-a4-page-sheet {
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .mmps-page-break {
+    page-break-after: always !important;
+    break-after: page !important;
+  }
+}
+

@@ -1,0 +1,352 @@
+import React, { useState } from 'react';
+import { UserPlus, Camera, Trash2, Edit2, KeyRound, X } from 'lucide-react';
+import { useErp } from '../../context/ErpContext';
+import { Teacher } from '../../types/erp';
+import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
+import { t } from '../../lib/i18n';
+
+export const FacultyView: React.FC = () => {
+  const {
+    lang,
+    coreDirectory,
+    mediaCache,
+    updateCoreDirectory,
+    updateAccessControl,
+    uploadMediaPhoto,
+  } = useErp();
+
+  const [showModal, setShowModal] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [designation, setDesignation] = useState('Assistant Teacher');
+  const [qualification, setQualification] = useState('');
+  const [salary, setSalary] = useState(15000);
+  const [subjectsText, setSubjectsText] = useState('');
+  const [classesText, setClassesText] = useState('');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [uploading, setUploading] = useState(false);
+
+  const openNew = () => {
+    setEditingId(null);
+    setName('');
+    setPhone('');
+    setEmail('');
+    setDesignation('Assistant Teacher');
+    setQualification('');
+    setSalary(15000);
+    setSubjectsText('');
+    setClassesText('');
+    setPhotoUrl('');
+    setLoginUsername('');
+    setLoginPassword(`MMPS@${Math.floor(1000 + Math.random() * 8999)}`);
+    setShowModal(true);
+  };
+
+  const openEdit = (tch: Teacher) => {
+    setEditingId(tch.id);
+    setName(tch.name);
+    setPhone(tch.phone);
+    setEmail(tch.email || '');
+    setDesignation(tch.designation || 'Assistant Teacher');
+    setQualification(tch.qualification || '');
+    setSalary(tch.salary || 15000);
+    setSubjectsText((tch.subjects || []).join(', '));
+    setClassesText((tch.assignedClasses || []).join(', '));
+    setPhotoUrl(tch.photoUrl || '');
+    setLoginUsername(tch.loginUsername || '');
+    setLoginPassword(tch.loginPassword || `MMPS@${Math.floor(1000 + Math.random() * 8999)}`);
+    setShowModal(true);
+  };
+
+  const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploading(true);
+    try {
+      const uri = await uploadMediaPhoto('TEACHER', editingId || name || `tch_${Date.now()}`, file);
+      setPhotoUrl(uri);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    const id = editingId || generateId('tch');
+    const existing = coreDirectory.teachers.find((x) => x.id === id);
+    const username =
+      loginUsername.trim() ||
+      existing?.loginUsername ||
+      `mmps.${name.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8)}${Math.floor(10 + Math.random() * 89)}`;
+    const password =
+      loginPassword.trim() ||
+      existing?.loginPassword ||
+      `MMPS@${Math.floor(1000 + Math.random() * 8999)}`;
+
+    const teacherObj: Teacher = {
+      id,
+      employeeId: existing?.employeeId || `EMP-${String(coreDirectory.teachers.length + 1).padStart(3, '0')}`,
+      name: name.trim(),
+      phone: phone.trim(),
+      email: email.trim(),
+      designation,
+      qualification: qualification.trim(),
+      salary: Number(salary),
+      subjects: subjectsText.split(',').map((s) => s.trim()).filter(Boolean),
+      assignedClasses: classesText.split(',').map((s) => s.trim()).filter(Boolean),
+      joiningDate: existing?.joiningDate || todayIso(),
+      photoUrl,
+      isActive: true,
+      loginUsername: username,
+      loginPassword: password,
+    };
+
+    updateCoreDirectory((prev) => {
+      const exists = prev.teachers.some((tItem) => tItem.id === id);
+      return {
+        ...prev,
+        teachers: exists
+          ? prev.teachers.map((tItem) => (tItem.id === id ? teacherObj : tItem))
+          : [teacherObj, ...prev.teachers],
+      };
+    });
+
+    // Auto-sync staff login credential to access_control
+    updateAccessControl((prev) => {
+      const credIdx = prev.credentials.findIndex((c) => c.entityId === id);
+      const cred = {
+        id: credIdx >= 0 ? prev.credentials[credIdx].id : generateId('cred'),
+        entityType: 'TEACHER' as const,
+        entityId: id,
+        name: teacherObj.name,
+        username,
+        password,
+        roleOrClass: teacherObj.designation || 'Teacher',
+        isActive: true,
+        updatedAt: new Date().toISOString(),
+      };
+      const next = [...prev.credentials];
+      if (credIdx >= 0) next[credIdx] = cred;
+      else next.unshift(cred);
+      return { ...prev, credentials: next };
+    });
+
+    setShowModal(false);
+  };
+
+  return (
+    <div className="space-y-5 max-w-7xl mx-auto">
+      <div className="bg-gradient-to-r from-[#3B0764] via-[#6D28D9] to-[#4338CA] text-white rounded-2xl p-5 shadow-md border border-purple-900/20 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/25 text-purple-100 text-[10px] font-black uppercase tracking-wider mb-1">
+            Faculty Directory · Auto Login Credentials · Payroll Sync
+          </span>
+          <h1 className="text-xl font-extrabold text-white">{t(lang, 'navFaculty')}</h1>
+          <p className="text-xs text-purple-100 mt-0.5 font-mono">
+            {coreDirectory.teachers.length} Faculty &amp; Staff Members Registered
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={openNew}
+          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shadow-sm"
+        >
+          <UserPlus className="w-3.5 h-3.5" />
+          <span>Add Faculty / Staff</span>
+        </button>
+      </div>
+
+      <div className="bg-white/95 border-2 border-purple-200/80 rounded-2xl overflow-hidden shadow-xs">
+        {coreDirectory.teachers.length === 0 ? (
+          <div className="p-10 text-center text-sm text-slate-500">No faculty records added yet.</div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-purple-200 bg-gradient-to-r from-purple-50 via-indigo-50 to-blue-50 text-[11px] font-extrabold text-[#3B0764] uppercase">
+                  <th className="py-3 px-4">Staff Member</th>
+                  <th className="py-3 px-3">Designation &amp; Contact</th>
+                  <th className="py-3 px-3">Subjects &amp; Classes</th>
+                  <th className="py-3 px-3">Auto Login Credential</th>
+                  <th className="py-3 px-3 text-right">Salary</th>
+                  <th className="py-3 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {coreDirectory.teachers.map((tch) => {
+                  const photo = resolveMediaUri(tch.photoUrl, mediaCache);
+                  return (
+                    <tr key={tch.id}>
+                      <td className="py-2.5 px-4">
+                        <div className="flex items-center gap-3">
+                          {photo ? (
+                            <img src={photo} alt={tch.name} className="w-9 h-9 rounded-lg object-cover border border-slate-200" referrerPolicy="no-referrer" />
+                          ) : (
+                            <div className="w-9 h-9 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center font-bold text-[#0F2744]">
+                              {tch.name[0]}
+                            </div>
+                          )}
+                          <div>
+                            <p className="font-semibold text-slate-900 text-sm">{tch.name}</p>
+                            <p className="font-mono text-slate-500">{tch.employeeId} · {tch.qualification || '—'}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="font-medium text-slate-800">{tch.designation}</div>
+                        <div className="font-mono text-slate-500">{tch.phone}</div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div className="text-slate-800">{(tch.subjects || []).join(', ') || '—'}</div>
+                        <div className="text-slate-500">{(tch.assignedClasses || []).join(', ') || '—'}</div>
+                      </td>
+                      <td className="py-2.5 px-3 font-mono">
+                        <div className="flex items-center gap-1 text-slate-700">
+                          <KeyRound className="w-3 h-3 text-amber-700" />
+                          <span>{tch.loginUsername || '—'}</span>
+                        </div>
+                        <div className="text-slate-400">Pass: {tch.loginPassword || '—'}</div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900">
+                        {formatCurrency(tch.salary || 0)}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <div className="inline-flex gap-1">
+                          <button type="button" onClick={() => openEdit(tch)} className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 cursor-pointer">
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateCoreDirectory((prev) => ({
+                                ...prev,
+                                teachers: prev.teachers.filter((x) => x.id !== tch.id),
+                              }))
+                            }
+                            className="p-1.5 rounded border border-slate-200 text-red-600 hover:bg-red-50 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {showModal && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
+          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h2 className="text-sm font-bold text-slate-900">{editingId ? 'Edit Faculty Member' : 'Add Faculty / Staff'}</h2>
+              <button type="button" onClick={() => setShowModal(false)} className="p-1 rounded border border-slate-200 cursor-pointer">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSave} className="p-5 space-y-4">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
+                  {resolveMediaUri(photoUrl, mediaCache) ? (
+                    <img src={resolveMediaUri(photoUrl, mediaCache)} alt="Teacher" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  ) : (
+                    <Camera className="w-5 h-5 text-slate-400" />
+                  )}
+                </div>
+                <label className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer hover:bg-slate-50">
+                  {uploading ? 'Uploading...' : 'Upload Photo'}
+                  <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">Full Name *</label>
+                  <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">Phone *</label>
+                  <input required value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">Email</label>
+                  <input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">Designation</label>
+                  <input value={designation} onChange={(e) => setDesignation(e.target.value)} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">Qualification</label>
+                  <input value={qualification} onChange={(e) => setQualification(e.target.value)} placeholder="M.Sc, B.Ed" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">Monthly Salary (₹)</label>
+                  <input type="number" value={salary} onChange={(e) => setSalary(Number(e.target.value))} className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs text-slate-600 mb-1">Subjects (comma-separated)</label>
+                <input value={subjectsText} onChange={(e) => setSubjectsText(e.target.value)} placeholder="Mathematics, Science" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-600 mb-1">Assigned Classes (comma-separated)</label>
+                <input value={classesText} onChange={(e) => setClassesText(e.target.value)} placeholder="Class 6, Class 7, Class 8" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+              </div>
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-[#0018A8]" />
+                    <span>Staff Login ID &amp; Password Reset</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLoginPassword(`MMPS@${Math.floor(1000 + Math.random() * 8999)}`)}
+                    className="text-[11px] font-bold text-[#D90429] hover:underline cursor-pointer"
+                  >
+                    Reset / Generate New Password
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">Login Username / ID</label>
+                    <input
+                      value={loginUsername}
+                      onChange={(e) => setLoginUsername(e.target.value)}
+                      placeholder="Auto-generated if empty"
+                      className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-600 mb-1">Login Password / PIN</label>
+                    <input
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder="Set Staff Password"
+                      className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+                  Cancel
+                </button>
+                <button type="submit" className="px-4 py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer">
+                  {editingId ? 'Update Staff & Credentials' : 'Save Staff'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

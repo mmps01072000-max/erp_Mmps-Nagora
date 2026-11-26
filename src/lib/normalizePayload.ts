@@ -1,0 +1,802 @@
+import {
+  AcademicOpsPayload,
+  AccessControlPayload,
+  AcademicSession,
+  CoreDirectoryPayload,
+  FinanceDataPayload,
+  SchoolClass,
+  SchoolSection,
+  StudentsDataPayload,
+  SubjectItem,
+  UserRole,
+} from '../types/erp';
+
+export interface CoreDirectoryFormatMeta {
+  sessionsAsStrings: boolean;
+  classesAsStrings: boolean;
+  sectionsAsStrings: boolean;
+  subjectsAsStrings: boolean;
+}
+
+/**
+ * Recursively strips all object keys with `undefined` values so Firestore `setDoc` / `updateDoc`
+ * never throws "Unsupported field value: undefined".
+ */
+export function stripUndefinedDeep<T>(input: T): T {
+  if (input === undefined || input === null) {
+    return input;
+  }
+  if (Array.isArray(input)) {
+    return input
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  if (typeof input === 'object' && Object.prototype.toString.call(input) === '[object Object]') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(input as Record<string, unknown>)) {
+      if (val !== undefined) {
+        cleaned[key] = stripUndefinedDeep(val);
+      }
+    }
+    return cleaned as unknown as T;
+  }
+  return input;
+}
+
+function asArray<T = unknown>(val: unknown, fallback: T[] = []): T[] {
+  if (Array.isArray(val)) return val as T[];
+  if (val && typeof val === 'object') {
+    return Object.values(val as Record<string, T>);
+  }
+  return fallback;
+}
+
+function ensureUniqueId(rawId: unknown, prefix: string, idx: number, seen: Set<string>): string {
+  const base =
+    typeof rawId === 'string' && rawId.trim().length > 0
+      ? rawId.trim()
+      : typeof rawId === 'number'
+      ? String(rawId)
+      : `${prefix}_${idx}`;
+  let candidate = base;
+  let counter = 1;
+  while (seen.has(candidate)) {
+    candidate = `${base}_${counter}`;
+    counter += 1;
+  }
+  seen.add(candidate);
+  return candidate;
+}
+
+export function normalizeCoreDirectory(
+  raw: Partial<CoreDirectoryPayload> & Record<string, unknown>,
+  defaults: CoreDirectoryPayload
+): { data: CoreDirectoryPayload; meta: CoreDirectoryFormatMeta } {
+  const rawSessions = asArray<unknown>(raw.sessions, defaults.sessions);
+  const rawClasses = asArray<unknown>(raw.classes, defaults.classes);
+  const rawSections = asArray<unknown>(raw.sections, defaults.sections);
+  const rawSubjects = asArray<unknown>(raw.subjects, defaults.subjects);
+
+  const meta: CoreDirectoryFormatMeta = {
+    sessionsAsStrings: rawSessions.length > 0 && typeof rawSessions[0] === 'string',
+    classesAsStrings: rawClasses.length > 0 && typeof rawClasses[0] === 'string',
+    sectionsAsStrings: rawSections.length > 0 && typeof rawSections[0] === 'string',
+    subjectsAsStrings: rawSubjects.length > 0 && typeof rawSubjects[0] === 'string',
+  };
+
+  const rawSettings =
+    raw.settings && typeof raw.settings === 'object'
+      ? (raw.settings as unknown as Record<string, unknown>)
+      : {};
+  const settings = {
+    ...defaults.settings,
+    ...rawSettings,
+    schoolName: String(rawSettings.schoolName ?? raw.schoolName ?? defaults.settings.schoolName),
+    activeAcademicYear: String(
+      rawSettings.activeAcademicYear ??
+        rawSettings.academicSession ??
+        raw.activeAcademicYear ??
+        defaults.settings.activeAcademicYear
+    ),
+  };
+
+  const seenSess = new Set<string>();
+  const sessions: AcademicSession[] = rawSessions.map((item, idx) => {
+    if (typeof item === 'string') {
+      const name = item.trim() || `Session ${idx + 1}`;
+      return {
+        id: ensureUniqueId(`sess_${name}`, 'sess', idx, seenSess),
+        name,
+        isActive: name === settings.activeAcademicYear,
+      };
+    }
+    const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const name = String(
+      obj.name ?? obj.sessionName ?? obj.academicYear ?? obj.title ?? obj.label ?? obj.id ?? `Session ${idx + 1}`
+    ).trim();
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.sessionId ?? `sess_${name}`, 'sess', idx, seenSess),
+      name,
+      isActive: typeof obj.isActive === 'boolean' ? obj.isActive : name === settings.activeAcademicYear,
+    };
+  });
+
+  const seenCls = new Set<string>();
+  const classes: SchoolClass[] = rawClasses.map((item, idx) => {
+    if (typeof item === 'string') {
+      const name = item.trim() || `Class ${idx + 1}`;
+      return {
+        id: ensureUniqueId(`cls_${name}`, 'cls', idx, seenCls),
+        name,
+        order: idx + 1,
+        sections: ['A'],
+      };
+    }
+    const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const name = String(
+      obj.name ?? obj.className ?? obj.title ?? obj.label ?? obj.id ?? `Class ${idx + 1}`
+    ).trim();
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.classId ?? `cls_${name}`, 'cls', idx, seenCls),
+      name,
+      order: Number(obj.order ?? idx + 1),
+      sections: Array.isArray(obj.sections) ? obj.sections.map(String) : ['A'],
+    };
+  });
+
+  const seenSec = new Set<string>();
+  const sections: SchoolSection[] = rawSections.map((item, idx) => {
+    if (typeof item === 'string') {
+      const name = item.trim() || String.fromCharCode(65 + idx);
+      return {
+        id: ensureUniqueId(`sec_${name}`, 'sec', idx, seenSec),
+        name,
+      };
+    }
+    const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const name = String(
+      obj.name ?? obj.sectionName ?? obj.title ?? obj.label ?? obj.id ?? String.fromCharCode(65 + idx)
+    ).trim();
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.sectionId ?? `sec_${name}`, 'sec', idx, seenSec),
+      name,
+    };
+  });
+
+  const seenSub = new Set<string>();
+  const subjects: SubjectItem[] = rawSubjects.map((item, idx) => {
+    if (typeof item === 'string') {
+      const name = item.trim() || `Subject ${idx + 1}`;
+      return {
+        id: ensureUniqueId(`sub_${name}`, 'sub', idx, seenSub),
+        name,
+        code: name.slice(0, 3).toUpperCase(),
+        maxMarks: 100,
+      };
+    }
+    const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const name = String(
+      obj.name ?? obj.subjectName ?? obj.title ?? obj.label ?? obj.id ?? `Subject ${idx + 1}`
+    ).trim();
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.subjectId ?? `sub_${name}`, 'sub', idx, seenSub),
+      name,
+      code: String(obj.code ?? obj.subjectCode ?? name.slice(0, 3).toUpperCase()),
+      maxMarks: Number(obj.maxMarks ?? 100),
+    };
+  });
+
+  const seenTch = new Set<string>();
+  const teachers = asArray<Record<string, unknown>>(raw.teachers, []).map((obj, idx) => {
+    const name = String(
+      obj.name ?? obj.teacherName ?? obj.fullName ?? (`${obj.firstName ?? ''} ${obj.lastName ?? ''}`.trim() || `Teacher ${idx + 1}`)
+    );
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.teacherId ?? obj.employeeId, 'tch', idx, seenTch),
+      name,
+      phone: String(obj.phone ?? obj.mobile ?? ''),
+      designation: String(obj.designation ?? obj.role ?? 'Teacher'),
+      subjects: Array.isArray(obj.subjects)
+        ? obj.subjects.map(String)
+        : typeof obj.subjects === 'string' && obj.subjects.trim()
+        ? obj.subjects.split(',').map((s) => s.trim())
+        : [],
+      assignedClasses: Array.isArray(obj.assignedClasses)
+        ? obj.assignedClasses.map(String)
+        : Array.isArray(obj.classes)
+        ? obj.classes.map(String)
+        : [],
+    };
+  });
+
+  const seenNtc = new Set<string>();
+  const notices = asArray<Record<string, unknown>>(raw.notices, []).map((obj, idx) => {
+    const titleEn = String(obj.titleEn ?? obj.title ?? obj.titleHi ?? 'School Notice');
+    const titleHi = String(obj.titleHi ?? obj.title ?? obj.titleEn ?? 'विद्यालय सूचना');
+    const contentEn = String(obj.contentEn ?? obj.content ?? obj.message ?? obj.description ?? obj.contentHi ?? '');
+    const contentHi = String(obj.contentHi ?? obj.content ?? obj.message ?? obj.description ?? obj.contentEn ?? '');
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.noticeId, 'ntc', idx, seenNtc),
+      titleEn,
+      titleHi,
+      contentEn,
+      contentHi,
+      targetRole: String(obj.targetRole ?? obj.audience ?? 'ALL'),
+      date: String(obj.date ?? obj.createdAt ?? ''),
+      isImportant: Boolean(obj.isImportant),
+    };
+  });
+
+  const seenHw = new Set<string>();
+  const homework = asArray<Record<string, unknown>>(raw.homework, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.homeworkId, 'hw', idx, seenHw),
+    className: String(obj.className ?? obj.class ?? 'Class 1'),
+    section: String(obj.section ?? 'A'),
+    subject: String(obj.subject ?? 'General'),
+    title: String(obj.title ?? 'Homework'),
+    description: String(obj.description ?? obj.content ?? ''),
+    dueDate: String(obj.dueDate ?? ''),
+    assignedDate: String(obj.assignedDate ?? obj.date ?? ''),
+  }));
+
+  const seenRte = new Set<string>();
+  const transportRoutes = asArray<Record<string, unknown>>(raw.transportRoutes, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.routeId, 'rte', idx, seenRte),
+    routeName: String(obj.routeName ?? obj.name ?? `Route ${idx + 1}`),
+    vehicleNo: String(obj.vehicleNo ?? obj.busNo ?? ''),
+    driverName: String(obj.driverName ?? ''),
+    driverPhone: String(obj.driverPhone ?? ''),
+    stops: Array.isArray(obj.stops)
+      ? obj.stops.map(String)
+      : typeof obj.stops === 'string' && obj.stops.trim()
+      ? obj.stops.split(',').map((s) => s.trim())
+      : [],
+    monthlyFee: Number(obj.monthlyFee ?? obj.fee ?? 0),
+  }));
+
+  const seenRfg = new Set<string>();
+  const rawRfg = asArray<Record<string, unknown>>(raw.routeFeeGroups, []);
+  const routeFeeGroups = (rawRfg.length > 0 ? rawRfg : (defaults.routeFeeGroups as unknown as Record<string, unknown>[])).map((obj, idx) => {
+    const rawClassFees = obj.classFees;
+    const classFees: Record<string, number> = {};
+    if (Array.isArray(rawClassFees)) {
+      rawClassFees.forEach((item) => {
+        if (item && typeof item === 'object') {
+          const cf = item as Record<string, unknown>;
+          const clsName = String(cf.className ?? cf.name ?? '').trim();
+          if (clsName) {
+            const total =
+              cf.totalAnnualFee !== undefined
+                ? Number(cf.totalAnnualFee)
+                : Number(cf.annualTuitionFee ?? cf.tuitionFee ?? 0) +
+                  Number(cf.admissionFee ?? 0) +
+                  Number(cf.examFee ?? 0) +
+                  Number(cf.activityFee ?? cf.annualFee ?? 0) +
+                  Number(cf.computerFee ?? 0) +
+                  Number(cf.routeTransportFee ?? cf.transportFee ?? 0);
+            if (total > 0) {
+              classFees[clsName] = total;
+            }
+          }
+        }
+      });
+    } else if (rawClassFees && typeof rawClassFees === 'object') {
+      for (const [k, v] of Object.entries(rawClassFees as Record<string, unknown>)) {
+        if (!/^\d+$/.test(k)) {
+          const num = Number(v ?? 0);
+          if (!Number.isNaN(num) && num > 0) {
+            classFees[k] = num;
+          }
+        }
+      }
+    }
+    const resolvedName = String(
+      obj.name ?? obj.routeKey ?? obj.groupName ?? `Category ${idx + 1}`
+    ).trim();
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.groupId ?? resolvedName, 'rfg', idx, seenRfg),
+      name: resolvedName,
+      monthlyFee: Number(obj.monthlyFee ?? obj.fee ?? 0),
+      description: obj.description ? String(obj.description) : undefined,
+      classFees,
+    };
+  });
+
+  return {
+    data: stripUndefinedDeep({
+      settings,
+      sessions: sessions.length > 0 ? sessions : defaults.sessions,
+      classes: classes.length > 0 ? classes : defaults.classes,
+      sections: sections.length > 0 ? sections : defaults.sections,
+      subjects: subjects.length > 0 ? subjects : defaults.subjects,
+      teachers,
+      notices,
+      homework,
+      transportRoutes: transportRoutes.length > 0 ? transportRoutes : defaults.transportRoutes,
+      routeFeeGroups,
+      customTemplateConfigs:
+        raw.customTemplateConfigs && typeof raw.customTemplateConfigs === 'object'
+          ? (raw.customTemplateConfigs as Record<string, unknown>)
+          : {},
+    }),
+    meta,
+  };
+}
+
+export function serializeCoreDirectoryForFirestore(
+  payload: CoreDirectoryPayload,
+  meta: CoreDirectoryFormatMeta
+): Record<string, unknown> {
+  return stripUndefinedDeep({
+    ...payload,
+    sessions: meta.sessionsAsStrings ? payload.sessions.map((s) => s.name) : payload.sessions,
+    classes: meta.classesAsStrings
+      ? payload.classes.map((c) => c.name)
+      : payload.classes.map((c) => ({ ...c, name: c.name, className: c.name })),
+    sections: meta.sectionsAsStrings
+      ? payload.sections.map((s) => s.name)
+      : payload.sections.map((s) => ({ ...s, name: s.name, sectionName: s.name })),
+    subjects: meta.subjectsAsStrings
+      ? payload.subjects.map((sub) => sub.name)
+      : payload.subjects.map((sub) => ({ ...sub, name: sub.name, subjectName: sub.name })),
+  });
+}
+
+export function normalizeStudentsData(
+  raw: Partial<StudentsDataPayload> & Record<string, unknown>,
+  defaults: StudentsDataPayload
+): StudentsDataPayload {
+  const resolveValidVillage = (val: unknown): string => {
+    const s = String(val ?? '').trim();
+    if (!s || s === '-1' || /^category\s*\d+$/i.test(s)) return 'Nagora';
+    const lower = s.toLowerCase();
+    if (lower.includes('palwada') || lower.includes('पलवाड़ा')) return 'Palwada';
+    if (lower.includes('badagara') || lower.includes('badgara') || lower.includes('बड़ागरा'))
+      return 'Badagara';
+    if (lower.includes('nogawa') || lower.includes('नौगांवा') || lower.includes('नौगावा'))
+      return 'Nogawa';
+    if (lower.includes('babarda') || lower.includes('बबरदा')) return 'Babarda';
+    if (lower.includes('nagora') || lower.includes('नागोरा')) return 'Nagora';
+    return s;
+  };
+
+  const seen = new Set<string>();
+  const students = asArray<Record<string, unknown>>(raw.students, []).map((obj, idx) => {
+    const fullName = typeof obj.name === 'string' ? obj.name.trim() : '';
+    const firstName = String(obj.firstName ?? (fullName ? fullName.split(' ')[0] : `Student`)).trim();
+    const lastName = String(
+      obj.lastName ?? (fullName ? fullName.split(' ').slice(1).join(' ') : '')
+    ).trim();
+    const validVillage = resolveValidVillage(obj.villageCategory ?? obj.busRouteId);
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.studentId ?? obj.admissionNo, 'stu', idx, seen),
+      admissionNo: String(obj.admissionNo ?? `ADM-${idx + 1}`),
+      rollNo: String(obj.rollNo ?? idx + 1),
+      firstName,
+      lastName,
+      className: String(obj.className ?? obj.class ?? 'Class 1'),
+      section: String(obj.section ?? 'A'),
+      fatherName: String(obj.fatherName ?? ''),
+      motherName: String(obj.motherName ?? ''),
+      guardianPhone: String(obj.guardianPhone ?? obj.phone ?? obj.mobile ?? ''),
+      address: String(obj.address ?? ''),
+      dob: String(obj.dob ?? ''),
+      gender: String(obj.gender ?? 'Male'),
+      bloodGroup: String(obj.bloodGroup ?? ''),
+      qrCodeToken: String(obj.qrCodeToken ?? `MMPS_${idx + 1}`),
+      isFeeConcession: Boolean(obj.isFeeConcession),
+      concessionPercent: Number(obj.concessionPercent ?? 0),
+      photoUrl: String(obj.photoUrl ?? ''),
+      sssmId: String(obj.sssmId ?? ''),
+      familyId: String(obj.familyId ?? ''),
+      aadharNo: String(obj.aadharNo ?? ''),
+      caste: String(obj.caste ?? ''),
+      busRouteId: validVillage,
+      villageCategory: validVillage,
+      bankAccountNo: String(obj.bankAccountNo ?? ''),
+      ifscCode: String(obj.ifscCode ?? ''),
+      status: (obj.status as 'ACTIVE' | 'TC_ISSUED' | 'INACTIVE') || 'ACTIVE',
+      previousSchool: obj.previousSchool ? String(obj.previousSchool) : '',
+      documentsSubmitted:
+        obj.documentsSubmitted && typeof obj.documentsSubmitted === 'object'
+          ? (obj.documentsSubmitted as Record<string, boolean>)
+          : {},
+      tcNo: obj.tcNo ? String(obj.tcNo) : undefined,
+      tcIssueDate: obj.tcIssueDate ? String(obj.tcIssueDate) : undefined,
+      tcReason: obj.tcReason ? String(obj.tcReason) : undefined,
+    };
+  });
+
+  const seenReq = new Set<string>();
+  const admissionRequests = asArray<Record<string, unknown>>(raw.admissionRequests, []).map((obj, idx) => ({
+    id: ensureUniqueId(obj.id ?? obj.requestNo, 'req', idx, seenReq),
+    requestNo: String(obj.requestNo ?? `REQ-${String(idx + 1).padStart(3, '0')}`),
+    studentName: String(obj.studentName ?? 'Applicant'),
+    fatherName: String(obj.fatherName ?? ''),
+    motherName: String(obj.motherName ?? ''),
+    guardianPhone: String(obj.guardianPhone ?? ''),
+    whatsappPhone: String(obj.whatsappPhone ?? obj.guardianPhone ?? ''),
+    dob: String(obj.dob ?? ''),
+    gender: String(obj.gender ?? 'Male'),
+    applyingClass: String(obj.applyingClass ?? 'Class 1'),
+    villageCategory: String(obj.villageCategory ?? 'Nagora'),
+    address: String(obj.address ?? ''),
+    previousSchool: String(obj.previousSchool ?? ''),
+    previousPercentage: String(obj.previousPercentage ?? ''),
+    aadharNo: String(obj.aadharNo ?? ''),
+    sssmId: String(obj.sssmId ?? ''),
+    caste: String(obj.caste ?? ''),
+    source:
+      (obj.source as 'ONLINE_PORTAL' | 'WALK_IN' | 'WHATSAPP' | 'PHONE_CALL') || 'ONLINE_PORTAL',
+    status:
+      (obj.status as 'NEW' | 'FOLLOW_UP' | 'TEST_SCHEDULED' | 'APPROVED' | 'ADMITTED' | 'REJECTED') ||
+      'NEW',
+    followUpDate: String(obj.followUpDate ?? ''),
+    notes: String(obj.notes ?? ''),
+    submittedAt: String(obj.submittedAt ?? ''),
+    admittedStudentId: obj.admittedStudentId ? String(obj.admittedStudentId) : undefined,
+  }));
+
+  return stripUndefinedDeep({
+    students,
+    studentRouteMap:
+      raw.studentRouteMap && typeof raw.studentRouteMap === 'object'
+        ? (raw.studentRouteMap as Record<string, string>)
+        : defaults.studentRouteMap,
+    studentCustomFees:
+      raw.studentCustomFees && typeof raw.studentCustomFees === 'object'
+        ? (raw.studentCustomFees as Record<string, number>)
+        : defaults.studentCustomFees,
+    studentPreviousDues:
+      raw.studentPreviousDues && typeof raw.studentPreviousDues === 'object'
+        ? (raw.studentPreviousDues as Record<string, number>)
+        : defaults.studentPreviousDues || {},
+    studentDiscounts:
+      raw.studentDiscounts && typeof raw.studentDiscounts === 'object'
+        ? (raw.studentDiscounts as Record<string, number>)
+        : defaults.studentDiscounts || {},
+    admissionRequests,
+  });
+}
+
+export function normalizeFinanceData(
+  raw: Partial<FinanceDataPayload> & Record<string, unknown>
+): FinanceDataPayload {
+  const seenFee = new Set<string>();
+  const feeRecords = asArray<Record<string, unknown>>(raw.feeRecords, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.receiptId ?? obj.receiptNo, 'fee', idx, seenFee),
+    studentId: String(obj.studentId ?? ''),
+    studentName: String(obj.studentName ?? 'Student'),
+    admissionNo: String(obj.admissionNo ?? ''),
+    className: String(obj.className ?? ''),
+    receiptNo: String(obj.receiptNo ?? `RCPT-${idx + 1}`),
+    amount: Number(obj.amount ?? 0),
+    feeType: String(obj.feeType ?? 'Tuition Fee'),
+    paymentMode: (obj.paymentMode as 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE') || 'CASH',
+    paymentDate: String(obj.paymentDate ?? obj.date ?? ''),
+    academicYear: String(obj.academicYear ?? '2026-27'),
+    status: (obj.status as 'PAID' | 'PARTIAL' | 'PENDING') || 'PAID',
+    remarks: String(obj.remarks ?? ''),
+    collectedBy: String(obj.collectedBy ?? 'Admin'),
+    tuitionAmount: obj.tuitionAmount !== undefined ? Number(obj.tuitionAmount) : undefined,
+    transportAmount: obj.transportAmount !== undefined ? Number(obj.transportAmount) : undefined,
+    previousDuesAmount: obj.previousDuesAmount !== undefined ? Number(obj.previousDuesAmount) : undefined,
+    otherAmount: obj.otherAmount !== undefined ? Number(obj.otherAmount) : undefined,
+    otherLabel: obj.otherLabel !== undefined ? String(obj.otherLabel) : undefined,
+    discountAmount: obj.discountAmount !== undefined ? Number(obj.discountAmount) : undefined,
+    grossAmount: obj.grossAmount !== undefined ? Number(obj.grossAmount) : undefined,
+    balanceAfterPayment: obj.balanceAfterPayment !== undefined ? Number(obj.balanceAfterPayment) : undefined,
+    routeName: obj.routeName !== undefined ? String(obj.routeName) : undefined,
+    installmentLabel: obj.installmentLabel !== undefined ? String(obj.installmentLabel) : undefined,
+    isSiblingCombined: Boolean(obj.isSiblingCombined),
+    siblingGroupId: obj.siblingGroupId !== undefined ? String(obj.siblingGroupId) : undefined,
+    siblingItems: Array.isArray(obj.siblingItems)
+      ? obj.siblingItems.map((item: Record<string, unknown>) => ({
+          studentId: String(item.studentId ?? ''),
+          studentName: String(item.studentName ?? ''),
+          admissionNo: String(item.admissionNo ?? ''),
+          className: String(item.className ?? ''),
+          routeName: item.routeName ? String(item.routeName) : undefined,
+          tuitionAmount: Number(item.tuitionAmount ?? 0),
+          transportAmount: Number(item.transportAmount ?? 0),
+          previousDuesAmount: Number(item.previousDuesAmount ?? 0),
+          otherAmount: Number(item.otherAmount ?? 0),
+          discountAmount: Number(item.discountAmount ?? 0),
+          netAmount: Number(item.netAmount ?? 0),
+          balanceAfterPayment:
+            item.balanceAfterPayment !== undefined ? Number(item.balanceAfterPayment) : undefined,
+        }))
+      : undefined,
+  }));
+
+  const seenStr = new Set<string>();
+  const feeStructures = asArray<Record<string, unknown>>(raw.feeStructures, []).map((obj, idx) => {
+    const tuitionFee = Number(obj.tuitionFee || obj.annualTuition || obj.annualTuitionFee || 0);
+    const admissionFee = Number(obj.admissionFee ?? 0);
+    const examFee = Number(obj.examFee ?? 0);
+    const annualFee = Number(obj.annualFee || obj.activityFee || 0);
+    const computerFee = Number(obj.computerFee ?? 0);
+    const sportsFee = Number(obj.sportsFee || obj.transportFee || 0);
+    const computedSum =
+      tuitionFee + admissionFee + examFee + annualFee + computerFee + sportsFee;
+    const rawTotal = Number(obj.totalAnnualFee ?? 0);
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.className, 'fstr', idx, seenStr),
+      className: String(obj.className ?? `Class ${idx + 1}`),
+      academicYear: String(obj.academicYear ?? '2026-27'),
+      tuitionFee,
+      admissionFee,
+      examFee,
+      annualFee,
+      computerFee,
+      sportsFee,
+      totalAnnualFee: Math.max(rawTotal, computedSum),
+    };
+  });
+
+  const seenExp = new Set<string>();
+  const expenses = asArray<Record<string, unknown>>(raw.expenses, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.expenseId, 'exp', idx, seenExp),
+    title: String(obj.title ?? obj.description ?? 'Expense'),
+    category: String(obj.category ?? 'General'),
+    amount: Number(obj.amount ?? 0),
+    date: String(obj.date ?? ''),
+    paymentMode: String(obj.paymentMode ?? 'CASH'),
+    paidTo: String(obj.paidTo ?? ''),
+  }));
+
+  const seenSal = new Set<string>();
+  const salaries = asArray<Record<string, unknown>>(raw.salaries, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.salaryId ?? obj.voucherNo, 'sal', idx, seenSal),
+    teacherId: String(obj.teacherId ?? ''),
+    teacherName: String(obj.teacherName ?? 'Staff'),
+    month: String(obj.month ?? ''),
+    year: String(obj.year ?? ''),
+    basicSalary: Number(obj.basicSalary ?? 0),
+    deductions: Number(obj.deductions ?? 0),
+    bonus: Number(obj.bonus ?? 0),
+    netPaid: Number(obj.netPaid ?? obj.amount ?? 0),
+    paymentDate: String(obj.paymentDate ?? obj.date ?? ''),
+    paymentMode: String(obj.paymentMode ?? 'BANK_TRANSFER'),
+    voucherNo: String(obj.voucherNo ?? `SAL-${idx + 1}`),
+    status: (obj.status as 'PAID' | 'PENDING') || 'PAID',
+  }));
+
+  return stripUndefinedDeep({ feeRecords, feeStructures, expenses, salaries });
+}
+
+export function normalizeAcademicOps(
+  raw: Partial<AcademicOpsPayload> & Record<string, unknown>
+): AcademicOpsPayload {
+  const seenExm = new Set<string>();
+  const exams = asArray<Record<string, unknown>>(raw.exams, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.examId, 'exm', idx, seenExm),
+    name: String(obj.name ?? obj.examName ?? `Exam ${idx + 1}`),
+    academicYear: String(obj.academicYear ?? '2026-27'),
+    className: String(obj.className ?? 'Class 1'),
+    startDate: String(obj.startDate ?? ''),
+    endDate: String(obj.endDate ?? ''),
+    examType: (obj.examType as 'QUARTERLY' | 'HALF_YEARLY' | 'ANNUAL' | 'UNIT_TEST' | 'PRE_BOARD') || 'ANNUAL',
+    shiftTime: String(obj.shiftTime ?? '09:00 AM - 12:00 PM'),
+    roomNo: String(obj.roomNo ?? 'Hall-1'),
+    passingPercent: Number(obj.passingPercent ?? 33),
+    status: (obj.status as 'UPCOMING' | 'ONGOING' | 'COMPLETED' | 'RESULT_PUBLISHED') || 'UPCOMING',
+  }));
+
+  const seenSch = new Set<string>();
+  const examSchedules = asArray<Record<string, unknown>>(raw.examSchedules, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? `${obj.examId}_${obj.subject}`, 'esch', idx, seenSch),
+    examId: String(obj.examId ?? ''),
+    className: String(obj.className ?? 'Class 1'),
+    subject: String(obj.subject ?? ''),
+    SubjectCode: String(obj.SubjectCode ?? ''),
+    examDate: String(obj.examDate ?? ''),
+    dayName: String(obj.dayName ?? ''),
+    shift: (obj.shift as 'MORNING' | 'AFTERNOON') || 'MORNING',
+    startTime: String(obj.startTime ?? '09:00 AM'),
+    endTime: String(obj.endTime ?? '12:00 PM'),
+    roomNo: String(obj.roomNo ?? 'Hall-1'),
+    invigilatorName: String(obj.invigilatorName ?? ''),
+    maxTheoryMarks: Number(obj.maxTheoryMarks ?? 80),
+    maxPracticalMarks: Number(obj.maxPracticalMarks ?? 20),
+    passingMarks: Number(obj.passingMarks ?? 33),
+    syllabusNotes: String(obj.syllabusNotes ?? ''),
+  }));
+
+  const seenEAtt = new Set<string>();
+  const examAttendance = asArray<Record<string, unknown>>(raw.examAttendance, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? `${obj.examId}_${obj.subject}_${obj.studentId}`, 'eatt', idx, seenEAtt),
+    examId: String(obj.examId ?? ''),
+    scheduleId: String(obj.scheduleId ?? ''),
+    className: String(obj.className ?? ''),
+    section: String(obj.section ?? 'A'),
+    subject: String(obj.subject ?? ''),
+    examDate: String(obj.examDate ?? ''),
+    studentId: String(obj.studentId ?? ''),
+    status: (obj.status as 'PRESENT' | 'ABSENT' | 'LEAVE' | 'UFM') || 'PRESENT',
+    answerSheetNo: String(obj.answerSheetNo ?? ''),
+    seatNo: String(obj.seatNo ?? ''),
+    remarks: String(obj.remarks ?? ''),
+    invigilatorName: String(obj.invigilatorName ?? ''),
+  }));
+
+  const seenMrk = new Set<string>();
+  const examMarks = asArray<Record<string, unknown>>(raw.examMarks, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? `${obj.examId}_${obj.studentId}_${obj.subject}`, 'mrk', idx, seenMrk),
+    examId: String(obj.examId ?? ''),
+    studentId: String(obj.studentId ?? ''),
+    className: String(obj.className ?? ''),
+    subject: String(obj.subject ?? ''),
+    maxMarks: Number(obj.maxMarks ?? 100),
+    obtainedMarks: Number(obj.obtainedMarks ?? 0),
+    theoryMarks: obj.theoryMarks !== undefined ? Number(obj.theoryMarks) : undefined,
+    practicalMarks: obj.practicalMarks !== undefined ? Number(obj.practicalMarks) : undefined,
+    maxTheoryMarks: obj.maxTheoryMarks !== undefined ? Number(obj.maxTheoryMarks) : undefined,
+    maxPracticalMarks: obj.maxPracticalMarks !== undefined ? Number(obj.maxPracticalMarks) : undefined,
+    isAbsent: Boolean(obj.isAbsent),
+    grade: String(obj.grade ?? ''),
+    remarks: String(obj.remarks ?? ''),
+  }));
+
+  const seenSAtt = new Set<string>();
+  const studentAttendance = asArray<Record<string, unknown>>(raw.studentAttendance, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? `${obj.studentId}_${obj.date}`, 'satt', idx, seenSAtt),
+    studentId: String(obj.studentId ?? ''),
+    className: String(obj.className ?? ''),
+    section: String(obj.section ?? 'A'),
+    date: String(obj.date ?? ''),
+    status: (obj.status as 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE') || 'PRESENT',
+  }));
+
+  const seenTAtt = new Set<string>();
+  const teacherAttendance = asArray<Record<string, unknown>>(raw.teacherAttendance, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? `${obj.teacherId}_${obj.date}`, 'tatt', idx, seenTAtt),
+    teacherId: String(obj.teacherId ?? ''),
+    teacherName: String(obj.teacherName ?? ''),
+    date: String(obj.date ?? ''),
+    status: (obj.status as 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE') || 'PRESENT',
+  }));
+
+  const seenTt = new Set<string>();
+  const timetableEntries = asArray<Record<string, unknown>>(raw.timetableEntries, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id, 'tt', idx, seenTt),
+    className: String(obj.className ?? 'Class 1'),
+    section: String(obj.section ?? 'A'),
+    day: (obj.day as 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday') || 'Monday',
+    periodNo: Number(obj.periodNo ?? idx + 1),
+    startTime: String(obj.startTime ?? '09:00'),
+    endTime: String(obj.endTime ?? '09:40'),
+    subject: String(obj.subject ?? ''),
+    teacherName: String(obj.teacherName ?? ''),
+  }));
+
+  const seenLv = new Set<string>();
+  const leaveRequests = asArray<Record<string, unknown>>(raw.leaveRequests, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.leaveId, 'lv', idx, seenLv),
+    applicantType: (obj.applicantType as 'STUDENT' | 'TEACHER') || 'TEACHER',
+    applicantId: String(obj.applicantId ?? ''),
+    applicantName: String(obj.applicantName ?? obj.name ?? 'Applicant'),
+    classOrRole: String(obj.classOrRole ?? ''),
+    fromDate: String(obj.fromDate ?? ''),
+    toDate: String(obj.toDate ?? ''),
+    reason: String(obj.reason ?? ''),
+    status: (obj.status as 'PENDING' | 'APPROVED' | 'REJECTED') || 'PENDING',
+    createdAt: String(obj.createdAt ?? obj.date ?? ''),
+  }));
+
+  const seenBk = new Set<string>();
+  const libraryBooks = asArray<Record<string, unknown>>(raw.libraryBooks, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.bookId ?? obj.accessionNo, 'bk', idx, seenBk),
+    accessionNo: String(obj.accessionNo ?? `LIB-${idx + 101}`),
+    title: String(obj.title ?? 'Book'),
+    author: String(obj.author ?? ''),
+    category: String(obj.category ?? 'General'),
+    totalCopies: Number(obj.totalCopies ?? 1),
+    availableCopies: Number(obj.availableCopies ?? obj.totalCopies ?? 1),
+  }));
+
+  const seenIss = new Set<string>();
+  const libraryIssues = asArray<Record<string, unknown>>(raw.libraryIssues, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.issueId, 'iss', idx, seenIss),
+    bookId: String(obj.bookId ?? ''),
+    bookTitle: String(obj.bookTitle ?? ''),
+    borrowerType: (obj.borrowerType as 'STUDENT' | 'TEACHER') || 'STUDENT',
+    borrowerId: String(obj.borrowerId ?? ''),
+    borrowerName: String(obj.borrowerName ?? ''),
+    issueDate: String(obj.issueDate ?? ''),
+    dueDate: String(obj.dueDate ?? ''),
+    status: (obj.status as 'ISSUED' | 'RETURNED') || 'ISSUED',
+  }));
+
+  return stripUndefinedDeep({
+    exams,
+    examSchedules,
+    examAttendance,
+    examMarks,
+    studentAttendance,
+    teacherAttendance,
+    timetableEntries,
+    leaveRequests,
+    libraryBooks,
+    libraryIssues,
+  });
+}
+
+export function normalizeAccessControl(
+  raw: Partial<AccessControlPayload> & Record<string, unknown>,
+  defaults: AccessControlPayload
+): AccessControlPayload {
+  const rawRoles = asArray(raw.roles, defaults.roles);
+  const seenRole = new Set<string>();
+  const roles = rawRoles.map((item, idx) => {
+    if (typeof item === 'string') {
+      const r = ensureUniqueId(item, 'ROLE', idx, seenRole) as UserRole;
+      return { role: r, label: r, description: '' };
+    }
+    const obj = (item && typeof item === 'object' ? item : {}) as Record<string, unknown>;
+    const r = ensureUniqueId(obj.role ?? obj.id ?? obj.name, 'ROLE', idx, seenRole) as UserRole;
+    return {
+      ...obj,
+      role: r,
+      label: String(obj.label ?? obj.name ?? r),
+      description: String(obj.description ?? ''),
+    };
+  });
+
+  const seenCred = new Set<string>();
+  const credentials = asArray<Record<string, unknown>>(raw.credentials, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.entityId ?? obj.username, 'cred', idx, seenCred),
+    entityType: (obj.entityType as 'TEACHER' | 'STUDENT') || 'TEACHER',
+    entityId: String(obj.entityId ?? ''),
+    name: String(obj.name ?? obj.username ?? 'User'),
+    username: String(obj.username ?? ''),
+    password: String(obj.password ?? ''),
+    roleOrClass: String(obj.roleOrClass ?? obj.role ?? ''),
+    isActive: obj.isActive !== false,
+    updatedAt: String(obj.updatedAt ?? ''),
+  }));
+
+  const rawPerms =
+    raw.permissions && typeof raw.permissions === 'object' && !Array.isArray(raw.permissions)
+      ? (raw.permissions as Record<string, unknown>)
+      : {};
+  const permissions: Record<string, string[]> = { ...defaults.permissions };
+  for (const [k, v] of Object.entries(rawPerms)) {
+    if (Array.isArray(v)) {
+      permissions[k] = v.map(String);
+    }
+  }
+
+  return stripUndefinedDeep({
+    roles: roles.length > 0 ? roles : defaults.roles,
+    permissions,
+    credentials,
+    superAdminConfigured: raw.superAdminConfigured !== false,
+    updatedAt: String(raw.updatedAt ?? defaults.updatedAt),
+  });
+}
