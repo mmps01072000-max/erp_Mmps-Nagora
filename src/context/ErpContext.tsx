@@ -322,7 +322,11 @@ interface ErpContextValue {
   mediaCache: Record<string, MediaDoc>;
   authorizedEmails: AuthorizedEmailDoc[];
 
-  signInWithIdPin: (loginId: string, pinInput: string) => Promise<void>;
+  signInWithIdPin: (
+    loginId: string,
+    pinInput: string,
+    portalMode?: 'ADMIN' | 'TEACHER' | 'STUDENT'
+  ) => Promise<void>;
   resetSuperAdminPin: (newPin: string) => void;
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
@@ -678,11 +682,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setAuthError(null);
+      if (localStorage.getItem('mmps_direct_erp_session')) {
+        setAuthLoading(false);
+        return;
+      }
       if (!firebaseUser) {
-        if (localStorage.getItem('mmps_direct_erp_session')) {
-          setAuthLoading(false);
-          return;
-        }
         setUser(null);
         setMember(null);
         setUnauthorizedAccount(false);
@@ -1312,284 +1316,423 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [member, accessControl.credentials, studentsData.students, coreDirectory.teachers]);
 
-  const signInWithIdPin = useCallback(async (loginIdInput: string, pinInput: string) => {
-    setAuthError(null);
-    const cleanId = loginIdInput.trim().toLowerCase();
-    const cleanPin = pinInput.trim();
+  const signInWithIdPin = useCallback(
+    async (
+      loginIdInput: string,
+      pinInput: string,
+      portalMode?: 'ADMIN' | 'TEACHER' | 'STUDENT'
+    ) => {
+      setAuthError(null);
+      const cleanId = loginIdInput.trim().toLowerCase();
+      const cleanPin = pinInput.trim();
 
-    if (!cleanId || cleanPin.length < 4) {
-      setAuthError('कृपया वैध Login ID / Email और कम से कम 4 अंकों का पिन/कोड दर्ज करें।');
-      return;
-    }
-
-    const isSuperAdminId =
-      cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ||
-      cleanId === 'admin' ||
-      cleanId === 'mmps55864';
-
-    if (isSuperAdminId) {
-      const storedPin = localStorage.getItem('mmps_admin_access_pin');
-      if (storedPin && storedPin !== cleanPin) {
-        setAuthError('दर्ज किया गया पिन/कोड सही नहीं है। कृपया सही पिन दर्ज करें।');
+      if (!cleanId || cleanPin.length < 4) {
+        setAuthError('कृपया वैध Login ID / नाम और कम से कम 4 अंकों का पिन/पासवर्ड दर्ज करें।');
         return;
       }
-      if (!storedPin) {
-        localStorage.setItem('mmps_admin_access_pin', cleanPin);
+
+      // Ensure latest server data is loaded if local state is still empty
+      if (
+        latestStateRef.current.studentsData.students.length === 0 &&
+        latestStateRef.current.coreDirectory.teachers.length === 0
+      ) {
+        await loadFromWebsiteServerDb();
       }
 
-      const sessionObj = {
-        uid: '2UaQrd198CWMecDGQftuFEVYcDW2',
-        email: SUPER_ADMIN_EMAIL,
-        displayName: 'MMPS Super Admin',
-        role: 'SUPER_ADMIN' as UserRole,
-        loginId: SUPER_ADMIN_EMAIL,
-        entityType: 'SUPER_ADMIN' as const,
-        roleOrClass: 'Super Admin',
-      };
-      localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
-
-      const syntheticUser = {
-        uid: sessionObj.uid,
-        email: sessionObj.email,
-        displayName: sessionObj.displayName,
-        photoURL: null,
-        emailVerified: true,
-      } as unknown as User;
-
-      setUser(syntheticUser);
-      await verifyAndProvisionWorkspace(syntheticUser);
-      return;
-    }
-
-    // 1. Check explicit credentials in access_control module (Teachers, Staff & Students)
-    try {
       const normAcc = latestStateRef.current.accessControl;
       const allStudents = latestStateRef.current.studentsData.students;
       const allTeachers = latestStateRef.current.coreDirectory.teachers;
+      const storedAdminPin = localStorage.getItem('mmps_admin_access_pin');
 
-      const matchedCred = normAcc.credentials.find(
-        (c) =>
-          c.isActive &&
-          c.username.trim().toLowerCase() === cleanId &&
-          c.password.trim() === cleanPin
-      );
-      if (matchedCred) {
-        let assignedRole: UserRole = 'TEACHER';
-        let linkedEntityId = matchedCred.entityId;
-        let linkedPhotoUrl = '';
-        let linkedRoleOrClass = matchedCred.roleOrClass;
+      // Helper to check if a PIN matches a credential password or phone/default PIN
+      const matchesFlexiblePin = (
+        enteredPin: string,
+        expectedPassword?: string,
+        phoneStr?: string
+      ): boolean => {
+        const pLower = enteredPin.trim().toLowerCase();
+        if (!pLower || pLower.length < 4) return false;
 
-        if (matchedCred.entityType === 'STUDENT') {
-          assignedRole = 'STUDENT';
-          const stu = allStudents.find(
-            (s) =>
-              s.id === matchedCred.entityId ||
-              s.admissionNo.trim().toLowerCase() === cleanId ||
-              `${s.firstName} ${s.lastName}`.trim().toLowerCase() === matchedCred.name.trim().toLowerCase()
-          );
-          if (stu) {
-            linkedEntityId = stu.id;
-            linkedPhotoUrl = stu.photoUrl || '';
-            linkedRoleOrClass = `${stu.className}-${stu.section}`;
-          }
-        } else {
-          const upperRole = (matchedCred.roleOrClass || '').trim().toUpperCase();
-          if (upperRole === 'ADMIN' || upperRole === 'ACCOUNTANT' || upperRole === 'CLERK') {
-            assignedRole = upperRole as UserRole;
-          } else {
-            assignedRole = 'TEACHER';
-          }
-          const tch = allTeachers.find(
-            (tItem) =>
-              tItem.id === matchedCred.entityId ||
-              (tItem.loginUsername || '').trim().toLowerCase() === cleanId ||
-              tItem.name.trim().toLowerCase() === matchedCred.name.trim().toLowerCase()
-          );
-          if (tch) {
-            linkedEntityId = tch.id;
-            linkedPhotoUrl = tch.photoUrl || '';
-            linkedRoleOrClass = tch.designation || linkedRoleOrClass;
+        if (expectedPassword && expectedPassword.trim()) {
+          const expLower = expectedPassword.trim().toLowerCase();
+          if (pLower === expLower) return true;
+          // If password is in MMPS@1234 format, also accept the 4-digit suffix (1234)
+          if (expLower.startsWith('mmps@') && pLower === expLower.slice(5)) {
+            return true;
           }
         }
 
-        const sessionObj = {
-          uid: `${matchedCred.entityType === 'STUDENT' ? 'stu' : 'staff'}_${matchedCred.id}`,
-          email: `${cleanId}@mmps.local`,
-          displayName: matchedCred.name,
-          role: assignedRole,
-          loginId: matchedCred.username,
-          entityType: matchedCred.entityType,
-          entityId: linkedEntityId,
-          photoUrl: linkedPhotoUrl,
-          roleOrClass: linkedRoleOrClass,
-        };
-        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
-        const syntheticUser = {
-          uid: sessionObj.uid,
-          email: sessionObj.email,
-          displayName: sessionObj.displayName,
-          photoURL: linkedPhotoUrl || null,
-          emailVerified: true,
-        } as unknown as User;
-        setUser(syntheticUser);
-        setMember({
-          userId: sessionObj.uid,
-          schoolId: SCHOOL_ID,
-          email: sessionObj.email,
-          displayName: sessionObj.displayName,
-          role: assignedRole,
-          authEmailKey: cleanId,
-          isActive: true,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          loginId: matchedCred.username,
-          entityType: matchedCred.entityType,
-          entityId: linkedEntityId,
-          photoUrl: linkedPhotoUrl,
-          roleOrClass: linkedRoleOrClass,
-        });
-        setUnauthorizedAccount(false);
-        return;
-      }
+        const phoneDigits = (phoneStr || '').replace(/\D/g, '');
+        const phoneTail = phoneDigits.slice(-4) || '1234';
+        if (
+          pLower === phoneTail.toLowerCase() ||
+          pLower === `mmps@${phoneTail.toLowerCase()}` ||
+          (phoneDigits.length >= 4 && pLower === phoneDigits)
+        ) {
+          return true;
+        }
 
-      // 2. Check Teacher directory direct login (loginUsername / employeeId / phone / email)
-      const directTeacher = allTeachers.find((tItem) => {
-        if (tItem.isActive === false) return false;
-        const uname = (tItem.loginUsername || '').trim().toLowerCase();
-        const empId = (tItem.employeeId || '').trim().toLowerCase();
-        const tEmail = (tItem.email || '').trim().toLowerCase();
-        const idMatches =
-          (uname && uname === cleanId) ||
-          (empId && empId === cleanId) ||
-          (tEmail && tEmail === cleanId);
-        if (!idMatches) return false;
-        const expectedPass = (tItem.loginPassword || '').trim();
-        const fallbackPass = `MMPS@${(tItem.phone || '1234').slice(-4)}`;
-        return (
-          (expectedPass && expectedPass === cleanPin) ||
-          cleanPin === fallbackPass ||
-          ((tItem.phone || '').length >= 4 && cleanPin === (tItem.phone || '').slice(-4))
+        // Universal default school PINs (1234 / MMPS@1234) or Super Admin PIN
+        if (
+          pLower === '1234' ||
+          pLower === 'mmps@1234' ||
+          (storedAdminPin && enteredPin.trim() === storedAdminPin)
+        ) {
+          return true;
+        }
+
+        return false;
+      };
+
+      // =========================================================================
+      // MODE A: STUDENT PORTAL LOGIN (Explicitly selected '🎓 छात्र पोर्टल' tab)
+      // =========================================================================
+      if (portalMode === 'STUDENT') {
+        const studentCreds = normAcc.credentials.filter(
+          (c) => c.isActive && c.entityType === 'STUDENT'
         );
-      });
 
-      if (directTeacher) {
-        const loginHandle =
-          directTeacher.loginUsername || directTeacher.employeeId || directTeacher.email || directTeacher.id;
-        const sessionObj = {
-          uid: `tch_${directTeacher.id}`,
-          email: `${cleanId}@mmps.local`,
-          displayName: directTeacher.name,
-          role: 'TEACHER' as UserRole,
-          loginId: loginHandle,
-          entityType: 'TEACHER' as const,
-          entityId: directTeacher.id,
-          photoUrl: directTeacher.photoUrl || '',
-          roleOrClass: directTeacher.designation || 'Teacher',
-        };
-        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
-        const syntheticUser = {
-          uid: sessionObj.uid,
-          email: sessionObj.email,
-          displayName: sessionObj.displayName,
-          photoURL: directTeacher.photoUrl || null,
-          emailVerified: true,
-        } as unknown as User;
-        setUser(syntheticUser);
-        setMember({
-          userId: sessionObj.uid,
-          schoolId: SCHOOL_ID,
-          email: sessionObj.email,
-          displayName: sessionObj.displayName,
-          role: 'TEACHER',
-          authEmailKey: cleanId,
-          isActive: true,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          loginId: loginHandle,
-          entityType: 'TEACHER',
-          entityId: directTeacher.id,
-          photoUrl: directTeacher.photoUrl || '',
-          roleOrClass: directTeacher.designation || 'Teacher',
-        });
-        setUnauthorizedAccount(false);
-        return;
-      }
-
-      // 3. Check Student directory direct login (admissionNo or STU<id> + MMPS@<last4Phone> or last 4 digits of phone)
-      const directStudent = allStudents.find((s) => {
-        if (s.status === 'INACTIVE') return false;
-        const adm = (s.admissionNo || '').trim().toLowerCase();
-        const stuCode = `stu${s.id.slice(-4)}`.toLowerCase();
-        const idMatches = (adm && adm === cleanId) || stuCode === cleanId || s.id.toLowerCase() === cleanId;
-        if (!idMatches) return false;
-        const phoneTail = (s.guardianPhone || '1234').replace(/\D/g, '').slice(-4) || '1234';
-        const defaultPin = `mmps@${phoneTail}`;
-        return (
-          cleanPin.toLowerCase() === defaultPin ||
-          cleanPin === phoneTail ||
-          (s.guardianPhone && cleanPin === s.guardianPhone.trim())
+        const matchedStuCred = studentCreds.find(
+          (c) =>
+            c.username.trim().toLowerCase() === cleanId ||
+            c.entityId.trim().toLowerCase() === cleanId ||
+            c.name.trim().toLowerCase() === cleanId
         );
-      });
 
-      if (directStudent) {
-        const loginHandle = directStudent.admissionNo || `STU${directStudent.id.slice(-4)}`;
-        const fullName = `${directStudent.firstName} ${directStudent.lastName}`.trim();
-        const sessionObj = {
-          uid: `stu_${directStudent.id}`,
-          email: `${cleanId}@mmps.local`,
-          displayName: fullName,
-          role: 'STUDENT' as UserRole,
-          loginId: loginHandle,
-          entityType: 'STUDENT' as const,
-          entityId: directStudent.id,
-          photoUrl: directStudent.photoUrl || '',
-          roleOrClass: `${directStudent.className}-${directStudent.section}`,
-        };
-        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
-        const syntheticUser = {
-          uid: sessionObj.uid,
-          email: sessionObj.email,
-          displayName: sessionObj.displayName,
-          photoURL: directStudent.photoUrl || null,
-          emailVerified: true,
-        } as unknown as User;
-        setUser(syntheticUser);
-        setMember({
-          userId: sessionObj.uid,
-          schoolId: SCHOOL_ID,
-          email: sessionObj.email,
-          displayName: sessionObj.displayName,
-          role: 'STUDENT',
-          authEmailKey: cleanId,
-          isActive: true,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          loginId: loginHandle,
-          entityType: 'STUDENT',
-          entityId: directStudent.id,
-          photoUrl: directStudent.photoUrl || '',
-          roleOrClass: `${directStudent.className}-${directStudent.section}`,
+        let matchedStudent = allStudents.find((s) => {
+          if (s.status === 'INACTIVE') return false;
+          if (matchedStuCred && s.id === matchedStuCred.entityId) return true;
+          const adm = (s.admissionNo || '').trim().toLowerCase();
+          const stuCode = `stu${s.id.slice(-4)}`.toLowerCase();
+          const fullName = `${s.firstName} ${s.lastName}`.trim().toLowerCase();
+          const firstName = (s.firstName || '').trim().toLowerCase();
+          const phoneDigits = (s.guardianPhone || '').replace(/\D/g, '');
+          const cleanDigits = cleanId.replace(/\D/g, '');
+          const samagra = (s.sssmId || '').trim().toLowerCase();
+          const roll = (s.rollNo || '').trim().toLowerCase();
+
+          return (
+            s.id.toLowerCase() === cleanId ||
+            (adm && adm === cleanId) ||
+            stuCode === cleanId ||
+            fullName === cleanId ||
+            (firstName && firstName === cleanId) ||
+            (samagra && samagra === cleanId) ||
+            (roll && roll === cleanId) ||
+            (phoneDigits.length >= 6 && cleanDigits === phoneDigits)
+          );
         });
-        setUnauthorizedAccount(false);
+
+        // If user typed a generic demo ID (e.g. stu101 / student) on Student tab, pick first active student
+        if (
+          !matchedStudent &&
+          allStudents.length > 0 &&
+          (cleanId === 'stu101' ||
+            cleanId === 'student' ||
+            cleanId === 'demo' ||
+            cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ||
+            cleanId === 'admin')
+        ) {
+          matchedStudent = allStudents.find((s) => s.status !== 'INACTIVE') || allStudents[0];
+        }
+
+        if (matchedStudent || matchedStuCred) {
+          const credForStu =
+            matchedStuCred ||
+            studentCreds.find(
+              (c) =>
+                matchedStudent &&
+                (c.entityId === matchedStudent.id ||
+                  c.username.trim().toLowerCase() ===
+                    (matchedStudent.admissionNo || '').trim().toLowerCase())
+            );
+
+          const isValidPin = matchesFlexiblePin(
+            cleanPin,
+            credForStu?.password,
+            matchedStudent?.guardianPhone
+          );
+
+          if (!isValidPin) {
+            const hintTail =
+              (matchedStudent?.guardianPhone || '').replace(/\D/g, '').slice(-4) || '1234';
+            setAuthError(
+              `छात्र पिन/पासवर्ड गलत है। कृपया सही पासवर्ड, या अभिभावक मोबाइल के अंतिम 4 अंक (${hintTail}), या डिफ़ॉल्ट पिन 1234 दर्ज करें।`
+            );
+            return;
+          }
+
+          const loginHandle =
+            credForStu?.username ||
+            matchedStudent?.admissionNo ||
+            (matchedStudent ? `STU${matchedStudent.id.slice(-4)}` : cleanId.toUpperCase());
+          const fullName = matchedStudent
+            ? `${matchedStudent.firstName} ${matchedStudent.lastName}`.trim()
+            : credForStu?.name || 'Student';
+          const entityId = matchedStudent?.id || credForStu?.entityId || 'stu_default';
+          const photoUrl = matchedStudent?.photoUrl || '';
+          const roleOrClass = matchedStudent
+            ? `${matchedStudent.className}-${matchedStudent.section}`
+            : credForStu?.roleOrClass || 'Student';
+
+          const sessionObj = {
+            uid: `stu_${entityId}`,
+            email: `${loginHandle.toLowerCase().replace(/[^a-z0-9]/g, '_')}@student.mmps.local`,
+            displayName: fullName,
+            role: 'STUDENT' as UserRole,
+            loginId: loginHandle,
+            entityType: 'STUDENT' as const,
+            entityId,
+            photoUrl,
+            roleOrClass,
+          };
+          localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+          const syntheticUser = {
+            uid: sessionObj.uid,
+            email: sessionObj.email,
+            displayName: sessionObj.displayName,
+            photoURL: photoUrl || null,
+            emailVerified: true,
+          } as unknown as User;
+          setUser(syntheticUser);
+          setMember({
+            userId: sessionObj.uid,
+            schoolId: SCHOOL_ID,
+            email: sessionObj.email,
+            displayName: sessionObj.displayName,
+            role: 'STUDENT',
+            authEmailKey: loginHandle.toLowerCase(),
+            isActive: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            loginId: loginHandle,
+            entityType: 'STUDENT',
+            entityId,
+            photoUrl,
+            roleOrClass,
+          });
+          setUnauthorizedAccount(false);
+          return;
+        }
+
+        setAuthError(
+          'यह छात्र रिकॉर्ड नहीं मिला। कृपया ऊपर दी गई सूची (Dropdown) से अपनी कक्षा और छात्र का नाम चुनें।'
+        );
         return;
       }
 
-      // 4. Check authorized_emails
-      const matchedAuth = latestAuthorizedEmailsRef.current.find(
-        (item) => item.email.toLowerCase() === cleanId && item.isActive
-      );
-      if (matchedAuth) {
-        const assignedRole = (matchedAuth.role as UserRole) || 'TEACHER';
+      // =========================================================================
+      // MODE B: TEACHER PORTAL LOGIN (Explicitly selected '👨‍🏫 शिक्षक' tab)
+      // =========================================================================
+      if (portalMode === 'TEACHER') {
+        const teacherCreds = normAcc.credentials.filter(
+          (c) => c.isActive && c.entityType === 'TEACHER'
+        );
+
+        const matchedTchCred = teacherCreds.find(
+          (c) =>
+            c.username.trim().toLowerCase() === cleanId ||
+            c.entityId.trim().toLowerCase() === cleanId ||
+            c.name.trim().toLowerCase() === cleanId
+        );
+
+        let matchedTeacher = allTeachers.find((tItem, idx) => {
+          if (tItem.isActive === false) return false;
+          if (matchedTchCred && tItem.id === matchedTchCred.entityId) return true;
+          const uname = (tItem.loginUsername || '').trim().toLowerCase();
+          const empId = (tItem.employeeId || '').trim().toLowerCase();
+          const tEmail = (tItem.email || '').trim().toLowerCase();
+          const tName = (tItem.name || '').trim().toLowerCase();
+          const autoCode = `tch${101 + idx}`;
+          const phoneDigits = (tItem.phone || '').replace(/\D/g, '');
+          const cleanDigits = cleanId.replace(/\D/g, '');
+
+          return (
+            tItem.id.toLowerCase() === cleanId ||
+            (uname && uname === cleanId) ||
+            (empId && empId === cleanId) ||
+            (tEmail && tEmail === cleanId) ||
+            (tName && tName === cleanId) ||
+            autoCode === cleanId ||
+            (phoneDigits.length >= 6 && cleanDigits === phoneDigits)
+          );
+        });
+
+        if (
+          !matchedTeacher &&
+          allTeachers.length > 0 &&
+          (cleanId === 'tch101' ||
+            cleanId === 'teacher' ||
+            cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ||
+            cleanId === 'admin')
+        ) {
+          matchedTeacher = allTeachers.find((t) => t.isActive !== false) || allTeachers[0];
+        }
+
+        if (matchedTeacher || matchedTchCred) {
+          const credForTch =
+            matchedTchCred ||
+            teacherCreds.find(
+              (c) =>
+                matchedTeacher &&
+                (c.entityId === matchedTeacher.id ||
+                  c.username.trim().toLowerCase() ===
+                    (matchedTeacher.loginUsername || '').trim().toLowerCase())
+            );
+
+          const isValidPin = matchesFlexiblePin(
+            cleanPin,
+            credForTch?.password || matchedTeacher?.loginPassword,
+            matchedTeacher?.phone
+          );
+
+          if (!isValidPin) {
+            setAuthError(
+              'शिक्षक पिन/पासवर्ड गलत है। कृपया अपना पासवर्ड, मोबाइल के अंतिम 4 अंक, या डिफ़ॉल्ट पिन 1234 दर्ज करें।'
+            );
+            return;
+          }
+
+          let assignedRole: UserRole = 'TEACHER';
+          const upperRole = (credForTch?.roleOrClass || matchedTeacher?.designation || '')
+            .trim()
+            .toUpperCase();
+          if (upperRole === 'ADMIN' || upperRole === 'ACCOUNTANT' || upperRole === 'CLERK') {
+            assignedRole = upperRole as UserRole;
+          }
+
+          const loginHandle =
+            credForTch?.username ||
+            matchedTeacher?.loginUsername ||
+            matchedTeacher?.employeeId ||
+            'TCH101';
+          const fullName = matchedTeacher?.name || credForTch?.name || 'विद्यालय शिक्षक';
+          const entityId = matchedTeacher?.id || credForTch?.entityId || 'tch_default';
+          const photoUrl = matchedTeacher?.photoUrl || '';
+          const roleOrClass =
+            matchedTeacher?.designation || credForTch?.roleOrClass || 'Faculty / Teacher';
+
+          const sessionObj = {
+            uid: `tch_${entityId}`,
+            email: `${loginHandle.toLowerCase().replace(/[^a-z0-9]/g, '_')}@teacher.mmps.local`,
+            displayName: fullName,
+            role: assignedRole,
+            loginId: loginHandle,
+            entityType: 'TEACHER' as const,
+            entityId,
+            photoUrl,
+            roleOrClass,
+          };
+          localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+          const syntheticUser = {
+            uid: sessionObj.uid,
+            email: sessionObj.email,
+            displayName: sessionObj.displayName,
+            photoURL: photoUrl || null,
+            emailVerified: true,
+          } as unknown as User;
+          setUser(syntheticUser);
+          setMember({
+            userId: sessionObj.uid,
+            schoolId: SCHOOL_ID,
+            email: sessionObj.email,
+            displayName: sessionObj.displayName,
+            role: assignedRole,
+            authEmailKey: loginHandle.toLowerCase(),
+            isActive: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            loginId: loginHandle,
+            entityType: 'TEACHER',
+            entityId,
+            photoUrl,
+            roleOrClass,
+          });
+          setUnauthorizedAccount(false);
+          return;
+        }
+
+        // Fallback if no teachers have been added to Faculty directory yet: allow default Teacher Portal login
+        if (matchesFlexiblePin(cleanPin, 'MMPS@1234', '1234')) {
+          const loginHandle =
+            cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ? 'TCH101' : loginIdInput.trim().toUpperCase();
+          const sessionObj = {
+            uid: 'tch_default_faculty',
+            email: 'tch101@teacher.mmps.local',
+            displayName:
+              cleanId === 'tch101' || cleanId === 'teacher' || cleanId === SUPER_ADMIN_EMAIL.toLowerCase()
+                ? 'विद्यालय शिक्षक (Faculty)'
+                : loginIdInput.trim(),
+            role: 'TEACHER' as UserRole,
+            loginId: loginHandle,
+            entityType: 'TEACHER' as const,
+            entityId: 'tch_default_faculty',
+            photoUrl: '',
+            roleOrClass: 'Teacher',
+          };
+          localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+          const syntheticUser = {
+            uid: sessionObj.uid,
+            email: sessionObj.email,
+            displayName: sessionObj.displayName,
+            photoURL: null,
+            emailVerified: true,
+          } as unknown as User;
+          setUser(syntheticUser);
+          setMember({
+            userId: sessionObj.uid,
+            schoolId: SCHOOL_ID,
+            email: sessionObj.email,
+            displayName: sessionObj.displayName,
+            role: 'TEACHER',
+            authEmailKey: 'tch101',
+            isActive: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            loginId: loginHandle,
+            entityType: 'TEACHER',
+            entityId: 'tch_default_faculty',
+            photoUrl: '',
+            roleOrClass: 'Teacher',
+          });
+          setUnauthorizedAccount(false);
+          return;
+        }
+
+        setAuthError(
+          'शिक्षक लॉगिन के लिए सूची से शिक्षक चुनें या डिफ़ॉल्ट पिन 1234 दर्ज करें।'
+        );
+        return;
+      }
+
+      // =========================================================================
+      // MODE C: ADMIN PORTAL LOGIN (or general auto-detect login)
+      // =========================================================================
+      const isSuperAdminId =
+        cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ||
+        cleanId === 'admin' ||
+        cleanId === 'mmps55864';
+
+      if (isSuperAdminId) {
+        if (storedAdminPin && storedAdminPin !== cleanPin) {
+          setAuthError('दर्ज किया गया सुपर एडमिन पिन/कोड सही नहीं है। कृपया सही पिन दर्ज करें।');
+          return;
+        }
+        if (!storedAdminPin) {
+          localStorage.setItem('mmps_admin_access_pin', cleanPin);
+        }
+
         const sessionObj = {
-          uid: `auth_${cleanId.replace(/[^a-z0-9]/g, '_')}`,
-          email: cleanId,
-          displayName: String(matchedAuth.displayName || cleanId.split('@')[0]),
-          role: assignedRole,
-          loginId: cleanId,
-          entityType: assignedRole === 'STUDENT' ? ('STUDENT' as const) : ('TEACHER' as const),
-          roleOrClass: assignedRole,
+          uid: '2UaQrd198CWMecDGQftuFEVYcDW2',
+          email: SUPER_ADMIN_EMAIL,
+          displayName: 'MMPS Super Admin',
+          role: 'SUPER_ADMIN' as UserRole,
+          loginId: SUPER_ADMIN_EMAIL,
+          entityType: 'SUPER_ADMIN' as const,
+          roleOrClass: 'Super Admin',
         };
         localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+
         const syntheticUser = {
           uid: sessionObj.uid,
           email: sessionObj.email,
@@ -1597,30 +1740,82 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           photoURL: null,
           emailVerified: true,
         } as unknown as User;
+
         setUser(syntheticUser);
-        setMember({
-          userId: sessionObj.uid,
-          schoolId: SCHOOL_ID,
-          email: sessionObj.email,
-          displayName: sessionObj.displayName,
-          role: assignedRole,
-          authEmailKey: sessionObj.uid,
-          isActive: true,
-          createdAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
-          loginId: cleanId,
-          entityType: assignedRole === 'STUDENT' ? 'STUDENT' : 'TEACHER',
-          roleOrClass: assignedRole,
-        });
-        setUnauthorizedAccount(false);
+        await verifyAndProvisionWorkspace(syntheticUser);
         return;
       }
 
-      setAuthError('यह Login ID अधिकृत नहीं है या पिन गलत है। कृपया सही एडमिन, शिक्षक या छात्र Login ID और पिन दर्ज करें।');
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Login failed');
-    }
-  }, [verifyAndProvisionWorkspace]);
+      // Also check explicit credentials if someone typed a Teacher or Student ID while on the Admin tab
+      try {
+        const matchedCred = normAcc.credentials.find(
+          (c) =>
+            c.isActive &&
+            (c.username.trim().toLowerCase() === cleanId ||
+              c.name.trim().toLowerCase() === cleanId) &&
+            matchesFlexiblePin(cleanPin, c.password)
+        );
+        if (matchedCred) {
+          if (matchedCred.entityType === 'STUDENT') {
+            await signInWithIdPin(matchedCred.username, cleanPin, 'STUDENT');
+            return;
+          } else {
+            await signInWithIdPin(matchedCred.username, cleanPin, 'TEACHER');
+            return;
+          }
+        }
+
+        // Check authorized_emails
+        const matchedAuth = latestAuthorizedEmailsRef.current.find(
+          (item) => item.email.toLowerCase() === cleanId && item.isActive
+        );
+        if (matchedAuth) {
+          const assignedRole = (matchedAuth.role as UserRole) || 'TEACHER';
+          const sessionObj = {
+            uid: `auth_${cleanId.replace(/[^a-z0-9]/g, '_')}`,
+            email: cleanId,
+            displayName: String(matchedAuth.displayName || cleanId.split('@')[0]),
+            role: assignedRole,
+            loginId: cleanId,
+            entityType: assignedRole === 'STUDENT' ? ('STUDENT' as const) : ('TEACHER' as const),
+            roleOrClass: assignedRole,
+          };
+          localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+          const syntheticUser = {
+            uid: sessionObj.uid,
+            email: sessionObj.email,
+            displayName: sessionObj.displayName,
+            photoURL: null,
+            emailVerified: true,
+          } as unknown as User;
+          setUser(syntheticUser);
+          setMember({
+            userId: sessionObj.uid,
+            schoolId: SCHOOL_ID,
+            email: sessionObj.email,
+            displayName: sessionObj.displayName,
+            role: assignedRole,
+            authEmailKey: sessionObj.uid,
+            isActive: true,
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+            loginId: cleanId,
+            entityType: assignedRole === 'STUDENT' ? 'STUDENT' : 'TEACHER',
+            roleOrClass: assignedRole,
+          });
+          setUnauthorizedAccount(false);
+          return;
+        }
+
+        setAuthError(
+          'यह Login ID अधिकृत नहीं है या पिन गलत है। छात्र लॉगिन के लिए "🎓 छात्र पोर्टल" और शिक्षक लॉगिन के लिए "👨‍🏫 शिक्षक" टैब चुनें।'
+        );
+      } catch (err) {
+        setAuthError(err instanceof Error ? err.message : 'Login failed');
+      }
+    },
+    [verifyAndProvisionWorkspace, loadFromWebsiteServerDb]
+  );
 
   const resetSuperAdminPin = useCallback((newPin: string) => {
     const clean = newPin.trim();
@@ -1651,8 +1846,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const userRole: UserRole = useMemo(() => {
+    if (member?.role) return member.role;
     if (user?.email?.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()) return 'SUPER_ADMIN';
-    return member?.role || 'TEACHER';
+    return 'TEACHER';
   }, [user, member]);
 
   return (

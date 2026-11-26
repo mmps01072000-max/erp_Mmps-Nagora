@@ -1,5 +1,14 @@
-import React, { useState } from 'react';
-import { ShieldAlert, LogOut, RefreshCw, CheckCircle2, KeyRound, UserCheck } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import {
+  ShieldAlert,
+  LogOut,
+  RefreshCw,
+  CheckCircle2,
+  KeyRound,
+  UserCheck,
+  GraduationCap,
+  Briefcase,
+} from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { DEFAULT_SCHOOL_CREST } from '../lib/mediaUtils';
 import { SUPER_ADMIN_EMAIL } from '../lib/firebase';
@@ -14,6 +23,9 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     unauthorizedAccount,
     lang,
     setLang,
+    coreDirectory,
+    studentsData,
+    accessControl,
     signInWithIdPin,
     resetSuperAdminPin,
     signOut,
@@ -24,17 +36,125 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [pinCode, setPinCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Student & Teacher Selector State on Login Screen
+  const [selectedStudentClass, setSelectedStudentClass] = useState<string>('ALL');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+  const [selectedTeacherKey, setSelectedTeacherKey] = useState<string>('');
+
   const [showPinReset, setShowPinReset] = useState(false);
   const [resetEmailVerify, setResetEmailVerify] = useState(SUPER_ADMIN_EMAIL);
   const [newResetPin, setNewResetPin] = useState('');
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+
+  // Build available student list & class filter options for Student Login
+  const activeStudents = useMemo(
+    () => studentsData.students.filter((s) => s.status !== 'INACTIVE'),
+    [studentsData.students]
+  );
+
+  const studentClasses = useMemo(() => {
+    const classSet = new Set<string>();
+    coreDirectory.classes.forEach((c) => {
+      if (c.name) classSet.add(c.name);
+    });
+    activeStudents.forEach((s) => {
+      if (s.className) classSet.add(s.className);
+    });
+    return Array.from(classSet);
+  }, [coreDirectory.classes, activeStudents]);
+
+  const filteredStudents = useMemo(() => {
+    if (selectedStudentClass === 'ALL') return activeStudents;
+    return activeStudents.filter((s) => s.className === selectedStudentClass);
+  }, [activeStudents, selectedStudentClass]);
+
+  // Helper to resolve a student's login ID and default/configured PIN
+  const getStudentCredentialsInfo = (stuId: string) => {
+    const stu = activeStudents.find((s) => s.id === stuId);
+    if (!stu) return { loginHandle: 'STU101', defaultPin: '1234', label: '' };
+    const cred = accessControl.credentials.find(
+      (c) =>
+        c.isActive &&
+        c.entityType === 'STUDENT' &&
+        (c.entityId === stu.id ||
+          c.username.trim().toLowerCase() === (stu.admissionNo || '').trim().toLowerCase())
+    );
+    const loginHandle = cred?.username || stu.admissionNo || `STU${stu.id.slice(-4)}`;
+    const phoneTail = (stu.guardianPhone || '').replace(/\D/g, '').slice(-4) || '1234';
+    const defaultPin = cred?.password || phoneTail;
+    return {
+      loginHandle,
+      defaultPin,
+      phoneTail,
+      label: `${stu.firstName} ${stu.lastName} (${stu.className}-${stu.section})`,
+    };
+  };
+
+  // Build available teacher list for Teacher Login
+  const teacherOptions = useMemo(() => {
+    const list: Array<{
+      key: string;
+      name: string;
+      loginHandle: string;
+      defaultPin: string;
+      designation: string;
+    }> = [];
+    const seenIds = new Set<string>();
+
+    coreDirectory.teachers
+      .filter((tItem) => tItem.isActive !== false)
+      .forEach((tItem, idx) => {
+        const cred = accessControl.credentials.find(
+          (c) =>
+            c.isActive &&
+            c.entityType === 'TEACHER' &&
+            (c.entityId === tItem.id ||
+              c.username.trim().toLowerCase() === (tItem.loginUsername || '').trim().toLowerCase())
+        );
+        const loginHandle =
+          cred?.username || tItem.loginUsername || tItem.employeeId || `TCH${101 + idx}`;
+        const phoneTail = (tItem.phone || '').replace(/\D/g, '').slice(-4) || '1234';
+        const defaultPin = cred?.password || tItem.loginPassword || phoneTail;
+        seenIds.add(tItem.id);
+        list.push({
+          key: tItem.id,
+          name: tItem.name,
+          loginHandle,
+          defaultPin,
+          designation: tItem.designation || 'Teacher',
+        });
+      });
+
+    accessControl.credentials
+      .filter((c) => c.isActive && c.entityType === 'TEACHER' && !seenIds.has(c.entityId))
+      .forEach((c) => {
+        list.push({
+          key: c.id,
+          name: c.name,
+          loginHandle: c.username,
+          defaultPin: c.password || '1234',
+          designation: c.roleOrClass || 'Teacher',
+        });
+      });
+
+    if (list.length === 0) {
+      list.push({
+        key: 'default_tch',
+        name: 'विद्यालय शिक्षक (Default Teacher)',
+        loginHandle: 'TCH101',
+        defaultPin: '1234',
+        designation: 'Faculty / Teacher',
+      });
+    }
+    return list;
+  }, [coreDirectory.teachers, accessControl.credentials]);
 
   const handleDirectLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setSubmitting(true);
     setResetNotice(null);
     try {
-      await signInWithIdPin(loginId, pinCode);
+      await signInWithIdPin(loginId, pinCode, portalLoginMode);
     } finally {
       setSubmitting(false);
     }
@@ -97,6 +217,10 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   }
 
   if (!user) {
+    const activeStuInfo = selectedStudentId ? getStudentCredentialsInfo(selectedStudentId) : null;
+    const activeTchInfo =
+      teacherOptions.find((tOpt) => tOpt.key === selectedTeacherKey) || teacherOptions[0];
+
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 md:p-6">
         <div className="flex items-center justify-between gap-2 max-w-5xl w-full mx-auto">
@@ -169,7 +293,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
             </div>
 
             <div className="md:col-span-6 p-6 md:p-10 flex flex-col justify-center bg-white">
-              <div className="mb-4">
+              <div className="mb-3">
                 <p className="text-xs font-bold uppercase tracking-wider text-[#D90429] mb-1">
                   {t(lang, 'desktopErp')}
                 </p>
@@ -181,7 +305,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
 
               {/* 3-Tab Portal Selector: Admin | Teacher | Student */}
-              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl mb-5">
+              <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-100 border border-slate-200 rounded-xl mb-4">
                 <button
                   type="button"
                   onClick={() => {
@@ -201,8 +325,15 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   type="button"
                   onClick={() => {
                     setPortalLoginMode('TEACHER');
-                    if (loginId === SUPER_ADMIN_EMAIL) setLoginId('');
-                    setPinCode('');
+                    const firstTch = teacherOptions[0];
+                    if (firstTch) {
+                      setSelectedTeacherKey(firstTch.key);
+                      setLoginId(firstTch.loginHandle);
+                      setPinCode(firstTch.defaultPin);
+                    } else {
+                      setLoginId('TCH101');
+                      setPinCode('1234');
+                    }
                   }}
                   className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
                     portalLoginMode === 'TEACHER'
@@ -216,8 +347,16 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   type="button"
                   onClick={() => {
                     setPortalLoginMode('STUDENT');
-                    if (loginId === SUPER_ADMIN_EMAIL) setLoginId('');
-                    setPinCode('');
+                    const firstStu = filteredStudents[0] || activeStudents[0];
+                    if (firstStu) {
+                      setSelectedStudentId(firstStu.id);
+                      const info = getStudentCredentialsInfo(firstStu.id);
+                      setLoginId(info.loginHandle);
+                      setPinCode(info.defaultPin);
+                    } else {
+                      setLoginId('');
+                      setPinCode('1234');
+                    }
                   }}
                   className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
                     portalLoginMode === 'STUDENT'
@@ -230,20 +369,188 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
 
               {authError && (
-                <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-semibold">
+                <div className="mb-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-semibold">
                   {authError}
                 </div>
               )}
 
               {resetNotice && (
-                <div className="mb-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold">
+                <div className="mb-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold">
                   {resetNotice}
                 </div>
               )}
 
-              <form onSubmit={handleDirectLogin} className="space-y-4">
+              <form onSubmit={handleDirectLogin} className="space-y-3.5">
+                {/* STUDENT PORTAL SELECTOR: Select Class -> Select Student Name */}
+                {portalLoginMode === 'STUDENT' && (
+                  <div className="p-3 rounded-xl bg-rose-50/80 border-2 border-rose-200 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#D90429]">
+                        <GraduationCap className="w-4 h-4" />
+                        <span>
+                          {lang === 'hi'
+                            ? 'यहाँ से अपनी कक्षा और छात्र का नाम चुनें:'
+                            : 'Select Class & Student Name:'}
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded border border-rose-200 text-slate-700">
+                        {filteredStudents.length} {lang === 'hi' ? 'छात्र' : 'Students'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      {/* Class Filter */}
+                      <div className="sm:col-span-5">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          {lang === 'hi' ? '1. कक्षा चुनें (Class)' : '1. Select Class'}
+                        </label>
+                        <select
+                          value={selectedStudentClass}
+                          onChange={(e) => {
+                            const nextCls = e.target.value;
+                            setSelectedStudentClass(nextCls);
+                            const nextList =
+                              nextCls === 'ALL'
+                                ? activeStudents
+                                : activeStudents.filter((s) => s.className === nextCls);
+                            if (nextList[0]) {
+                              setSelectedStudentId(nextList[0].id);
+                              const info = getStudentCredentialsInfo(nextList[0].id);
+                              setLoginId(info.loginHandle);
+                              setPinCode(info.defaultPin);
+                            }
+                          }}
+                          className="w-full h-9 px-2.5 text-xs font-bold bg-white border border-rose-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#D90429]"
+                        >
+                          <option value="ALL">
+                            {lang === 'hi' ? 'सभी कक्षाएं (All Classes)' : 'All Classes'}
+                          </option>
+                          {studentClasses.map((cls) => (
+                            <option key={cls} value={cls}>
+                              {cls}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {/* Student Dropdown */}
+                      <div className="sm:col-span-7">
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          {lang === 'hi' ? '2. छात्र चुनें (Select Student)' : '2. Select Student'}
+                        </label>
+                        <select
+                          value={selectedStudentId}
+                          onChange={(e) => {
+                            const stuId = e.target.value;
+                            setSelectedStudentId(stuId);
+                            if (stuId) {
+                              const info = getStudentCredentialsInfo(stuId);
+                              setLoginId(info.loginHandle);
+                              setPinCode(info.defaultPin);
+                            }
+                          }}
+                          className="w-full h-9 px-2.5 text-xs font-bold bg-white border border-rose-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#D90429]"
+                        >
+                          <option value="">
+                            {lang === 'hi'
+                              ? '-- छात्र का नाम चुनें --'
+                              : '-- Choose Student Name --'}
+                          </option>
+                          {filteredStudents.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.firstName} {s.lastName} ({s.className}-{s.section}) • Adm:{' '}
+                              {s.admissionNo || `STU${s.id.slice(-4)}`}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {activeStuInfo && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-700">
+                        <span>
+                          ID: <strong className="font-mono text-[#0018A8]">{activeStuInfo.loginHandle}</strong> ·{' '}
+                          {lang === 'hi' ? 'पिन:' : 'PIN:'}{' '}
+                          <strong className="font-mono text-[#D90429]">{activeStuInfo.defaultPin}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLoginId(activeStuInfo.loginHandle);
+                            setPinCode(activeStuInfo.defaultPin);
+                          }}
+                          className="px-2 py-0.5 rounded bg-[#0018A8] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {lang === 'hi' ? 'ID व पिन भरें' : 'Fill ID & PIN'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* TEACHER PORTAL SELECTOR: Select Teacher from List */}
+                {portalLoginMode === 'TEACHER' && (
+                  <div className="p-3 rounded-xl bg-blue-50/80 border-2 border-blue-200 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#0018A8]">
+                        <Briefcase className="w-4 h-4" />
+                        <span>
+                          {lang === 'hi'
+                            ? 'यहाँ से शिक्षक / स्टाफ का नाम चुनें:'
+                            : 'Select Teacher / Staff Name:'}
+                        </span>
+                      </span>
+                      <span className="text-[10px] font-bold bg-white px-2 py-0.5 rounded border border-blue-200 text-slate-700">
+                        {lang === 'hi' ? 'शिक्षक पोर्टल' : 'Teacher Portal'}
+                      </span>
+                    </div>
+
+                    <div>
+                      <select
+                        value={selectedTeacherKey}
+                        onChange={(e) => {
+                          const key = e.target.value;
+                          setSelectedTeacherKey(key);
+                          const found = teacherOptions.find((tOpt) => tOpt.key === key);
+                          if (found) {
+                            setLoginId(found.loginHandle);
+                            setPinCode(found.defaultPin);
+                          }
+                        }}
+                        className="w-full h-9 px-2.5 text-xs font-bold bg-white border border-blue-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0018A8]"
+                      >
+                        {teacherOptions.map((tOpt) => (
+                          <option key={tOpt.key} value={tOpt.key}>
+                            {tOpt.name} ({tOpt.designation}) • ID: {tOpt.loginHandle}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {activeTchInfo && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px] text-slate-700">
+                        <span>
+                          ID: <strong className="font-mono text-[#0018A8]">{activeTchInfo.loginHandle}</strong> ·{' '}
+                          {lang === 'hi' ? 'पिन:' : 'PIN:'}{' '}
+                          <strong className="font-mono text-[#D90429]">{activeTchInfo.defaultPin}</strong>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLoginId(activeTchInfo.loginHandle);
+                            setPinCode(activeTchInfo.defaultPin);
+                          }}
+                          className="px-2 py-0.5 rounded bg-[#0018A8] text-white text-[10px] font-bold cursor-pointer"
+                        >
+                          {lang === 'hi' ? 'ID व पिन भरें' : 'Fill ID & PIN'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
                     {portalLoginMode === 'STUDENT'
                       ? lang === 'hi'
                         ? 'छात्र लॉगिन आईडी / प्रवेश क्र. (Student Login ID / Admission No)'
@@ -266,21 +573,21 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       placeholder={
                         portalLoginMode === 'STUDENT'
                           ? lang === 'hi'
-                            ? 'प्रवेश क्र. या Student Login ID डालें (उदा. ADM-101)'
-                            : 'Enter Admission No or Student Login ID'
+                            ? 'ऊपर से छात्र चुनें या प्रवेश क्र. डालें'
+                            : 'Select student above or enter Admission No'
                           : portalLoginMode === 'TEACHER'
                           ? lang === 'hi'
-                            ? 'शिक्षक लॉगिन आईडी डालें (उदा. TCH101)'
-                            : 'Enter Teacher Login ID'
+                            ? 'ऊपर से शिक्षक चुनें या TCH101 डालें'
+                            : 'Select teacher above or enter TCH101'
                           : 'mmps55864@gmail.com'
                       }
-                      className="w-full h-11 pl-10 pr-3.5 text-sm font-medium border border-slate-300 rounded-xl focus:outline-none focus:border-[#0018A8]"
+                      className="w-full h-10 pl-10 pr-3.5 text-sm font-medium border border-slate-300 rounded-xl focus:outline-none focus:border-[#0018A8]"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <div className="flex items-center justify-between mb-1.5">
+                  <div className="flex items-center justify-between mb-1">
                     <label className="block text-xs font-bold text-slate-700">
                       {lang === 'hi' ? 'सुरक्षा पिन / पासवर्ड (Access PIN / Password)' : 'Access PIN / Password'}
                     </label>
@@ -307,30 +614,34 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                     <input
                       required
-                      type="password"
+                      type="text"
                       value={pinCode}
                       onChange={(e) => setPinCode(e.target.value)}
                       placeholder={
                         portalLoginMode === 'STUDENT'
                           ? lang === 'hi'
-                            ? 'छात्र पासवर्ड या MMPS@मोबाइल के अंतिम 4 अंक'
-                            : 'Student Password or MMPS@last 4 digits of mobile'
+                            ? 'मोबाइल के अंतिम 4 अंक या 1234 या छात्र पासवर्ड'
+                            : 'Last 4 digits of mobile or 1234 or password'
+                          : portalLoginMode === 'TEACHER'
+                          ? lang === 'hi'
+                            ? 'शिक्षक पासवर्ड या मोबाइल के अंतिम 4 अंक या 1234'
+                            : 'Teacher password or last 4 digits of mobile or 1234'
                           : lang === 'hi'
-                          ? 'अपना 4+ अंकों का पिन / पासवर्ड डालें'
-                          : 'Enter your 4+ digit PIN / Password'
+                          ? 'अपना 4+ अंकों का एडमिन पिन डालें'
+                          : 'Enter your 4+ digit Admin PIN'
                       }
-                      className="w-full h-11 pl-10 pr-3.5 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:border-[#0018A8]"
+                      className="w-full h-10 pl-10 pr-3.5 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:border-[#0018A8]"
                     />
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1">
                     {portalLoginMode === 'STUDENT'
                       ? lang === 'hi'
-                        ? 'छात्र पोर्टल में अपनी उपस्थिति %, फीस रसीदें, प्रवेश पत्र, रिपोर्ट कार्ड और होमवर्क देखें।'
-                        : 'View your attendance %, fee receipts, admit card, report card & homework.'
+                        ? 'ऊपर सूची से अपना नाम चुनें और लॉगिन बटन दबाएं (पिन स्वतः भर जाएगा या मोबाइल के अंतिम 4 अंक / 1234 डालें)।'
+                        : 'Select your name from the dropdown above and click Login.'
                       : portalLoginMode === 'TEACHER'
                       ? lang === 'hi'
-                        ? 'शिक्षक पोर्टल में सुपर एडमिन द्वारा अनुमत मॉड्यूल्स (अटेंडेंस, अंक, होमवर्क) खुलेंगे।'
-                        : 'Sign in to access Teacher Portal and modules permitted by Super Admin.'
+                        ? 'ऊपर सूची से शिक्षक चुनें और लॉगिन बटन दबाएं (सुपर एडमिन द्वारा अनुमत मॉड्यूल्स खुलेंगे)।'
+                        : 'Select teacher from the dropdown above and click Login.'
                       : lang === 'hi'
                       ? 'पहली बार लॉगिन करते समय आप जो पिन डालेंगे, वही आपके लैपटॉप के लिए सेट हो जाएगा।'
                       : 'On first sign-in on this device, the PIN you enter will be saved as your Admin PIN.'}
