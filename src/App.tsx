@@ -1,5 +1,5 @@
-import React, { Component, ErrorInfo, ReactNode, useState } from 'react';
-import { ErpProvider } from './context/ErpContext';
+import React, { Component, ErrorInfo, ReactNode, useEffect, useState } from 'react';
+import { ErpProvider, useErp } from './context/ErpContext';
 import { AuthGate } from './components/AuthGate';
 import { Layout } from './components/Layout';
 import { DashboardView } from './components/modules/DashboardView';
@@ -13,6 +13,8 @@ import { OperationsView } from './components/modules/OperationsView';
 import { DocumentsView } from './components/modules/DocumentsView';
 import { ReportsView } from './components/modules/ReportsView';
 import { AdminCenterView } from './components/modules/AdminCenterView';
+import { StudentPortalView } from './components/portals/StudentPortalView';
+import { TeacherPortalDashboard } from './components/portals/TeacherPortalDashboard';
 import { PublicAdmissionPortal } from './components/PublicAdmissionPortal';
 import { OfflineIndicator } from './components/PWAControls';
 import { ActiveTab } from './types/erp';
@@ -54,21 +56,62 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
 }
 
 function ErpWorkspace() {
+  const { userRole, accessControl } = useErp();
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+
+  const allowedTabs: ActiveTab[] =
+    userRole === 'SUPER_ADMIN'
+      ? [
+          'dashboard',
+          'students',
+          'attendance',
+          'finance',
+          'exams',
+          'faculty',
+          'academics',
+          'operations',
+          'documents',
+          'reports',
+          'admin',
+        ]
+      : ((accessControl.permissions?.[userRole] || [
+          'dashboard',
+          'attendance',
+          'exams',
+          'academics',
+          'operations',
+        ]) as ActiveTab[]);
+
+  useEffect(() => {
+    if (userRole === 'STUDENT') return;
+    if (allowedTabs.length > 0 && !allowedTabs.includes(activeTab)) {
+      setActiveTab(allowedTabs[0] || 'dashboard');
+    }
+  }, [userRole, allowedTabs, activeTab]);
+
+  // Dedicated Student Portal for Student / Parent Logins
+  if (userRole === 'STUDENT') {
+    return <StudentPortalView />;
+  }
 
   return (
     <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
-      {activeTab === 'dashboard' && <DashboardView onNavigate={setActiveTab} />}
-      {activeTab === 'students' && <StudentsView />}
-      {activeTab === 'attendance' && <AttendanceView />}
-      {activeTab === 'finance' && <FinanceView />}
-      {activeTab === 'exams' && <ExamsView />}
-      {activeTab === 'faculty' && <FacultyView />}
-      {activeTab === 'academics' && <AcademicsView />}
-      {activeTab === 'operations' && <OperationsView />}
-      {activeTab === 'documents' && <DocumentsView />}
-      {activeTab === 'reports' && <ReportsView />}
-      {activeTab === 'admin' && <AdminCenterView />}
+      {activeTab === 'dashboard' &&
+        (userRole === 'TEACHER' ? (
+          <TeacherPortalDashboard onNavigate={setActiveTab} />
+        ) : (
+          <DashboardView onNavigate={setActiveTab} />
+        ))}
+      {activeTab === 'students' && allowedTabs.includes('students') && <StudentsView />}
+      {activeTab === 'attendance' && allowedTabs.includes('attendance') && <AttendanceView />}
+      {activeTab === 'finance' && allowedTabs.includes('finance') && <FinanceView />}
+      {activeTab === 'exams' && allowedTabs.includes('exams') && <ExamsView />}
+      {activeTab === 'faculty' && allowedTabs.includes('faculty') && <FacultyView />}
+      {activeTab === 'academics' && allowedTabs.includes('academics') && <AcademicsView />}
+      {activeTab === 'operations' && allowedTabs.includes('operations') && <OperationsView />}
+      {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
+      {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
+      {activeTab === 'admin' && userRole === 'SUPER_ADMIN' && <AdminCenterView />}
     </Layout>
   );
 }

@@ -7,8 +7,16 @@
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
   }
 
-  body {
+  html, body {
     font-family: var(--font-body);
+    touch-action: pan-x pan-y pinch-zoom;
+    -webkit-overflow-scrolling: touch;
+    overflow-x: auto;
+  }
+
+  main, .mmps-scroll-2d {
+    touch-action: pan-x pan-y pinch-zoom;
+    -webkit-overflow-scrolling: touch;
   }
 
   h1, h2, h3, h4, .font-display {

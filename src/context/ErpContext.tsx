@@ -266,15 +266,24 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
   roles: [
     { role: 'SUPER_ADMIN', label: 'Super Admin', description: 'Full school ownership, security, & access control' },
     { role: 'ADMIN', label: 'Principal / Admin', description: 'All academic, student, finance, & staff operations' },
-    { role: 'TEACHER', label: 'Faculty / Teacher', description: 'Attendance, marks entry, homework, timetable & notices' },
+    { role: 'TEACHER', label: 'Faculty / Teacher', description: 'Teacher Portal, attendance, marks entry, homework, timetable & notices' },
+    { role: 'STUDENT', label: 'Student / Parent', description: 'Student Portal: Profile, Attendance %, Fees, Admit Card & Report Card' },
     { role: 'ACCOUNTANT', label: 'Accountant', description: 'Fee collection, structures, expenses & staff salaries' },
     { role: 'CLERK', label: 'Office Clerk', description: 'Admissions, ID cards, certificates & student records' },
   ],
   permissions: {
-    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'admin'],
-    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents'],
-    TEACHER: ['dashboard', 'students', 'attendance', 'exams', 'academics', 'operations', 'documents'],
-    ACCOUNTANT: ['dashboard', 'students', 'finance', 'operations', 'documents'],
+    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'admin'],
+    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports'],
+    TEACHER: ['dashboard', 'attendance', 'exams', 'academics', 'operations'],
+    STUDENT: [
+      'student_overview',
+      'student_attendance',
+      'student_fees',
+      'student_admit_card',
+      'student_report_card',
+      'student_homework',
+    ],
+    ACCOUNTANT: ['dashboard', 'students', 'finance', 'reports'],
     CLERK: ['dashboard', 'students', 'attendance', 'exams', 'operations', 'documents'],
   },
   credentials: [],
@@ -589,17 +598,57 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           email: string;
           displayName: string;
           role: UserRole;
+          loginId?: string;
+          entityType?: 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'STUDENT' | 'STAFF';
+          entityId?: string;
+          photoUrl?: string;
+          roleOrClass?: string;
         };
         if (saved && saved.uid && saved.email) {
           const effectiveUid =
             saved.email.toLowerCase() === SUPER_ADMIN_EMAIL.toLowerCase()
               ? '2UaQrd198CWMecDGQftuFEVYcDW2'
               : saved.uid;
+
+          // Migrate any legacy student session that was previously assigned CLERK
+          let resolvedRole: UserRole = saved.role || 'SUPER_ADMIN';
+          let resolvedEntityType = saved.entityType;
+          let resolvedEntityId = saved.entityId;
+          let resolvedLoginId = saved.loginId || saved.email.split('@')[0];
+          let resolvedPhotoUrl = saved.photoUrl;
+          let resolvedRoleOrClass = saved.roleOrClass;
+
+          const matchedCred = latestStateRef.current.accessControl.credentials.find(
+            (c) =>
+              `staff_${c.id}` === saved.uid ||
+              `stu_${c.id}` === saved.uid ||
+              c.username.trim().toLowerCase() === (saved.loginId || '').toLowerCase() ||
+              `${c.username.trim().toLowerCase()}@mmps.local` === saved.email.toLowerCase()
+          );
+          if (matchedCred) {
+            resolvedLoginId = matchedCred.username;
+            resolvedRoleOrClass = matchedCred.roleOrClass;
+            if (matchedCred.entityType === 'STUDENT') {
+              resolvedRole = 'STUDENT';
+              resolvedEntityType = 'STUDENT';
+              resolvedEntityId = matchedCred.entityId;
+            } else if (matchedCred.entityType === 'TEACHER') {
+              const upperRole = (matchedCred.roleOrClass || '').trim().toUpperCase();
+              if (upperRole === 'ADMIN' || upperRole === 'ACCOUNTANT' || upperRole === 'CLERK') {
+                resolvedRole = upperRole as UserRole;
+              } else {
+                resolvedRole = 'TEACHER';
+              }
+              resolvedEntityType = 'TEACHER';
+              resolvedEntityId = matchedCred.entityId;
+            }
+          }
+
           const syntheticUser = {
             uid: effectiveUid,
             email: saved.email,
             displayName: saved.displayName,
-            photoURL: null,
+            photoURL: resolvedPhotoUrl || null,
             emailVerified: true,
           } as unknown as User;
           setUser(syntheticUser);
@@ -608,11 +657,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             schoolId: SCHOOL_ID,
             email: saved.email,
             displayName: saved.displayName,
-            role: saved.role || 'SUPER_ADMIN',
+            role: resolvedRole,
             authEmailKey: saved.email.replace(/[^a-z0-9]/g, '_'),
             isActive: true,
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
+            loginId: resolvedLoginId,
+            entityType: resolvedEntityType,
+            entityId: resolvedEntityId,
+            photoUrl: resolvedPhotoUrl,
+            roleOrClass: resolvedRoleOrClass,
           });
           setUnauthorizedAccount(false);
           setAuthLoading(false);
@@ -1168,6 +1222,96 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [scheduleModulePush]
   );
 
+  // Keep logged-in member role, entityId, photoUrl & loginId enriched once server data loads
+  useEffect(() => {
+    if (!member || member.role === 'SUPER_ADMIN') return;
+    const rawId = (member.loginId || member.authEmailKey || '').trim().toLowerCase();
+    const matchedCred = accessControl.credentials.find(
+      (c) =>
+        `staff_${c.id}` === member.userId ||
+        `stu_${c.id}` === member.userId ||
+        c.username.trim().toLowerCase() === rawId ||
+        `${c.username.trim().toLowerCase()}@mmps.local` === (member.email || '').toLowerCase()
+    );
+    if (matchedCred) {
+      let desiredRole: UserRole = member.role;
+      let desiredEntityId = matchedCred.entityId;
+      let desiredPhoto = member.photoUrl;
+      let desiredRoleOrClass = matchedCred.roleOrClass;
+
+      if (matchedCred.entityType === 'STUDENT') {
+        desiredRole = 'STUDENT';
+        const stu = studentsData.students.find(
+          (s) =>
+            s.id === matchedCred.entityId ||
+            s.admissionNo.trim().toLowerCase() === matchedCred.username.trim().toLowerCase() ||
+            `${s.firstName} ${s.lastName}`.trim().toLowerCase() === matchedCred.name.trim().toLowerCase()
+        );
+        if (stu) {
+          desiredEntityId = stu.id;
+          desiredPhoto = stu.photoUrl || desiredPhoto;
+          desiredRoleOrClass = `${stu.className}-${stu.section}`;
+        }
+      } else {
+        const upper = (matchedCred.roleOrClass || '').trim().toUpperCase();
+        if (upper === 'ADMIN' || upper === 'ACCOUNTANT' || upper === 'CLERK') {
+          desiredRole = upper as UserRole;
+        } else {
+          desiredRole = 'TEACHER';
+        }
+        const tch = coreDirectory.teachers.find(
+          (tItem) =>
+            tItem.id === matchedCred.entityId ||
+            (tItem.loginUsername || '').trim().toLowerCase() === matchedCred.username.trim().toLowerCase() ||
+            tItem.name.trim().toLowerCase() === matchedCred.name.trim().toLowerCase()
+        );
+        if (tch) {
+          desiredEntityId = tch.id;
+          desiredPhoto = tch.photoUrl || desiredPhoto;
+          desiredRoleOrClass = tch.designation || desiredRoleOrClass;
+        }
+      }
+
+      if (
+        member.role !== desiredRole ||
+        member.entityId !== desiredEntityId ||
+        member.photoUrl !== desiredPhoto ||
+        member.loginId !== matchedCred.username
+      ) {
+        const updatedMember: MemberDoc = {
+          ...member,
+          role: desiredRole,
+          entityType: matchedCred.entityType,
+          entityId: desiredEntityId,
+          loginId: matchedCred.username,
+          photoUrl: desiredPhoto,
+          roleOrClass: desiredRoleOrClass,
+        };
+        setMember(updatedMember);
+        try {
+          const savedRaw = localStorage.getItem('mmps_direct_erp_session');
+          if (savedRaw) {
+            const parsed = JSON.parse(savedRaw);
+            localStorage.setItem(
+              'mmps_direct_erp_session',
+              JSON.stringify({
+                ...parsed,
+                role: desiredRole,
+                entityType: matchedCred.entityType,
+                entityId: desiredEntityId,
+                loginId: matchedCred.username,
+                photoUrl: desiredPhoto,
+                roleOrClass: desiredRoleOrClass,
+              })
+            );
+          }
+        } catch {
+          // Ignore storage error
+        }
+      }
+    }
+  }, [member, accessControl.credentials, studentsData.students, coreDirectory.teachers]);
+
   const signInWithIdPin = useCallback(async (loginIdInput: string, pinInput: string) => {
     setAuthError(null);
     const cleanId = loginIdInput.trim().toLowerCase();
@@ -1198,6 +1342,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         email: SUPER_ADMIN_EMAIL,
         displayName: 'MMPS Super Admin',
         role: 'SUPER_ADMIN' as UserRole,
+        loginId: SUPER_ADMIN_EMAIL,
+        entityType: 'SUPER_ADMIN' as const,
+        roleOrClass: 'Super Admin',
       };
       localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
 
@@ -1214,9 +1361,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return;
     }
 
-    // Check staff credentials in Website Server Database access_control module or authorized_emails
+    // 1. Check explicit credentials in access_control module (Teachers, Staff & Students)
     try {
       const normAcc = latestStateRef.current.accessControl;
+      const allStudents = latestStateRef.current.studentsData.students;
+      const allTeachers = latestStateRef.current.coreDirectory.teachers;
+
       const matchedCred = normAcc.credentials.find(
         (c) =>
           c.isActive &&
@@ -1224,20 +1374,61 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           c.password.trim() === cleanPin
       );
       if (matchedCred) {
-        const assignedRole: UserRole =
-          matchedCred.entityType === 'TEACHER' ? 'TEACHER' : 'CLERK';
+        let assignedRole: UserRole = 'TEACHER';
+        let linkedEntityId = matchedCred.entityId;
+        let linkedPhotoUrl = '';
+        let linkedRoleOrClass = matchedCred.roleOrClass;
+
+        if (matchedCred.entityType === 'STUDENT') {
+          assignedRole = 'STUDENT';
+          const stu = allStudents.find(
+            (s) =>
+              s.id === matchedCred.entityId ||
+              s.admissionNo.trim().toLowerCase() === cleanId ||
+              `${s.firstName} ${s.lastName}`.trim().toLowerCase() === matchedCred.name.trim().toLowerCase()
+          );
+          if (stu) {
+            linkedEntityId = stu.id;
+            linkedPhotoUrl = stu.photoUrl || '';
+            linkedRoleOrClass = `${stu.className}-${stu.section}`;
+          }
+        } else {
+          const upperRole = (matchedCred.roleOrClass || '').trim().toUpperCase();
+          if (upperRole === 'ADMIN' || upperRole === 'ACCOUNTANT' || upperRole === 'CLERK') {
+            assignedRole = upperRole as UserRole;
+          } else {
+            assignedRole = 'TEACHER';
+          }
+          const tch = allTeachers.find(
+            (tItem) =>
+              tItem.id === matchedCred.entityId ||
+              (tItem.loginUsername || '').trim().toLowerCase() === cleanId ||
+              tItem.name.trim().toLowerCase() === matchedCred.name.trim().toLowerCase()
+          );
+          if (tch) {
+            linkedEntityId = tch.id;
+            linkedPhotoUrl = tch.photoUrl || '';
+            linkedRoleOrClass = tch.designation || linkedRoleOrClass;
+          }
+        }
+
         const sessionObj = {
-          uid: `staff_${matchedCred.id}`,
+          uid: `${matchedCred.entityType === 'STUDENT' ? 'stu' : 'staff'}_${matchedCred.id}`,
           email: `${cleanId}@mmps.local`,
           displayName: matchedCred.name,
           role: assignedRole,
+          loginId: matchedCred.username,
+          entityType: matchedCred.entityType,
+          entityId: linkedEntityId,
+          photoUrl: linkedPhotoUrl,
+          roleOrClass: linkedRoleOrClass,
         };
         localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
         const syntheticUser = {
           uid: sessionObj.uid,
           email: sessionObj.email,
           displayName: sessionObj.displayName,
-          photoURL: null,
+          photoURL: linkedPhotoUrl || null,
           emailVerified: true,
         } as unknown as User;
         setUser(syntheticUser);
@@ -1251,11 +1442,139 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isActive: true,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
+          loginId: matchedCred.username,
+          entityType: matchedCred.entityType,
+          entityId: linkedEntityId,
+          photoUrl: linkedPhotoUrl,
+          roleOrClass: linkedRoleOrClass,
         });
         setUnauthorizedAccount(false);
         return;
       }
 
+      // 2. Check Teacher directory direct login (loginUsername / employeeId / phone / email)
+      const directTeacher = allTeachers.find((tItem) => {
+        if (tItem.isActive === false) return false;
+        const uname = (tItem.loginUsername || '').trim().toLowerCase();
+        const empId = (tItem.employeeId || '').trim().toLowerCase();
+        const tEmail = (tItem.email || '').trim().toLowerCase();
+        const idMatches =
+          (uname && uname === cleanId) ||
+          (empId && empId === cleanId) ||
+          (tEmail && tEmail === cleanId);
+        if (!idMatches) return false;
+        const expectedPass = (tItem.loginPassword || '').trim();
+        const fallbackPass = `MMPS@${(tItem.phone || '1234').slice(-4)}`;
+        return (
+          (expectedPass && expectedPass === cleanPin) ||
+          cleanPin === fallbackPass ||
+          ((tItem.phone || '').length >= 4 && cleanPin === (tItem.phone || '').slice(-4))
+        );
+      });
+
+      if (directTeacher) {
+        const loginHandle =
+          directTeacher.loginUsername || directTeacher.employeeId || directTeacher.email || directTeacher.id;
+        const sessionObj = {
+          uid: `tch_${directTeacher.id}`,
+          email: `${cleanId}@mmps.local`,
+          displayName: directTeacher.name,
+          role: 'TEACHER' as UserRole,
+          loginId: loginHandle,
+          entityType: 'TEACHER' as const,
+          entityId: directTeacher.id,
+          photoUrl: directTeacher.photoUrl || '',
+          roleOrClass: directTeacher.designation || 'Teacher',
+        };
+        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+        const syntheticUser = {
+          uid: sessionObj.uid,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          photoURL: directTeacher.photoUrl || null,
+          emailVerified: true,
+        } as unknown as User;
+        setUser(syntheticUser);
+        setMember({
+          userId: sessionObj.uid,
+          schoolId: SCHOOL_ID,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          role: 'TEACHER',
+          authEmailKey: cleanId,
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          loginId: loginHandle,
+          entityType: 'TEACHER',
+          entityId: directTeacher.id,
+          photoUrl: directTeacher.photoUrl || '',
+          roleOrClass: directTeacher.designation || 'Teacher',
+        });
+        setUnauthorizedAccount(false);
+        return;
+      }
+
+      // 3. Check Student directory direct login (admissionNo or STU<id> + MMPS@<last4Phone> or last 4 digits of phone)
+      const directStudent = allStudents.find((s) => {
+        if (s.status === 'INACTIVE') return false;
+        const adm = (s.admissionNo || '').trim().toLowerCase();
+        const stuCode = `stu${s.id.slice(-4)}`.toLowerCase();
+        const idMatches = (adm && adm === cleanId) || stuCode === cleanId || s.id.toLowerCase() === cleanId;
+        if (!idMatches) return false;
+        const phoneTail = (s.guardianPhone || '1234').replace(/\D/g, '').slice(-4) || '1234';
+        const defaultPin = `mmps@${phoneTail}`;
+        return (
+          cleanPin.toLowerCase() === defaultPin ||
+          cleanPin === phoneTail ||
+          (s.guardianPhone && cleanPin === s.guardianPhone.trim())
+        );
+      });
+
+      if (directStudent) {
+        const loginHandle = directStudent.admissionNo || `STU${directStudent.id.slice(-4)}`;
+        const fullName = `${directStudent.firstName} ${directStudent.lastName}`.trim();
+        const sessionObj = {
+          uid: `stu_${directStudent.id}`,
+          email: `${cleanId}@mmps.local`,
+          displayName: fullName,
+          role: 'STUDENT' as UserRole,
+          loginId: loginHandle,
+          entityType: 'STUDENT' as const,
+          entityId: directStudent.id,
+          photoUrl: directStudent.photoUrl || '',
+          roleOrClass: `${directStudent.className}-${directStudent.section}`,
+        };
+        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+        const syntheticUser = {
+          uid: sessionObj.uid,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          photoURL: directStudent.photoUrl || null,
+          emailVerified: true,
+        } as unknown as User;
+        setUser(syntheticUser);
+        setMember({
+          userId: sessionObj.uid,
+          schoolId: SCHOOL_ID,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          role: 'STUDENT',
+          authEmailKey: cleanId,
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          loginId: loginHandle,
+          entityType: 'STUDENT',
+          entityId: directStudent.id,
+          photoUrl: directStudent.photoUrl || '',
+          roleOrClass: `${directStudent.className}-${directStudent.section}`,
+        });
+        setUnauthorizedAccount(false);
+        return;
+      }
+
+      // 4. Check authorized_emails
       const matchedAuth = latestAuthorizedEmailsRef.current.find(
         (item) => item.email.toLowerCase() === cleanId && item.isActive
       );
@@ -1266,6 +1585,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           email: cleanId,
           displayName: String(matchedAuth.displayName || cleanId.split('@')[0]),
           role: assignedRole,
+          loginId: cleanId,
+          entityType: assignedRole === 'STUDENT' ? ('STUDENT' as const) : ('TEACHER' as const),
+          roleOrClass: assignedRole,
         };
         localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
         const syntheticUser = {
@@ -1286,12 +1608,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isActive: true,
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString(),
+          loginId: cleanId,
+          entityType: assignedRole === 'STUDENT' ? 'STUDENT' : 'TEACHER',
+          roleOrClass: assignedRole,
         });
         setUnauthorizedAccount(false);
         return;
       }
 
-      setAuthError('यह Login ID अधिकृत नहीं है या पिन गलत है। Super Admin के लिए mmps55864@gmail.com का उपयोग करें।');
+      setAuthError('यह Login ID अधिकृत नहीं है या पिन गलत है। कृपया सही एडमिन, शिक्षक या छात्र Login ID और पिन दर्ज करें।');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Login failed');
     }

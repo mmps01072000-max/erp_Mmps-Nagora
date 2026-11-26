@@ -1,4 +1,4 @@
-export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'ACCOUNTANT' | 'CLERK';
+export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'STUDENT' | 'ACCOUNTANT' | 'CLERK';
 
 export type Language = 'en' | 'hi';
 
@@ -532,6 +532,11 @@ export interface MemberDoc {
   isActive: boolean;
   createdAt: string;
   updatedAt: string;
+  loginId?: string;
+  entityType?: 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'STUDENT' | 'STAFF';
+  entityId?: string;
+  photoUrl?: string;
+  roleOrClass?: string;
 }
 
 export type DocumentBorderStyle =

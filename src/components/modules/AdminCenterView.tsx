@@ -15,10 +15,20 @@ const ALL_MODULES = [
   'academics',
   'operations',
   'documents',
+  'reports',
   'admin',
 ];
 
 const ROLES: UserRole[] = ['SUPER_ADMIN', 'ADMIN', 'TEACHER', 'ACCOUNTANT', 'CLERK'];
+
+const STUDENT_PANEL_PERMISSIONS = [
+  { id: 'student_overview', labelHi: '1. प्रोफ़ाइल व डिजिटल ID कार्ड', labelEn: '1. Profile & ID Card' },
+  { id: 'student_attendance', labelHi: '2. उपस्थिति व प्रतिशत (%)', labelEn: '2. Attendance & %' },
+  { id: 'student_fees', labelHi: '3. फीस रिकॉर्ड व रसीदें', labelEn: '3. Fee Record & Receipts' },
+  { id: 'student_admit_card', labelHi: '4. परीक्षा प्रवेश पत्र (Admit Card)', labelEn: '4. Exam Admit Card' },
+  { id: 'student_report_card', labelHi: '5. प्रगति पत्रक (Report Card)', labelEn: '5. Report Card / Result' },
+  { id: 'student_homework', labelHi: '6. गृहकार्य, समय-सारणी व अवकाश', labelEn: '6. Homework, Timetable & Leave' },
+];
 
 export const AdminCenterView: React.FC = () => {
   const {
@@ -67,11 +77,12 @@ export const AdminCenterView: React.FC = () => {
   const [editCredPassword, setEditCredPassword] = useState('');
   const [editCredRoleOrClass, setEditCredRoleOrClass] = useState('');
   const [showAddCred, setShowAddCred] = useState(false);
-  const [newCredEntityType, setNewCredEntityType] = useState<'TEACHER' | 'STUDENT'>('TEACHER');
+  const [newCredEntityType, setNewCredEntityType] = useState<'TEACHER' | 'STUDENT'>('STUDENT');
+  const [newCredEntityId, setNewCredEntityId] = useState('');
   const [newCredName, setNewCredName] = useState('');
   const [newCredUsername, setNewCredUsername] = useState('');
   const [newCredPassword, setNewCredPassword] = useState('');
-  const [newCredRoleOrClass, setNewCredRoleOrClass] = useState('Teacher');
+  const [newCredRoleOrClass, setNewCredRoleOrClass] = useState('Student');
 
   if (userRole !== 'SUPER_ADMIN') {
     return (
@@ -119,7 +130,14 @@ export const AdminCenterView: React.FC = () => {
   const togglePermission = (role: UserRole, modId: string) => {
     if (role === 'SUPER_ADMIN') return;
     updateAccessControl((prev) => {
-      const current = prev.permissions[role] || [];
+      const fallbackDefault =
+        role === 'STUDENT'
+          ? STUDENT_PANEL_PERMISSIONS.map((p) => p.id)
+          : [];
+      const current =
+        Array.isArray(prev.permissions[role]) && prev.permissions[role].length > 0
+          ? prev.permissions[role]
+          : fallbackDefault;
       const exists = current.includes(modId);
       const nextList = exists ? current.filter((x) => x !== modId) : [...current, modId];
       return {
@@ -140,8 +158,33 @@ export const AdminCenterView: React.FC = () => {
           entityId: s.id,
           name: `${s.firstName} ${s.lastName}`,
           username: s.admissionNo || `STU${s.id.slice(-4)}`,
-          password: `MMPS@${(s.guardianPhone || '1234').slice(-4)}`,
+          password: `MMPS@${(s.guardianPhone || '1234').replace(/\D/g, '').slice(-4) || '1234'}`,
           roleOrClass: `${s.className}-${s.section}`,
+          isActive: true,
+          updatedAt: new Date().toISOString(),
+        }));
+      return {
+        ...prev,
+        credentials: [...prev.credentials, ...newCreds],
+      };
+    });
+  };
+
+  const handleGenerateTeacherCredentials = () => {
+    updateAccessControl((prev) => {
+      const existingIds = new Set(prev.credentials.map((c) => c.entityId));
+      const newCreds = coreDirectory.teachers
+        .filter((tItem) => !existingIds.has(tItem.id))
+        .map((tItem, idx) => ({
+          id: generateId('cred'),
+          entityType: 'TEACHER' as const,
+          entityId: tItem.id,
+          name: tItem.name,
+          username: tItem.loginUsername || tItem.employeeId || `TCH${101 + idx}`,
+          password:
+            tItem.loginPassword ||
+            `MMPS@${(tItem.phone || '1234').replace(/\D/g, '').slice(-4) || '1234'}`,
+          roleOrClass: tItem.designation || 'TEACHER',
           isActive: true,
           updatedAt: new Date().toISOString(),
         }));
@@ -382,14 +425,21 @@ export const AdminCenterView: React.FC = () => {
         </div>
       </div>
 
-      {/* 2. Roles & Permissions Matrix */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-        <h2 className="text-sm font-bold text-slate-900">Roles &amp; Permissions Matrix</h2>
+      {/* 2. Roles & Permissions Matrix (Staff Modules + Student Portal Panels) */}
+      <div className="bg-white border-2 border-blue-200 rounded-xl p-5 space-y-5 shadow-xs">
+        <div>
+          <h2 className="text-sm font-extrabold text-[#0B1D51]">
+            1. Staff &amp; Teacher ERP Modules Permission Matrix (स्टाफ एवं शिक्षक मॉड्यूल अनुमतियाँ)
+          </h2>
+          <p className="text-xs text-slate-600 mt-0.5">
+            यहाँ से चुनें कि किस रोल (ADMIN, TEACHER, ACCOUNTANT, CLERK) को लॉगिन करने पर कौन-कौन से मॉड्यूल्स दिखाई देंगे:
+          </p>
+        </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-slate-600">
-                <th className="py-2.5 px-3">Role</th>
+              <tr className="bg-slate-100 border-b border-slate-200 text-slate-700">
+                <th className="py-2.5 px-3">Role (रोल)</th>
                 {ALL_MODULES.map((m) => (
                   <th key={m} className="py-2.5 px-2 text-center capitalize">{m}</th>
                 ))}
@@ -400,7 +450,7 @@ export const AdminCenterView: React.FC = () => {
                 const perms = accessControl.permissions[role] || [];
                 return (
                   <tr key={role}>
-                    <td className="py-2.5 px-3 font-mono font-semibold text-slate-900">{role}</td>
+                    <td className="py-2.5 px-3 font-mono font-bold text-[#0B1D51]">{role}</td>
                     {ALL_MODULES.map((mod) => (
                       <td key={mod} className="py-2.5 px-2 text-center">
                         <input
@@ -408,7 +458,7 @@ export const AdminCenterView: React.FC = () => {
                           disabled={role === 'SUPER_ADMIN'}
                           checked={role === 'SUPER_ADMIN' || perms.includes(mod)}
                           onChange={() => togglePermission(role, mod)}
-                          className="cursor-pointer"
+                          className="cursor-pointer w-4 h-4 accent-[#0018A8]"
                         />
                       </td>
                     ))}
@@ -417,6 +467,55 @@ export const AdminCenterView: React.FC = () => {
               })}
             </tbody>
           </table>
+        </div>
+
+        {/* Student Portal Panels Permission Matrix */}
+        <div className="pt-4 border-t-2 border-dashed border-blue-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-extrabold text-[#D90429]">
+                2. Student Portal Permitted Panels (🎓 छात्र लॉगिन पोर्टल पर दिखने वाले पैनल)
+              </h3>
+              <p className="text-xs text-slate-600">
+                छात्र (STUDENT) लॉगिन करने पर उसे केवल नीचे टिक किए गए पैनल (अटेंडेंस %, फीस, प्रवेश पत्र, रिपोर्ट कार्ड, प्रोफ़ाइल) ही दिखाई देंगे:
+              </p>
+            </div>
+            <span className="px-2.5 py-0.5 rounded bg-blue-100 text-[#0018A8] font-mono text-xs font-extrabold">
+              Role: STUDENT
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {STUDENT_PANEL_PERMISSIONS.map((panel) => {
+              const stuPerms =
+                Array.isArray(accessControl.permissions.STUDENT) &&
+                accessControl.permissions.STUDENT.length > 0
+                  ? accessControl.permissions.STUDENT
+                  : STUDENT_PANEL_PERMISSIONS.map((p) => p.id);
+              const isChecked = stuPerms.includes(panel.id);
+              return (
+                <label
+                  key={panel.id}
+                  className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                    isChecked
+                      ? 'bg-blue-50/80 border-[#0018A8] text-[#0B1D51]'
+                      : 'bg-slate-50 border-slate-200 text-slate-500'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={isChecked}
+                    onChange={() => togglePermission('STUDENT', panel.id)}
+                    className="w-4 h-4 accent-[#0018A8] cursor-pointer"
+                  />
+                  <div>
+                    <div>{panel.labelHi}</div>
+                    <div className="text-[10px] text-slate-500 font-normal">{panel.labelEn}</div>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
         </div>
       </div>
 
@@ -557,8 +656,15 @@ export const AdminCenterView: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={handleGenerateTeacherCredentials}
+                className="px-2.5 py-1.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-[#0018A8] text-xs font-bold cursor-pointer"
+              >
+                Auto-Generate Teacher Logins
+              </button>
+              <button
+                type="button"
                 onClick={handleGenerateStudentCredentials}
-                className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-medium cursor-pointer"
+                className="px-2.5 py-1.5 rounded-lg border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold cursor-pointer"
               >
                 Auto-Generate Student Logins
               </button>
@@ -573,7 +679,7 @@ export const AdminCenterView: React.FC = () => {
                 const cred = {
                   id: generateId('cred'),
                   entityType: newCredEntityType,
-                  entityId: generateId('ent'),
+                  entityId: newCredEntityId || generateId('ent'),
                   name: newCredName.trim(),
                   username: newCredUsername.trim(),
                   password: newCredPassword.trim(),
@@ -585,6 +691,7 @@ export const AdminCenterView: React.FC = () => {
                   ...prev,
                   credentials: [cred, ...prev.credentials],
                 }));
+                setNewCredEntityId('');
                 setNewCredName('');
                 setNewCredUsername('');
                 setNewCredPassword('');
@@ -592,16 +699,81 @@ export const AdminCenterView: React.FC = () => {
               }}
               className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs"
             >
-              <div className="font-bold text-slate-800">Create New Login ID &amp; Password</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="font-bold text-slate-800">
+                Create New Student / Teacher Login ID &amp; Password
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
                   value={newCredEntityType}
-                  onChange={(e) => setNewCredEntityType(e.target.value as 'TEACHER' | 'STUDENT')}
-                  className="h-8 px-2 border border-slate-200 rounded bg-white"
+                  onChange={(e) => {
+                    const nextType = e.target.value as 'TEACHER' | 'STUDENT';
+                    setNewCredEntityType(nextType);
+                    setNewCredEntityId('');
+                    setNewCredRoleOrClass(nextType === 'STUDENT' ? 'Class 1-A' : 'TEACHER');
+                  }}
+                  className="h-8 px-2 border border-slate-200 rounded bg-white font-bold"
                 >
-                  <option value="TEACHER">STAFF / TEACHER</option>
-                  <option value="STUDENT">STUDENT</option>
+                  <option value="STUDENT">🎓 STUDENT PORTAL LOGIN</option>
+                  <option value="TEACHER">👨‍🏫 TEACHER / STAFF PORTAL LOGIN</option>
                 </select>
+
+                {newCredEntityType === 'STUDENT' ? (
+                  <select
+                    value={newCredEntityId}
+                    onChange={(e) => {
+                      const stuId = e.target.value;
+                      setNewCredEntityId(stuId);
+                      const stu = studentsData.students.find((s) => s.id === stuId);
+                      if (stu) {
+                        setNewCredName(`${stu.firstName} ${stu.lastName}`.trim());
+                        setNewCredRoleOrClass(`${stu.className}-${stu.section}`);
+                        setNewCredUsername(stu.admissionNo || `STU${stu.id.slice(-4)}`);
+                        setNewCredPassword(
+                          `MMPS@${(stu.guardianPhone || '1234').replace(/\D/g, '').slice(-4) || '1234'}`
+                        );
+                      }
+                    }}
+                    className="h-8 px-2 border border-blue-300 rounded bg-white"
+                  >
+                    <option value="">-- छात्र चुनें (Select Student to Auto-Link) --</option>
+                    {studentsData.students.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.firstName} {s.lastName} ({s.className}-{s.section} · Adm: {s.admissionNo})
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <select
+                    value={newCredEntityId}
+                    onChange={(e) => {
+                      const tId = e.target.value;
+                      setNewCredEntityId(tId);
+                      const tch = coreDirectory.teachers.find((tItem) => tItem.id === tId);
+                      if (tch) {
+                        setNewCredName(tch.name);
+                        setNewCredRoleOrClass(tch.designation || 'TEACHER');
+                        setNewCredUsername(
+                          tch.loginUsername || tch.employeeId || `TCH_${tch.id.slice(-4)}`
+                        );
+                        setNewCredPassword(
+                          tch.loginPassword ||
+                            `MMPS@${(tch.phone || '1234').replace(/\D/g, '').slice(-4) || '1234'}`
+                        );
+                      }
+                    }}
+                    className="h-8 px-2 border border-blue-300 rounded bg-white"
+                  >
+                    <option value="">-- शिक्षक चुनें (Select Teacher to Auto-Link) --</option>
+                    {coreDirectory.teachers.map((tItem) => (
+                      <option key={tItem.id} value={tItem.id}>
+                        {tItem.name} ({tItem.designation || 'Teacher'})
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   required
                   value={newCredName}
@@ -612,14 +784,14 @@ export const AdminCenterView: React.FC = () => {
                 <input
                   value={newCredRoleOrClass}
                   onChange={(e) => setNewCredRoleOrClass(e.target.value)}
-                  placeholder="Role or Class"
+                  placeholder="Class (e.g. Class 10-A) or Role (TEACHER/ADMIN)"
                   className="h-8 px-2.5 border border-slate-200 rounded bg-white"
                 />
                 <input
                   required
                   value={newCredUsername}
                   onChange={(e) => setNewCredUsername(e.target.value)}
-                  placeholder="Login ID / Username *"
+                  placeholder="Login ID / Admission No *"
                   className="h-8 px-2.5 font-mono border border-slate-200 rounded bg-white"
                 />
               </div>

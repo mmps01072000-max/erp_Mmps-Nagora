@@ -237,6 +237,7 @@ const MODULE_VISUAL_THEMES: Record<
 export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, children }) => {
   const {
     user,
+    member,
     userRole,
     lang,
     setLang,
@@ -259,6 +260,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
   const [canvasTint, setCanvasTint] = useState<CanvasTintMode>('AUTO_MODULE');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileWidePanMode, setMobileWidePanMode] = useState<boolean>(() => {
+    return localStorage.getItem('mmps_mobile_wide_pan_mode') === 'true';
+  });
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({
     [activeTab]: true,
@@ -298,24 +302,60 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     DEFAULT_SCHOOL_CREST
   );
 
+  // Resolve logged-in User's photo & Login ID for the Top Header Bar
+  const matchedTeacherForPhoto = coreDirectory.teachers.find(
+    (tItem) =>
+      (member?.entityId && tItem.id === member.entityId) ||
+      (member?.loginId &&
+        (tItem.loginUsername || '').trim().toLowerCase() === member.loginId.trim().toLowerCase())
+  );
+
+  const userPhotoSrc = resolveMediaUri(
+    member?.photoUrl || matchedTeacherForPhoto?.photoUrl || user?.photoURL,
+    mediaCache,
+    userRole === 'SUPER_ADMIN' ? logoSrc : undefined
+  );
+
+  const displayLoginId =
+    member?.loginId ||
+    matchedTeacherForPhoto?.loginUsername ||
+    matchedTeacherForPhoto?.employeeId ||
+    member?.authEmailKey ||
+    user?.email ||
+    'ID';
+
+  const displayUserName =
+    matchedTeacherForPhoto?.name ||
+    member?.displayName ||
+    user?.displayName ||
+    user?.email ||
+    'User';
+
   const allowedTabs =
     userRole === 'SUPER_ADMIN'
-      ? ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'admin']
+      ? [
+          'dashboard',
+          'students',
+          'attendance',
+          'finance',
+          'exams',
+          'faculty',
+          'academics',
+          'operations',
+          'documents',
+          'reports',
+          'admin',
+        ]
       : Array.from(
-          new Set([
-            ...(accessControl.permissions[userRole] || [
+          new Set(
+            accessControl.permissions[userRole] || [
               'dashboard',
-              'students',
               'attendance',
-              'finance',
               'exams',
-              'faculty',
               'academics',
               'operations',
-            ]),
-            'documents',
-            'reports',
-          ])
+            ]
+          )
         );
 
   const navItems: Array<{ id: ActiveTab; labelKey: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -357,7 +397,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
   return (
     <div
-      className={`h-screen overflow-hidden flex ${resolvedCanvasBg} text-slate-900 transition-colors duration-300`}
+      className={`w-full max-w-[100vw] h-screen overflow-hidden flex ${resolvedCanvasBg} text-slate-900 transition-colors duration-300`}
     >
       {/* Mobile Sidebar Backdrop */}
       {mobileNavOpen && (
@@ -506,247 +546,278 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         </div>
       </aside>
 
-      {/* Main Content Shell with Separate Independent Scroll Bar */}
-      <div className="flex-1 min-w-0 h-screen flex flex-col overflow-hidden">
+      {/* Main Content Shell Locked to Screen Width so Header Never Overflows Off-Screen */}
+      <div className="flex-1 min-w-0 max-w-full h-screen flex flex-col overflow-hidden">
         {/* Top Colorful Accent Ribbon */}
         <div
           className={`h-1.5 shrink-0 bg-gradient-to-r ${currentModuleTheme.topBannerGradient} no-print`}
         />
 
-        {/* Top Status & Theme Bar */}
-        <header className="min-h-14 bg-white/90 backdrop-blur-md border-b border-blue-200/80 px-3 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2.5 shrink-0 shadow-2xs no-print">
-          <div className="flex items-center gap-2.5 min-w-0">
-            {/* Mobile Hamburger Button */}
-            <button
-              type="button"
-              onClick={() => setMobileNavOpen(true)}
-              className="lg:hidden p-2 rounded-lg bg-[#0B1D51] text-white hover:bg-[#0018A8] cursor-pointer shrink-0"
-              aria-label="Open menu"
-            >
-              <Menu className="w-4 h-4" />
-            </button>
-            <div className="hidden md:flex items-center gap-1.5 text-sm font-extrabold tracking-tight whitespace-nowrap">
-              <span className="text-[#D90429]">MADANI MEMORIAL</span>
-              <span className="text-[#0018A8]">PUBLIC SCHOOL</span>
-            </div>
-            <span className="hidden md:inline text-slate-300">|</span>
-            <span
-              className={`hidden lg:inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-extrabold text-white bg-gradient-to-r ${currentModuleTheme.topBannerGradient} whitespace-nowrap`}
-            >
-              {lang === 'hi' ? currentModuleTheme.badgeLabelHi : currentModuleTheme.badgeLabelEn}
-            </span>
-            <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 whitespace-nowrap shrink-0">
-              {storageMode === 'LOCAL_UNLIMITED' ? (
-                <span className="text-emerald-700 font-bold">
-                  💻 {lang === 'hi' ? 'लोकल अनलिमिटेड DB (0 कोटा)' : 'Local Unlimited DB (0 Quota)'}
-                </span>
-              ) : syncStatus === 'error' ? (
-                <span className="text-red-600 flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  {t(lang, 'offlineLabel')}
-                </span>
-              ) : syncStatus === 'syncing' ? (
-                <span className="text-amber-700">🟡 {t(lang, 'syncingLabel')}</span>
-              ) : (
-                <span className="text-emerald-700">🟢 {t(lang, 'liveSyncLabel')}</span>
-              )}
+        {/* Top Header Bar — Strictly Fitted Inside Visible Screen (No Horizontal Scroll Required) */}
+        <header className="w-full max-w-full bg-white/95 backdrop-blur-md border-b border-blue-200/80 px-2.5 sm:px-4 py-1.5 flex flex-col gap-1.5 shrink-0 shadow-2xs no-print overflow-x-hidden">
+          {/* ROW 1 (Primary Always-Visible Bar): Menu/School Title + Session + Language + User Photo/Role/ID/Logout */}
+          <div className="w-full flex flex-wrap items-center justify-between gap-2">
+            {/* Left: Hamburger + School Name + Current Module Badge */}
+            <div className="flex items-center gap-2 min-w-0">
               <button
                 type="button"
-                onClick={() => {
-                  if (storageMode === 'LOCAL_UNLIMITED') {
-                    void forceFullSync();
-                  } else {
-                    void reconnectAndPullSync();
-                  }
-                }}
-                title={
-                  lang === 'hi'
-                    ? 'क्लाउड से ताज़ा डेटा सिंक या अपलोड करें'
-                    : 'Pull or push latest data with Cloud'
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-[#0018A8] text-[11px] font-bold cursor-pointer"
+                onClick={() => setMobileNavOpen(true)}
+                className="lg:hidden p-1.5 rounded-lg bg-[#0B1D51] text-white hover:bg-[#0018A8] cursor-pointer shrink-0"
+                aria-label="Open menu"
               >
-                <RefreshCw
-                  className={`w-3 h-3 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
-                />
-                <span>{lang === 'hi' ? 'सिंक करें' : 'Sync'}</span>
+                <Menu className="w-4 h-4" />
               </button>
-            </div>
-            {lastSyncedAt && (
-              <span className="hidden 2xl:inline text-xs text-slate-500 font-mono whitespace-nowrap">
-                · {lastSyncedAt}
+
+              <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold tracking-tight truncate">
+                <span className="text-[#D90429] truncate">MADANI MEMORIAL</span>
+                <span className="hidden sm:inline text-[#0018A8]">PUBLIC SCHOOL</span>
+              </div>
+
+              <span
+                className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold text-white bg-gradient-to-r ${currentModuleTheme.topBannerGradient} whitespace-nowrap shrink-0`}
+              >
+                {lang === 'hi' ? currentModuleTheme.badgeLabelHi : currentModuleTheme.badgeLabelEn}
               </span>
-            )}
+            </div>
+
+            {/* Right (Always Visible on Main Screen): Academic Session + Language + User Profile & Logout */}
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end ml-auto">
+              {/* Academic Session Switcher */}
+              <div className="flex items-center gap-1 bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1 shrink-0">
+                <label
+                  htmlFor="session-select"
+                  className="text-[11px] font-extrabold text-slate-700 whitespace-nowrap"
+                >
+                  {lang === 'hi' ? 'सत्र:' : 'Session:'}
+                </label>
+                <select
+                  id="session-select"
+                  value={activeSession}
+                  onChange={(e) => setActiveSession(e.target.value)}
+                  className="text-xs font-mono font-extrabold bg-transparent text-[#0018A8] focus:outline-none cursor-pointer"
+                >
+                  {sessions.map((s, idx) => (
+                    <option key={s.id || `sess_${idx}`} value={s.name}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {/* Bilingual Language Toggle */}
+              <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setLang('en')}
+                  className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    lang === 'en'
+                      ? 'bg-[#0018A8] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  English
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLang('hi')}
+                  className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    lang === 'hi'
+                      ? 'bg-[#D90429] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  हिन्दी
+                </button>
+              </div>
+
+              {/* Top Main Screen User Profile Badge: Photo + Name + Role + Login ID + Logout Button */}
+              <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl px-2 py-1 shadow-2xs shrink-0 max-w-full">
+                {userPhotoSrc ? (
+                  <img
+                    src={userPhotoSrc}
+                    alt={displayUserName}
+                    className="w-8 h-8 rounded-full object-cover border-2 border-[#0018A8] bg-white shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#D90429] to-[#0018A8] text-white text-xs font-black flex items-center justify-center shadow-2xs shrink-0">
+                    {(displayUserName || 'U')[0].toUpperCase()}
+                  </div>
+                )}
+                <div className="text-left leading-tight min-w-0">
+                  <p className="text-[11px] sm:text-xs font-extrabold text-slate-900 max-w-[110px] sm:max-w-[140px] truncate">
+                    {displayUserName}
+                  </p>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className="px-1.5 py-0.2 rounded bg-[#0B1D51] text-amber-300 text-[9px] sm:text-[10px] font-extrabold uppercase">
+                      {userRole.replace('_', ' ')}
+                    </span>
+                    <span className="text-[9px] sm:text-[10px] text-[#D90429] font-mono font-bold truncate max-w-[100px] sm:max-w-[130px]">
+                      ID: {displayLoginId}
+                    </span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={signOut}
+                  title={lang === 'hi' ? 'सॉफ्टवेयर से लॉगआउट करें' : 'Sign Out / Logout'}
+                  className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#D90429] to-rose-700 hover:from-red-700 hover:to-rose-800 text-white text-[11px] sm:text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shadow-2xs shrink-0"
+                >
+                  <LogOut className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lang === 'hi' ? 'लॉगआउट' : 'Logout'}</span>
+                </button>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            {/* Permanent Zero-Quota Storage Mode Selector + 1-Click PC Backup / Restore */}
-            <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-300 px-2 py-1 rounded-lg">
-              <HardDrive className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-              <select
-                value={storageMode}
-                onChange={(e) => setStorageMode(e.target.value as StorageQuotaMode)}
-                aria-label="Storage Quota Mode"
-                className="text-[11px] font-extrabold text-emerald-950 bg-transparent focus:outline-none cursor-pointer"
-              >
-                <option value="HYBRID_SAVER">
-                  ⚡ Smart Quota-Saver (लोकल अनलिमिटेड + बैच क्लाउड)
-                </option>
-                <option value="LOCAL_UNLIMITED">
-                  💻 100% Local Unlimited DB (बिना किसी क्लाउड कोटा के चलाएँ)
-                </option>
-              </select>
+          {/* ROW 2 (Compact Utility Toolbar): Sync Status, 2D Scroll Toggle, Backup/Storage Mode, Install App & Theme */}
+          <div className="w-full flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-100 text-[11px]">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {/* Mobile 2D Left-Right & Up-Down Scroll Mode Toggle */}
               <button
                 type="button"
                 onClick={() => {
-                  downloadFullPcBackup();
-                  setBackupNotice(
-                    lang === 'hi'
-                      ? '✅ पूरे स्कूल का डेटा आपके कंप्यूटर में डाउनलोड हो गया है!'
-                      : '✅ Full School ERP Backup downloaded to your computer!'
-                  );
-                  setTimeout(() => setBackupNotice(null), 5000);
+                  setMobileWidePanMode((prev) => {
+                    const next = !prev;
+                    localStorage.setItem('mmps_mobile_wide_pan_mode', String(next));
+                    return next;
+                  });
                 }}
                 title={
                   lang === 'hi'
-                    ? 'पूरे स्कूल का डेटा कंप्यूटर हार्ड-ड्राइव में सेव करें (.json)'
-                    : 'Download full school database backup to PC (.json)'
+                    ? 'मोबाइल में स्क्रीन को इधर-उधर (Left-Right) और ऊपर-नीचे आसानी से मूव/स्क्रॉल करने का मोड'
+                    : 'Toggle Full 2D Left-Right & Up-Down Pan Mode on Mobile'
                 }
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer"
+                className={`lg:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-extrabold cursor-pointer ${
+                  mobileWidePanMode
+                    ? 'bg-[#0B1D51] text-amber-300 border-amber-400 shadow-2xs'
+                    : 'bg-blue-50 text-[#0018A8] border-blue-200'
+                }`}
               >
-                <Download className="w-3 h-3" />
-                <span>{lang === 'hi' ? 'PC बैकअप' : 'PC Backup'}</span>
+                <span>
+                  {mobileWidePanMode ? '↔️ फुल स्क्रीन स्क्रॉल ON' : '↔️ इधर-उधर स्क्रॉल मोड'}
+                </span>
               </button>
-              <label
-                title={
-                  lang === 'hi'
-                    ? 'कंप्यूटर में सेव की गई बैकअप फ़ाइल रीस्टोर करें'
-                    : 'Restore school database backup from PC (.json)'
-                }
-                className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-bold cursor-pointer"
-              >
-                <Upload className="w-3 h-3" />
-                <span>{lang === 'hi' ? 'रीस्टोर' : 'Restore'}</span>
-                <input
-                  type="file"
-                  accept=".json,application/json"
-                  className="hidden"
-                  onChange={async (e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (!file) return;
-                    const ok = await restoreFullPcBackup(file);
-                    setBackupNotice(
-                      ok
-                        ? lang === 'hi'
-                          ? '✅ कंप्यूटर बैकअप सफलतापूर्वक रीस्टोर हो गया!'
-                          : '✅ PC Backup restored successfully!'
-                        : lang === 'hi'
-                        ? '⚠️ बैकअप फ़ाइल मान्य नहीं है।'
-                        : '⚠️ Invalid backup file.'
-                    );
-                    setTimeout(() => setBackupNotice(null), 5000);
+
+              {/* Sync Status & Sync Now Button */}
+              <div className="flex items-center gap-1.5 font-semibold text-slate-700">
+                {storageMode === 'LOCAL_UNLIMITED' ? (
+                  <span className="text-emerald-700 font-bold">
+                    💻 {lang === 'hi' ? 'लोकल DB सक्रिय' : 'Local DB Active'}
+                  </span>
+                ) : syncStatus === 'error' ? (
+                  <span className="text-red-600 flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" />
+                    {t(lang, 'offlineLabel')}
+                  </span>
+                ) : syncStatus === 'syncing' ? (
+                  <span className="text-amber-700">🟡 {t(lang, 'syncingLabel')}</span>
+                ) : (
+                  <span className="text-emerald-700">
+                    🟢 {lang === 'hi' ? 'वेबसाइट DB सक्रिय' : 'Website DB Active'}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (storageMode === 'LOCAL_UNLIMITED') {
+                      void forceFullSync();
+                    } else {
+                      void reconnectAndPullSync();
+                    }
                   }}
-                />
-              </label>
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-[#0018A8] text-[10px] font-bold cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`w-2.5 h-2.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
+                  />
+                  <span>{lang === 'hi' ? 'सिंक करें' : 'Sync'}</span>
+                </button>
+              </div>
             </div>
 
-            {/* PWA Install App Button */}
-            <PWAInstallButton lang={lang} compact />
-
-            {/* Page Light Background Color Theme Switcher */}
-            <div className="hidden sm:flex items-center gap-1.5 bg-gradient-to-r from-blue-50 via-rose-50 to-amber-50 border border-blue-200 px-2.5 py-1 rounded-lg">
-              <Palette className="w-3.5 h-3.5 text-[#D90429] shrink-0" />
-              <select
-                value={canvasTint}
-                onChange={(e) => setCanvasTint(e.target.value as CanvasTintMode)}
-                aria-label="Page Background Color Theme"
-                className="text-[11px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer"
-              >
-                <option value="AUTO_MODULE">🎨 Auto Page Color (हर पेज अलग रंग)</option>
-                <option value="ROYAL_SKY">💎 Sky Blue Tint (हल्का नीला)</option>
-                <option value="WARM_GOLD">✨ Golden Cream Tint (सुनहरा क्रीम)</option>
-                <option value="EMERALD_MINT">🌿 Mint Emerald Tint (हल्का हरा)</option>
-                <option value="ROSE_LAVENDER">🌸 Rose Lavender Tint (गुलाबी-लैवेंडर)</option>
-              </select>
-            </div>
-
-            {/* Academic Session Switcher */}
-            <div className="flex items-center gap-1.5">
-              <label
-                htmlFor="session-select"
-                className="hidden xl:inline text-xs font-semibold text-slate-600 whitespace-nowrap"
-              >
-                {t(lang, 'academicSession')}:
-              </label>
-              <select
-                id="session-select"
-                value={activeSession}
-                onChange={(e) => setActiveSession(e.target.value)}
-                className="h-8 px-2.5 text-xs font-mono font-bold bg-blue-50/70 border border-blue-200 rounded-lg text-[#0018A8] focus:outline-none focus:border-[#0018A8]"
-              >
-                {sessions.map((s, idx) => (
-                  <option key={s.id || `sess_${idx}`} value={s.name}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Bilingual Language Toggle */}
-            <div className="flex items-center gap-1 p-0.5 bg-slate-100 border border-slate-200 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setLang('en')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  lang === 'en'
-                    ? 'bg-[#0018A8] text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                English
-              </button>
-              <button
-                type="button"
-                onClick={() => setLang('hi')}
-                className={`px-2.5 py-1 text-xs font-bold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                  lang === 'hi'
-                    ? 'bg-[#D90429] text-white shadow-2xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                हिन्दी
-              </button>
-            </div>
-
-            {/* User Badge */}
-            <div className="flex items-center gap-2.5 pl-2.5 border-l border-slate-200">
-              {user?.photoURL ? (
-                <img
-                  src={user.photoURL}
-                  alt={user.displayName || 'User'}
-                  className="w-8 h-8 rounded-full object-cover border-2 border-[#0018A8]"
-                  referrerPolicy="no-referrer"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-[#D90429] to-[#0018A8] text-white text-xs font-bold flex items-center justify-center shadow-2xs">
-                  {(user?.displayName || user?.email || 'U')[0].toUpperCase()}
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {/* Storage Mode + 1-Click PC Backup / Restore (Super Admin & Admin) */}
+              {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
+                <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-300 px-1.5 py-0.5 rounded-md">
+                  <HardDrive className="w-3 h-3 text-emerald-700 shrink-0" />
+                  <select
+                    value={storageMode}
+                    onChange={(e) => setStorageMode(e.target.value as StorageQuotaMode)}
+                    aria-label="Storage Quota Mode"
+                    className="text-[10px] font-extrabold text-emerald-950 bg-transparent focus:outline-none cursor-pointer max-w-[130px] sm:max-w-[185px]"
+                  >
+                    <option value="HYBRID_SAVER">⚡ Smart Quota-Saver (क्लाउड + लोकल)</option>
+                    <option value="LOCAL_UNLIMITED">💻 100% Local Unlimited DB</option>
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      downloadFullPcBackup();
+                      setBackupNotice(
+                        lang === 'hi'
+                          ? '✅ पूरे स्कूल का डेटा आपके कंप्यूटर में डाउनलोड हो गया है!'
+                          : '✅ Full School ERP Backup downloaded to your computer!'
+                      );
+                      setTimeout(() => setBackupNotice(null), 5000);
+                    }}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold cursor-pointer"
+                  >
+                    <Download className="w-2.5 h-2.5" />
+                    <span>{lang === 'hi' ? 'PC बैकअप' : 'Backup'}</span>
+                  </button>
+                  <label className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-bold cursor-pointer">
+                    <Upload className="w-2.5 h-2.5" />
+                    <span>{lang === 'hi' ? 'रीस्टोर' : 'Restore'}</span>
+                    <input
+                      type="file"
+                      accept=".json,application/json"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        const ok = await restoreFullPcBackup(file);
+                        setBackupNotice(
+                          ok
+                            ? lang === 'hi'
+                              ? '✅ कंप्यूटर बैकअप सफलतापूर्वक रीस्टोर हो गया!'
+                              : '✅ PC Backup restored successfully!'
+                            : lang === 'hi'
+                            ? '⚠️ बैकअप फ़ाइल मान्य नहीं है।'
+                            : '⚠️ Invalid backup file.'
+                        );
+                        setTimeout(() => setBackupNotice(null), 5000);
+                      }}
+                    />
+                  </label>
                 </div>
               )}
-              <div className="hidden lg:block text-left leading-tight">
-                <p className="text-xs font-bold text-slate-900 max-w-[140px] truncate">
-                  {user?.displayName || user?.email}
-                </p>
-                <p className="text-[11px] text-[#D90429] font-mono font-semibold truncate max-w-[140px]">
-                  {userRole}
-                </p>
+
+              <PWAInstallButton lang={lang} compact />
+
+              {/* Page Background Color Theme Switcher */}
+              <div className="hidden sm:flex items-center gap-1 bg-gradient-to-r from-blue-50 via-rose-50 to-amber-50 border border-blue-200 px-2 py-0.5 rounded-md">
+                <Palette className="w-3 h-3 text-[#D90429] shrink-0" />
+                <select
+                  value={canvasTint}
+                  onChange={(e) => setCanvasTint(e.target.value as CanvasTintMode)}
+                  aria-label="Page Background Color Theme"
+                  className="text-[10px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer max-w-[140px]"
+                >
+                  <option value="AUTO_MODULE">🎨 Auto Page Color</option>
+                  <option value="ROYAL_SKY">💎 Sky Blue Tint</option>
+                  <option value="WARM_GOLD">✨ Golden Cream Tint</option>
+                  <option value="EMERALD_MINT">🌿 Mint Emerald Tint</option>
+                  <option value="ROSE_LAVENDER">🌸 Rose Lavender Tint</option>
+                </select>
               </div>
             </div>
           </div>
         </header>
 
         {backupNotice && (
-          <div className="mx-6 mt-3 p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-xs font-bold text-emerald-900 flex items-center justify-between gap-3 shrink-0 no-print">
+          <div className="mx-4 mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-xs font-bold text-emerald-900 flex items-center justify-between gap-3 shrink-0 no-print">
             <span>{backupNotice}</span>
             <button
               type="button"
@@ -759,12 +830,12 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         )}
 
         {syncError && (
-          <div className="mx-6 mt-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
+          <div className="mx-4 mt-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
             <span>Firestore Sync Notice: {syncError}</span>
             <button
               type="button"
               onClick={() => reconnectAndPullSync()}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               <RefreshCw className="w-3.5 h-3.5" />
               <span>
@@ -776,9 +847,11 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           </div>
         )}
 
-        {/* Dedicated Independent Main Content Scroll Container */}
-        <main className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto overscroll-contain">
-          {children}
+        {/* Dedicated 2D (Horizontal + Vertical) Main Content Scroll Container */}
+        <main className="mmps-scroll-2d flex-1 min-h-0 w-full p-2.5 sm:p-5 overflow-x-auto overflow-y-auto">
+          <div className={mobileWidePanMode ? 'min-w-[1120px] lg:min-w-0' : 'min-w-0'}>
+            {children}
+          </div>
         </main>
       </div>
     </div>

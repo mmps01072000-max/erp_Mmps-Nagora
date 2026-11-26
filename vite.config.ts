@@ -108,6 +108,18 @@ export default defineConfig(() => {
           }
         },
       },
+      {
+        name: 'disable-vite-client-ws-connect',
+        transform(code: string, id: string) {
+          if (id.includes('vite/dist/client/client.mjs')) {
+            return code.replace(
+              'transport.connect(createHMRHandler(handleMessage));',
+              '/* WebSocket HMR connection disabled */'
+            );
+          }
+          return null;
+        },
+      },
     ],
     resolve: {
       alias: {

@@ -19,6 +19,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     signOut,
   } = useErp();
 
+  const [portalLoginMode, setPortalLoginMode] = useState<'ADMIN' | 'TEACHER' | 'STUDENT'>('ADMIN');
   const [loginId, setLoginId] = useState(SUPER_ADMIN_EMAIL);
   const [pinCode, setPinCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -88,7 +89,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
             Madani Memorial Public School
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Connecting to Firebase school workspace...
+            Connecting to school ERP workspace...
           </p>
         </div>
       </div>
@@ -148,11 +149,11 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <div className="mt-6 space-y-2.5 text-xs text-blue-100">
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-[#FF4D6D] shrink-0" />
-                    <span>Two-Way Real-Time Sync with Android Mobile ERP</span>
+                    <span>Super Admin, Faculty / Teacher Portal &amp; Student / Parent Portal</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-[#FF4D6D] shrink-0" />
-                    <span>Admissions, QR ID Cards, Fee Receipts &amp; MP Pragati Patra</span>
+                    <span>Admissions, QR ID Cards, Fee Receipts, Admit Cards &amp; Report Cards</span>
                   </div>
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-[#FF4D6D] shrink-0" />
@@ -162,24 +163,70 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
 
               <div className="pt-6 border-t border-white/15 mt-8 text-xs text-blue-200 flex items-center justify-between">
-                <span className="font-semibold text-white">Desktop &amp; Mobile Live Cloud</span>
+                <span className="font-semibold text-white">Standalone Website &amp; Mobile PWA</span>
                 <span className="font-mono text-[11px] text-rose-300">mmps_nagora</span>
               </div>
             </div>
 
-            <div className="md:col-span-6 p-8 md:p-10 flex flex-col justify-center bg-white">
-              <div className="mb-6">
+            <div className="md:col-span-6 p-6 md:p-10 flex flex-col justify-center bg-white">
+              <div className="mb-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-[#D90429] mb-1">
                   {t(lang, 'desktopErp')}
                 </p>
-                <h2 className="text-2xl font-extrabold text-[#0B1D51]">
-                  {lang === 'hi' ? 'डायरेक्ट आईडी एवं पिन लॉगिन' : 'Direct User ID & PIN Sign-In'}
-                </h2>
-                <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#0B1D51]">
                   {lang === 'hi'
-                    ? 'अपनी लॉगिन आईडी (Email या Staff ID) और सुरक्षा पिन दर्ज करके सीधे ईआरपी में प्रवेश करें।'
-                    : 'Enter your Login ID (Email or Staff Username) and Security PIN to sign in directly without any popup.'}
-                </p>
+                    ? 'एडमिन, शिक्षक एवं छात्र पोर्टल लॉगिन'
+                    : 'Admin, Teacher & Student Portal Login'}
+                </h2>
+              </div>
+
+              {/* 3-Tab Portal Selector: Admin | Teacher | Student */}
+              <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl mb-5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPortalLoginMode('ADMIN');
+                    setLoginId(SUPER_ADMIN_EMAIL);
+                    setPinCode('');
+                  }}
+                  className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                    portalLoginMode === 'ADMIN'
+                      ? 'bg-[#0B1D51] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {lang === 'hi' ? '👑 एडमिन' : '👑 Admin'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPortalLoginMode('TEACHER');
+                    if (loginId === SUPER_ADMIN_EMAIL) setLoginId('');
+                    setPinCode('');
+                  }}
+                  className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                    portalLoginMode === 'TEACHER'
+                      ? 'bg-[#0018A8] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {lang === 'hi' ? '👨‍🏫 शिक्षक' : '👨‍🏫 Teacher'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPortalLoginMode('STUDENT');
+                    if (loginId === SUPER_ADMIN_EMAIL) setLoginId('');
+                    setPinCode('');
+                  }}
+                  className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
+                    portalLoginMode === 'STUDENT'
+                      ? 'bg-[#D90429] text-white shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {lang === 'hi' ? '🎓 छात्र पोर्टल' : '🎓 Student'}
+                </button>
               </div>
 
               {authError && (
@@ -197,7 +244,17 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               <form onSubmit={handleDirectLogin} className="space-y-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                    {lang === 'hi' ? 'लॉगिन आईडी / ईमेल (Login ID / Email)' : 'Login ID / Email'}
+                    {portalLoginMode === 'STUDENT'
+                      ? lang === 'hi'
+                        ? 'छात्र लॉगिन आईडी / प्रवेश क्र. (Student Login ID / Admission No)'
+                        : 'Student Login ID / Admission No'
+                      : portalLoginMode === 'TEACHER'
+                      ? lang === 'hi'
+                        ? 'शिक्षक लॉगिन आईडी / स्टाफ कोड (Teacher Login ID)'
+                        : 'Teacher Login ID / Staff Username'
+                      : lang === 'hi'
+                      ? 'सुपर एडमिन ईमेल / आईडी (Admin Email / ID)'
+                      : 'Super Admin Email / Login ID'}
                   </label>
                   <div className="relative">
                     <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -206,7 +263,17 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       type="text"
                       value={loginId}
                       onChange={(e) => setLoginId(e.target.value)}
-                      placeholder="mmps55864@gmail.com or Staff ID"
+                      placeholder={
+                        portalLoginMode === 'STUDENT'
+                          ? lang === 'hi'
+                            ? 'प्रवेश क्र. या Student Login ID डालें (उदा. ADM-101)'
+                            : 'Enter Admission No or Student Login ID'
+                          : portalLoginMode === 'TEACHER'
+                          ? lang === 'hi'
+                            ? 'शिक्षक लॉगिन आईडी डालें (उदा. TCH101)'
+                            : 'Enter Teacher Login ID'
+                          : 'mmps55864@gmail.com'
+                      }
                       className="w-full h-11 pl-10 pr-3.5 text-sm font-medium border border-slate-300 rounded-xl focus:outline-none focus:border-[#0018A8]"
                     />
                   </div>
@@ -217,22 +284,24 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     <label className="block text-xs font-bold text-slate-700">
                       {lang === 'hi' ? 'सुरक्षा पिन / पासवर्ड (Access PIN / Password)' : 'Access PIN / Password'}
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowPinReset((prev) => !prev);
-                        setResetNotice(null);
-                      }}
-                      className="text-[11px] font-bold text-[#D90429] hover:underline cursor-pointer"
-                    >
-                      {showPinReset
-                        ? lang === 'hi'
-                          ? 'बंद करें (Close)'
-                          : 'Close Reset'
-                        : lang === 'hi'
-                        ? 'पिन / पासवर्ड रीसेट करें? (Reset PIN)'
-                        : 'Forgot / Reset PIN?'}
-                    </button>
+                    {portalLoginMode === 'ADMIN' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowPinReset((prev) => !prev);
+                          setResetNotice(null);
+                        }}
+                        className="text-[11px] font-bold text-[#D90429] hover:underline cursor-pointer"
+                      >
+                        {showPinReset
+                          ? lang === 'hi'
+                            ? 'बंद करें (Close)'
+                            : 'Close Reset'
+                          : lang === 'hi'
+                          ? 'पिन / पासवर्ड रीसेट करें? (Reset PIN)'
+                          : 'Forgot / Reset PIN?'}
+                      </button>
+                    )}
                   </div>
                   <div className="relative">
                     <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -241,12 +310,28 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       type="password"
                       value={pinCode}
                       onChange={(e) => setPinCode(e.target.value)}
-                      placeholder={lang === 'hi' ? 'अपना 4+ अंकों का पिन डालें' : 'Enter your 4+ digit PIN'}
+                      placeholder={
+                        portalLoginMode === 'STUDENT'
+                          ? lang === 'hi'
+                            ? 'छात्र पासवर्ड या MMPS@मोबाइल के अंतिम 4 अंक'
+                            : 'Student Password or MMPS@last 4 digits of mobile'
+                          : lang === 'hi'
+                          ? 'अपना 4+ अंकों का पिन / पासवर्ड डालें'
+                          : 'Enter your 4+ digit PIN / Password'
+                      }
                       className="w-full h-11 pl-10 pr-3.5 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:border-[#0018A8]"
                     />
                   </div>
                   <p className="text-[11px] text-slate-500 mt-1">
-                    {lang === 'hi'
+                    {portalLoginMode === 'STUDENT'
+                      ? lang === 'hi'
+                        ? 'छात्र पोर्टल में अपनी उपस्थिति %, फीस रसीदें, प्रवेश पत्र, रिपोर्ट कार्ड और होमवर्क देखें।'
+                        : 'View your attendance %, fee receipts, admit card, report card & homework.'
+                      : portalLoginMode === 'TEACHER'
+                      ? lang === 'hi'
+                        ? 'शिक्षक पोर्टल में सुपर एडमिन द्वारा अनुमत मॉड्यूल्स (अटेंडेंस, अंक, होमवर्क) खुलेंगे।'
+                        : 'Sign in to access Teacher Portal and modules permitted by Super Admin.'
+                      : lang === 'hi'
                       ? 'पहली बार लॉगिन करते समय आप जो पिन डालेंगे, वही आपके लैपटॉप के लिए सेट हो जाएगा।'
                       : 'On first sign-in on this device, the PIN you enter will be saved as your Admin PIN.'}
                   </p>
@@ -259,9 +344,17 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 >
                   {submitting
                     ? 'Signing In...'
+                    : portalLoginMode === 'STUDENT'
+                    ? lang === 'hi'
+                      ? '🎓 छात्र पोर्टल में लॉगिन करें (Student Login)'
+                      : '🎓 Login to Student Portal'
+                    : portalLoginMode === 'TEACHER'
+                    ? lang === 'hi'
+                      ? '👨‍🏫 शिक्षक पोर्टल में लॉगिन करें (Teacher Login)'
+                      : '👨‍🏫 Login to Teacher Portal'
                     : lang === 'hi'
-                    ? 'सीधे लॉगिन करें (Login to ERP)'
-                    : 'Login to School ERP'}
+                    ? '👑 एडमिन ईआरपी में लॉगिन करें (Admin Login)'
+                    : '👑 Login to Admin ERP'}
                 </button>
               </form>
 
