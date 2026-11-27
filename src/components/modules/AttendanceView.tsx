@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { QrCode, CheckCircle2, Printer, Users, Camera, X } from 'lucide-react';
+import { QrCode, CheckCircle2, Printer, Users, Camera, X, Save, RotateCcw } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { AttendanceStatus } from '../../types/erp';
 import { generateId, todayIso } from '../../lib/mediaUtils';
@@ -25,6 +25,22 @@ export const AttendanceView: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState(todayIso());
   const [selectedClass, setSelectedClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
   const [selectedSection, setSelectedSection] = useState('A');
+
+  // Draft states so clicking attendance options does NOT auto-save until "Save Changes" is clicked
+  const [studentDrafts, setStudentDrafts] = useState<Record<string, AttendanceStatus>>({});
+  const [teacherDrafts, setTeacherDrafts] = useState<Record<string, AttendanceStatus>>({});
+  const [saveBanner, setSaveBanner] = useState<string | null>(null);
+
+  // Clear unsaved drafts when date, class, or section changes
+  useEffect(() => {
+    setStudentDrafts({});
+    setSaveBanner(null);
+  }, [selectedDate, selectedClass, selectedSection]);
+
+  useEffect(() => {
+    setTeacherDrafts({});
+    setSaveBanner(null);
+  }, [selectedDate]);
 
   const [qrInput, setQrInput] = useState('');
   const [qrMessage, setQrMessage] = useState<string | null>(null);
@@ -57,12 +73,74 @@ export const AttendanceView: React.FC = () => {
     return map;
   }, [academicOps.teacherAttendance, selectedDate]);
 
-  const markStudentAttendance = (
+  const pendingStudentCount = Object.keys(studentDrafts).length;
+  const pendingTeacherCount = Object.keys(teacherDrafts).length;
+
+  // Stage student attendance in local draft (does not auto-save until Save Changes is clicked)
+  const stageStudentAttendance = (studentId: string, status: AttendanceStatus) => {
+    setSaveBanner(null);
+    setStudentDrafts((prev) => ({
+      ...prev,
+      [studentId]: status,
+    }));
+  };
+
+  const stageAllStudentsPresent = () => {
+    if (classStudents.length === 0) return;
+    setSaveBanner(null);
+    const nextDrafts: Record<string, AttendanceStatus> = { ...studentDrafts };
+    classStudents.forEach((s) => {
+      nextDrafts[s.id] = 'PRESENT';
+    });
+    setStudentDrafts(nextDrafts);
+  };
+
+  const handleSaveStudentAttendanceChanges = () => {
+    const entries = Object.entries(studentDrafts);
+    if (entries.length === 0) {
+      setSaveBanner(
+        lang === 'hi'
+          ? 'कोई नया बदलाव नहीं है। कृपया पहले उपस्थिति चुनें।'
+          : 'No unsaved attendance changes selected.'
+      );
+      return;
+    }
+    const studentLookup = new Map(studentsData.students.map((s) => [s.id, s]));
+    updateAcademicOps((prev) => {
+      const next = [...prev.studentAttendance];
+      entries.forEach(([studentId, status]) => {
+        const stu = studentLookup.get(studentId);
+        const idx = next.findIndex((a) => a.studentId === studentId && a.date === selectedDate);
+        const record = {
+          id: idx >= 0 ? next[idx].id : generateId('att'),
+          studentId,
+          className: stu?.className || selectedClass,
+          section: stu?.section || selectedSection,
+          date: selectedDate,
+          status,
+          markedAt: new Date().toLocaleTimeString(),
+          markedBy: user?.email || 'Desktop ERP',
+          method: 'REGISTER' as const,
+        };
+        if (idx >= 0) next[idx] = record;
+        else next.unshift(record);
+      });
+      return { ...prev, studentAttendance: next };
+    });
+    setStudentDrafts({});
+    setSaveBanner(
+      lang === 'hi'
+        ? `✓ ${entries.length} छात्रों की उपस्थिति (${selectedDate}) सफलतापूर्वक सहेज ली गई है!`
+        : `✓ Saved attendance changes for ${entries.length} students (${selectedDate})!`
+    );
+  };
+
+  // Direct save for QR check-in form submission
+  const markStudentAttendanceDirectQr = (
     studentId: string,
     className: string,
     section: string,
-    status: AttendanceStatus,
-    method: 'REGISTER' | 'QR' = 'REGISTER'
+    status: AttendanceStatus
   ) => {
     updateAcademicOps((prev) => {
       const idx = prev.studentAttendance.findIndex(
@@ -77,7 +155,7 @@ export const AttendanceView: React.FC = () => {
         status,
         markedAt: new Date().toLocaleTimeString(),
         markedBy: user?.email || 'Desktop ERP',
-        method,
+        method: 'QR' as const,
       };
       const next = [...prev.studentAttendance];
       if (idx >= 0) next[idx] = record;
@@ -86,48 +164,60 @@ export const AttendanceView: React.FC = () => {
     });
   };
 
-  const markAllPresent = () => {
-    if (classStudents.length === 0) return;
-    updateAcademicOps((prev) => {
-      const existingMap = new Map(
-        prev.studentAttendance.map((a) => [`${a.studentId}_${a.date}`, a])
-      );
-      classStudents.forEach((s) => {
-        const key = `${s.id}_${selectedDate}`;
-        existingMap.set(key, {
-          id: existingMap.get(key)?.id || generateId('att'),
-          studentId: s.id,
-          className: s.className,
-          section: s.section,
-          date: selectedDate,
-          status: 'PRESENT',
-          markedAt: new Date().toLocaleTimeString(),
-          markedBy: user?.email || 'Desktop ERP',
-          method: 'REGISTER',
-        });
-      });
-      return { ...prev, studentAttendance: Array.from(existingMap.values()) };
-    });
+  // Stage teacher attendance in local draft (requires clicking Save Changes)
+  const stageTeacherAttendance = (teacherId: string, status: AttendanceStatus) => {
+    setSaveBanner(null);
+    setTeacherDrafts((prev) => ({
+      ...prev,
+      [teacherId]: status,
+    }));
   };
 
-  const markTeacherAttendance = (teacherId: string, teacherName: string, status: AttendanceStatus) => {
-    updateAcademicOps((prev) => {
-      const idx = prev.teacherAttendance.findIndex(
-        (a) => a.teacherId === teacherId && a.date === selectedDate
+  const stageAllTeachersPresent = () => {
+    if (coreDirectory.teachers.length === 0) return;
+    setSaveBanner(null);
+    const nextDrafts: Record<string, AttendanceStatus> = { ...teacherDrafts };
+    coreDirectory.teachers.forEach((tch) => {
+      nextDrafts[tch.id] = 'PRESENT';
+    });
+    setTeacherDrafts(nextDrafts);
+  };
+
+  const handleSaveTeacherAttendanceChanges = () => {
+    const entries = Object.entries(teacherDrafts);
+    if (entries.length === 0) {
+      setSaveBanner(
+        lang === 'hi'
+          ? 'कोई नया बदलाव नहीं है। कृपया पहले शिक्षक उपस्थिति चुनें।'
+          : 'No unsaved teacher attendance changes selected.'
       );
-      const rec = {
-        id: idx >= 0 ? prev.teacherAttendance[idx].id : generateId('tatt'),
-        teacherId,
-        teacherName,
-        date: selectedDate,
-        status,
-        checkInTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
+      return;
+    }
+    const teacherLookup = new Map(coreDirectory.teachers.map((tch) => [tch.id, tch]));
+    updateAcademicOps((prev) => {
       const next = [...prev.teacherAttendance];
-      if (idx >= 0) next[idx] = rec;
-      else next.unshift(rec);
+      entries.forEach(([teacherId, status]) => {
+        const tch = teacherLookup.get(teacherId);
+        const idx = next.findIndex((a) => a.teacherId === teacherId && a.date === selectedDate);
+        const rec = {
+          id: idx >= 0 ? next[idx].id : generateId('tatt'),
+          teacherId,
+          teacherName: tch?.name || 'Teacher',
+          date: selectedDate,
+          status,
+          checkInTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        if (idx >= 0) next[idx] = rec;
+        else next.unshift(rec);
+      });
       return { ...prev, teacherAttendance: next };
     });
+    setTeacherDrafts({});
+    setSaveBanner(
+      lang === 'hi'
+        ? `✓ ${entries.length} शिक्षकों की उपस्थिति (${selectedDate}) सफलतापूर्वक सहेज ली गई है!`
+        : `✓ Saved attendance changes for ${entries.length} teachers (${selectedDate})!`
+    );
   };
 
   const handleQrTokenSubmit = (tokenOrQuery: string) => {
@@ -143,7 +233,7 @@ export const AttendanceView: React.FC = () => {
       setQrMessage(`No student matched "${tokenOrQuery}".`);
       return;
     }
-    markStudentAttendance(found.id, found.className, found.section, 'PRESENT', 'QR');
+    markStudentAttendanceDirectQr(found.id, found.className, found.section, 'PRESENT');
     setQrMessage(`Marked PRESENT: ${found.firstName} ${found.lastName} (${found.className}-${found.section})`);
     setQrInput('');
   };
@@ -227,7 +317,9 @@ export const AttendanceView: React.FC = () => {
           </span>
           <h1 className="text-xl font-extrabold text-white">{t(lang, 'navAttendance')}</h1>
           <p className="text-xs text-emerald-100 mt-0.5">
-            Daily register, QR code check-in, staff log &amp; monthly reports
+            {lang === 'hi'
+              ? 'उपस्थिति चुनें और नीचे या ऊपर "बदलाव सहेजें (Save Changes)" बटन दबाकर सेव करें'
+              : 'Select attendance options and click "Save Changes" to confirm and save'}
           </p>
         </div>
 
@@ -255,6 +347,19 @@ export const AttendanceView: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {saveBanner && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-xs font-extrabold text-emerald-900 flex items-center justify-between gap-2 shadow-xs">
+          <span>{saveBanner}</span>
+          <button
+            type="button"
+            onClick={() => setSaveBanner(null)}
+            className="px-2 py-0.5 rounded bg-emerald-200/70 text-emerald-950 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="bg-white/95 border-2 border-emerald-200/80 rounded-xl p-4 flex flex-wrap items-center gap-3 shadow-xs">
@@ -296,14 +401,78 @@ export const AttendanceView: React.FC = () => {
           </>
         )}
         {subTab === 'register' && (
-          <div className="ml-auto flex items-end gap-2">
+          <div className="ml-auto flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={markAllPresent}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+              onClick={stageAllStudentsPresent}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
             >
               <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>Mark All Present</span>
+              <span>{lang === 'hi' ? 'सभी उपस्थित चुनें (Select All Present)' : 'Select All Present'}</span>
+            </button>
+            {pendingStudentCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setStudentDrafts({})}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'रीसेट (Reset)' : 'Reset'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSaveStudentAttendanceChanges}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
+                pendingStudentCount > 0
+                  ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                  : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+              }`}
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'hi'
+                  ? `उपस्थिति सहेजें (Save Changes${pendingStudentCount > 0 ? ` • ${pendingStudentCount}` : ''})`
+                  : `Save Attendance Changes${pendingStudentCount > 0 ? ` (${pendingStudentCount})` : ''}`}
+              </span>
+            </button>
+          </div>
+        )}
+        {subTab === 'teachers' && (
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={stageAllTeachersPresent}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{lang === 'hi' ? 'सभी शिक्षक उपस्थित चुनें' : 'Select All Staff Present'}</span>
+            </button>
+            {pendingTeacherCount > 0 && (
+              <button
+                type="button"
+                onClick={() => setTeacherDrafts({})}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'रीसेट (Reset)' : 'Reset'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSaveTeacherAttendanceChanges}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
+                pendingTeacherCount > 0
+                  ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                  : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+              }`}
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'hi'
+                  ? `शिक्षक उपस्थिति सहेजें (Save Changes${pendingTeacherCount > 0 ? ` • ${pendingTeacherCount}` : ''})`
+                  : `Save Staff Attendance${pendingTeacherCount > 0 ? ` (${pendingTeacherCount})` : ''}`}
+              </span>
             </button>
           </div>
         )}
@@ -317,57 +486,104 @@ export const AttendanceView: React.FC = () => {
               No students enrolled in {selectedClass} - Section {selectedSection}.
             </div>
           ) : (
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
-                  <th className="py-3 px-4">Roll No</th>
-                  <th className="py-3 px-4">Student Name</th>
-                  <th className="py-3 px-4">Admission No</th>
-                  <th className="py-3 px-4 text-right">Attendance Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {classStudents.map((s) => {
-                  const status = studentStatusMap.get(s.id);
-                  return (
-                    <tr key={s.id} className="hover:bg-slate-50/60">
-                      <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold">
-                        {s.rollNo || '—'}
-                      </td>
-                      <td className="py-2.5 px-4 font-medium text-slate-900">
-                        {s.firstName} {s.lastName}
-                      </td>
-                      <td className="py-2.5 px-4 font-mono text-xs text-slate-500">{s.admissionNo}</td>
-                      <td className="py-2.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {(
-                            [
-                              ['PRESENT', t(lang, 'present'), 'bg-emerald-700 text-white border-emerald-700'],
-                              ['ABSENT', t(lang, 'absent'), 'bg-red-600 text-white border-red-600'],
-                              ['LATE', t(lang, 'late'), 'bg-amber-600 text-white border-amber-600'],
-                              ['LEAVE', t(lang, 'leave'), 'bg-sky-700 text-white border-sky-700'],
-                            ] as const
-                          ).map(([st, lbl, activeCls]) => (
-                            <button
-                              key={st}
-                              type="button"
-                              onClick={() => markStudentAttendance(s.id, s.className, s.section, st)}
-                              className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
-                                status === st
-                                  ? activeCls
-                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              {lbl}
-                            </button>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <>
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
+                    <th className="py-3 px-4">Roll No</th>
+                    <th className="py-3 px-4">Student Name</th>
+                    <th className="py-3 px-4">Admission No</th>
+                    <th className="py-3 px-4 text-right">Attendance Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {classStudents.map((s) => {
+                    const isDraftModified = studentDrafts[s.id] !== undefined;
+                    const status = isDraftModified ? studentDrafts[s.id] : studentStatusMap.get(s.id);
+                    return (
+                      <tr
+                        key={s.id}
+                        className={isDraftModified ? 'bg-amber-50/70' : 'hover:bg-slate-50/60'}
+                      >
+                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold">
+                          {s.rollNo || '—'}
+                        </td>
+                        <td className="py-2.5 px-4 font-medium text-slate-900">
+                          {s.firstName} {s.lastName}
+                          {isDraftModified && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                              {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 font-mono text-xs text-slate-500">{s.admissionNo}</td>
+                        <td className="py-2.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            {(
+                              [
+                                ['PRESENT', t(lang, 'present'), 'bg-emerald-700 text-white border-emerald-700'],
+                                ['ABSENT', t(lang, 'absent'), 'bg-red-600 text-white border-red-600'],
+                                ['LATE', t(lang, 'late'), 'bg-amber-600 text-white border-amber-600'],
+                                ['LEAVE', t(lang, 'leave'), 'bg-sky-700 text-white border-sky-700'],
+                              ] as const
+                            ).map(([st, lbl, activeCls]) => (
+                              <button
+                                key={st}
+                                type="button"
+                                onClick={() => stageStudentAttendance(s.id, st)}
+                                className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                                  status === st
+                                    ? activeCls
+                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              {/* Bottom Sticky Save Bar for Student Attendance */}
+              <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-bold text-slate-700">
+                  {pendingStudentCount > 0
+                    ? lang === 'hi'
+                      ? `⚠️ ${pendingStudentCount} छात्रों की उपस्थिति चुनी गई है — सेव करने के लिए "उपस्थिति सहेजें (Save Changes)" बटन दबाएं।`
+                      : `⚠️ ${pendingStudentCount} student attendance changes staged — click "Save Attendance Changes" to confirm.`
+                    : lang === 'hi'
+                    ? 'उपस्थिति विकल्प चुनने के बाद यहाँ से सहेजें (Save Changes)।'
+                    : 'Click attendance options above, then click Save Changes here.'}
+                </span>
+                <div className="flex items-center gap-2">
+                  {pendingStudentCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setStudentDrafts({})}
+                      className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      {lang === 'hi' ? 'रद्द करें (Cancel)' : 'Discard Changes'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSaveStudentAttendanceChanges}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>
+                      {lang === 'hi'
+                        ? `उपस्थिति सहेजें (Save Changes${pendingStudentCount > 0 ? ` • ${pendingStudentCount}` : ''})`
+                        : `Save Attendance Changes${pendingStudentCount > 0 ? ` (${pendingStudentCount})` : ''}`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
       )}
@@ -478,46 +694,95 @@ export const AttendanceView: React.FC = () => {
               <span>No faculty added yet. Add teachers in Faculty &amp; Staff module.</span>
             </div>
           ) : (
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
-                  <th className="py-3 px-4">Faculty Name</th>
-                  <th className="py-3 px-4">Designation</th>
-                  <th className="py-3 px-4">Phone</th>
-                  <th className="py-3 px-4 text-right">Status ({selectedDate})</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {coreDirectory.teachers.map((tch) => {
-                  const st = teacherStatusMap.get(tch.id);
-                  return (
-                    <tr key={tch.id}>
-                      <td className="py-2.5 px-4 font-semibold text-slate-900">{tch.name}</td>
-                      <td className="py-2.5 px-4 text-xs text-slate-600">{tch.designation || 'Teacher'}</td>
-                      <td className="py-2.5 px-4 font-mono text-xs text-slate-600">{tch.phone}</td>
-                      <td className="py-2.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-1.5">
-                          {(['PRESENT', 'ABSENT', 'LATE', 'LEAVE'] as const).map((status) => (
-                            <button
-                              key={status}
-                              type="button"
-                              onClick={() => markTeacherAttendance(tch.id, tch.name, status)}
-                              className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer ${
-                                st === status
-                                  ? 'bg-[#0F2744] text-white border-[#0F2744]'
-                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                              }`}
-                            >
-                              {status}
-                            </button>
-                          ))}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <>
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
+                    <th className="py-3 px-4">Faculty Name</th>
+                    <th className="py-3 px-4">Designation</th>
+                    <th className="py-3 px-4">Phone</th>
+                    <th className="py-3 px-4 text-right">Status ({selectedDate})</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {coreDirectory.teachers.map((tch) => {
+                    const isDraftModified = teacherDrafts[tch.id] !== undefined;
+                    const st = isDraftModified ? teacherDrafts[tch.id] : teacherStatusMap.get(tch.id);
+                    return (
+                      <tr
+                        key={tch.id}
+                        className={isDraftModified ? 'bg-amber-50/70' : 'hover:bg-slate-50/60'}
+                      >
+                        <td className="py-2.5 px-4 font-semibold text-slate-900">
+                          {tch.name}
+                          {isDraftModified && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                              {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4 text-xs text-slate-600">{tch.designation || 'Teacher'}</td>
+                        <td className="py-2.5 px-4 font-mono text-xs text-slate-600">{tch.phone}</td>
+                        <td className="py-2.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-1.5">
+                            {(['PRESENT', 'ABSENT', 'LATE', 'LEAVE'] as const).map((status) => (
+                              <button
+                                key={status}
+                                type="button"
+                                onClick={() => stageTeacherAttendance(tch.id, status)}
+                                className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer ${
+                                  st === status
+                                    ? 'bg-[#0F2744] text-white border-[#0F2744]'
+                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                }`}
+                              >
+                                {status}
+                              </button>
+                            ))}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+
+              {/* Bottom Sticky Save Bar for Teacher Attendance */}
+              <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs font-bold text-slate-700">
+                  {pendingTeacherCount > 0
+                    ? lang === 'hi'
+                      ? `⚠️ ${pendingTeacherCount} शिक्षकों की उपस्थिति चुनी गई है — सेव करने के लिए "शिक्षक उपस्थिति सहेजें (Save Changes)" बटन दबाएं।`
+                      : `⚠️ ${pendingTeacherCount} staff attendance changes staged — click "Save Staff Attendance" to confirm.`
+                    : lang === 'hi'
+                    ? 'शिक्षक उपस्थिति चुनने के बाद यहाँ से सहेजें (Save Changes)।'
+                    : 'Click staff attendance options above, then click Save Changes here.'}
+                </span>
+                <div className="flex items-center gap-2">
+                  {pendingTeacherCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setTeacherDrafts({})}
+                      className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                    >
+                      {lang === 'hi' ? 'रद्द करें (Cancel)' : 'Discard Changes'}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleSaveTeacherAttendanceChanges}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                  >
+                    <Save className="w-4 h-4" />
+                    <span>
+                      {lang === 'hi'
+                        ? `शिक्षक उपस्थिति सहेजें (Save Changes${pendingTeacherCount > 0 ? ` • ${pendingTeacherCount}` : ''})`
+                        : `Save Staff Attendance${pendingTeacherCount > 0 ? ` (${pendingTeacherCount})` : ''}`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </>
           )}
         </div>
       )}

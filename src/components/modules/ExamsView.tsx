@@ -15,6 +15,8 @@ import {
   XCircle,
   AlertCircle,
   Users,
+  Save,
+  RotateCcw,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { Exam, ExamAttendanceRecord, ExamScheduleItem, Student } from '../../types/erp';
@@ -343,12 +345,57 @@ export const ExamsView: React.FC = () => {
     }));
   };
 
-  // 3. Exam Hall Attendance handlers
+  // Draft states so clicking Exam Attendance options or typing Marks requires clicking "Save Changes"
+  const [examAttDrafts, setExamAttDrafts] = useState<
+    Record<string, Partial<ExamAttendanceRecord>>
+  >({});
+  const [marksDrafts, setMarksDrafts] = useState<
+    Record<
+      string,
+      {
+        studentId: string;
+        subjectName: string;
+        theory: number;
+        practical: number;
+        customMaxTheory?: number;
+        customMaxPractical?: number;
+        remarksText?: string;
+      }
+    >
+  >({});
+  const [examSaveBanner, setExamSaveBanner] = useState<string | null>(null);
+
+  const pendingExamAttCount = Object.keys(examAttDrafts).length;
+  const pendingMarksCount = Object.keys(marksDrafts).length;
+
+  // 3. Exam Hall Attendance handlers (staged in draft until Save Changes is clicked)
   const getStudentExamAttendance = (studentId: string, subjectName: string): ExamAttendanceRecord | undefined => {
     if (!activeExam) return undefined;
-    return examAttendances.find(
+    const saved = examAttendances.find(
       (a) => a.examId === activeExam.id && a.subject === subjectName && a.studentId === studentId
     );
+    const draftKey = `${activeExam.id}_${subjectName}_${studentId}`;
+    const draft = examAttDrafts[draftKey];
+    if (!draft) return saved;
+    const examDate = activeAttSchedule?.examDate || activeExam.startDate || todayIso();
+    const stu = examStudents.find((s) => s.id === studentId);
+    const base: ExamAttendanceRecord =
+      saved || {
+        id: `draft_${draftKey}`,
+        examId: activeExam.id,
+        scheduleId: activeAttSchedule?.id || '',
+        className: stu?.className || activeExam.className,
+        section: stu?.section || 'A',
+        subject: subjectName,
+        examDate,
+        studentId,
+        status: 'PRESENT',
+        answerSheetNo: '',
+        seatNo: '',
+        remarks: '',
+        invigilatorName: activeAttSchedule?.invigilatorName || '',
+      };
+    return { ...base, ...draft };
   };
 
   const handleUpsertExamAttendance = (
@@ -356,82 +403,63 @@ export const ExamsView: React.FC = () => {
     updates: Partial<ExamAttendanceRecord>
   ) => {
     if (!activeExam) return;
-    const examDate = activeAttSchedule?.examDate || activeExam.startDate || todayIso();
-    updateAcademicOps((prev) => {
-      const list = [...(prev.examAttendance || [])];
-      const idx = list.findIndex(
-        (a) => a.examId === activeExam.id && a.subject === attSubject && a.studentId === student.id
-      );
-      const current: ExamAttendanceRecord =
-        idx >= 0
-          ? list[idx]
-          : {
-              id: generateId('eatt'),
-              examId: activeExam.id,
-              scheduleId: activeAttSchedule?.id || '',
-              className: student.className,
-              section: student.section,
-              subject: attSubject,
-              examDate,
-              studentId: student.id,
-              status: 'PRESENT',
-              answerSheetNo: '',
-              seatNo: '',
-              remarks: '',
-              invigilatorName: activeAttSchedule?.invigilatorName || '',
-            };
-      const nextRecord: ExamAttendanceRecord = { ...current, ...updates };
-      if (idx >= 0) list[idx] = nextRecord;
-      else list.push(nextRecord);
-
-      // If marked ABSENT in Exam Attendance, also flag isAbsent on examMarks so marks sheet stays synced
-      const marksList = [...prev.examMarks];
-      if (updates.status === 'ABSENT') {
-        const mIdx = marksList.findIndex(
-          (m) => m.examId === activeExam.id && m.studentId === student.id && m.subject === attSubject
-        );
-        const totalMax = (activeAttSchedule?.maxTheoryMarks ?? 80) + (activeAttSchedule?.maxPracticalMarks ?? 20);
-        const absentMark = {
-          id: mIdx >= 0 ? marksList[mIdx].id : generateId('mrk'),
-          examId: activeExam.id,
-          studentId: student.id,
-          className: student.className,
-          subject: attSubject,
-          maxMarks: totalMax,
-          obtainedMarks: 0,
-          theoryMarks: 0,
-          practicalMarks: 0,
-          isAbsent: true,
-          grade: 'AB',
-          remarks: 'Absent in Exam',
-        };
-        if (mIdx >= 0) marksList[mIdx] = absentMark;
-        else marksList.push(absentMark);
-      }
-
-      return { ...prev, examAttendance: list, examMarks: marksList };
-    });
+    setExamSaveBanner(null);
+    const draftKey = `${activeExam.id}_${attSubject}_${student.id}`;
+    setExamAttDrafts((prev) => ({
+      ...prev,
+      [draftKey]: {
+        ...(prev[draftKey] || {}),
+        ...updates,
+      },
+    }));
   };
 
   const handleMarkAllExamPresent = () => {
     if (!activeExam) return;
+    setExamSaveBanner(null);
+    const nextDrafts = { ...examAttDrafts };
+    examStudents.forEach((stu, i) => {
+      const draftKey = `${activeExam.id}_${attSubject}_${stu.id}`;
+      const existing = examAttendances.find(
+        (a) => a.examId === activeExam.id && a.subject === attSubject && a.studentId === stu.id
+      );
+      const copyNo = `${attSerialPrefix}${1001 + i}`;
+      const seat = `R${(i % 4) + 1}-B${Math.floor(i / 4) + 1}`;
+      nextDrafts[draftKey] = {
+        ...(nextDrafts[draftKey] || {}),
+        status: 'PRESENT',
+        answerSheetNo:
+          nextDrafts[draftKey]?.answerSheetNo || existing?.answerSheetNo || copyNo,
+        seatNo: nextDrafts[draftKey]?.seatNo || existing?.seatNo || seat,
+      };
+    });
+    setExamAttDrafts(nextDrafts);
+  };
+
+  const handleCommitExamAttendanceChanges = () => {
+    if (!activeExam) return;
+    const draftEntries = Object.entries(examAttDrafts);
+    if (draftEntries.length === 0) {
+      setExamSaveBanner('कोई नया बदलाव नहीं है (No unsaved exam attendance changes).');
+      return;
+    }
     const examDate = activeAttSchedule?.examDate || activeExam.startDate || todayIso();
     updateAcademicOps((prev) => {
       const list = [...(prev.examAttendance || [])];
-      examStudents.forEach((stu, i) => {
+      const marksList = [...prev.examMarks];
+
+      draftEntries.forEach(([draftKey, updates]) => {
+        const parts = draftKey.split('_');
+        const studentId = parts[parts.length - 1];
+        const stu = examStudents.find((s) => s.id === studentId);
+        if (!stu) return;
+
         const idx = list.findIndex(
           (a) => a.examId === activeExam.id && a.subject === attSubject && a.studentId === stu.id
         );
-        const copyNo = `${attSerialPrefix}${1001 + i}`;
-        const seat = `R${(i % 4) + 1}-B${Math.floor(i / 4) + 1}`;
-        const rec: ExamAttendanceRecord =
+        const current: ExamAttendanceRecord =
           idx >= 0
-            ? {
-                ...list[idx],
-                status: 'PRESENT',
-                answerSheetNo: list[idx].answerSheetNo || copyNo,
-                seatNo: list[idx].seatNo || seat,
-              }
+            ? list[idx]
             : {
                 id: generateId('eatt'),
                 examId: activeExam.id,
@@ -442,20 +470,52 @@ export const ExamsView: React.FC = () => {
                 examDate,
                 studentId: stu.id,
                 status: 'PRESENT',
-                answerSheetNo: copyNo,
-                seatNo: seat,
+                answerSheetNo: '',
+                seatNo: '',
                 remarks: '',
                 invigilatorName: activeAttSchedule?.invigilatorName || '',
               };
-        if (idx >= 0) list[idx] = rec;
-        else list.push(rec);
+        const nextRecord: ExamAttendanceRecord = { ...current, ...updates };
+        if (idx >= 0) list[idx] = nextRecord;
+        else list.push(nextRecord);
+
+        if (updates.status === 'ABSENT') {
+          const mIdx = marksList.findIndex(
+            (m) => m.examId === activeExam.id && m.studentId === stu.id && m.subject === attSubject
+          );
+          const totalMax =
+            (activeAttSchedule?.maxTheoryMarks ?? 80) +
+            (activeAttSchedule?.maxPracticalMarks ?? 20);
+          const absentMark = {
+            id: mIdx >= 0 ? marksList[mIdx].id : generateId('mrk'),
+            examId: activeExam.id,
+            studentId: stu.id,
+            className: stu.className,
+            subject: attSubject,
+            maxMarks: totalMax,
+            obtainedMarks: 0,
+            theoryMarks: 0,
+            practicalMarks: 0,
+            isAbsent: true,
+            grade: 'AB',
+            remarks: 'Absent in Exam',
+          };
+          if (mIdx >= 0) marksList[mIdx] = absentMark;
+          else marksList.push(absentMark);
+        }
       });
-      return { ...prev, examAttendance: list };
+
+      return { ...prev, examAttendance: list, examMarks: marksList };
     });
+
+    setExamAttDrafts({});
+    setExamSaveBanner(
+      `✓ ${draftEntries.length} छात्रों की परीक्षा उपस्थिति (${attSubject}) सफलतापूर्वक सहेज ली गई है!`
+    );
   };
 
-  // 5. Marks Entry handlers (Theory + Practical + Absent support)
-  const handleSaveDetailedMark = (
+  // 5. Marks Entry handlers (staged in draft until Save Marks Changes is clicked)
+  const handleStageDetailedMark = (
     studentId: string,
     subjectName: string,
     theory: number,
@@ -465,42 +525,86 @@ export const ExamsView: React.FC = () => {
     remarksText?: string
   ) => {
     if (!activeExam) return;
-    const sched = activeExamSchedules.find((s) => s.subject === subjectName);
-    const mTheory = customMaxTheory ?? sched?.maxTheoryMarks ?? maxTheoryMarks;
-    const mPrac = customMaxPractical ?? sched?.maxPracticalMarks ?? maxPracticalMarks;
-    const totalMax = mTheory + mPrac;
-    const safeTheory = Math.max(0, Math.min(mTheory, Number.isNaN(theory) ? 0 : theory));
-    const safePrac = Math.max(0, Math.min(mPrac, Number.isNaN(practical) ? 0 : practical));
-    const totalObt = safeTheory + safePrac;
-    const pct = totalMax > 0 ? (totalObt / totalMax) * 100 : 0;
-    const grade = computeGrade(pct);
+    setExamSaveBanner(null);
+    const key = `${activeExam.id}:::${studentId}:::${subjectName}`;
+    setMarksDrafts((prev) => ({
+      ...prev,
+      [key]: {
+        studentId,
+        subjectName,
+        theory,
+        practical,
+        customMaxTheory,
+        customMaxPractical,
+        remarksText:
+          remarksText !== undefined ? remarksText : prev[key]?.remarksText,
+      },
+    }));
+  };
+
+  const handleCommitMarksChanges = () => {
+    if (!activeExam) return;
+    const entries = Object.values(marksDrafts);
+    if (entries.length === 0) {
+      setExamSaveBanner('कोई नया अंक बदलाव नहीं है (No unsaved marks changes).');
+      return;
+    }
 
     updateAcademicOps((prev) => {
-      const idx = prev.examMarks.findIndex(
-        (m) => m.examId === activeExam.id && m.studentId === studentId && m.subject === subjectName
-      );
-      const prevEntry = idx >= 0 ? prev.examMarks[idx] : undefined;
-      const entry = {
-        id: prevEntry ? prevEntry.id : generateId('mrk'),
-        examId: activeExam.id,
-        studentId,
-        className: activeExam.className,
-        subject: subjectName,
-        maxMarks: totalMax,
-        maxTheoryMarks: mTheory,
-        maxPracticalMarks: mPrac,
-        theoryMarks: safeTheory,
-        practicalMarks: safePrac,
-        obtainedMarks: totalObt,
-        isAbsent: false,
-        grade,
-        remarks: remarksText !== undefined ? remarksText : prevEntry?.remarks || '',
-      };
       const next = [...prev.examMarks];
-      if (idx >= 0) next[idx] = entry;
-      else next.push(entry);
+      entries.forEach((item) => {
+        const sched = activeExamSchedules.find((s) => s.subject === item.subjectName);
+        const mTheory = item.customMaxTheory ?? sched?.maxTheoryMarks ?? maxTheoryMarks;
+        const mPrac = item.customMaxPractical ?? sched?.maxPracticalMarks ?? maxPracticalMarks;
+        const totalMax = mTheory + mPrac;
+        const safeTheory = Math.max(
+          0,
+          Math.min(mTheory, Number.isNaN(item.theory) ? 0 : item.theory)
+        );
+        const safePrac = Math.max(
+          0,
+          Math.min(mPrac, Number.isNaN(item.practical) ? 0 : item.practical)
+        );
+        const totalObt = safeTheory + safePrac;
+        const pct = totalMax > 0 ? (totalObt / totalMax) * 100 : 0;
+        const grade = computeGrade(pct);
+
+        const idx = next.findIndex(
+          (m) =>
+            m.examId === activeExam.id &&
+            m.studentId === item.studentId &&
+            m.subject === item.subjectName
+        );
+        const prevEntry = idx >= 0 ? next[idx] : undefined;
+        const entry = {
+          id: prevEntry ? prevEntry.id : generateId('mrk'),
+          examId: activeExam.id,
+          studentId: item.studentId,
+          className: activeExam.className,
+          subject: item.subjectName,
+          maxMarks: totalMax,
+          maxTheoryMarks: mTheory,
+          maxPracticalMarks: mPrac,
+          theoryMarks: safeTheory,
+          practicalMarks: safePrac,
+          obtainedMarks: totalObt,
+          isAbsent: false,
+          grade,
+          remarks:
+            item.remarksText !== undefined
+              ? item.remarksText
+              : prevEntry?.remarks || '',
+        };
+        if (idx >= 0) next[idx] = entry;
+        else next.push(entry);
+      });
       return { ...prev, examMarks: next };
     });
+
+    setMarksDrafts({});
+    setExamSaveBanner(
+      `✓ ${entries.length} अंक प्रविष्टियाँ (Marks Entries) सफलतापूर्वक सहेज ली गई हैं!`
+    );
   };
 
   // 6. Tabulation Broadsheet & Ranks computation
@@ -1285,9 +1389,34 @@ export const ExamsView: React.FC = () => {
                     <button
                       type="button"
                       onClick={handleMarkAllExamPresent}
-                      className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer"
                     >
-                      ✓ Mark All Present &amp; Auto-Assign Copy No.
+                      ✓ Select All Present &amp; Copy No.
+                    </button>
+                    {pendingExamAttCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setExamAttDrafts({})}
+                        className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Reset</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCommitExamAttendanceChanges}
+                      className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-extrabold cursor-pointer shadow-sm ${
+                        pendingExamAttCount > 0
+                          ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                          : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+                      }`}
+                    >
+                      <Save className="w-3.5 h-3.5" />
+                      <span>
+                        परीक्षा उपस्थिति सहेजें (Save Changes
+                        {pendingExamAttCount > 0 ? ` • ${pendingExamAttCount}` : ''})
+                      </span>
                     </button>
                     <button
                       type="button"
@@ -1295,7 +1424,7 @@ export const ExamsView: React.FC = () => {
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
                     >
                       <Printer className="w-3.5 h-3.5" />
-                      <span>Print Hall Sign Sheet (उपस्थिति पत्रक)</span>
+                      <span>Print Hall Sign Sheet</span>
                     </button>
                   </div>
                 </div>
@@ -1665,10 +1794,47 @@ export const ExamsView: React.FC = () => {
               )}
             </div>
 
-            <span className="text-xs font-semibold text-slate-500">
-              Auto-saves on typing/blur · Real-time cloud sync
-            </span>
+            <div className="flex items-center gap-2">
+              {pendingMarksCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMarksDrafts({})}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>रद्द करें (Reset)</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCommitMarksChanges}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-white text-xs font-extrabold cursor-pointer shadow-sm transition-all ${
+                  pendingMarksCount > 0
+                    ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                    : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+                }`}
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>
+                  अंक सहेजें (Save Marks Changes
+                  {pendingMarksCount > 0 ? ` • ${pendingMarksCount}` : ''})
+                </span>
+              </button>
+            </div>
           </div>
+
+          {examSaveBanner && (
+            <div className="mx-4 mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-extrabold text-emerald-900 flex items-center justify-between">
+              <span>{examSaveBanner}</span>
+              <button
+                type="button"
+                onClick={() => setExamSaveBanner(null)}
+                className="px-2 py-0.5 rounded bg-emerald-200/70 text-emerald-950 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
 
           {!activeExam ? (
             <div className="p-8 text-center text-sm text-slate-500">Create an exam first to enter marks.</div>
@@ -1699,23 +1865,44 @@ export const ExamsView: React.FC = () => {
                         m.studentId === s.id &&
                         m.subject === selectedSubject
                     );
+                    const draftKey = `${activeExam.id}:::${s.id}:::${selectedSubject}`;
+                    const draft = marksDrafts[draftKey];
                     const att = getStudentExamAttendance(s.id, selectedSubject);
                     const isAbs = Boolean(existing?.isAbsent || att?.status === 'ABSENT');
                     const thVal =
-                      existing?.theoryMarks !== undefined
+                      draft !== undefined
+                        ? draft.theory
+                        : existing?.theoryMarks !== undefined
                         ? existing.theoryMarks
                         : existing?.obtainedMarks ?? '';
-                    const prVal = existing?.practicalMarks ?? 0;
-                    const totVal = existing?.obtainedMarks ?? 0;
+                    const prVal = draft !== undefined ? draft.practical : existing?.practicalMarks ?? 0;
+                    const totVal =
+                      draft !== undefined
+                        ? Number(draft.theory || 0) + Number(draft.practical || 0)
+                        : existing?.obtainedMarks ?? 0;
                     const totalMax = maxTheoryMarks + maxPracticalMarks;
                     const pct = totalMax > 0 ? (totVal / totalMax) * 100 : 0;
                     const passed = !isAbs && pct >= (activeExam.passingPercent || 33);
 
                     return (
-                      <tr key={s.id} className={isAbs ? 'bg-red-50/40' : 'hover:bg-slate-50'}>
+                      <tr
+                        key={s.id}
+                        className={
+                          isAbs
+                            ? 'bg-red-50/40'
+                            : draft
+                            ? 'bg-amber-50/70'
+                            : 'hover:bg-slate-50'
+                        }
+                      >
                         <td className="py-2.5 px-4 font-mono font-bold text-[#0018A8]">{s.rollNo}</td>
                         <td className="py-2.5 px-3 font-bold text-slate-900">
                           {s.firstName} {s.lastName}
+                          {draft && (
+                            <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                              Unsaved
+                            </span>
+                          )}
                         </td>
                         <td className="py-2.5 px-3">
                           {isAbs ? (
@@ -1734,17 +1921,14 @@ export const ExamsView: React.FC = () => {
                             disabled={isAbs}
                             min={0}
                             max={maxTheoryMarks}
-                            key={`th_${activeExam.id}_${s.id}_${selectedSubject}_${thVal}`}
-                            defaultValue={isAbs ? 0 : thVal}
-                            onBlur={(e) => {
-                              if (e.target.value !== '') {
-                                handleSaveDetailedMark(
-                                  s.id,
-                                  selectedSubject,
-                                  Number(e.target.value),
-                                  Number(prVal || 0)
-                                );
-                              }
+                            value={isAbs ? 0 : thVal}
+                            onChange={(e) => {
+                              handleStageDetailedMark(
+                                s.id,
+                                selectedSubject,
+                                e.target.value === '' ? 0 : Number(e.target.value),
+                                Number(prVal || 0)
+                              );
                             }}
                             placeholder="0"
                             className="w-20 h-8 px-2.5 font-mono border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
@@ -1756,31 +1940,28 @@ export const ExamsView: React.FC = () => {
                             disabled={isAbs}
                             min={0}
                             max={maxPracticalMarks}
-                            key={`pr_${activeExam.id}_${s.id}_${selectedSubject}_${prVal}`}
-                            defaultValue={isAbs ? 0 : prVal}
-                            onBlur={(e) => {
-                              if (e.target.value !== '') {
-                                handleSaveDetailedMark(
-                                  s.id,
-                                  selectedSubject,
-                                  Number(thVal || 0),
-                                  Number(e.target.value)
-                                );
-                              }
+                            value={isAbs ? 0 : prVal}
+                            onChange={(e) => {
+                              handleStageDetailedMark(
+                                s.id,
+                                selectedSubject,
+                                Number(thVal || 0),
+                                e.target.value === '' ? 0 : Number(e.target.value)
+                              );
                             }}
                             placeholder="0"
                             className="w-20 h-8 px-2.5 font-mono border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
                           />
                         </td>
                         <td className="py-2.5 px-3 font-mono font-extrabold text-sm text-[#0B1D51]">
-                          {isAbs ? 'AB' : existing ? totVal : '—'}
+                          {isAbs ? 'AB' : existing || draft ? totVal : '—'}
                         </td>
                         <td className="py-2.5 px-3 font-mono">
                           {isAbs ? (
                             <span className="font-bold text-[#D90429]">AB (FAIL)</span>
-                          ) : existing ? (
+                          ) : existing || draft ? (
                             <span className={passed ? 'font-bold text-emerald-700' : 'font-bold text-[#D90429]'}>
-                              {existing.grade} · {passed ? 'PASS' : 'FAIL'}
+                              {computeGrade(pct)} · {passed ? 'PASS' : 'FAIL'}
                             </span>
                           ) : (
                             '—'
@@ -1788,9 +1969,9 @@ export const ExamsView: React.FC = () => {
                         </td>
                         <td className="py-2.5 px-4">
                           <input
-                            defaultValue={existing?.remarks || ''}
-                            onBlur={(e) =>
-                              handleSaveDetailedMark(
+                            value={draft?.remarksText !== undefined ? draft.remarksText : existing?.remarks || ''}
+                            onChange={(e) =>
+                              handleStageDetailedMark(
                                 s.id,
                                 selectedSubject,
                                 Number(thVal || 0),
@@ -1842,6 +2023,8 @@ export const ExamsView: React.FC = () => {
                             m.studentId === row.student.id &&
                             m.subject === sub.name
                         );
+                        const draftKey = `${activeExam.id}:::${row.student.id}:::${sub.name}`;
+                        const draft = marksDrafts[draftKey];
                         const isAbs = Boolean(
                           existing?.isAbsent ||
                             getStudentExamAttendance(row.student.id, sub.name)?.status === 'ABSENT'
@@ -1857,22 +2040,25 @@ export const ExamsView: React.FC = () => {
                                 type="number"
                                 min={0}
                                 max={100}
-                                key={`grid_${activeExam.id}_${row.student.id}_${sub.name}_${existing?.obtainedMarks ?? ''}`}
-                                defaultValue={existing?.obtainedMarks ?? ''}
-                                onBlur={(e) => {
-                                  if (e.target.value !== '') {
-                                    handleSaveDetailedMark(
-                                      row.student.id,
-                                      sub.name,
-                                      Number(e.target.value),
-                                      0,
-                                      100,
-                                      0
-                                    );
-                                  }
+                                value={
+                                  draft !== undefined
+                                    ? draft.theory
+                                    : existing?.obtainedMarks ?? ''
+                                }
+                                onChange={(e) => {
+                                  handleStageDetailedMark(
+                                    row.student.id,
+                                    sub.name,
+                                    e.target.value === '' ? 0 : Number(e.target.value),
+                                    0,
+                                    100,
+                                    0
+                                  );
                                 }}
                                 placeholder="—"
-                                className="w-16 h-8 px-1.5 text-center font-mono border border-slate-300 rounded-lg focus:border-[#0018A8]"
+                                className={`w-16 h-8 px-1.5 text-center font-mono border rounded-lg focus:border-[#0018A8] ${
+                                  draft ? 'border-amber-400 bg-amber-50' : 'border-slate-300 bg-white'
+                                }`}
                               />
                             )}
                           </td>
@@ -1890,6 +2076,37 @@ export const ExamsView: React.FC = () => {
               </table>
             </div>
           )}
+
+          {/* Bottom Save Bar for Marks Entry */}
+          <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs font-bold text-slate-700">
+              {pendingMarksCount > 0
+                ? `⚠️ ${pendingMarksCount} विषयों/छात्रों के अंक दर्ज किए गए हैं — सेव करने के लिए "अंक सहेजें (Save Marks Changes)" बटन दबाएं।`
+                : 'अंक दर्ज करने के बाद "अंक सहेजें (Save Marks Changes)" बटन दबाएं।'}
+            </span>
+            <div className="flex items-center gap-2">
+              {pendingMarksCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMarksDrafts({})}
+                  className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  रद्द करें (Cancel)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleCommitMarksChanges}
+                className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-sm"
+              >
+                <Save className="w-4 h-4" />
+                <span>
+                  अंक सहेजें (Save Marks Changes
+                  {pendingMarksCount > 0 ? ` • ${pendingMarksCount}` : ''})
+                </span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

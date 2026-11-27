@@ -24,6 +24,7 @@ import {
   QrCode,
   Sparkles,
   Users,
+  Save,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
@@ -236,6 +237,12 @@ export const StudentsView: React.FC = () => {
   const [bulkFeeDrafts, setBulkFeeDrafts] = useState<
     Record<string, { lastDues?: number; customFee?: number; discount?: number }>
   >({});
+  const [bulkPhotoUploading, setBulkPhotoUploading] = useState(false);
+  const [bulkPhotoMatchMode, setBulkPhotoMatchMode] = useState<'AUTO_OR_SEQUENTIAL' | 'AUTO_ONLY'>(
+    'AUTO_OR_SEQUENTIAL'
+  );
+  const [rowPhotoUploadingId, setRowPhotoUploadingId] = useState<string | null>(null);
+  const bulkPhotosInputRef = useRef<HTMLInputElement>(null);
 
   // Print Modal Modes
   const [printMode, setPrintMode] = useState<
@@ -408,6 +415,146 @@ export const StudentsView: React.FC = () => {
     }
   };
 
+  // 1-Click Direct Row Photo Upload (No modal required)
+  const handleQuickRowPhotoUpload = async (student: Student, file?: File) => {
+    if (!file) return;
+    setRowPhotoUploadingId(student.id);
+    try {
+      const cloudUri = await uploadMediaPhoto('STUDENT', student.id, file);
+      updateStudentsData((prev) => ({
+        ...prev,
+        students: prev.students.map((st) =>
+          st.id === student.id ? { ...st, photoUrl: cloudUri } : st
+        ),
+      }));
+      setFeedbackBanner(
+        `✅ ${student.firstName} ${student.lastName} (${student.admissionNo}) का फोटो सफलतापूर्वक अपलोड और सेव हो गया!`
+      );
+    } catch (err) {
+      console.error('Quick row photo upload error', err);
+    } finally {
+      setRowPhotoUploadingId(null);
+    }
+  };
+
+  // Bulk Multiple Photos Upload (Auto-Match by Admission No / Roll No / Name + Optional Sequential Fill)
+  const handleBulkMultiPhotosUpload = async (
+    files: FileList | null,
+    targetPool: Student[]
+  ) => {
+    if (!files || files.length === 0) return;
+    const fileArray = Array.from(files).filter((f) => f.type.startsWith('image/'));
+    if (fileArray.length === 0) return;
+
+    setBulkPhotoUploading(true);
+    try {
+      const pool = targetPool.length > 0 ? targetPool : studentsData.students;
+      const usedStudentIds = new Set<string>();
+      const assignments: Array<{ student: Student; file: File; matchType: string }> = [];
+      const unmatchedFiles: File[] = [];
+
+      const normalizeKey = (raw: string) =>
+        raw
+          .trim()
+          .toLowerCase()
+          .replace(/[^a-z0-9\u0900-\u097F]/g, '');
+
+      for (const file of fileArray) {
+        const baseName = file.name.replace(/\.[^/.]+$/, '').trim();
+        const normBase = normalizeKey(baseName);
+        const digitsOnly = baseName.replace(/\D/g, '');
+
+        // 1. Try exact Admission No match or trailing digits of Admission No
+        let matched =
+          pool.find(
+            (s) =>
+              !usedStudentIds.has(s.id) &&
+              (normalizeKey(s.admissionNo) === normBase ||
+                (digitsOnly.length >= 2 &&
+                  s.admissionNo.replace(/\D/g, '') === digitsOnly))
+          ) ||
+          // 2. Try Roll No match inside filtered pool
+          pool.find(
+            (s) =>
+              !usedStudentIds.has(s.id) &&
+              s.rollNo &&
+              (normalizeKey(s.rollNo) === normBase ||
+                (digitsOnly.length > 0 && s.rollNo.trim() === digitsOnly))
+          ) ||
+          // 3. Try Full Name or First Name match
+          pool.find((s) => {
+            if (usedStudentIds.has(s.id)) return false;
+            const fullNameNorm = normalizeKey(`${s.firstName}${s.lastName}`);
+            const firstNorm = normalizeKey(s.firstName);
+            return (
+              (fullNameNorm && (normBase === fullNameNorm || normBase.includes(fullNameNorm))) ||
+              (firstNorm.length >= 3 && normBase === firstNorm)
+            );
+          });
+
+        if (matched) {
+          usedStudentIds.add(matched.id);
+          assignments.push({ student: matched, file, matchType: 'Auto-Matched' });
+        } else {
+          unmatchedFiles.push(file);
+        }
+      }
+
+      // If sequential fallback is enabled, assign unmatched files to remaining visible students (prioritizing those without photos)
+      if (bulkPhotoMatchMode === 'AUTO_OR_SEQUENTIAL' && unmatchedFiles.length > 0) {
+        const remainingWithoutPhoto = pool.filter(
+          (s) => !usedStudentIds.has(s.id) && !s.photoUrl
+        );
+        const remainingWithPhoto = pool.filter(
+          (s) => !usedStudentIds.has(s.id) && Boolean(s.photoUrl)
+        );
+        const sequentialCandidates = [...remainingWithoutPhoto, ...remainingWithPhoto];
+
+        unmatchedFiles.forEach((file, idx) => {
+          const candidate = sequentialCandidates[idx];
+          if (candidate) {
+            usedStudentIds.add(candidate.id);
+            assignments.push({ student: candidate, file, matchType: 'Sequential' });
+          }
+        });
+      }
+
+      if (assignments.length === 0) {
+        setFeedbackBanner(
+          '⚠️ किसी भी फोटो का नाम छात्र के Admission No, Roll No या नाम से मैच नहीं हुआ। कृपया "Auto-Match + क्रम से लगाएं" विकल्प चुनें या फोटो का नाम Admission No/नाम पर रखें।'
+        );
+        return;
+      }
+
+      const uploadedUrlByStudentId: Record<string, string> = {};
+      for (const item of assignments) {
+        const uri = await uploadMediaPhoto('STUDENT', item.student.id, item.file);
+        uploadedUrlByStudentId[item.student.id] = uri;
+      }
+
+      updateStudentsData((prev) => ({
+        ...prev,
+        students: prev.students.map((st) =>
+          uploadedUrlByStudentId[st.id]
+            ? { ...st, photoUrl: uploadedUrlByStudentId[st.id] }
+            : st
+        ),
+      }));
+
+      setFeedbackBanner(
+        `🎉 बल्क फोटो अपलोड सफल! एक साथ ${assignments.length} छात्रों के फोटो अपलोड होकर आईडी कार्ड और छात्र पोर्टल पर सेव हो गए हैं।`
+      );
+    } catch (err) {
+      console.error('Bulk photo upload error', err);
+      setFeedbackBanner('बल्क फोटो अपलोड में त्रुटि आई। कृपया पुनः प्रयास करें।');
+    } finally {
+      setBulkPhotoUploading(false);
+      if (bulkPhotosInputRef.current) {
+        bulkPhotosInputRef.current.value = '';
+      }
+    }
+  };
+
   const handleSaveStudent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.firstName.trim()) return;
@@ -574,22 +721,45 @@ export const StudentsView: React.FC = () => {
     }));
   };
 
-  // Toggle document checklist checkbox
+  // Draft state for Document Verification Checklist so ticking checkboxes does NOT auto-save until "Save Changes" is clicked
+  const [docChecklistDrafts, setDocChecklistDrafts] = useState<
+    Record<string, StudentDocumentChecklist>
+  >({});
+
+  const pendingDocChecklistCount = Object.keys(docChecklistDrafts).length;
+
   const handleToggleDocument = (studentId: string, docKey: keyof StudentDocumentChecklist) => {
+    const stu = studentsData.students.find((s) => s.id === studentId);
+    const currentDocs = docChecklistDrafts[studentId] || stu?.documentsSubmitted || {};
+    setDocChecklistDrafts((prev) => ({
+      ...prev,
+      [studentId]: {
+        ...currentDocs,
+        [docKey]: !currentDocs[docKey],
+      },
+    }));
+  };
+
+  const handleSaveDocChecklistChanges = () => {
+    if (pendingDocChecklistCount === 0) {
+      setFeedbackBanner('कोई नया बदलाव नहीं है (No unsaved document checklist changes).');
+      return;
+    }
     updateStudentsData((prev) => ({
       ...prev,
       students: prev.students.map((s) => {
-        if (s.id !== studentId) return s;
-        const curr = s.documentsSubmitted || {};
+        const draft = docChecklistDrafts[s.id];
+        if (!draft) return s;
         return {
           ...s,
-          documentsSubmitted: {
-            ...curr,
-            [docKey]: !curr[docKey],
-          },
+          documentsSubmitted: draft,
         };
       }),
     }));
+    setDocChecklistDrafts({});
+    setFeedbackBanner(
+      `✓ ${pendingDocChecklistCount} छात्रों की दस्तावेज़ चेकलिस्ट (Document Checklist) सफलतापूर्वक सहेज ली गई है!`
+    );
   };
 
   // Issue TC and optionally update student status
@@ -1633,8 +1803,25 @@ export const StudentsView: React.FC = () => {
               className="h-9 px-3.5 rounded-lg bg-gradient-to-r from-[#0018A8] to-[#0B1D51] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
             >
               <Edit2 className="w-3.5 h-3.5" />
-              <span>Open Bulk Edit Sheet (सभी जानकारी एक साथ बदलें)</span>
+              <span>Open Bulk Edit &amp; Bulk Photo Sheet (बल्क एडिट व फोटो अपलोड)</span>
             </button>
+
+            <label className="h-9 px-3.5 rounded-lg bg-gradient-to-r from-[#D90429] to-amber-600 hover:from-red-700 hover:to-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm">
+              <Camera className="w-3.5 h-3.5" />
+              <span>
+                {bulkPhotoUploading
+                  ? 'Uploading Photos...'
+                  : `📸 Bulk Upload Photos (${filteredStudents.length})`}
+              </span>
+              <input
+                type="file"
+                multiple
+                accept="image/*"
+                disabled={bulkPhotoUploading}
+                onChange={(e) => handleBulkMultiPhotosUpload(e.target.files, filteredStudents)}
+                className="hidden"
+              />
+            </label>
 
             {filteredStudents.length > 0 && (
               <button
@@ -2241,6 +2428,66 @@ export const StudentsView: React.FC = () => {
                 </div>
               </div>
             </div>
+
+            {/* Bulk Multi-Photo Upload Banner inside Bulk Edit Tab */}
+            <div className="mt-3 pt-3 border-t-2 border-dashed border-amber-300 bg-gradient-to-r from-amber-50/90 via-rose-50/60 to-blue-50/80 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded bg-[#D90429] text-white text-[10px] font-black uppercase">
+                    NEW · BULK PHOTO UPLOAD
+                  </span>
+                  <h3 className="text-xs sm:text-sm font-black text-[#0B1D51]">
+                    📸 एक साथ कई छात्रों के फोटो बल्क में अपलोड करें (Bulk Student Photo Upload)
+                  </h3>
+                </div>
+                <p className="text-[11px] text-slate-700">
+                  <b>तरीका 1 (एक साथ 10-100 फोटो चुनें):</b> फोटो फाइल का नाम छात्र के{' '}
+                  <b>Admission No</b> (जैसे <code>101.jpg</code>), <b>Roll No</b> या{' '}
+                  <b>छात्र के नाम</b> (जैसे <code>rahul.jpg</code>) पर रखें, या सीधे क्रम से लगाने के लिए{' '}
+                  <b>&ldquo;Auto-Match + क्रम से लगाएं&rdquo;</b> चुनें।{' '}
+                  <b>तरीका 2:</b> नीचे टेबल में हर छात्र के सामने सीधे <b>&ldquo;📷 फोटो&rdquo;</b> बटन दबाकर तुरंत फोटो लगाएं।
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={bulkPhotoMatchMode}
+                  onChange={(e) =>
+                    setBulkPhotoMatchMode(
+                      e.target.value as 'AUTO_OR_SEQUENTIAL' | 'AUTO_ONLY'
+                    )
+                  }
+                  className="h-9 px-2.5 text-xs font-extrabold border-2 border-blue-300 rounded-xl bg-white text-[#0B1D51]"
+                >
+                  <option value="AUTO_OR_SEQUENTIAL">
+                    1. नाम/Adm No मैच + बाकी क्रम से लगाएं (Recommended)
+                  </option>
+                  <option value="AUTO_ONLY">
+                    2. केवल Admission No / Roll No / नाम मैच होने पर लगाएं
+                  </option>
+                </select>
+
+                <label className="px-4 py-2 rounded-xl bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] hover:opacity-95 text-white text-xs font-black inline-flex items-center gap-2 cursor-pointer shadow-md">
+                  <Camera className="w-4 h-4 text-amber-300" />
+                  <span>
+                    {bulkPhotoUploading
+                      ? 'फोटो अपलोड हो रहे हैं...'
+                      : `📸 एक साथ कई फोटो चुनें (${bulkGridStudents.length} छात्र)`}
+                  </span>
+                  <input
+                    ref={bulkPhotosInputRef}
+                    type="file"
+                    multiple
+                    accept="image/*"
+                    disabled={bulkPhotoUploading}
+                    onChange={(e) =>
+                      handleBulkMultiPhotosUpload(e.target.files, bulkGridStudents)
+                    }
+                    className="hidden"
+                  />
+                </label>
+              </div>
+            </div>
           </div>
 
           {/* Excel-Style Editable Grid */}
@@ -2255,6 +2502,9 @@ export const StudentsView: React.FC = () => {
                   <thead className="sticky top-0 z-10 bg-[#0B1D51] text-white text-[11px] uppercase">
                     <tr>
                       <th className="py-2.5 px-2 border-r border-white/15 w-10 text-center">#</th>
+                      <th className="py-2.5 px-2 border-r border-white/15 min-w-[115px] bg-rose-900/70 text-amber-200">
+                        📷 Photo (फोटो)
+                      </th>
                       <th className="py-2.5 px-2 border-r border-white/15 min-w-[130px]">
                         Admission No. *
                       </th>
@@ -2349,6 +2599,38 @@ export const StudentsView: React.FC = () => {
                         >
                           <td className="py-1.5 px-2 text-center font-mono text-slate-400 border-r border-slate-200">
                             {idx + 1}
+                          </td>
+                          <td className="p-1.5 border-r border-slate-200">
+                            <div className="flex items-center gap-1.5">
+                              {resolveMediaUri(s.photoUrl, mediaCache) ? (
+                                <img
+                                  src={resolveMediaUri(s.photoUrl, mediaCache)}
+                                  alt={s.firstName}
+                                  className="w-8 h-9 rounded-lg object-cover border border-emerald-400 shrink-0 bg-white"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ) : (
+                                <div className="w-8 h-9 rounded-lg bg-slate-100 border border-dashed border-slate-300 flex items-center justify-center text-[10px] font-extrabold text-slate-400 shrink-0">
+                                  NO
+                                </div>
+                              )}
+                              <label className="px-2 py-1 rounded-lg bg-blue-50 hover:bg-[#0018A8] text-[#0018A8] hover:text-white border border-blue-200 text-[10px] font-extrabold cursor-pointer whitespace-nowrap transition-all">
+                                {rowPhotoUploadingId === s.id
+                                  ? '...'
+                                  : s.photoUrl
+                                  ? '📷 बदलें'
+                                  : '📷 अपलोड'}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={rowPhotoUploadingId === s.id}
+                                  onChange={(e) =>
+                                    handleQuickRowPhotoUpload(s, e.target.files?.[0])
+                                  }
+                                  className="hidden"
+                                />
+                              </label>
+                            </div>
                           </td>
                           <td className="p-1 border-r border-slate-200">
                             <input
@@ -3780,9 +4062,32 @@ export const StudentsView: React.FC = () => {
                 <span>Show Only Students with Missing Documents</span>
               </label>
             </div>
-            <span className="text-xs text-slate-500">
-              Tick boxes to verify documents live in Firebase
-            </span>
+            <div className="flex items-center gap-2">
+              {pendingDocChecklistCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDocChecklistDrafts({})}
+                  className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  रद्द करें (Reset)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSaveDocChecklistChanges}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer shadow-sm transition-all ${
+                  pendingDocChecklistCount > 0
+                    ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                    : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+                }`}
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>
+                  दस्तावेज़ चेकलिस्ट सहेजें (Save Changes
+                  {pendingDocChecklistCount > 0 ? ` • ${pendingDocChecklistCount}` : ''})
+                </span>
+              </button>
+            </div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
@@ -3803,17 +4108,26 @@ export const StudentsView: React.FC = () => {
                   .filter((s) => (docClassFilter === 'ALL' ? true : s.className === docClassFilter))
                   .filter((s) => (docOnlyPending ? getDocsCount(s) < DOCUMENT_FIELDS.length : true))
                   .map((s) => {
-                    const docs = s.documentsSubmitted || {};
-                    const missing = getMissingDocLabels(s);
+                    const isDraftModified = docChecklistDrafts[s.id] !== undefined;
+                    const docs = docChecklistDrafts[s.id] || s.documentsSubmitted || {};
+                    const missing = getMissingDocLabels({ ...s, documentsSubmitted: docs });
                     const waMissingMsg = buildStudentWhatsAppMessage(
                       s,
                       WHATSAPP_TEMPLATES.find((x) => x.id === 'missing_docs')!.body
                     );
                     return (
-                      <tr key={s.id} className="hover:bg-slate-50/70">
+                      <tr
+                        key={s.id}
+                        className={isDraftModified ? 'bg-amber-50/70' : 'hover:bg-slate-50/70'}
+                      >
                         <td className="py-2.5 px-4">
                           <div className="font-bold text-slate-900">
                             {s.firstName} {s.lastName}
+                            {isDraftModified && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                                Unsaved
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] font-mono text-slate-500">
                             {s.className}-{s.section} · {s.admissionNo}
@@ -3851,6 +4165,36 @@ export const StudentsView: React.FC = () => {
                   })}
               </tbody>
             </table>
+
+            <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-bold text-slate-700">
+                {pendingDocChecklistCount > 0
+                  ? `⚠️ ${pendingDocChecklistCount} छात्रों के दस्तावेज़ टिक किए गए हैं — सेव करने के लिए "दस्तावेज़ चेकलिस्ट सहेजें (Save Changes)" बटन दबाएं।`
+                  : 'दस्तावेज़ टिक करने के बाद "Save Changes" बटन दबाकर सेव करें।'}
+              </span>
+              <div className="flex items-center gap-2">
+                {pendingDocChecklistCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDocChecklistDrafts({})}
+                    className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    रद्द करें (Cancel)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSaveDocChecklistChanges}
+                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                >
+                  <Save className="w-4 h-4" />
+                  <span>
+                    दस्तावेज़ चेकलिस्ट सहेजें (Save Changes
+                    {pendingDocChecklistCount > 0 ? ` • ${pendingDocChecklistCount}` : ''})
+                  </span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}

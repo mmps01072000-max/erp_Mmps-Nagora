@@ -22,6 +22,7 @@ import {
   Download,
   Upload,
   HardDrive,
+  Building2,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab } from '../types/erp';
@@ -230,6 +231,15 @@ const MODULE_VISUAL_THEMES: Record<
     badgeLabelEn: 'Reports, Category Matrix & UDISE MIS Hub',
     badgeLabelHi: 'समग्र रिपोर्ट्स, जाति वर्ग (SC/ST/OBC/Gen) एवं MIS केंद्र',
   },
+  schools: {
+    bgCanvas: 'bg-gradient-to-br from-amber-100/80 via-blue-50/75 to-indigo-100/75',
+    activeNavGradient: 'bg-gradient-to-r from-[#D90429] via-[#B45309] to-[#0018A8]',
+    iconBadgeBg: 'bg-amber-400/25 text-amber-200',
+    topBannerGradient: 'from-[#0B1D51] via-[#D90429] to-[#0018A8]',
+    accentBorder: 'border-amber-200/90',
+    badgeLabelEn: 'Multi-School SaaS Hub (Isolated School Databases)',
+    badgeLabelHi: 'मल्टी-स्कूल प्रबंधन एवं अलग-अलग स्कूल डेटाबेस केंद्र',
+  },
   admin: {
     bgCanvas: 'bg-gradient-to-br from-indigo-100/80 via-slate-100/75 to-rose-100/70',
     activeNavGradient: 'bg-gradient-to-r from-[#0B1D51] via-[#1D4ED8] to-[#D90429]',
@@ -250,6 +260,11 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     setLang,
     activeSession,
     setActiveSession,
+    activeSchoolId,
+    schoolsRegistry,
+    currentSchoolTenant,
+    isMasterOwner,
+    switchActiveSchool,
     syncStatus,
     lastSyncedAt,
     syncError,
@@ -353,6 +368,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           'operations',
           'documents',
           'reports',
+          'schools',
           'admin',
         ]
       : Array.from(
@@ -379,7 +395,10 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     { id: 'documents', labelKey: 'navDocuments', icon: Printer },
     { id: 'reports', labelKey: 'navReports', icon: FileSpreadsheet },
     ...(userRole === 'SUPER_ADMIN'
-      ? [{ id: 'admin' as ActiveTab, labelKey: 'navAdmin', icon: ShieldCheck }]
+      ? [
+          { id: 'schools' as ActiveTab, labelKey: 'navSchools', icon: Building2 },
+          { id: 'admin' as ActiveTab, labelKey: 'navAdmin', icon: ShieldCheck },
+        ]
       : []),
   ];
 
@@ -589,9 +608,30 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               </button>
 
               <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold tracking-tight truncate">
-                <span className="text-[#D90429] truncate">MADANI MEMORIAL</span>
-                <span className="hidden sm:inline text-[#0018A8]">PUBLIC SCHOOL</span>
+                <span className="text-[#D90429] truncate">
+                  {currentSchoolTenant?.schoolName ||
+                    coreDirectory.settings.schoolName ||
+                    'MADANI MEMORIAL PUBLIC SCHOOL'}
+                </span>
               </div>
+
+              {isMasterOwner && (
+                <div className="hidden sm:inline-flex items-center gap-1 bg-amber-50 border border-amber-300 rounded-lg px-2 py-0.5 shrink-0">
+                  <Building2 className="w-3.5 h-3.5 text-[#D90429]" />
+                  <select
+                    value={activeSchoolId}
+                    onChange={(e) => switchActiveSchool(e.target.value)}
+                    title={lang === 'hi' ? 'सक्रिय विद्यालय बदलें' : 'Switch Active School'}
+                    className="text-[11px] font-extrabold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer max-w-[160px] truncate"
+                  >
+                    {schoolsRegistry.map((sch, idx) => (
+                      <option key={sch.id} value={sch.id}>
+                        #{idx + 1} {sch.schoolName} ({sch.code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <span
                 className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold text-white bg-gradient-to-r ${currentModuleTheme.topBannerGradient} whitespace-nowrap shrink-0`}

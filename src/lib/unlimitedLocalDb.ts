@@ -34,17 +34,19 @@ function openUnlimitedDb(): Promise<IDBDatabase> {
 export async function saveModuleToIndexedDb<T>(
   moduleId: ModuleId,
   data: T,
-  pendingCloudWrite: boolean
+  pendingCloudWrite: boolean,
+  schoolId: string = SCHOOL_ID
 ): Promise<void> {
   try {
+    const targetSchoolId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
     const db = await openUnlimitedDb();
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       const record: StoredModuleRecord<T> & { key: string } = {
-        key: `${SCHOOL_ID}_${moduleId}`,
+        key: `${targetSchoolId}_${moduleId}`,
         moduleId,
-        schoolId: SCHOOL_ID,
+        schoolId: targetSchoolId,
         updatedAtMs: Date.now(),
         pendingCloudWrite,
         data,
@@ -65,14 +67,16 @@ export async function saveModuleToIndexedDb<T>(
 }
 
 export async function loadModuleFromIndexedDb<T>(
-  moduleId: ModuleId
+  moduleId: ModuleId,
+  schoolId: string = SCHOOL_ID
 ): Promise<StoredModuleRecord<T> | null> {
   try {
+    const targetSchoolId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
     const db = await openUnlimitedDb();
     return await new Promise<StoredModuleRecord<T> | null>((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
-      const req = store.get(`${SCHOOL_ID}_${moduleId}`);
+      const req = store.get(`${targetSchoolId}_${moduleId}`);
       req.onsuccess = () => {
         db.close();
         const res = req.result as (StoredModuleRecord<T> & { key: string }) | undefined;

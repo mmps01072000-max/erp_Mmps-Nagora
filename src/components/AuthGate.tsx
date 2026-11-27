@@ -8,6 +8,7 @@ import {
   UserCheck,
   GraduationCap,
   Briefcase,
+  Building2,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { DEFAULT_SCHOOL_CREST } from '../lib/mediaUtils';
@@ -23,6 +24,10 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     unauthorizedAccount,
     lang,
     setLang,
+    activeSchoolId,
+    schoolsRegistry,
+    currentSchoolTenant,
+    switchActiveSchool,
     coreDirectory,
     studentsData,
     accessControl,
@@ -154,7 +159,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     setSubmitting(true);
     setResetNotice(null);
     try {
-      await signInWithIdPin(loginId, pinCode, portalLoginMode);
+      await signInWithIdPin(loginId, pinCode, portalLoginMode, activeSchoolId);
     } finally {
       setSubmitting(false);
     }
@@ -264,10 +269,15 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </div>
 
                 <h1 className="text-2xl font-extrabold tracking-tight leading-snug text-balance">
-                  {lang === 'hi' ? 'मदनी मेमोरियल पब्लिक स्कूल' : 'Madani Memorial Public School'}
+                  {currentSchoolTenant?.schoolName ||
+                    (lang === 'hi' ? 'मदनी मेमोरियल पब्लिक स्कूल' : 'Madani Memorial Public School')}
                 </h1>
                 <p className="text-sm text-blue-100 mt-1.5 font-medium">
-                  {lang === 'hi' ? 'नगोरा, बदनावर, जिला धार (म.प्र.)' : 'Nagora, Badnawar, Dist. Dhar (Madhya Pradesh)'}
+                  {currentSchoolTenant?.address
+                    ? `${currentSchoolTenant.address}${currentSchoolTenant.district ? `, ${currentSchoolTenant.district}` : ''}`
+                    : lang === 'hi'
+                    ? 'नगोरा, बदनावर, जिला धार (म.प्र.)'
+                    : 'Nagora, Badnawar, Dist. Dhar (Madhya Pradesh)'}
                 </p>
 
                 <div className="mt-6 space-y-2.5 text-xs text-blue-100">
@@ -281,14 +291,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </div>
                   <div className="flex items-center gap-2.5">
                     <CheckCircle2 className="w-4 h-4 text-[#FF4D6D] shrink-0" />
-                    <span>Bilingual English &amp; हिन्दी School Administration</span>
+                    <span>Multi-School SaaS Ready • 100% Isolated School Databases</span>
                   </div>
                 </div>
               </div>
 
               <div className="pt-6 border-t border-white/15 mt-8 text-xs text-blue-200 flex items-center justify-between">
                 <span className="font-semibold text-white">Standalone Website &amp; Mobile PWA</span>
-                <span className="font-mono text-[11px] text-rose-300">mmps_nagora</span>
+                <span className="font-mono text-[11px] text-rose-300">{activeSchoolId}</span>
               </div>
             </div>
 
@@ -302,6 +312,42 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     ? 'एडमिन, शिक्षक एवं छात्र पोर्टल लॉगिन'
                     : 'Admin, Teacher & Student Portal Login'}
                 </h2>
+              </div>
+
+              {/* Multi-School Selector Dropdown on Login Card */}
+              <div className="mb-3 p-2.5 rounded-xl bg-amber-50/90 border border-amber-300">
+                <label className="flex items-center justify-between text-[11px] font-extrabold text-[#0B1D51] mb-1">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Building2 className="w-3.5 h-3.5 text-[#D90429]" />
+                    <span>
+                      {lang === 'hi'
+                        ? '🏫 अपना विद्यालय चुनें (Select School):'
+                        : '🏫 Select Your School:'}
+                    </span>
+                  </span>
+                  <span className="font-mono text-[10px] text-[#0018A8] bg-white px-1.5 py-0.5 rounded border border-amber-200">
+                    {schoolsRegistry.length} {lang === 'hi' ? 'विद्यालय' : 'Schools'}
+                  </span>
+                </label>
+                <select
+                  value={activeSchoolId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    switchActiveSchool(nextId);
+                    const foundSchool = schoolsRegistry.find((s) => s.id === nextId);
+                    if (foundSchool && portalLoginMode === 'ADMIN') {
+                      setLoginId(foundSchool.adminLoginId);
+                      setPinCode('');
+                    }
+                  }}
+                  className="w-full h-9 px-2.5 text-xs font-extrabold bg-white border border-amber-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0018A8] cursor-pointer"
+                >
+                  {schoolsRegistry.map((sch, idx) => (
+                    <option key={sch.id} value={sch.id}>
+                      #{idx + 1} {sch.schoolName} ({sch.code})
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {/* 3-Tab Portal Selector: Admin | Teacher | Student */}

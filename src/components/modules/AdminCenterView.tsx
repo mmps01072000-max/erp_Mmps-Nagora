@@ -64,6 +64,17 @@ export const AdminCenterView: React.FC = () => {
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
 
   const [settingsDraft, setSettingsDraft] = useState(coreDirectory.settings);
+  const [permissionsDraft, setPermissionsDraft] = useState<Record<UserRole, string[]>>(
+    accessControl.permissions
+  );
+  const [permissionsDirty, setPermissionsDirty] = useState(false);
+  const [permissionsSavedMsg, setPermissionsSavedMsg] = useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!permissionsDirty) {
+      setPermissionsDraft(accessControl.permissions);
+    }
+  }, [accessControl.permissions, permissionsDirty]);
 
   // Super Admin PIN Reset state
   const [newAdminPin, setNewAdminPin] = useState('');
@@ -110,10 +121,6 @@ export const AdminCenterView: React.FC = () => {
     try {
       const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'mmps_logo', file);
       setSettingsDraft((prev) => ({ ...prev, logoPath: uri }));
-      updateCoreDirectory((prev) => ({
-        ...prev,
-        settings: { ...prev.settings, logoPath: uri },
-      }));
     } finally {
       setUploadingLogo(false);
     }
@@ -129,22 +136,39 @@ export const AdminCenterView: React.FC = () => {
 
   const togglePermission = (role: UserRole, modId: string) => {
     if (role === 'SUPER_ADMIN') return;
-    updateAccessControl((prev) => {
+    setPermissionsSavedMsg(null);
+    setPermissionsDirty(true);
+    setPermissionsDraft((prev) => {
       const fallbackDefault =
         role === 'STUDENT'
           ? STUDENT_PANEL_PERMISSIONS.map((p) => p.id)
           : [];
       const current =
-        Array.isArray(prev.permissions[role]) && prev.permissions[role].length > 0
-          ? prev.permissions[role]
+        Array.isArray(prev[role]) && prev[role].length > 0
+          ? prev[role]
           : fallbackDefault;
       const exists = current.includes(modId);
       const nextList = exists ? current.filter((x) => x !== modId) : [...current, modId];
       return {
         ...prev,
-        permissions: { ...prev.permissions, [role]: nextList },
+        [role]: nextList,
       };
     });
+  };
+
+  const handleSavePermissions = () => {
+    updateAccessControl((prev) => ({
+      ...prev,
+      permissions: permissionsDraft,
+    }));
+    setPermissionsDirty(false);
+    setPermissionsSavedMsg('✓ रोल और पोर्टल अनुमतियाँ सफलतापूर्वक सहेज ली गई हैं! (Role Permissions Saved)');
+  };
+
+  const handleResetPermissionsDraft = () => {
+    setPermissionsDraft(accessControl.permissions);
+    setPermissionsDirty(false);
+    setPermissionsSavedMsg(null);
   };
 
   const handleGenerateStudentCredentials = () => {
@@ -427,14 +451,47 @@ export const AdminCenterView: React.FC = () => {
 
       {/* 2. Roles & Permissions Matrix (Staff Modules + Student Portal Panels) */}
       <div className="bg-white border-2 border-blue-200 rounded-xl p-5 space-y-5 shadow-xs">
-        <div>
-          <h2 className="text-sm font-extrabold text-[#0B1D51]">
-            1. Staff &amp; Teacher ERP Modules Permission Matrix (स्टाफ एवं शिक्षक मॉड्यूल अनुमतियाँ)
-          </h2>
-          <p className="text-xs text-slate-600 mt-0.5">
-            यहाँ से चुनें कि किस रोल (ADMIN, TEACHER, ACCOUNTANT, CLERK) को लॉगिन करने पर कौन-कौन से मॉड्यूल्स दिखाई देंगे:
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-extrabold text-[#0B1D51]">
+              1. Staff &amp; Teacher ERP Modules Permission Matrix (स्टाफ एवं शिक्षक मॉड्यूल अनुमतियाँ)
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              यहाँ से चुनें कि किस रोल (ADMIN, TEACHER, ACCOUNTANT, CLERK) को लॉगिन करने पर कौन-कौन से मॉड्यूल्स दिखाई देंगे, फिर &quot;अनुमतियाँ सहेजें (Save Changes)&quot; दबाएं:
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {permissionsDirty && (
+              <button
+                type="button"
+                onClick={handleResetPermissionsDraft}
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>रद्द करें (Reset)</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSavePermissions}
+              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer shadow-sm transition-all ${
+                permissionsDirty
+                  ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                  : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+              }`}
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>अनुमतियाँ सहेजें (Save Permissions Changes)</span>
+            </button>
+          </div>
         </div>
+
+        {permissionsSavedMsg && (
+          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-extrabold text-emerald-900">
+            {permissionsSavedMsg}
+          </div>
+        )}
+
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
@@ -447,7 +504,7 @@ export const AdminCenterView: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100">
               {ROLES.map((role) => {
-                const perms = accessControl.permissions[role] || [];
+                const perms = permissionsDraft[role] || [];
                 return (
                   <tr key={role}>
                     <td className="py-2.5 px-3 font-mono font-bold text-[#0B1D51]">{role}</td>
@@ -477,7 +534,7 @@ export const AdminCenterView: React.FC = () => {
                 2. Student Portal Permitted Panels (🎓 छात्र लॉगिन पोर्टल पर दिखने वाले पैनल)
               </h3>
               <p className="text-xs text-slate-600">
-                छात्र (STUDENT) लॉगिन करने पर उसे केवल नीचे टिक किए गए पैनल (अटेंडेंस %, फीस, प्रवेश पत्र, रिपोर्ट कार्ड, प्रोफ़ाइल) ही दिखाई देंगे:
+                छात्र (STUDENT) लॉगिन करने पर उसे केवल नीचे टिक किए गए पैनल ही दिखाई देंगे — चुनने के बाद &quot;अनुमतियाँ सहेजें (Save Changes)&quot; बटन दबाएं:
               </p>
             </div>
             <span className="px-2.5 py-0.5 rounded bg-blue-100 text-[#0018A8] font-mono text-xs font-extrabold">
@@ -488,9 +545,9 @@ export const AdminCenterView: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
             {STUDENT_PANEL_PERMISSIONS.map((panel) => {
               const stuPerms =
-                Array.isArray(accessControl.permissions.STUDENT) &&
-                accessControl.permissions.STUDENT.length > 0
-                  ? accessControl.permissions.STUDENT
+                Array.isArray(permissionsDraft.STUDENT) &&
+                permissionsDraft.STUDENT.length > 0
+                  ? permissionsDraft.STUDENT
                   : STUDENT_PANEL_PERMISSIONS.map((p) => p.id);
               const isChecked = stuPerms.includes(panel.id);
               return (
@@ -515,6 +572,26 @@ export const AdminCenterView: React.FC = () => {
                 </label>
               );
             })}
+          </div>
+
+          <div className="pt-2 flex items-center justify-end gap-2">
+            {permissionsDirty && (
+              <button
+                type="button"
+                onClick={handleResetPermissionsDraft}
+                className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                रद्द करें (Reset)
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleSavePermissions}
+              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-sm"
+            >
+              <Save className="w-4 h-4" />
+              <span>अनुमतियाँ सहेजें (Save Permissions Changes)</span>
+            </button>
           </div>
         </div>
       </div>

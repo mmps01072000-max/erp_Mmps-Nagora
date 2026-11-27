@@ -603,6 +603,29 @@ export interface IssuedDocumentLog {
   remarks?: string;
 }
 
+export interface SchoolTenantDoc {
+  id: string;
+  code: string;
+  schoolName: string;
+  tagLine?: string;
+  address: string;
+  district: string;
+  state: string;
+  pinCode?: string;
+  phone: string;
+  email?: string;
+  uDiseCode?: string;
+  affiliationBoard?: string;
+  principalName: string;
+  adminLoginId: string;
+  adminPassword: string;
+  isPrimary?: boolean;
+  isActive: boolean;
+  planName?: string;
+  validUntil?: string;
+  createdAt: string;
+}
+
 export type ActiveTab =
   | 'dashboard'
   | 'students'
@@ -614,4 +637,6 @@ export type ActiveTab =
   | 'operations'
   | 'documents'
   | 'reports'
+  | 'schools'
   | 'admin';
+

@@ -12,6 +12,7 @@ import { AcademicsView } from './components/modules/AcademicsView';
 import { OperationsView } from './components/modules/OperationsView';
 import { DocumentsView } from './components/modules/DocumentsView';
 import { ReportsView } from './components/modules/ReportsView';
+import { SchoolsView } from './components/modules/SchoolsView';
 import { AdminCenterView } from './components/modules/AdminCenterView';
 import { StudentPortalView } from './components/portals/StudentPortalView';
 import { TeacherPortalDashboard } from './components/portals/TeacherPortalDashboard';
@@ -72,6 +73,7 @@ function ErpWorkspace() {
           'operations',
           'documents',
           'reports',
+          'schools',
           'admin',
         ]
       : ((accessControl.permissions?.[userRole] || [
@@ -111,6 +113,7 @@ function ErpWorkspace() {
       {activeTab === 'operations' && allowedTabs.includes('operations') && <OperationsView />}
       {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
       {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
+      {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && <SchoolsView />}
       {activeTab === 'admin' && userRole === 'SUPER_ADMIN' && <AdminCenterView />}
     </Layout>
   );

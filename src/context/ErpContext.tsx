@@ -47,6 +47,7 @@ import {
   MediaDoc,
   MemberDoc,
   ModuleId,
+  SchoolTenantDoc,
   StudentsDataPayload,
   UserRole,
 } from '../types/erp';
@@ -272,8 +273,8 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
     { role: 'CLERK', label: 'Office Clerk', description: 'Admissions, ID cards, certificates & student records' },
   ],
   permissions: {
-    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'admin'],
-    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports'],
+    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'schools', 'admin'],
+    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'admin'],
     TEACHER: ['dashboard', 'attendance', 'exams', 'academics', 'operations'],
     STUDENT: [
       'student_overview',
@@ -289,6 +290,29 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
   credentials: [],
   superAdminConfigured: true,
   updatedAt: new Date().toISOString(),
+};
+
+export const DEFAULT_PRIMARY_SCHOOL_TENANT: SchoolTenantDoc = {
+  id: SCHOOL_ID,
+  code: 'MMPS-01',
+  schoolName: 'Madani Memorial Public School',
+  tagLine: 'Knowledge · Character · Excellence',
+  address: 'Nagora, Tehsil Badnawar',
+  district: 'Dhar',
+  state: 'Madhya Pradesh',
+  pinCode: '454660',
+  phone: '',
+  email: SUPER_ADMIN_EMAIL,
+  uDiseCode: '',
+  affiliationBoard: 'MPBSE / CBSE',
+  principalName: 'Master Super Admin',
+  adminLoginId: SUPER_ADMIN_EMAIL,
+  adminPassword: '1234',
+  isPrimary: true,
+  isActive: true,
+  planName: 'Master Owner (Primary School)',
+  validUntil: 'Lifetime',
+  createdAt: '2026-01-01',
 };
 
 type PayloadFormat = 'payload_object' | 'payload_json' | 'top_level';
@@ -314,6 +338,15 @@ interface ErpContextValue {
   downloadFullPcBackup: () => void;
   restoreFullPcBackup: (file: File) => Promise<boolean>;
 
+  // Multi-School SaaS Master Support
+  activeSchoolId: string;
+  schoolsRegistry: SchoolTenantDoc[];
+  currentSchoolTenant: SchoolTenantDoc;
+  isMasterOwner: boolean;
+  switchActiveSchool: (schoolId: string) => Promise<void>;
+  saveSchoolTenant: (tenant: SchoolTenantDoc, isNew?: boolean) => Promise<void>;
+  deleteSchoolTenant: (schoolId: string) => Promise<void>;
+
   coreDirectory: CoreDirectoryPayload;
   studentsData: StudentsDataPayload;
   financeData: FinanceDataPayload;
@@ -325,7 +358,8 @@ interface ErpContextValue {
   signInWithIdPin: (
     loginId: string,
     pinInput: string,
-    portalMode?: 'ADMIN' | 'TEACHER' | 'STUDENT'
+    portalMode?: 'ADMIN' | 'TEACHER' | 'STUDENT',
+    targetSchoolId?: string
   ) => Promise<void>;
   resetSuperAdminPin: (newPin: string) => void;
   signInWithGoogle: () => Promise<void>;
@@ -384,13 +418,17 @@ interface LocalModuleBackup<T> {
   data: T;
 }
 
-function getLocalModuleBackupKey(moduleId: ModuleId): string {
-  return `mmps_local_module_backup_${SCHOOL_ID}_${moduleId}`;
+function getLocalModuleBackupKey(moduleId: ModuleId, schoolId: string = SCHOOL_ID): string {
+  const cleanId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
+  return `mmps_local_module_backup_${cleanId}_${moduleId}`;
 }
 
-function readLocalModuleBackup<T>(moduleId: ModuleId): LocalModuleBackup<T> | null {
+function readLocalModuleBackup<T>(
+  moduleId: ModuleId,
+  schoolId: string = SCHOOL_ID
+): LocalModuleBackup<T> | null {
   try {
-    const raw = localStorage.getItem(getLocalModuleBackupKey(moduleId));
+    const raw = localStorage.getItem(getLocalModuleBackupKey(moduleId, schoolId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LocalModuleBackup<T>;
     if (parsed && typeof parsed === 'object' && parsed.data) {
@@ -402,16 +440,22 @@ function readLocalModuleBackup<T>(moduleId: ModuleId): LocalModuleBackup<T> | nu
   }
 }
 
-function saveLocalModuleBackup<T>(moduleId: ModuleId, data: T, pendingCloudWrite: boolean): void {
+function saveLocalModuleBackup<T>(
+  moduleId: ModuleId,
+  data: T,
+  pendingCloudWrite: boolean,
+  schoolId: string = SCHOOL_ID
+): void {
+  const cleanId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
   // Always persist to Unlimited IndexedDB (supports multiple GBs without any storage/write quota)
-  void saveModuleToIndexedDb(moduleId, data, pendingCloudWrite);
+  void saveModuleToIndexedDb(moduleId, data, pendingCloudWrite, cleanId);
   try {
     const entry: LocalModuleBackup<T> = {
       updatedAtMs: Date.now(),
       pendingCloudWrite,
       data,
     };
-    localStorage.setItem(getLocalModuleBackupKey(moduleId), JSON.stringify(entry));
+    localStorage.setItem(getLocalModuleBackupKey(moduleId, cleanId), JSON.stringify(entry));
   } catch {
     // If localStorage hits 5MB browser limit, IndexedDB still holds the complete unlimited data
   }
@@ -424,6 +468,40 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [unauthorizedAccount, setUnauthorizedAccount] = useState(false);
   const [member, setMember] = useState<MemberDoc | null>(null);
   const [schoolMemberUids, setSchoolMemberUids] = useState<string[]>(KNOWN_SUPER_ADMIN_UIDS);
+
+  const [activeSchoolId, setActiveSchoolIdState] = useState<string>(() => {
+    const saved = localStorage.getItem('mmps_active_school_id');
+    return saved && saved.trim() ? saved.trim() : SCHOOL_ID;
+  });
+  const activeSchoolIdRef = useRef<string>(activeSchoolId);
+  useEffect(() => {
+    activeSchoolIdRef.current = activeSchoolId;
+  }, [activeSchoolId]);
+
+  const [schoolsRegistry, setSchoolsRegistry] = useState<SchoolTenantDoc[]>(() => {
+    try {
+      const raw = localStorage.getItem('mmps_schools_registry_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw) as SchoolTenantDoc[];
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const hasPrimary = parsed.some((s) => s.id === SCHOOL_ID);
+          return hasPrimary ? parsed : [DEFAULT_PRIMARY_SCHOOL_TENANT, ...parsed];
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [DEFAULT_PRIMARY_SCHOOL_TENANT];
+  });
+  const schoolsRegistryRef = useRef<SchoolTenantDoc[]>(schoolsRegistry);
+  useEffect(() => {
+    schoolsRegistryRef.current = schoolsRegistry;
+    try {
+      localStorage.setItem('mmps_schools_registry_v1', JSON.stringify(schoolsRegistry));
+    } catch {
+      // ignore
+    }
+  }, [schoolsRegistry]);
 
   const [lang, setLang] = useState<Language>('en');
   const [activeSession, setActiveSessionState] = useState<string>('2026-27');
@@ -442,19 +520,29 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const [coreDirectory, setCoreDirectory] = useState<CoreDirectoryPayload>(
-    () => readLocalModuleBackup<CoreDirectoryPayload>('core_directory')?.data || DEFAULT_CORE_DIRECTORY
+    () =>
+      readLocalModuleBackup<CoreDirectoryPayload>('core_directory', activeSchoolId)?.data ||
+      DEFAULT_CORE_DIRECTORY
   );
   const [studentsData, setStudentsData] = useState<StudentsDataPayload>(
-    () => readLocalModuleBackup<StudentsDataPayload>('students_data')?.data || DEFAULT_STUDENTS_DATA
+    () =>
+      readLocalModuleBackup<StudentsDataPayload>('students_data', activeSchoolId)?.data ||
+      DEFAULT_STUDENTS_DATA
   );
   const [financeData, setFinanceData] = useState<FinanceDataPayload>(
-    () => readLocalModuleBackup<FinanceDataPayload>('finance_data')?.data || DEFAULT_FINANCE_DATA
+    () =>
+      readLocalModuleBackup<FinanceDataPayload>('finance_data', activeSchoolId)?.data ||
+      DEFAULT_FINANCE_DATA
   );
   const [academicOps, setAcademicOps] = useState<AcademicOpsPayload>(
-    () => readLocalModuleBackup<AcademicOpsPayload>('academic_ops')?.data || DEFAULT_ACADEMIC_OPS
+    () =>
+      readLocalModuleBackup<AcademicOpsPayload>('academic_ops', activeSchoolId)?.data ||
+      DEFAULT_ACADEMIC_OPS
   );
   const [accessControl, setAccessControl] = useState<AccessControlPayload>(
-    () => readLocalModuleBackup<AccessControlPayload>('access_control')?.data || DEFAULT_ACCESS_CONTROL
+    () =>
+      readLocalModuleBackup<AccessControlPayload>('access_control', activeSchoolId)?.data ||
+      DEFAULT_ACCESS_CONTROL
   );
   const [mediaCache, setMediaCache] = useState<Record<string, MediaDoc>>({});
   const [authorizedEmails, setAuthorizedEmails] = useState<AuthorizedEmailDoc[]>([]);
@@ -502,13 +590,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Hydrate from Unlimited IndexedDB on startup if IndexedDB has newer records than localStorage
   useEffect(() => {
     let mounted = true;
+    const currentSchId = activeSchoolIdRef.current;
     (async () => {
       const hydrateOne = async <T extends object>(
         moduleId: ModuleId,
         setter: React.Dispatch<React.SetStateAction<T>>
       ) => {
-        const idbRecord = await loadModuleFromIndexedDb<T>(moduleId);
-        const lsRecord = readLocalModuleBackup<T>(moduleId);
+        const idbRecord = await loadModuleFromIndexedDb<T>(moduleId, currentSchId);
+        const lsRecord = readLocalModuleBackup<T>(moduleId, currentSchId);
         if (!mounted || !idbRecord?.data) return;
         if (!lsRecord || idbRecord.updatedAtMs >= lsRecord.updatedAtMs) {
           setter(idbRecord.data);
@@ -525,7 +614,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [activeSchoolId]);
 
   useEffect(() => {
     testFirestoreConnection().then((res) => {
@@ -707,14 +796,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Helper to push a module to the Standalone Website Server Database (/api/web-erp-db)
   const pushModuleUpdate = useCallback(
-    async <T extends object>(moduleId: ModuleId, payload: T) => {
+    async <T extends object>(moduleId: ModuleId, payload: T, explicitSchoolId?: string) => {
+      const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
       const outgoingPayload = stripUndefinedDeep(payload as unknown as Record<string, unknown>);
       const serializedHash = JSON.stringify(outgoingPayload);
 
       // Always save to browser Unlimited IndexedDB + localStorage immediately
-      saveLocalModuleBackup(moduleId, payload, false);
+      saveLocalModuleBackup(moduleId, payload, false, targetSchoolId);
 
-      if (lastPushedHashRef.current[moduleId] === serializedHash) {
+      const hashKey = `${targetSchoolId}__${moduleId}`;
+      if (lastPushedHashRef.current[hashKey] === serializedHash) {
         setSyncStatus('connected');
         return;
       }
@@ -725,12 +816,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            schoolId: targetSchoolId,
             moduleId,
             data: outgoingPayload,
           }),
         });
         if (res.ok) {
-          lastPushedHashRef.current[moduleId] = serializedHash;
+          lastPushedHashRef.current[hashKey] = serializedHash;
           setSyncStatus('connected');
           setSyncError(null);
           setLastSyncedAt(
@@ -755,11 +847,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   // Load from Standalone Website Server Database (/api/web-erp-db) — Old Android App Sync is 100% DISABLED
-  const loadFromWebsiteServerDb = useCallback(async () => {
+  const loadFromWebsiteServerDb = useCallback(async (explicitSchoolId?: string) => {
+    const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
+    const isPrimarySchool = targetSchoolId === SCHOOL_ID;
     setSyncStatus('syncing');
     setSyncError(null);
     try {
-      const resp = await fetch('/api/web-erp-db');
+      const resp = await fetch(`/api/web-erp-db?schoolId=${encodeURIComponent(targetSchoolId)}`);
       if (!resp.ok) {
         setSyncStatus('connected');
         setLastSyncedAt('Website Local DB Active');
@@ -767,10 +861,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const json = (await resp.json()) as {
         ok?: boolean;
+        schoolId?: string;
         modules?: Record<string, unknown>;
         media?: Record<string, MediaDoc>;
         authorizedEmails?: AuthorizedEmailDoc[];
+        schoolsRegistry?: SchoolTenantDoc[];
       };
+
+      if (Array.isArray(json.schoolsRegistry) && json.schoolsRegistry.length > 0) {
+        setSchoolsRegistry(json.schoolsRegistry);
+      }
 
       const srvModules = json.modules || {};
       const hasServerStudents =
@@ -785,13 +885,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             srvModules.core_directory as Partial<CoreDirectoryPayload> & Record<string, unknown>,
             DEFAULT_CORE_DIRECTORY
           );
-          // Ensure Web ERP's clean route-wise fee structure is always intact
           if (!normCore.routeFeeGroups || normCore.routeFeeGroups.length === 0) {
             normCore.routeFeeGroups = DEFAULT_CORE_DIRECTORY.routeFeeGroups;
           }
           setCoreDirectory(normCore);
-          saveLocalModuleBackup('core_directory', normCore, false);
-          lastPushedHashRef.current.core_directory = JSON.stringify(normCore);
+          saveLocalModuleBackup('core_directory', normCore, false, targetSchoolId);
+          lastPushedHashRef.current[`${targetSchoolId}__core_directory`] = JSON.stringify(normCore);
           if (normCore.settings?.activeAcademicYear) {
             setActiveSessionState(normCore.settings.activeAcademicYear);
           }
@@ -802,24 +901,30 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             DEFAULT_STUDENTS_DATA
           );
           setStudentsData(normStu);
-          saveLocalModuleBackup('students_data', normStu, false);
-          lastPushedHashRef.current.students_data = JSON.stringify(normStu);
+          saveLocalModuleBackup('students_data', normStu, false, targetSchoolId);
+          lastPushedHashRef.current[`${targetSchoolId}__students_data`] = JSON.stringify(normStu);
+        } else if (!isPrimarySchool) {
+          setStudentsData(DEFAULT_STUDENTS_DATA);
         }
         if (srvModules.finance_data) {
           const normFin = normalizeFinanceData(
             srvModules.finance_data as Partial<FinanceDataPayload> & Record<string, unknown>
           );
           setFinanceData(normFin);
-          saveLocalModuleBackup('finance_data', normFin, false);
-          lastPushedHashRef.current.finance_data = JSON.stringify(normFin);
+          saveLocalModuleBackup('finance_data', normFin, false, targetSchoolId);
+          lastPushedHashRef.current[`${targetSchoolId}__finance_data`] = JSON.stringify(normFin);
+        } else if (!isPrimarySchool) {
+          setFinanceData(DEFAULT_FINANCE_DATA);
         }
         if (srvModules.academic_ops) {
           const normAcad = normalizeAcademicOps(
             srvModules.academic_ops as Partial<AcademicOpsPayload> & Record<string, unknown>
           );
           setAcademicOps(normAcad);
-          saveLocalModuleBackup('academic_ops', normAcad, false);
-          lastPushedHashRef.current.academic_ops = JSON.stringify(normAcad);
+          saveLocalModuleBackup('academic_ops', normAcad, false, targetSchoolId);
+          lastPushedHashRef.current[`${targetSchoolId}__academic_ops`] = JSON.stringify(normAcad);
+        } else if (!isPrimarySchool) {
+          setAcademicOps(DEFAULT_ACADEMIC_OPS);
         }
         if (srvModules.access_control) {
           const normAcc = normalizeAccessControl(
@@ -827,14 +932,20 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             DEFAULT_ACCESS_CONTROL
           );
           setAccessControl(normAcc);
-          saveLocalModuleBackup('access_control', normAcc, false);
-          lastPushedHashRef.current.access_control = JSON.stringify(normAcc);
+          saveLocalModuleBackup('access_control', normAcc, false, targetSchoolId);
+          lastPushedHashRef.current[`${targetSchoolId}__access_control`] = JSON.stringify(normAcc);
+        } else if (!isPrimarySchool) {
+          setAccessControl(DEFAULT_ACCESS_CONTROL);
         }
         if (json.media && typeof json.media === 'object') {
           setMediaCache(json.media);
+        } else if (!isPrimarySchool) {
+          setMediaCache({});
         }
         if (Array.isArray(json.authorizedEmails)) {
           setAuthorizedEmails(json.authorizedEmails);
+        } else if (!isPrimarySchool) {
+          setAuthorizedEmails([]);
         }
         setSyncStatus('connected');
         setLastSyncedAt(
@@ -847,13 +958,73 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      // If Website Server DB is empty on first run, seed it from local browser DB (or one-time student import)
+      // If this is a newly created secondary school with an empty server DB, initialize its own isolated blank workspace
+      if (!isPrimarySchool) {
+        const tenantMeta = (json.schoolsRegistry || schoolsRegistryRef.current).find(
+          (s) => s.id === targetSchoolId
+        );
+        const initialCore: CoreDirectoryPayload = {
+          ...DEFAULT_CORE_DIRECTORY,
+          settings: {
+            ...DEFAULT_CORE_DIRECTORY.settings,
+            schoolName: tenantMeta?.schoolName || 'New School ERP',
+            tagLine: tenantMeta?.tagLine || 'Knowledge · Character · Excellence',
+            address: tenantMeta?.address || '',
+            district: tenantMeta?.district || '',
+            state: tenantMeta?.state || 'Madhya Pradesh',
+            pinCode: tenantMeta?.pinCode || '',
+            phone: tenantMeta?.phone || '',
+            email: tenantMeta?.email || '',
+            uDiseCode: tenantMeta?.uDiseCode || '',
+            affiliationBoard: tenantMeta?.affiliationBoard || 'MPBSE / CBSE',
+            principalName: tenantMeta?.principalName || '',
+            logoPath: '',
+          },
+          teachers: [],
+          notices: [],
+          homework: [],
+        };
+        setCoreDirectory(initialCore);
+        setStudentsData(DEFAULT_STUDENTS_DATA);
+        setFinanceData(DEFAULT_FINANCE_DATA);
+        setAcademicOps(DEFAULT_ACADEMIC_OPS);
+        setAccessControl(DEFAULT_ACCESS_CONTROL);
+        setMediaCache({});
+        setAuthorizedEmails([]);
+
+        saveLocalModuleBackup('core_directory', initialCore, false, targetSchoolId);
+        saveLocalModuleBackup('students_data', DEFAULT_STUDENTS_DATA, false, targetSchoolId);
+        saveLocalModuleBackup('finance_data', DEFAULT_FINANCE_DATA, false, targetSchoolId);
+        saveLocalModuleBackup('academic_ops', DEFAULT_ACADEMIC_OPS, false, targetSchoolId);
+        saveLocalModuleBackup('access_control', DEFAULT_ACCESS_CONTROL, false, targetSchoolId);
+
+        await fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolId: targetSchoolId,
+            modules: {
+              core_directory: initialCore,
+              students_data: DEFAULT_STUDENTS_DATA,
+              finance_data: DEFAULT_FINANCE_DATA,
+              academic_ops: DEFAULT_ACADEMIC_OPS,
+              access_control: DEFAULT_ACCESS_CONTROL,
+            },
+          }),
+        });
+        setSyncStatus('connected');
+        setLastSyncedAt('New School DB Initialized');
+        return;
+      }
+
+      // If Primary School Website Server DB is empty on first run, seed it from local browser DB (or one-time student import)
       const localStu = latestStateRef.current.studentsData;
       if (localStu.students.length > 0) {
         await fetch('/api/web-erp-db', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            schoolId: SCHOOL_ID,
             modules: {
               core_directory: latestStateRef.current.coreDirectory,
               students_data: latestStateRef.current.studentsData,
@@ -868,7 +1039,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      // One-time read-only student & receipt import if both Website Server DB and local browser DB are completely empty
+      // One-time read-only student & receipt import for primary school if both Website Server DB and local browser DB are completely empty
       const alreadyImported = localStorage.getItem('mmps_standalone_website_seeded_v2');
       if (!alreadyImported) {
         localStorage.setItem('mmps_standalone_website_seeded_v2', 'true');
@@ -893,7 +1064,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               DEFAULT_STUDENTS_DATA
             );
             setStudentsData(seededStu);
-            saveLocalModuleBackup('students_data', seededStu, false);
+            saveLocalModuleBackup('students_data', seededStu, false, SCHOOL_ID);
           }
           if (finSnap.exists()) {
             const { data } = decodeModuleDoc(
@@ -904,7 +1075,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               data as unknown as Partial<FinanceDataPayload> & Record<string, unknown>
             );
             setFinanceData(seededFin);
-            saveLocalModuleBackup('finance_data', seededFin, false);
+            saveLocalModuleBackup('finance_data', seededFin, false, SCHOOL_ID);
           }
           if (acadSnap.exists()) {
             const { data } = decodeModuleDoc(
@@ -915,14 +1086,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               data as unknown as Partial<AcademicOpsPayload> & Record<string, unknown>
             );
             setAcademicOps(seededAcad);
-            saveLocalModuleBackup('academic_ops', seededAcad, false);
+            saveLocalModuleBackup('academic_ops', seededAcad, false, SCHOOL_ID);
           }
 
-          // Save permanently to Website Server DB with Web ERP's clean route-wise fee structure
           await fetch('/api/web-erp-db', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+              schoolId: SCHOOL_ID,
               modules: {
                 core_directory: latestStateRef.current.coreDirectory,
                 students_data: seededStu,
@@ -946,19 +1117,21 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
-    void loadFromWebsiteServerDb();
-  }, [loadFromWebsiteServerDb, syncGeneration]);
+    void loadFromWebsiteServerDb(activeSchoolId);
+  }, [loadFromWebsiteServerDb, activeSchoolId, syncGeneration]);
 
   const scheduleModulePush = useCallback(
     <T extends object>(moduleId: ModuleId, nextData: T) => {
+      const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
       // Save immediately (0ms) to Unlimited IndexedDB + localStorage
-      saveLocalModuleBackup(moduleId, nextData, false);
-      if (debounceTimersRef.current[moduleId]) {
-        clearTimeout(debounceTimersRef.current[moduleId]);
+      saveLocalModuleBackup(moduleId, nextData, false, targetSchoolId);
+      const timerKey = `${targetSchoolId}__${moduleId}`;
+      if (debounceTimersRef.current[timerKey]) {
+        clearTimeout(debounceTimersRef.current[timerKey]);
       }
       setSyncStatus('syncing');
-      debounceTimersRef.current[moduleId] = setTimeout(() => {
-        void pushModuleUpdate(moduleId, nextData);
+      debounceTimersRef.current[timerKey] = setTimeout(() => {
+        void pushModuleUpdate(moduleId, nextData, targetSchoolId);
       }, 350);
     },
     [pushModuleUpdate]
@@ -1034,13 +1207,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const uploadMediaPhoto = useCallback(
     async (entityType: 'STUDENT' | 'TEACHER' | 'SCHOOL_LOGO', entityKey: string, file: File): Promise<string> => {
       if (!user) throw new Error('Not authenticated');
+      const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
       const dataUri = await compressImageToDataUri(file, 250 * 1024);
       const mediaId = generateId('med');
       const now = new Date().toISOString();
       const memberUids = Array.from(new Set([...schoolMemberUids, user.uid]));
 
       const docData: MediaDoc = {
-        schoolId: SCHOOL_ID,
+        schoolId: targetSchoolId,
         mediaId,
         entityType,
         entityKey,
@@ -1057,6 +1231,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            schoolId: targetSchoolId,
             mediaItem: { mediaId, doc: docData },
           }),
         });
@@ -1069,17 +1244,160 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const persistAuthorizedEmailsToServer = useCallback(async (nextList: AuthorizedEmailDoc[]) => {
+    const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
     setAuthorizedEmails(nextList);
     try {
       await fetch('/api/web-erp-db', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ authorizedEmails: nextList }),
+        body: JSON.stringify({ schoolId: targetSchoolId, authorizedEmails: nextList }),
       });
     } catch {
       // Ignore if offline
     }
   }, []);
+
+  // Multi-School SaaS Tenant Methods
+  const currentSchoolTenant = useMemo<SchoolTenantDoc>(() => {
+    return (
+      schoolsRegistry.find((s) => s.id === activeSchoolId) ||
+      schoolsRegistry[0] ||
+      DEFAULT_PRIMARY_SCHOOL_TENANT
+    );
+  }, [schoolsRegistry, activeSchoolId]);
+
+  const isMasterOwner = useMemo<boolean>(() => {
+    const email = (user?.email || member?.email || '').toLowerCase();
+    const loginId = (member?.loginId || '').toLowerCase();
+    return (
+      email === SUPER_ADMIN_EMAIL.toLowerCase() ||
+      loginId === SUPER_ADMIN_EMAIL.toLowerCase() ||
+      loginId === 'admin' ||
+      (member?.role === 'SUPER_ADMIN' && (!member?.schoolId || member.schoolId === SCHOOL_ID))
+    );
+  }, [user, member]);
+
+  const switchActiveSchool = useCallback(
+    async (nextSchoolId: string) => {
+      const targetId = (nextSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
+      activeSchoolIdRef.current = targetId;
+      setActiveSchoolIdState(targetId);
+      localStorage.setItem('mmps_active_school_id', targetId);
+
+      // Load local cache for targetId immediately before pulling from server
+      const localCore = readLocalModuleBackup<CoreDirectoryPayload>('core_directory', targetId)?.data;
+      const localStu = readLocalModuleBackup<StudentsDataPayload>('students_data', targetId)?.data;
+      const localFin = readLocalModuleBackup<FinanceDataPayload>('finance_data', targetId)?.data;
+      const localAcad = readLocalModuleBackup<AcademicOpsPayload>('academic_ops', targetId)?.data;
+      const localAcc = readLocalModuleBackup<AccessControlPayload>('access_control', targetId)?.data;
+
+      if (localCore) setCoreDirectory(localCore);
+      if (localStu) setStudentsData(localStu);
+      if (localFin) setFinanceData(localFin);
+      if (localAcad) setAcademicOps(localAcad);
+      if (localAcc) setAccessControl(localAcc);
+
+      await loadFromWebsiteServerDb(targetId);
+    },
+    [loadFromWebsiteServerDb]
+  );
+
+  const saveSchoolTenant = useCallback(
+    async (tenant: SchoolTenantDoc, isNew?: boolean) => {
+      const nextRegistry = (() => {
+        const current = schoolsRegistryRef.current;
+        const exists = current.some((s) => s.id === tenant.id);
+        if (exists) {
+          return current.map((s) => (s.id === tenant.id ? tenant : s));
+        }
+        return [...current, tenant];
+      })();
+
+      setSchoolsRegistry(nextRegistry);
+      schoolsRegistryRef.current = nextRegistry;
+
+      try {
+        await fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolId: SCHOOL_ID,
+            schoolsRegistry: nextRegistry,
+          }),
+        });
+
+        // If this is a new school or its basic settings changed, also update its own isolated core_directory settings
+        if (tenant.id !== SCHOOL_ID && isNew) {
+          const newSchoolCore: CoreDirectoryPayload = {
+            ...DEFAULT_CORE_DIRECTORY,
+            settings: {
+              ...DEFAULT_CORE_DIRECTORY.settings,
+              schoolName: tenant.schoolName,
+              tagLine: tenant.tagLine || 'Knowledge · Character · Excellence',
+              address: tenant.address,
+              district: tenant.district,
+              state: tenant.state || 'Madhya Pradesh',
+              pinCode: tenant.pinCode || '',
+              phone: tenant.phone,
+              email: tenant.email || '',
+              uDiseCode: tenant.uDiseCode || '',
+              affiliationBoard: tenant.affiliationBoard || 'MPBSE / CBSE',
+              principalName: tenant.principalName,
+              logoPath: '',
+            },
+            teachers: [],
+            notices: [],
+            homework: [],
+          };
+          saveLocalModuleBackup('core_directory', newSchoolCore, false, tenant.id);
+          await fetch('/api/web-erp-db', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              schoolId: tenant.id,
+              modules: {
+                core_directory: newSchoolCore,
+                students_data: DEFAULT_STUDENTS_DATA,
+                finance_data: DEFAULT_FINANCE_DATA,
+                academic_ops: DEFAULT_ACADEMIC_OPS,
+                access_control: DEFAULT_ACCESS_CONTROL,
+              },
+            }),
+          });
+        }
+      } catch {
+        // Offline fallback already saved in localStorage
+      }
+    },
+    []
+  );
+
+  const deleteSchoolTenant = useCallback(
+    async (schoolIdToRemove: string) => {
+      if (!schoolIdToRemove || schoolIdToRemove === SCHOOL_ID) return;
+      const nextRegistry = schoolsRegistryRef.current.filter((s) => s.id !== schoolIdToRemove);
+      setSchoolsRegistry(nextRegistry);
+      schoolsRegistryRef.current = nextRegistry;
+
+      try {
+        await fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolId: SCHOOL_ID,
+            schoolsRegistry: nextRegistry,
+          }),
+        });
+      } catch {
+        // Ignore offline error
+      }
+
+      if (activeSchoolIdRef.current === schoolIdToRemove) {
+        await switchActiveSchool(SCHOOL_ID);
+      }
+    },
+    [switchActiveSchool]
+  );
 
   const addAuthorizedEmail = useCallback(
     async (emailInput: string, role: UserRole, displayName?: string) => {
@@ -1320,7 +1638,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (
       loginIdInput: string,
       pinInput: string,
-      portalMode?: 'ADMIN' | 'TEACHER' | 'STUDENT'
+      portalMode?: 'ADMIN' | 'TEACHER' | 'STUDENT',
+      targetSchoolId?: string
     ) => {
       setAuthError(null);
       const cleanId = loginIdInput.trim().toLowerCase();
@@ -1331,12 +1650,84 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
+      // If user explicitly chose a target school on Login screen, switch to it first
+      if (targetSchoolId && targetSchoolId !== activeSchoolIdRef.current) {
+        await switchActiveSchool(targetSchoolId);
+      }
+
+      // Check if Login ID matches any registered School Tenant Admin Login ID in schoolsRegistry
+      const matchedTenantSchool = schoolsRegistryRef.current.find(
+        (sch) =>
+          !sch.isPrimary &&
+          (sch.adminLoginId.trim().toLowerCase() === cleanId ||
+            sch.code.trim().toLowerCase() === cleanId)
+      );
+
+      if (matchedTenantSchool && (!portalMode || portalMode === 'ADMIN')) {
+        if (!matchedTenantSchool.isActive) {
+          setAuthError(
+            `विद्यालय "${matchedTenantSchool.schoolName}" का एक्सेस अभी मास्टर सुपर एडमिन द्वारा स्थगित (Inactive) किया गया है।`
+          );
+          return;
+        }
+        const expectedPass = matchedTenantSchool.adminPassword.trim().toLowerCase();
+        if (cleanPin.toLowerCase() !== expectedPass) {
+          setAuthError(
+            `"${matchedTenantSchool.schoolName}" का स्कूल एडमिन पासवर्ड गलत है। कृपया मास्टर एडमिन द्वारा जारी सही पासवर्ड दर्ज करें।`
+          );
+          return;
+        }
+
+        if (activeSchoolIdRef.current !== matchedTenantSchool.id) {
+          await switchActiveSchool(matchedTenantSchool.id);
+        }
+
+        const sessionObj = {
+          uid: `school_admin_${matchedTenantSchool.id}`,
+          email:
+            matchedTenantSchool.email ||
+            `${matchedTenantSchool.adminLoginId.toLowerCase()}@school.mmps.local`,
+          displayName: `${matchedTenantSchool.principalName || 'Principal'} (${matchedTenantSchool.schoolName})`,
+          role: 'ADMIN' as UserRole,
+          loginId: matchedTenantSchool.adminLoginId,
+          entityType: 'ADMIN' as const,
+          entityId: matchedTenantSchool.id,
+          roleOrClass: `School Admin · ${matchedTenantSchool.code}`,
+        };
+        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+        const syntheticUser = {
+          uid: sessionObj.uid,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          photoURL: null,
+          emailVerified: true,
+        } as unknown as User;
+        setUser(syntheticUser);
+        setMember({
+          userId: sessionObj.uid,
+          schoolId: matchedTenantSchool.id,
+          email: sessionObj.email,
+          displayName: sessionObj.displayName,
+          role: 'ADMIN',
+          authEmailKey: matchedTenantSchool.adminLoginId.toLowerCase(),
+          isActive: true,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          loginId: matchedTenantSchool.adminLoginId,
+          entityType: 'ADMIN',
+          entityId: matchedTenantSchool.id,
+          roleOrClass: sessionObj.roleOrClass,
+        });
+        setUnauthorizedAccount(false);
+        return;
+      }
+
       // Ensure latest server data is loaded if local state is still empty
       if (
         latestStateRef.current.studentsData.students.length === 0 &&
         latestStateRef.current.coreDirectory.teachers.length === 0
       ) {
-        await loadFromWebsiteServerDb();
+        await loadFromWebsiteServerDb(activeSchoolIdRef.current);
       }
 
       const normAcc = latestStateRef.current.accessControl;
@@ -1872,6 +2263,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setStorageMode,
         downloadFullPcBackup,
         restoreFullPcBackup,
+        activeSchoolId,
+        schoolsRegistry,
+        currentSchoolTenant,
+        isMasterOwner,
+        switchActiveSchool,
+        saveSchoolTenant,
+        deleteSchoolTenant,
         coreDirectory,
         studentsData,
         financeData,

@@ -10,6 +10,52 @@ const __dirname = path.dirname(__filename);
 const DATA_DIR = path.resolve(__dirname, 'data');
 const DB_FILE_PATH = path.resolve(DATA_DIR, 'mmps_web_erp_database.json');
 
+interface SchoolTenantEntry {
+  id: string;
+  code: string;
+  schoolName: string;
+  tagLine?: string;
+  address: string;
+  district: string;
+  state: string;
+  pinCode?: string;
+  phone: string;
+  email?: string;
+  uDiseCode?: string;
+  affiliationBoard?: string;
+  principalName: string;
+  adminLoginId: string;
+  adminPassword: string;
+  isPrimary?: boolean;
+  isActive: boolean;
+  planName?: string;
+  validUntil?: string;
+  createdAt: string;
+}
+
+const DEFAULT_PRIMARY_SCHOOL: SchoolTenantEntry = {
+  id: 'mmps_nagora',
+  code: 'MMPS-01',
+  schoolName: 'Madani Memorial Public School',
+  tagLine: 'Knowledge · Character · Excellence',
+  address: 'Nagora, Tehsil Badnawar',
+  district: 'Dhar',
+  state: 'Madhya Pradesh',
+  pinCode: '454660',
+  phone: '',
+  email: 'mmps55864@gmail.com',
+  uDiseCode: '',
+  affiliationBoard: 'MPBSE / CBSE',
+  principalName: 'Master Super Admin',
+  adminLoginId: 'mmps55864@gmail.com',
+  adminPassword: '1234',
+  isPrimary: true,
+  isActive: true,
+  planName: 'Master Owner (Primary School)',
+  validUntil: 'Lifetime',
+  createdAt: '2026-01-01',
+};
+
 interface WebsiteErpDatabase {
   version: number;
   updatedAt: string;
@@ -17,13 +63,36 @@ interface WebsiteErpDatabase {
   modules: Record<string, unknown>;
   media: Record<string, unknown>;
   authorizedEmails: unknown[];
+  schoolsRegistry?: SchoolTenantEntry[];
 }
 
-function ensureDatabaseFile(): WebsiteErpDatabase {
+function getDbFilePathForSchool(schoolId?: string): string {
+  const cleanId = (schoolId || 'mmps_nagora').trim();
+  if (!cleanId || cleanId === 'mmps_nagora') {
+    return DB_FILE_PATH;
+  }
+  const safeId = cleanId.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return path.resolve(DATA_DIR, `school_${safeId}_database.json`);
+}
+
+function normalizeSchoolsRegistry(list?: SchoolTenantEntry[]): SchoolTenantEntry[] {
+  const existing = Array.isArray(list) ? list : [];
+  const primary = existing.find((s) => s.id === 'mmps_nagora');
+  const mergedPrimary: SchoolTenantEntry = primary
+    ? { ...DEFAULT_PRIMARY_SCHOOL, ...primary, id: 'mmps_nagora', isPrimary: true, isActive: true }
+    : DEFAULT_PRIMARY_SCHOOL;
+  const others = existing.filter((s) => s && s.id && s.id !== 'mmps_nagora');
+  return [mergedPrimary, ...others];
+}
+
+function ensureDatabaseFile(schoolId?: string): WebsiteErpDatabase {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
-  if (!fs.existsSync(DB_FILE_PATH)) {
+  const targetPath = getDbFilePathForSchool(schoolId);
+  const isPrimary = targetPath === DB_FILE_PATH;
+
+  if (!fs.existsSync(targetPath)) {
     const initial: WebsiteErpDatabase = {
       version: 2,
       updatedAt: new Date().toISOString(),
@@ -31,12 +100,13 @@ function ensureDatabaseFile(): WebsiteErpDatabase {
       modules: {},
       media: {},
       authorizedEmails: [],
+      ...(isPrimary ? { schoolsRegistry: [DEFAULT_PRIMARY_SCHOOL] } : {}),
     };
-    fs.writeFileSync(DB_FILE_PATH, JSON.stringify(initial, null, 2), 'utf-8');
+    fs.writeFileSync(targetPath, JSON.stringify(initial, null, 2), 'utf-8');
     return initial;
   }
   try {
-    const raw = fs.readFileSync(DB_FILE_PATH, 'utf-8');
+    const raw = fs.readFileSync(targetPath, 'utf-8');
     const parsed = JSON.parse(raw) as WebsiteErpDatabase;
     return {
       version: 2,
@@ -45,6 +115,9 @@ function ensureDatabaseFile(): WebsiteErpDatabase {
       modules: parsed.modules || {},
       media: parsed.media || {},
       authorizedEmails: Array.isArray(parsed.authorizedEmails) ? parsed.authorizedEmails : [],
+      ...(isPrimary
+        ? { schoolsRegistry: normalizeSchoolsRegistry(parsed.schoolsRegistry) }
+        : {}),
     };
   } catch {
     return {
@@ -54,19 +127,21 @@ function ensureDatabaseFile(): WebsiteErpDatabase {
       modules: {},
       media: {},
       authorizedEmails: [],
+      ...(isPrimary ? { schoolsRegistry: [DEFAULT_PRIMARY_SCHOOL] } : {}),
     };
   }
 }
 
-function writeDatabaseFile(dbData: WebsiteErpDatabase): void {
+function writeDatabaseFile(dbData: WebsiteErpDatabase, schoolId?: string): void {
   if (!fs.existsSync(DATA_DIR)) {
     fs.mkdirSync(DATA_DIR, { recursive: true });
   }
+  const targetPath = getDbFilePathForSchool(schoolId);
   dbData.updatedAt = new Date().toISOString();
   dbData.androidSyncDisabled = true;
-  const tmpPath = `${DB_FILE_PATH}.tmp`;
+  const tmpPath = `${targetPath}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(dbData, null, 2), 'utf-8');
-  fs.renameSync(tmpPath, DB_FILE_PATH);
+  fs.renameSync(tmpPath, targetPath);
 }
 
 async function startServer() {
@@ -75,30 +150,50 @@ async function startServer() {
 
   app.use(express.json({ limit: '50mb' }));
 
-  // 1) Read full Website ERP Database (100% Standalone Website Storage, Android App Sync Disabled)
-  app.get('/api/web-erp-db', (_req, res) => {
-    const dbData = ensureDatabaseFile();
+  // 1) Read full Website ERP Database for the requested schoolId (defaults to primary school 'mmps_nagora')
+  app.get('/api/web-erp-db', (req, res) => {
+    const requestedSchoolId =
+      typeof req.query.schoolId === 'string' && req.query.schoolId.trim()
+        ? req.query.schoolId.trim()
+        : 'mmps_nagora';
+    const primaryDb = ensureDatabaseFile('mmps_nagora');
+    const schoolsRegistry = normalizeSchoolsRegistry(primaryDb.schoolsRegistry);
+    const dbData =
+      requestedSchoolId === 'mmps_nagora'
+        ? primaryDb
+        : ensureDatabaseFile(requestedSchoolId);
+
     res.json({
       ok: true,
+      schoolId: requestedSchoolId,
       androidSyncDisabled: true,
       updatedAt: dbData.updatedAt,
       modules: dbData.modules,
       media: dbData.media,
       authorizedEmails: dbData.authorizedEmails,
+      schoolsRegistry,
     });
   });
 
-  // 2) Save single module or full modules bundle to Website Server Database
+  // 2) Save single module or full modules bundle to the requested school's isolated Website Server Database
   app.post('/api/web-erp-db', (req, res) => {
     try {
-      const dbData = ensureDatabaseFile();
       const body = req.body as {
+        schoolId?: string;
         moduleId?: string;
         data?: unknown;
         modules?: Record<string, unknown>;
         mediaItem?: { mediaId: string; doc: unknown };
         authorizedEmails?: unknown[];
+        schoolsRegistry?: SchoolTenantEntry[];
       };
+
+      const targetSchoolId =
+        typeof body.schoolId === 'string' && body.schoolId.trim()
+          ? body.schoolId.trim()
+          : 'mmps_nagora';
+
+      const dbData = ensureDatabaseFile(targetSchoolId);
 
       if (body.moduleId && body.data !== undefined) {
         dbData.modules[body.moduleId] = body.data;
@@ -116,9 +211,19 @@ async function startServer() {
         dbData.authorizedEmails = body.authorizedEmails;
       }
 
-      writeDatabaseFile(dbData);
+      if (Array.isArray(body.schoolsRegistry)) {
+        const primaryDb =
+          targetSchoolId === 'mmps_nagora' ? dbData : ensureDatabaseFile('mmps_nagora');
+        primaryDb.schoolsRegistry = normalizeSchoolsRegistry(body.schoolsRegistry);
+        if (targetSchoolId !== 'mmps_nagora') {
+          writeDatabaseFile(primaryDb, 'mmps_nagora');
+        }
+      }
+
+      writeDatabaseFile(dbData, targetSchoolId);
       res.json({
         ok: true,
+        schoolId: targetSchoolId,
         androidSyncDisabled: true,
         updatedAt: dbData.updatedAt,
       });
