@@ -275,6 +275,49 @@ async function startServer() {
         inlineLogoDataUri = `data:image/jpeg;base64,${buf.toString('base64')}`;
       }
 
+      // Inline official square school app icons (favicon, apple-touch-icon, 192x192 & 512x512 PWA icons)
+      const readPngDataUri = (fileName: string, fallbackUri: string): string => {
+        const p = path.resolve(__dirname, 'public', fileName);
+        if (fs.existsSync(p)) {
+          return `data:image/png;base64,${fs.readFileSync(p).toString('base64')}`;
+        }
+        return fallbackUri;
+      };
+
+      const icon192Uri = readPngDataUri('pwa-192x192.png', inlineLogoDataUri);
+      const icon512Uri = readPngDataUri('pwa-512x512.png', icon192Uri);
+      const appleTouchUri = readPngDataUri('apple-touch-icon.png', icon192Uri);
+
+      const inlineManifest = JSON.stringify({
+        id: '/',
+        name: 'Madani Memorial Public School ERP',
+        short_name: 'MMPS ERP',
+        description:
+          'Official School ERP Portal for Madani Memorial Public School (Nagora, Badnawar, Dhar - M.P.)',
+        start_url: '/',
+        scope: '/',
+        display: 'standalone',
+        background_color: '#0B1D51',
+        theme_color: '#0B1D51',
+        icons: [
+          {
+            src: icon192Uri,
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: icon512Uri,
+            sizes: '512x512',
+            type: 'image/png',
+            purpose: 'any',
+          },
+        ],
+      });
+      const manifestDataUri = `data:application/manifest+json;charset=utf-8,${encodeURIComponent(
+        inlineManifest
+      )}`;
+
       // Embed current primary school database snapshot so initial load on mmpsnagora.in has all records immediately
       const primaryDb = ensureDatabaseFile('mmps_nagora');
       const embeddedDbJson = JSON.stringify({
@@ -295,7 +338,12 @@ async function startServer() {
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="MMPS Nagora ERP" />
+    <meta name="apple-mobile-web-app-title" content="MMPS ERP" />
+    <link rel="icon" type="image/png" sizes="192x192" href="${icon192Uri}" />
+    <link rel="icon" type="image/png" sizes="512x512" href="${icon512Uri}" />
+    <link rel="shortcut icon" type="image/png" href="${icon192Uri}" />
+    <link rel="apple-touch-icon" sizes="180x180" href="${appleTouchUri}" />
+    <link rel="manifest" href="${manifestDataUri}" />
     <title>Madani Memorial Public School, Nagora — Official School ERP Portal (mmpsnagora.in)</title>
     <meta
       name="description"
