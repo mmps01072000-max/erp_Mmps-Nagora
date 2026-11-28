@@ -28,6 +28,7 @@ import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab } from '../types/erp';
 import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
 import { t } from '../lib/i18n';
+import { getBrowserRouteSegments, setBrowserRoute } from '../lib/routeUtils';
 import { PWAInstallButton } from './PWAControls';
 
 export interface SubTabSelectEventDetail {
@@ -306,6 +307,22 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     setExpandedModules((prev) => ({ ...prev, [activeTab]: true }));
   }, [activeTab]);
 
+  // Sync current Role + Module + Sub-Menu with browser address bar URL (e.g. /admin/finance/siblings, /teacher/attendance/register)
+  const roleUrlSlug =
+    userRole === 'TEACHER'
+      ? 'teacher'
+      : userRole === 'ACCOUNTANT'
+      ? 'accountant'
+      : 'admin';
+
+  useEffect(() => {
+    const sub = activeSubTabs[activeTab];
+    const nextPath = sub
+      ? `/${roleUrlSlug}/${activeTab}/${sub}`
+      : `/${roleUrlSlug}/${activeTab}`;
+    setBrowserRoute(nextPath);
+  }, [roleUrlSlug, activeTab, activeSubTabs]);
+
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<SubTabSelectEventDetail>;
@@ -319,6 +336,25 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
   }, []);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const segs = getBrowserRouteSegments();
+      if (
+        (segs[0] === 'admin' || segs[0] === 'teacher' || segs[0] === 'accountant') &&
+        segs[1]
+      ) {
+        const mod = segs[1] as ActiveTab;
+        setActiveTab(mod);
+        if (segs[2]) {
+          setActiveSubTabs((prev) => ({ ...prev, [mod]: segs[2] }));
+          dispatchModuleSubTab(mod, segs[2]);
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [setActiveTab]);
 
   const logoSrc = resolveMediaUri(
     coreDirectory.settings.logoPath,
@@ -337,7 +373,13 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   const userPhotoSrc = resolveMediaUri(
     member?.photoUrl || matchedTeacherForPhoto?.photoUrl || user?.photoURL,
     mediaCache,
-    userRole === 'SUPER_ADMIN' ? logoSrc : undefined
+    userRole === 'SUPER_ADMIN' ? logoSrc : undefined,
+    matchedTeacherForPhoto?.id ||
+      matchedTeacherForPhoto?.loginUsername ||
+      matchedTeacherForPhoto?.employeeId ||
+      matchedTeacherForPhoto?.name ||
+      member?.entityId ||
+      member?.loginId
   );
 
   const displayLoginId =
@@ -473,7 +515,15 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             const itemTheme = MODULE_VISUAL_THEMES[item.id];
-            const subItems = MODULE_SUB_MENUS[item.id];
+            const rolePerms = accessControl.permissions?.[userRole] || [];
+            const rawSubItems = MODULE_SUB_MENUS[item.id];
+            const subItems = rawSubItems
+              ? rawSubItems.filter(
+                  (sub) =>
+                    userRole === 'SUPER_ADMIN' ||
+                    !rolePerms.includes(`!sub:${item.id}:${sub.id}`)
+                )
+              : undefined;
             const isExpanded = Boolean(expandedModules[item.id]);
             const currentSub = activeSubTabs[item.id];
 

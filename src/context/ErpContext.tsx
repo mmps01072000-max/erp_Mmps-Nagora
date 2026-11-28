@@ -544,7 +544,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       readLocalModuleBackup<AccessControlPayload>('access_control', activeSchoolId)?.data ||
       DEFAULT_ACCESS_CONTROL
   );
-  const [mediaCache, setMediaCache] = useState<Record<string, MediaDoc>>({});
+  const [mediaCache, setMediaCache] = useState<Record<string, MediaDoc>>(() => {
+    try {
+      const saved = localStorage.getItem('mmps_media_cache_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (parsed && typeof parsed === 'object') return parsed as Record<string, MediaDoc>;
+      }
+    } catch {
+      // Ignore parse error
+    }
+    return {};
+  });
   const [authorizedEmails, setAuthorizedEmails] = useState<AuthorizedEmailDoc[]>([]);
 
   const moduleFormatRef = useRef<Record<ModuleId, PayloadFormat>>({
@@ -1018,7 +1029,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (hasServerStudents || Object.keys(srvModules).length > 0) {
             applyLoadedModulesToState(srvModules, targetSchoolId, isPrimarySchool, true);
             if (json.media && typeof json.media === 'object') {
-              setMediaCache(json.media);
+              setMediaCache((prev) => {
+                const merged = { ...prev, ...json.media };
+                try {
+                  localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
+                } catch {
+                  // Ignore quota
+                }
+                return merged;
+              });
+              // Push any server media items to Cloud Firestore so standalone mmpsnagora.in also receives them
+              Object.entries(json.media).forEach(([mId, mDoc]) => {
+                if (mDoc && mDoc.dataUri) {
+                  setDoc(doc(db, 'schools', SCHOOL_ID, 'media', mId), mDoc, { merge: true }).catch(
+                    () => {}
+                  );
+                }
+              });
             } else if (!isPrimarySchool) {
               setMediaCache({});
             }
@@ -1069,6 +1096,33 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
         });
+
+        // Also pull latest uploaded student/teacher photos from Firestore /schools/mmps_nagora/media
+        try {
+          const mediaSnap = await getDocs(collection(db, 'schools', SCHOOL_ID, 'media'));
+          if (!mediaSnap.empty) {
+            const cloudMedia: Record<string, MediaDoc> = {};
+            mediaSnap.forEach((mDoc) => {
+              const rawMedia = mDoc.data() as MediaDoc;
+              if (rawMedia && rawMedia.dataUri) {
+                cloudMedia[mDoc.id] = { ...rawMedia, mediaId: rawMedia.mediaId || mDoc.id };
+              }
+            });
+            if (Object.keys(cloudMedia).length > 0) {
+              setMediaCache((prev) => {
+                const merged = { ...prev, ...cloudMedia };
+                try {
+                  localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
+                } catch {
+                  // Ignore quota
+                }
+                return merged;
+              });
+            }
+          }
+        } catch {
+          // Ignore media fetch error if offline
+        }
 
         if (Object.keys(cloudModules).length > 0) {
           applyLoadedModulesToState(cloudModules, targetSchoolId, isPrimarySchool, false);
@@ -1335,7 +1389,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     async (entityType: 'STUDENT' | 'TEACHER' | 'SCHOOL_LOGO', entityKey: string, file: File): Promise<string> => {
       if (!user) throw new Error('Not authenticated');
       const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
-      const dataUri = await compressImageToDataUri(file, 250 * 1024);
+      // Compress to crisp passport size (~28-40KB) so it embeds directly in student/teacher records AND syncs in 1 second via web_students_data / web_core_directory
+      const dataUri = await compressImageToDataUri(file, 42 * 1024);
       const mediaId = generateId('med');
       const now = new Date().toISOString();
       const memberUids = Array.from(new Set([...schoolMemberUids, user.uid]));
@@ -1352,7 +1407,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAt: now,
       };
 
-      setMediaCache((prev) => ({ ...prev, [mediaId]: docData }));
+      setMediaCache((prev) => {
+        const next = { ...prev, [mediaId]: docData };
+        try {
+          localStorage.setItem('mmps_media_cache_v1', JSON.stringify(next));
+        } catch {
+          // Ignore quota
+        }
+        return next;
+      });
+
+      // 1) Save photo directly to Cloud Firestore /schools/mmps_nagora/media/{mediaId}
+      setDoc(doc(db, 'schools', SCHOOL_ID, 'media', mediaId), docData, { merge: true }).catch(
+        () => {}
+      );
+
+      // 2) Save to Express Server DB when running in AI Studio
       try {
         await fetch('/api/web-erp-db', {
           method: 'POST',
@@ -1365,10 +1435,81 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } catch {
         // Ignore if offline
       }
-      return `cloud_media:${mediaId}`;
+
+      // Return the self-contained data:image/jpeg;base64,... URI directly so student.photoUrl & teacher.photoUrl NEVER break on any device or domain
+      return dataUri;
     },
     [user, schoolMemberUids]
   );
+
+  // Auto-hydrate any legacy cloud_media:* or entityKey-matched photos directly into studentsData and coreDirectory.teachers
+  useEffect(() => {
+    const mediaValues = Object.values(mediaCache || {});
+    if (mediaValues.length === 0) return;
+
+    const lookupDataUri = (currentUrl: string | undefined, keys: Array<string | undefined>): string | null => {
+      if (currentUrl && currentUrl.startsWith('data:image/')) return null;
+      if (currentUrl && currentUrl.startsWith('cloud_media:')) {
+        const mId = currentUrl.slice('cloud_media:'.length).trim();
+        if (mediaCache[mId]?.dataUri) return mediaCache[mId].dataUri;
+      }
+      const cleanKeys = keys
+        .map((k) => (k || '').trim().toLowerCase())
+        .filter(Boolean);
+      if (cleanKeys.length === 0) return null;
+      for (let i = mediaValues.length - 1; i >= 0; i--) {
+        const d = mediaValues[i];
+        const ek = (d?.entityKey || '').trim().toLowerCase();
+        if (d?.dataUri && ek && cleanKeys.includes(ek)) {
+          return d.dataUri;
+        }
+      }
+      return null;
+    };
+
+    // 1. Check students
+    let stuChanged = false;
+    const nextStudents = studentsData.students.map((st) => {
+      const resolved = lookupDataUri(st.photoUrl, [
+        st.id,
+        st.admissionNo,
+        `${st.firstName} ${st.lastName}`.trim(),
+      ]);
+      if (resolved && resolved !== st.photoUrl) {
+        stuChanged = true;
+        return { ...st, photoUrl: resolved };
+      }
+      return st;
+    });
+    if (stuChanged) {
+      updateStudentsData((prev) => ({
+        ...prev,
+        students: nextStudents,
+      }));
+    }
+
+    // 2. Check teachers
+    let tchChanged = false;
+    const nextTeachers = coreDirectory.teachers.map((tch) => {
+      const resolved = lookupDataUri(tch.photoUrl, [
+        tch.id,
+        tch.loginUsername,
+        tch.employeeId,
+        tch.name,
+      ]);
+      if (resolved && resolved !== tch.photoUrl) {
+        tchChanged = true;
+        return { ...tch, photoUrl: resolved };
+      }
+      return tch;
+    });
+    if (tchChanged) {
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        teachers: nextTeachers,
+      }));
+    }
+  }, [mediaCache, studentsData.students, coreDirectory.teachers, updateStudentsData, updateCoreDirectory]);
 
   const persistAuthorizedEmailsToServer = useCallback(async (nextList: AuthorizedEmailDoc[]) => {
     const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;

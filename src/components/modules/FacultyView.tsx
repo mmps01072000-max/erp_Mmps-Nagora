@@ -371,29 +371,40 @@ export const FacultyView: React.FC = () => {
       </div>
 
       {showModal && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl w-full max-w-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">{editingId ? 'Edit Faculty Member' : 'Add Faculty / Staff'}</h2>
-              <button type="button" onClick={() => setShowModal(false)} className="p-1 rounded border border-slate-200 cursor-pointer">
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="bg-white border-2 border-blue-200 rounded-2xl w-full max-w-xl max-h-[90vh] flex flex-col overflow-hidden shadow-2xl my-auto">
+            <div className="px-5 py-3.5 border-b border-slate-200 bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white flex items-center justify-between shrink-0">
+              <h2 className="text-sm font-extrabold">
+                {editingId ? 'Edit Faculty Member (शिक्षक विवरण संशोधित करें)' : 'Add Faculty / Staff (नया शिक्षक / स्टाफ जोड़ें)'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowModal(false)}
+                className="p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <form onSubmit={handleSave} className="p-5 space-y-4">
+            <form onSubmit={handleSave} className="p-5 space-y-4 overflow-y-auto flex-1">
               <div className="flex items-center gap-4">
-                <div className="w-16 h-16 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center">
-                  {resolveMediaUri(photoUrl, mediaCache) ? (
-                    <img src={resolveMediaUri(photoUrl, mediaCache)} alt="Teacher" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                <div className="w-16 h-16 rounded-lg border border-slate-200 bg-slate-50 overflow-hidden flex items-center justify-center shrink-0">
+                  {resolveMediaUri(photoUrl, mediaCache, undefined, editingId || loginUsername || name) ? (
+                    <img
+                      src={resolveMediaUri(photoUrl, mediaCache, undefined, editingId || loginUsername || name)}
+                      alt="Teacher"
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
                   ) : (
                     <Camera className="w-5 h-5 text-slate-400" />
                   )}
                 </div>
                 <label className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer hover:bg-slate-50">
-                  {uploading ? 'Uploading...' : 'Upload Photo'}
+                  {uploading ? 'Uploading...' : 'Upload Photo (फोटो अपलोड करें)'}
                   <input type="file" accept="image/*" onChange={handlePhotoUpload} className="hidden" />
                 </label>
               </div>
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs text-slate-600 mb-1">Full Name *</label>
                   <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
@@ -441,7 +452,7 @@ export const FacultyView: React.FC = () => {
                     Reset / Generate New Password
                   </button>
                 </div>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-[11px] text-slate-600 mb-1">Login Username / ID</label>
                     <input
@@ -462,12 +473,12 @@ export const FacultyView: React.FC = () => {
                   </div>
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer">
+              <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 sticky bottom-0 bg-white pb-1">
+                <button type="button" onClick={() => setShowModal(false)} className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium cursor-pointer hover:bg-slate-50">
                   Cancel
                 </button>
-                <button type="submit" className="px-4 py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer">
-                  {editingId ? 'Update Staff & Credentials' : 'Save Staff'}
+                <button type="submit" className="px-5 py-2 rounded-lg bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-sm">
+                  {editingId ? 'Update Staff & Credentials' : 'Save Staff (स्टाफ सेव करें)'}
                 </button>
               </div>
             </form>

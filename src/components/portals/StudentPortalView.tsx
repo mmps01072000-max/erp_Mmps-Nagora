@@ -1,15 +1,18 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
   BellRing,
   BookOpen,
   CalendarCheck,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
   Download,
+  ExternalLink,
+  FileCheck2,
   FileText,
   GraduationCap,
   IdCard,
@@ -23,6 +26,8 @@ import {
   Printer,
   Send,
   User as UserIcon,
+  Users,
+  Video,
   X,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -39,6 +44,11 @@ import {
   printHtmlDocument,
   saveElementToPdf,
 } from '../../lib/printUtils';
+import {
+  getBrowserRouteSegments,
+  getEmbedVideoUrl,
+  setBrowserRoute,
+} from '../../lib/routeUtils';
 import { FeeRecord } from '../../types/erp';
 
 export const STUDENT_PORTAL_TABS = [
@@ -190,13 +200,16 @@ export const StudentPortalView: React.FC = () => {
     academicOps,
     accessControl,
     mediaCache,
+    updateStudentsData,
     updateAcademicOps,
+    uploadMediaPhoto,
     signOut,
   } = useErp();
 
   const idCardRef = useRef<HTMLDivElement>(null);
   const admitCardRef = useRef<HTMLDivElement>(null);
   const reportCardRef = useRef<HTMLDivElement>(null);
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   // Determine which student panels Super Admin has allowed for STUDENT role
   const allowedStudentTabs = useMemo(() => {
@@ -208,18 +221,52 @@ export const StudentPortalView: React.FC = () => {
     return [...STUDENT_PORTAL_TABS];
   }, [accessControl.permissions]);
 
-  const [activeTab, setActiveTab] = useState<string>(
-    () => allowedStudentTabs[0]?.id || 'student_overview'
-  );
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    const segs = getBrowserRouteSegments();
+    if (segs[0] === 'student' && segs[1]) {
+      const matched = STUDENT_PORTAL_TABS.find((t) => t.id === segs[1]);
+      if (matched) return matched.id;
+    }
+    return allowedStudentTabs[0]?.id || 'student_overview';
+  });
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(true);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState<boolean>(false);
   const [expandedMenuId, setExpandedMenuId] = useState<string | null>(
     () => allowedStudentTabs[0]?.id || 'student_overview'
   );
-  const [activeSubMenuId, setActiveSubMenuId] = useState<string>('main_dashboard');
+  const [activeSubMenuId, setActiveSubMenuId] = useState<string>(() => {
+    const segs = getBrowserRouteSegments();
+    if (segs[0] === 'student' && segs[2]) {
+      return segs[2];
+    }
+    return 'main_dashboard';
+  });
 
-  // Resolve the logged-in Student record
-  const currentStudent = useMemo(() => {
+  // Sync Student Portal active menu & sub-menu with browser address bar URL (https://mmpsnagora.in/student/<menu>/<subMenu>)
+  useEffect(() => {
+    setBrowserRoute(`/student/${activeTab}/${activeSubMenuId}`);
+  }, [activeTab, activeSubMenuId]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const segs = getBrowserRouteSegments();
+      if (segs[0] === 'student' && segs[1]) {
+        const matchedTab = allowedStudentTabs.find((t) => t.id === segs[1]);
+        if (matchedTab) {
+          setActiveTab(matchedTab.id);
+          setExpandedMenuId(matchedTab.id);
+          if (segs[2]) {
+            setActiveSubMenuId(segs[2]);
+          }
+        }
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [allowedStudentTabs]);
+
+  // Resolve the logged-in base Student record
+  const baseStudent = useMemo(() => {
     const list = studentsData.students;
     if (list.length === 0) return null;
 
@@ -239,6 +286,79 @@ export const StudentPortalView: React.FC = () => {
       null
     );
   }, [studentsData.students, member, user]);
+
+  // Automatically detect all linked siblings (Family ID, 10-digit Guardian Mobile, or Father Name + Village)
+  const linkedSiblings = useMemo(() => {
+    if (!baseStudent) return [];
+    const baseFam = (baseStudent.familyId || '').trim().toLowerCase();
+    const basePhone = (baseStudent.guardianPhone || '').replace(/\D/g, '').slice(-10);
+    const baseFather = (baseStudent.fatherName || '').trim().toLowerCase();
+    const baseVillage = (
+      studentsData.studentRouteMap?.[baseStudent.id] ||
+      baseStudent.villageCategory ||
+      baseStudent.busRouteId ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+
+    const matched = studentsData.students.filter((s) => {
+      if (s.id === baseStudent.id) return true;
+      const sFam = (s.familyId || '').trim().toLowerCase();
+      if (baseFam.length >= 2 && sFam === baseFam) return true;
+
+      const sPhone = (s.guardianPhone || '').replace(/\D/g, '').slice(-10);
+      if (basePhone.length === 10 && sPhone === basePhone) return true;
+
+      const sFather = (s.fatherName || '').trim().toLowerCase();
+      const sVillage = (
+        studentsData.studentRouteMap?.[s.id] ||
+        s.villageCategory ||
+        s.busRouteId ||
+        ''
+      )
+        .trim()
+        .toLowerCase();
+      if (baseFather.length >= 3 && sFather === baseFather && baseVillage && sVillage === baseVillage) {
+        return true;
+      }
+      return false;
+    });
+
+    return matched.length > 0 ? matched : [baseStudent];
+  }, [baseStudent, studentsData.students, studentsData.studentRouteMap]);
+
+  const [selectedSiblingId, setSelectedSiblingId] = useState<string>('');
+
+  const currentStudent = useMemo(() => {
+    if (selectedSiblingId) {
+      const found = linkedSiblings.find((s) => s.id === selectedSiblingId);
+      if (found) return found;
+    }
+    return baseStudent;
+  }, [linkedSiblings, selectedSiblingId, baseStudent]);
+
+  const handlePortalPhotoUpload = async (file: File) => {
+    if (!currentStudent) return;
+    setPhotoUploading(true);
+    try {
+      const dataUri = await uploadMediaPhoto(
+        'STUDENT',
+        currentStudent.id,
+        file
+      );
+      if (dataUri) {
+        updateStudentsData((prev) => ({
+          ...prev,
+          students: prev.students.map((s) =>
+            s.id === currentStudent.id ? { ...s, photoUrl: dataUri } : s
+          ),
+        }));
+      }
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
 
   // Exam selection state for Admit Card & Report Card
   const studentClassExams = useMemo(() => {
@@ -275,7 +395,8 @@ export const StudentPortalView: React.FC = () => {
   const studentPhoto = resolveMediaUri(
     currentStudent?.photoUrl || member?.photoUrl,
     mediaCache,
-    undefined
+    undefined,
+    currentStudent?.id || currentStudent?.admissionNo || member?.entityId || member?.loginId
   );
 
   // Attendance Calculation for this student
@@ -382,56 +503,86 @@ export const StudentPortalView: React.FC = () => {
     const manualDiscount = Number(studentsData.studentDiscounts?.[stuId] || 0);
     const discount = Math.max(concessionDiscount, manualDiscount);
 
-    // Find all fee records belonging to this student (direct or inside siblingItems)
+    // Find all fee records belonging to this student without double-counting sibling combined receipts
     const receipts: Array<{
       record: FeeRecord;
       studentPaidAmount: number;
+      studentDiscountAmount: number;
+      studentOtherAmount: number;
       studentBalanceAfter?: number;
     }> = [];
 
+    const seenRecordIds = new Set<string>();
+    const seenSiblingGroupIds = new Set<string>();
+    const cleanStuAdm = (currentStudent.admissionNo || '').trim().toLowerCase();
+
+    // Pass 1: Direct records belonging to this student (FinanceView creates one per-sibling FeeRecord with rec.studentId === stuId)
     financeData.feeRecords.forEach((rec) => {
+      const recAdm = (rec.admissionNo || '').trim().toLowerCase();
+      const isDirectMatch =
+        rec.studentId === stuId || (cleanStuAdm.length > 0 && recAdm === cleanStuAdm);
+
+      if (isDirectMatch) {
+        seenRecordIds.add(rec.id);
+        if (rec.siblingGroupId) {
+          seenSiblingGroupIds.add(rec.siblingGroupId);
+        }
+        receipts.push({
+          record: rec,
+          studentPaidAmount: Number(rec.amount || 0),
+          studentDiscountAmount: Number(rec.discountAmount || 0),
+          studentOtherAmount: Number(rec.otherAmount || 0),
+          studentBalanceAfter: rec.balanceAfterPayment,
+        });
+      }
+    });
+
+    // Pass 2: Legacy combined sibling records where only a single parent FeeRecord was stored under a sibling's studentId
+    financeData.feeRecords.forEach((rec) => {
+      if (seenRecordIds.has(rec.id)) return;
+      if (rec.siblingGroupId && seenSiblingGroupIds.has(rec.siblingGroupId)) return;
+
       if (rec.isSiblingCombined && Array.isArray(rec.siblingItems) && rec.siblingItems.length > 0) {
         const sibItem = rec.siblingItems.find(
           (item) =>
             item.studentId === stuId ||
-            (currentStudent.admissionNo &&
-              item.admissionNo.trim().toLowerCase() ===
-                currentStudent.admissionNo.trim().toLowerCase())
+            (cleanStuAdm.length > 0 &&
+              (item.admissionNo || '').trim().toLowerCase() === cleanStuAdm)
         );
         if (sibItem) {
+          seenRecordIds.add(rec.id);
+          if (rec.siblingGroupId) {
+            seenSiblingGroupIds.add(rec.siblingGroupId);
+          }
           const paidForStu = Number(sibItem.paidNowAmount ?? sibItem.netAmount ?? 0);
           receipts.push({
             record: rec,
             studentPaidAmount: paidForStu,
+            studentDiscountAmount: Number(sibItem.discountAmount || 0),
+            studentOtherAmount: Number(sibItem.otherAmount || 0),
             studentBalanceAfter: sibItem.balanceAfterPayment,
           });
-          return;
         }
-      }
-      if (
-        rec.studentId === stuId ||
-        (currentStudent.admissionNo &&
-          rec.admissionNo.trim().toLowerCase() === currentStudent.admissionNo.trim().toLowerCase())
-      ) {
-        receipts.push({
-          record: rec,
-          studentPaidAmount: Number(rec.amount || 0),
-          studentBalanceAfter: rec.balanceAfterPayment,
-        });
       }
     });
 
     receipts.sort((a, b) => (b.record.paymentDate || '').localeCompare(a.record.paymentDate || ''));
 
     const totalPaid = receipts.reduce((sum, r) => sum + r.studentPaidAmount, 0);
-    const netPayableTotal = Math.max(0, annualClassFee + previousDues - discount);
+    const totalReceiptDiscounts = receipts.reduce((sum, r) => sum + r.studentDiscountAmount, 0);
+    const totalReceiptOther = receipts.reduce((sum, r) => sum + r.studentOtherAmount, 0);
+    const totalEffectiveDiscount = discount + totalReceiptDiscounts;
+    const netPayableTotal = Math.max(
+      0,
+      annualClassFee + previousDues + totalReceiptOther - totalEffectiveDiscount
+    );
     const balanceDue = Math.max(0, netPayableTotal - totalPaid);
 
     return {
       villageName,
       annualClassFee,
       previousDues,
-      discount,
+      discount: totalEffectiveDiscount,
       netPayableTotal,
       totalPaid,
       balanceDue,
@@ -962,7 +1113,10 @@ export const StudentPortalView: React.FC = () => {
             {allowedStudentTabs.map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
-              const subMenus = STUDENT_SUB_MENUS[tab.id] || [];
+              const stuPerms = accessControl.permissions?.STUDENT || [];
+              const subMenus = (STUDENT_SUB_MENUS[tab.id] || []).filter(
+                (sub) => !stuPerms.includes(`!sub:${tab.id}:${sub.id}`)
+              );
               const isExpanded = expandedMenuId === tab.id || isActive;
 
               return (
@@ -1075,29 +1229,140 @@ export const StudentPortalView: React.FC = () => {
           </div>
         ) : (
           <>
+            {/* 1-CLICK SIBLING PROFILE SWITCHER BAR (When 2+ Siblings are linked to the same Family/Mobile/Parent) */}
+            {linkedSiblings.length > 1 && (
+              <div className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white rounded-2xl p-3.5 sm:p-4 shadow-md border-2 border-amber-400 no-print">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shrink-0 shadow">
+                      <Users className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="text-xs sm:text-sm font-black text-amber-300">
+                          {lang === 'hi'
+                            ? `👨‍👩‍👧‍👦 भाई-बहन (Siblings) प्रोफ़ाइल स्विच करें — कुल ${linkedSiblings.length} बच्चे लिंक हैं`
+                            : `👨‍👩‍👧‍👦 Switch Sibling Profile — ${linkedSiblings.length} Linked Children`}
+                        </h3>
+                        <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-extrabold text-white">
+                          {lang === 'hi' ? 'एक ही लॉगिन पर सभी भाई-बहन' : 'Single Parent Login'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-blue-100">
+                        {lang === 'hi'
+                          ? 'किसी भी बच्चे के नाम पर क्लिक करके उसकी उपस्थिति, फीस खाता, रसीद, प्रवेश पत्र और रिजल्ट तुरंत देखें:'
+                          : 'Click any child below to view their attendance, fee ledger, receipts, admit card & report card:'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {linkedSiblings.map((sib) => {
+                      const isSelected = sib.id === currentStudent.id;
+                      const sibPhoto = resolveMediaUri(
+                        sib.photoUrl,
+                        mediaCache,
+                        undefined,
+                        sib.id || sib.admissionNo
+                      );
+                      return (
+                        <button
+                          key={sib.id}
+                          type="button"
+                          onClick={() => setSelectedSiblingId(sib.id)}
+                          className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-left transition-all cursor-pointer border-2 ${
+                            isSelected
+                              ? 'bg-amber-400 text-slate-950 border-white font-black shadow-lg scale-[1.02]'
+                              : 'bg-white/10 hover:bg-white/20 text-white border-white/20 font-bold'
+                          }`}
+                        >
+                          {sibPhoto ? (
+                            <img
+                              src={sibPhoto}
+                              alt={sib.firstName}
+                              className="w-8 h-8 rounded-full object-cover border border-slate-900/30 bg-white shrink-0"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <div
+                              className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${
+                                isSelected
+                                  ? 'bg-[#0B1D51] text-amber-300'
+                                  : 'bg-amber-400 text-slate-950'
+                              }`}
+                            >
+                              {(sib.firstName || 'S')[0].toUpperCase()}
+                            </div>
+                          )}
+                          <div className="leading-tight">
+                            <div className="text-xs font-black">
+                              {sib.firstName} {sib.lastName}
+                            </div>
+                            <div
+                              className={`text-[10px] font-mono ${
+                                isSelected ? 'text-slate-800 font-extrabold' : 'text-amber-200'
+                              }`}
+                            >
+                              {sib.className}-{sib.section} · ID: {sib.admissionNo}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* TOP MAIN PAGE HERO: Left = Student Profile Photo & Complete Profile Info | Right = Official School Notice Board in BOTH Hindi & English */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
               {/* LEFT COLUMN (5 Cols): Student Profile Photo + Complete Profile Information */}
               <div className="lg:col-span-5 bg-gradient-to-br from-[#061236] via-[#0B1D51] to-[#132C7A] text-white rounded-2xl p-5 shadow-lg border-2 border-amber-400/80 flex flex-col justify-between">
                 <div className="space-y-4">
                   <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
-                    <div className="relative shrink-0">
-                      {studentPhoto ? (
-                        <img
-                          src={studentPhoto}
-                          alt={`${currentStudent.firstName} ${currentStudent.lastName}`}
-                          className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl object-cover border-3 border-amber-400 shadow-md bg-white"
-                          referrerPolicy="no-referrer"
+                    <div className="flex flex-col items-center gap-2 shrink-0">
+                      <div className="relative">
+                        {studentPhoto ? (
+                          <img
+                            src={studentPhoto}
+                            alt={`${currentStudent.firstName} ${currentStudent.lastName}`}
+                            className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl object-cover border-3 border-amber-400 shadow-md bg-white"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl bg-gradient-to-br from-amber-400 to-[#D90429] text-slate-950 font-black text-3xl flex flex-col items-center justify-center border-3 border-white shadow-md">
+                            <UserIcon className="w-10 h-10 mb-1" />
+                            <span className="text-xs font-extrabold">PHOTO</span>
+                          </div>
+                        )}
+                        <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 font-mono text-[10px] font-black whitespace-nowrap shadow">
+                          Roll: {currentStudent.rollNo || '—'}
+                        </span>
+                      </div>
+                      <label className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-amber-400 hover:text-slate-950 text-amber-200 border border-amber-300/40 text-[10px] font-extrabold cursor-pointer transition-colors no-print">
+                        <Camera className="w-3 h-3" />
+                        <span>
+                          {photoUploading
+                            ? '...'
+                            : studentPhoto
+                            ? lang === 'hi'
+                              ? 'फोटो बदलें'
+                              : 'Change Photo'
+                            : lang === 'hi'
+                            ? 'फोटो लगाएं'
+                            : 'Upload Photo'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+                            e.target.value = '';
+                            if (file) void handlePortalPhotoUpload(file);
+                          }}
                         />
-                      ) : (
-                        <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl bg-gradient-to-br from-amber-400 to-[#D90429] text-slate-950 font-black text-3xl flex flex-col items-center justify-center border-3 border-white shadow-md">
-                          <UserIcon className="w-10 h-10 mb-1" />
-                          <span className="text-xs font-extrabold">PHOTO</span>
-                        </div>
-                      )}
-                      <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 font-mono text-[10px] font-black whitespace-nowrap shadow">
-                        Roll: {currentStudent.rollNo || '—'}
-                      </span>
+                      </label>
                     </div>
 
                     <div className="text-center sm:text-left space-y-1.5 min-w-0 flex-1">
@@ -1200,62 +1465,145 @@ export const StudentPortalView: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Bilingual Notices List (Shows both Hindi and English for every notice) */}
-                  <div className="space-y-3 max-h-[270px] overflow-y-auto pr-1">
-                    {studentNotices.slice(0, 4).map((notice) => (
-                      <div
-                        key={notice.id}
-                        className={`p-3.5 rounded-xl border-2 transition-all ${
-                          notice.isImportant
-                            ? 'bg-gradient-to-r from-rose-50/90 via-amber-50/70 to-white border-rose-300'
-                            : 'bg-slate-50/90 border-blue-200'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
-                                notice.isImportant
-                                  ? 'bg-[#D90429] text-white'
-                                  : 'bg-[#0018A8] text-white'
-                              }`}
-                            >
-                              {notice.isImportant
-                                ? 'अति महत्वपूर्ण / IMPORTANT'
-                                : 'विद्यालय सूचना / NOTICE'}
+                  {/* Bilingual Notices List (Shows both Hindi and English + Attached Images/Orders/Circulars/Videos) */}
+                  <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">
+                    {studentNotices.slice(0, 6).map((notice) => {
+                      const embedVideo = getEmbedVideoUrl(notice.videoUrl);
+                      return (
+                        <div
+                          key={notice.id}
+                          className={`p-3.5 rounded-xl border-2 transition-all ${
+                            notice.isImportant
+                              ? 'bg-gradient-to-r from-rose-50/90 via-amber-50/70 to-white border-rose-300'
+                              : 'bg-slate-50/90 border-blue-200'
+                          }`}
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span
+                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                                  notice.category === 'ORDER'
+                                    ? 'bg-purple-700 text-white'
+                                    : notice.category === 'CIRCULAR'
+                                    ? 'bg-amber-500 text-slate-950'
+                                    : notice.isImportant
+                                    ? 'bg-[#D90429] text-white'
+                                    : 'bg-[#0018A8] text-white'
+                                }`}
+                              >
+                                {notice.category === 'ORDER'
+                                  ? '📜 कार्यालय आदेश / ORDER'
+                                  : notice.category === 'CIRCULAR'
+                                  ? '📋 परिपत्र / CIRCULAR'
+                                  : notice.category === 'EVENT'
+                                  ? '🎉 कार्यक्रम / EVENT'
+                                  : notice.isImportant
+                                  ? '🚨 अति महत्वपूर्ण / IMPORTANT'
+                                  : '📢 विद्यालय सूचना / NOTICE'}
+                              </span>
+                              {notice.refNo && (
+                                <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-mono text-[10px] font-bold">
+                                  Ref: {notice.refNo}
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-[11px] font-mono font-bold text-slate-600">
+                              📅 {notice.date}
                             </span>
-                            <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-extrabold">
-                              हिन्दी + English
-                            </span>
                           </div>
-                          <span className="text-[11px] font-mono font-bold text-slate-600">
-                            📅 {notice.date}
-                          </span>
-                        </div>
 
-                        {/* Hindi Notice Block */}
-                        <div className="mb-2 pb-2 border-b border-slate-200/80">
-                          <div className="text-xs sm:text-sm font-black text-[#0B1D51] flex items-start gap-1.5">
-                            <span className="text-[#D90429] shrink-0">🇮🇳 हिन्दी:</span>
-                            <span>{notice.titleHi || notice.titleEn}</span>
+                          {/* Hindi Notice Block */}
+                          <div className="mb-2 pb-2 border-b border-slate-200/80">
+                            <div className="text-xs sm:text-sm font-black text-[#0B1D51] flex items-start gap-1.5">
+                              <span className="text-[#D90429] shrink-0">🇮🇳 हिन्दी:</span>
+                              <span>{notice.titleHi || notice.titleEn}</span>
+                            </div>
+                            <p className="text-xs text-slate-700 mt-0.5 leading-relaxed">
+                              {notice.contentHi || notice.contentEn}
+                            </p>
                           </div>
-                          <p className="text-xs text-slate-700 mt-0.5 leading-relaxed">
-                            {notice.contentHi || notice.contentEn}
-                          </p>
-                        </div>
 
-                        {/* English Notice Block */}
-                        <div>
-                          <div className="text-xs font-extrabold text-[#0018A8] flex items-start gap-1.5">
-                            <span className="shrink-0">🇬🇧 English:</span>
-                            <span>{notice.titleEn || notice.titleHi}</span>
+                          {/* English Notice Block */}
+                          <div>
+                            <div className="text-xs font-extrabold text-[#0018A8] flex items-start gap-1.5">
+                              <span className="shrink-0">🇬🇧 English:</span>
+                              <span>{notice.titleEn || notice.titleHi}</span>
+                            </div>
+                            <p className="text-[11px] sm:text-xs text-slate-600 mt-0.5 leading-relaxed">
+                              {notice.contentEn || notice.contentHi}
+                            </p>
                           </div>
-                          <p className="text-[11px] sm:text-xs text-slate-600 mt-0.5 leading-relaxed">
-                            {notice.contentEn || notice.contentHi}
-                          </p>
+
+                          {/* Attached Image / Scanned Circular / PDF Order / Video */}
+                          {(notice.attachmentUrl || notice.videoUrl) && (
+                            <div className="mt-2.5 pt-2.5 border-t border-amber-200/80 space-y-2">
+                              {notice.attachmentUrl &&
+                                (notice.attachmentType === 'PDF_ORDER' ||
+                                notice.attachmentUrl.startsWith('data:application/pdf') ? (
+                                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-purple-50 border border-purple-200">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <FileCheck2 className="w-4 h-4 text-purple-700 shrink-0" />
+                                      <span className="text-xs font-extrabold text-purple-950 truncate">
+                                        {notice.attachmentName || 'Official_School_Order.pdf'}
+                                      </span>
+                                    </div>
+                                    <a
+                                      href={notice.attachmentUrl}
+                                      download={notice.attachmentName || 'School_Order.pdf'}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-extrabold shrink-0"
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      <span>PDF डाउनलोड</span>
+                                    </a>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-1.5">
+                                    <img
+                                      src={notice.attachmentUrl}
+                                      alt={notice.titleHi || notice.titleEn}
+                                      className="max-h-56 w-auto rounded-xl border border-slate-300 object-contain bg-white shadow-2xs"
+                                    />
+                                    <a
+                                      href={notice.attachmentUrl}
+                                      download={notice.attachmentName || `Notice_${notice.date}.jpg`}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-[10px] font-bold"
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      <span>आदेश / फोटो डाउनलोड करें (Download Image/Circular)</span>
+                                    </a>
+                                  </div>
+                                ))}
+
+                              {notice.videoUrl && (
+                                <div className="space-y-1.5">
+                                  {embedVideo?.type === 'YOUTUBE' ? (
+                                    <div className="aspect-video w-full max-w-md rounded-xl overflow-hidden border border-slate-300 bg-black">
+                                      <iframe
+                                        src={embedVideo.src}
+                                        title={notice.titleHi || 'School Video'}
+                                        className="w-full h-full"
+                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                                        allowFullScreen
+                                      />
+                                    </div>
+                                  ) : null}
+                                  <a
+                                    href={notice.videoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold"
+                                  >
+                                    <Video className="w-3.5 h-3.5" />
+                                    <span>वीडियो देखें (Watch Attached Video)</span>
+                                    <ExternalLink className="w-3 h-3" />
+                                  </a>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
 
@@ -2679,29 +3027,91 @@ export const StudentPortalView: React.FC = () => {
                         No active notices posted.
                       </p>
                     ) : (
-                      <div className="space-y-2.5 max-h-72 overflow-y-auto">
-                        {studentNotices.map((n) => (
-                          <div
-                            key={n.id}
-                            className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between text-[11px]">
-                              <span className="font-extrabold text-[#D90429]">
-                                🇮🇳 {n.titleHi || n.titleEn}
-                              </span>
-                              <span className="font-mono text-slate-500">{n.date}</span>
-                            </div>
-                            <p className="text-xs text-slate-800">{n.contentHi || n.contentEn}</p>
-                            <div className="pt-1 border-t border-amber-200/70">
-                              <div className="text-[11px] font-extrabold text-[#0018A8]">
-                                🇬🇧 {n.titleEn || n.titleHi}
+                      <div className="space-y-2.5 max-h-96 overflow-y-auto">
+                        {studentNotices.map((n) => {
+                          const embedVideo = getEmbedVideoUrl(n.videoUrl);
+                          return (
+                            <div
+                              key={n.id}
+                              className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between text-[11px] flex-wrap gap-1">
+                                <span className="font-extrabold text-[#D90429]">
+                                  🇮🇳 {n.titleHi || n.titleEn}
+                                </span>
+                                <span className="font-mono text-slate-500">
+                                  {n.refNo ? `Ref: ${n.refNo} · ` : ''}
+                                  {n.date}
+                                </span>
                               </div>
-                              <p className="text-[11px] text-slate-600">
-                                {n.contentEn || n.contentHi}
-                              </p>
+                              <p className="text-xs text-slate-800">{n.contentHi || n.contentEn}</p>
+                              <div className="pt-1 border-t border-amber-200/70">
+                                <div className="text-[11px] font-extrabold text-[#0018A8]">
+                                  🇬🇧 {n.titleEn || n.titleHi}
+                                </div>
+                                <p className="text-[11px] text-slate-600">
+                                  {n.contentEn || n.contentHi}
+                                </p>
+                              </div>
+                              {n.attachmentUrl && (
+                                <div className="pt-1.5">
+                                  {n.attachmentType === 'PDF_ORDER' ||
+                                  n.attachmentUrl.startsWith('data:application/pdf') ? (
+                                    <a
+                                      href={n.attachmentUrl}
+                                      download={n.attachmentName || 'School_Order.pdf'}
+                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-700 text-white text-[11px] font-bold"
+                                    >
+                                      <Download className="w-3 h-3" />
+                                      <span>
+                                        {n.attachmentName || 'आदेश / परिपत्र PDF डाउनलोड करें'}
+                                      </span>
+                                    </a>
+                                  ) : (
+                                    <div className="space-y-1">
+                                      <img
+                                        src={n.attachmentUrl}
+                                        alt={n.titleHi}
+                                        className="max-h-44 rounded-lg border border-slate-300 object-contain bg-white"
+                                      />
+                                      <a
+                                        href={n.attachmentUrl}
+                                        download={n.attachmentName || `Notice_${n.date}.jpg`}
+                                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0018A8] underline"
+                                      >
+                                        <Download className="w-3 h-3" />
+                                        <span>फोटो / सर्कुलर डाउनलोड करें</span>
+                                      </a>
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                              {n.videoUrl && (
+                                <div className="pt-1.5 space-y-1">
+                                  {embedVideo?.type === 'YOUTUBE' && (
+                                    <div className="aspect-video w-full rounded-lg overflow-hidden border border-slate-300 bg-black">
+                                      <iframe
+                                        src={embedVideo.src}
+                                        title={n.titleHi || 'Video'}
+                                        className="w-full h-full"
+                                        allowFullScreen
+                                      />
+                                    </div>
+                                  )}
+                                  <a
+                                    href={n.videoUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
+                                  >
+                                    <Video className="w-3 h-3" />
+                                    <span>वीडियो खोलें (Watch Video)</span>
+                                  </a>
+                                </div>
+                              )}
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     )}
                   </div>

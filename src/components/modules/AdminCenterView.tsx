@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
-import { UserRole } from '../../types/erp';
+import { ActiveTab, UserRole } from '../../types/erp';
 import { DEFAULT_SCHOOL_CREST, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
 import { SHARED_APP_URL, SUPER_ADMIN_EMAIL } from '../../lib/firebase';
+import { MODULE_SUB_MENUS } from '../Layout';
+import { STUDENT_SUB_MENUS } from '../portals/StudentPortalView';
 
 const ALL_MODULES = [
   'dashboard',
@@ -69,6 +71,7 @@ export const AdminCenterView: React.FC = () => {
   );
   const [permissionsDirty, setPermissionsDirty] = useState(false);
   const [permissionsSavedMsg, setPermissionsSavedMsg] = useState<string | null>(null);
+  const [selectedStaffSubMenuRole, setSelectedStaffSubMenuRole] = useState<UserRole>('TEACHER');
 
   React.useEffect(() => {
     if (!permissionsDirty) {
@@ -158,13 +161,53 @@ export const AdminCenterView: React.FC = () => {
     });
   };
 
+  // Toggle an individual sub-menu inside a Main Menu (using !sub:<menuId>:<subId> exclusion token)
+  const toggleSubMenuPermission = (role: UserRole, parentMenuId: string, subMenuId: string) => {
+    if (role === 'SUPER_ADMIN') return;
+    const exclusionToken = `!sub:${parentMenuId}:${subMenuId}`;
+    setPermissionsSavedMsg(null);
+    setPermissionsDirty(true);
+    setPermissionsDraft((prev) => {
+      const fallbackDefault =
+        role === 'STUDENT'
+          ? STUDENT_PANEL_PERMISSIONS.map((p) => p.id)
+          : ['dashboard', 'attendance', 'exams', 'academics', 'operations'];
+      const current =
+        Array.isArray(prev[role]) && prev[role].length > 0
+          ? prev[role]
+          : fallbackDefault;
+      const isExcluded = current.includes(exclusionToken);
+      let nextList = isExcluded
+        ? current.filter((x) => x !== exclusionToken)
+        : [...current, exclusionToken];
+      // If enabling a sub-menu, ensure the parent menu itself is also enabled
+      if (isExcluded && !nextList.includes(parentMenuId)) {
+        nextList = [...nextList, parentMenuId];
+      }
+      return {
+        ...prev,
+        [role]: nextList,
+      };
+    });
+  };
+
+  const applyRolePreset = (role: UserRole, presetList: string[]) => {
+    if (role === 'SUPER_ADMIN') return;
+    setPermissionsSavedMsg(null);
+    setPermissionsDirty(true);
+    setPermissionsDraft((prev) => ({
+      ...prev,
+      [role]: presetList,
+    }));
+  };
+
   const handleSavePermissions = () => {
     updateAccessControl((prev) => ({
       ...prev,
       permissions: permissionsDraft,
     }));
     setPermissionsDirty(false);
-    setPermissionsSavedMsg('✓ रोल और पोर्टल अनुमतियाँ सफलतापूर्वक सहेज ली गई हैं! (Role Permissions Saved)');
+    setPermissionsSavedMsg('✓ रोल, मेनू और सब-मेनू अनुमतियाँ सफलतापूर्वक सहेज ली गई हैं! (Menu & Sub-Menu Permissions Saved)');
   };
 
   const handleResetPermissionsDraft = () => {
@@ -634,23 +677,190 @@ export const AdminCenterView: React.FC = () => {
           </table>
         </div>
 
-        {/* Student Portal Panels Permission Matrix */}
+        {/* 1B. Granular Sub-Menu Permissions for Staff & Teacher Roles */}
+        <div className="pt-4 border-t-2 border-dashed border-blue-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-extrabold text-[#0018A8] flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-[#D90429]" />
+                <span>
+                  1B. Staff / Teacher Sub-Menu Level Permissions (शिक्षक व स्टाफ के लिए सब-मेनू नियंत्रण)
+                </span>
+              </h3>
+              <p className="text-xs text-slate-600 mt-0.5">
+                यहाँ से आप किसी भी रोल (जैसे TEACHER, ACCOUNTANT, CLERK, ADMIN) के अंदर दिखने वाले <strong>प्रत्येक सब-मेनू (Sub-Menu)</strong> को अलग-अलग चालू (Allow) या बंद (Hide) कर सकते हैं:
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['TEACHER', 'ADMIN', 'ACCOUNTANT', 'CLERK'] as UserRole[]).map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() => setSelectedStaffSubMenuRole(r)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                    selectedStaffSubMenuRole === r
+                      ? 'bg-[#0B1D51] text-amber-300 shadow-xs ring-2 ring-amber-400/60'
+                      : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  {r} Sub-Menus
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 1-Click Quick Role Presets */}
+          <div className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 text-xs">
+            <span className="font-extrabold text-[#0B1D51]">
+              ⚡ 1-Click Quick Presets ({selectedStaffSubMenuRole}):
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                applyRolePreset(selectedStaffSubMenuRole, [
+                  'dashboard',
+                  'attendance',
+                  'exams',
+                  'academics',
+                  'operations',
+                  '!sub:attendance:teachers',
+                  '!sub:exams:tc',
+                  '!sub:operations:transport',
+                ])
+              }
+              className="px-2.5 py-1 rounded-lg bg-white border border-blue-300 text-[#0018A8] font-bold hover:bg-blue-50 cursor-pointer"
+            >
+              Class Teacher Preset (उपस्थिति + अंक + होमवर्क)
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                applyRolePreset(selectedStaffSubMenuRole, [
+                  'dashboard',
+                  'students',
+                  'finance',
+                  'reports',
+                  'documents',
+                ])
+              }
+              className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold hover:bg-emerald-50 cursor-pointer"
+            >
+              Accountant / Fee Counter Preset
+            </button>
+            <button
+              type="button"
+              onClick={() =>
+                applyRolePreset(
+                  selectedStaffSubMenuRole,
+                  ALL_MODULES.filter((m) => m !== 'admin')
+                )
+              }
+              className="px-2.5 py-1 rounded-lg bg-white border border-purple-300 text-purple-800 font-bold hover:bg-purple-50 cursor-pointer"
+            >
+              Allow All Menus &amp; Sub-Menus
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {(Object.keys(MODULE_SUB_MENUS) as ActiveTab[]).map((modId) => {
+              const subList = MODULE_SUB_MENUS[modId] || [];
+              if (subList.length === 0) return null;
+              const rolePerms = permissionsDraft[selectedStaffSubMenuRole] || [];
+              const isParentEnabled = rolePerms.includes(modId);
+
+              return (
+                <div
+                  key={modId}
+                  className={`rounded-xl border p-3 space-y-2 transition-all ${
+                    isParentEnabled
+                      ? 'bg-blue-50/40 border-blue-300'
+                      : 'bg-slate-50 border-slate-200 opacity-75'
+                  }`}
+                >
+                  <label className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-200 cursor-pointer">
+                    <span className="text-xs font-black uppercase text-[#0B1D51] flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={isParentEnabled}
+                        onChange={() => togglePermission(selectedStaffSubMenuRole, modId)}
+                        className="w-4 h-4 accent-[#0018A8] cursor-pointer"
+                      />
+                      <span>{modId} (Main Menu)</span>
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                        isParentEnabled
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {isParentEnabled ? 'ACTIVE' : 'HIDDEN'}
+                    </span>
+                  </label>
+
+                  <div className="space-y-1.5 pl-1">
+                    {subList.map((sub) => {
+                      const exclusionToken = `!sub:${modId}:${sub.id}`;
+                      const isSubAllowed = isParentEnabled && !rolePerms.includes(exclusionToken);
+                      return (
+                        <label
+                          key={sub.id}
+                          className="flex items-start gap-2 text-[11px] font-semibold text-slate-800 cursor-pointer hover:text-[#0018A8]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={isSubAllowed}
+                            onChange={() =>
+                              toggleSubMenuPermission(selectedStaffSubMenuRole, modId, sub.id)
+                            }
+                            className="mt-0.5 w-3.5 h-3.5 accent-[#D90429] cursor-pointer shrink-0"
+                          />
+                          <span className="leading-snug">
+                            <span className="font-bold block">{sub.labelHi}</span>
+                            <span className="text-[10px] text-slate-500">{sub.labelEn}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* 2. Student Portal Main Menus & Sub-Menus Permission Matrix */}
         <div className="pt-4 border-t-2 border-dashed border-blue-200 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-extrabold text-[#D90429]">
-                2. Student Portal Permitted Panels (🎓 छात्र लॉगिन पोर्टल पर दिखने वाले पैनल)
+                2. Student Portal Menus &amp; Sub-Menus Permissions (🎓 छात्र पोर्टल मेनू एवं सब-मेनू नियंत्रण)
               </h3>
               <p className="text-xs text-slate-600">
-                छात्र (STUDENT) लॉगिन करने पर उसे केवल नीचे टिक किए गए पैनल ही दिखाई देंगे — चुनने के बाद &quot;अनुमतियाँ सहेजें (Save Changes)&quot; बटन दबाएं:
+                छात्र (STUDENT) लॉगिन करने पर कौन-से <strong>मुख्य मेनू (Main Panels)</strong> और उनके अंदर कौन-से <strong>सब-मेनू (Sub-Menus)</strong> दिखाई देंगे, यहाँ से चुनें:
               </p>
             </div>
-            <span className="px-2.5 py-0.5 rounded bg-blue-100 text-[#0018A8] font-mono text-xs font-extrabold">
-              Role: STUDENT
-            </span>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  applyRolePreset(
+                    'STUDENT',
+                    STUDENT_PANEL_PERMISSIONS.map((p) => p.id)
+                  )
+                }
+                className="px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-300 text-[#0018A8] text-xs font-extrabold cursor-pointer hover:bg-blue-100"
+              >
+                Allow All Student Menus &amp; Sub-Menus
+              </button>
+              <span className="px-2.5 py-0.5 rounded bg-blue-100 text-[#0018A8] font-mono text-xs font-extrabold">
+                Role: STUDENT
+              </span>
+            </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {STUDENT_PANEL_PERMISSIONS.map((panel) => {
               const stuPerms =
                 Array.isArray(permissionsDraft.STUDENT) &&
@@ -658,26 +868,62 @@ export const AdminCenterView: React.FC = () => {
                   ? permissionsDraft.STUDENT
                   : STUDENT_PANEL_PERMISSIONS.map((p) => p.id);
               const isChecked = stuPerms.includes(panel.id);
+              const subList = STUDENT_SUB_MENUS[panel.id] || [];
+
               return (
-                <label
+                <div
                   key={panel.id}
-                  className={`flex items-center gap-2.5 p-3 rounded-xl border text-xs font-bold cursor-pointer transition-all ${
+                  className={`p-3 rounded-xl border space-y-2 transition-all ${
                     isChecked
-                      ? 'bg-blue-50/80 border-[#0018A8] text-[#0B1D51]'
-                      : 'bg-slate-50 border-slate-200 text-slate-500'
+                      ? 'bg-blue-50/70 border-[#0018A8] text-[#0B1D51]'
+                      : 'bg-slate-50 border-slate-200 text-slate-500 opacity-80'
                   }`}
                 >
-                  <input
-                    type="checkbox"
-                    checked={isChecked}
-                    onChange={() => togglePermission('STUDENT', panel.id)}
-                    className="w-4 h-4 accent-[#0018A8] cursor-pointer"
-                  />
-                  <div>
-                    <div>{panel.labelHi}</div>
-                    <div className="text-[10px] text-slate-500 font-normal">{panel.labelEn}</div>
-                  </div>
-                </label>
+                  <label className="flex items-center justify-between gap-2 pb-1.5 border-b border-blue-200/70 cursor-pointer">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => togglePermission('STUDENT', panel.id)}
+                        className="w-4 h-4 accent-[#0018A8] cursor-pointer shrink-0"
+                      />
+                      <div>
+                        <div className="text-xs font-extrabold">{panel.labelHi}</div>
+                        <div className="text-[10px] text-slate-500 font-normal">{panel.labelEn}</div>
+                      </div>
+                    </div>
+                  </label>
+
+                  {/* Student Sub-Menus Checkboxes */}
+                  {subList.length > 0 && (
+                    <div className="space-y-1.5 pl-1 pt-0.5">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                        सब-मेनू (Sub-Menus):
+                      </div>
+                      {subList.map((sub) => {
+                        const exclusionToken = `!sub:${panel.id}:${sub.id}`;
+                        const isSubAllowed = isChecked && !stuPerms.includes(exclusionToken);
+                        return (
+                          <label
+                            key={sub.id}
+                            className="flex items-start gap-2 text-[11px] font-semibold text-slate-800 cursor-pointer hover:text-[#0018A8]"
+                          >
+                            <input
+                              type="checkbox"
+                              checked={isSubAllowed}
+                              onChange={() => toggleSubMenuPermission('STUDENT', panel.id, sub.id)}
+                              className="mt-0.5 w-3.5 h-3.5 accent-[#D90429] cursor-pointer shrink-0"
+                            />
+                            <span className="leading-snug">
+                              <span className="font-bold block">{sub.labelHi}</span>
+                              <span className="text-[10px] text-slate-500">{sub.labelEn}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>
@@ -698,7 +944,7 @@ export const AdminCenterView: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-sm"
             >
               <Save className="w-4 h-4" />
-              <span>अनुमतियाँ सहेजें (Save Permissions Changes)</span>
+              <span>अनुमतियाँ सहेजें (Save Menu &amp; Sub-Menu Permissions)</span>
             </button>
           </div>
         </div>

@@ -19,6 +19,7 @@ import { TeacherPortalDashboard } from './components/portals/TeacherPortalDashbo
 import { PublicAdmissionPortal } from './components/PublicAdmissionPortal';
 import { OfflineIndicator } from './components/PWAControls';
 import { ActiveTab } from './types/erp';
+import { getBrowserRouteSegments } from './lib/routeUtils';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
   constructor(props: { children: ReactNode }) {
@@ -56,9 +57,34 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
   }
 }
 
+const VALID_ACTIVE_TABS: ActiveTab[] = [
+  'dashboard',
+  'students',
+  'attendance',
+  'finance',
+  'exams',
+  'faculty',
+  'academics',
+  'operations',
+  'documents',
+  'reports',
+  'schools',
+  'admin',
+];
+
 function ErpWorkspace() {
   const { userRole, accessControl } = useErp();
-  const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
+    const segs = getBrowserRouteSegments();
+    if (
+      (segs[0] === 'admin' || segs[0] === 'teacher' || segs[0] === 'accountant') &&
+      segs[1] &&
+      VALID_ACTIVE_TABS.includes(segs[1] as ActiveTab)
+    ) {
+      return segs[1] as ActiveTab;
+    }
+    return 'dashboard';
+  });
 
   const allowedTabs: ActiveTab[] =
     userRole === 'SUPER_ADMIN'

@@ -16,13 +16,31 @@ export const DEFAULT_SCHOOL_CREST =
 export function resolveMediaUri(
   uri: string | undefined | null,
   mediaCache: Record<string, MediaDoc>,
-  fallback?: string
+  fallback?: string,
+  entityKey?: string | null
 ): string | undefined {
   const effectiveFallback =
     fallback === '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg'
       ? getInlineLogo() || fallback
       : fallback;
-  if (!uri) return effectiveFallback;
+
+  const findByEntityKey = (key?: string | null): string | undefined => {
+    if (!key) return undefined;
+    const cleanKey = key.trim().toLowerCase();
+    if (!cleanKey) return undefined;
+    const docs = Object.values(mediaCache || {});
+    for (let i = docs.length - 1; i >= 0; i--) {
+      const d = docs[i];
+      if (d && d.dataUri && (d.entityKey || '').trim().toLowerCase() === cleanKey) {
+        return d.dataUri;
+      }
+    }
+    return undefined;
+  };
+
+  if (!uri) {
+    return findByEntityKey(entityKey) || effectiveFallback;
+  }
   if (
     uri.includes('school_crest_emblem') ||
     uri === '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg'
@@ -32,12 +50,17 @@ export function resolveMediaUri(
   if (uri.startsWith('cloud_media:')) {
     const mediaId = uri.slice('cloud_media:'.length).trim();
     const doc = mediaCache[mediaId];
-    return doc?.dataUri || effectiveFallback;
+    return doc?.dataUri || findByEntityKey(entityKey) || effectiveFallback;
   }
-  if (uri.startsWith('data:image/') || uri.startsWith('http://') || uri.startsWith('https://') || uri.startsWith('/')) {
+  if (
+    uri.startsWith('data:image/') ||
+    uri.startsWith('http://') ||
+    uri.startsWith('https://') ||
+    uri.startsWith('/')
+  ) {
     return uri;
   }
-  return effectiveFallback;
+  return findByEntityKey(entityKey) || effectiveFallback;
 }
 
 /**

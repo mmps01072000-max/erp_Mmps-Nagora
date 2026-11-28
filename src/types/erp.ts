@@ -73,6 +73,8 @@ export interface Teacher {
   loginPassword?: string;
 }
 
+export type NoticeCategory = 'NOTICE' | 'CIRCULAR' | 'ORDER' | 'EVENT';
+
 export interface Notice {
   id: string;
   titleEn: string;
@@ -83,6 +85,18 @@ export interface Notice {
   date: string;
   isImportant: boolean;
   createdBy?: string;
+  /** Official Document Category: NOTICE | CIRCULAR | ORDER | EVENT */
+  category?: NoticeCategory;
+  /** Official Circular / Order Reference No. e.g. MMPS/CIR/2026/014 */
+  refNo?: string;
+  /** Attached media or document type */
+  attachmentType?: 'NONE' | 'IMAGE' | 'VIDEO' | 'PDF_ORDER';
+  /** Direct data:image/... or cloud_media:... or https:// URL for photo/order/circular */
+  attachmentUrl?: string;
+  /** Optional filename for uploaded order/circular/image */
+  attachmentName?: string;
+  /** Optional YouTube / MP4 / Video link */
+  videoUrl?: string;
 }
 
 export interface HomeworkItem {

@@ -4,9 +4,13 @@ import {
   BookOpen,
   Briefcase,
   CalendarCheck,
+  Camera,
   CheckCircle2,
   ChevronRight,
   Clock,
+  Download,
+  ExternalLink,
+  FileCheck2,
   FileSpreadsheet,
   IndianRupee,
   Megaphone,
@@ -15,9 +19,11 @@ import {
   Send,
   User as UserIcon,
   Users,
+  Video,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
+import { getEmbedVideoUrl } from '../../lib/routeUtils';
 import { ActiveTab, Notice } from '../../types/erp';
 import { dispatchModuleSubTab, MODULE_SUB_MENUS, SubTabSelectEventDetail } from '../Layout';
 
@@ -65,7 +71,9 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     academicOps,
     accessControl,
     mediaCache,
+    updateCoreDirectory,
     updateAcademicOps,
+    uploadMediaPhoto,
   } = useErp();
 
   const [leaveFrom, setLeaveFrom] = useState(todayIso());
@@ -73,6 +81,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   const [leaveReason, setLeaveReason] = useState('');
   const [leaveNotice, setLeaveNotice] = useState<string | null>(null);
   const [activeDashboardSub, setActiveDashboardSub] = useState<string>('overview');
+  const [photoUploading, setPhotoUploading] = useState(false);
 
   const overviewRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
@@ -123,8 +132,32 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   const teacherPhoto = resolveMediaUri(
     currentTeacher?.photoUrl || member?.photoUrl,
     mediaCache,
-    undefined
+    undefined,
+    currentTeacher?.id ||
+      currentTeacher?.loginUsername ||
+      currentTeacher?.employeeId ||
+      currentTeacher?.name ||
+      member?.entityId ||
+      member?.loginId
   );
+
+  const handleTeacherPhotoUpload = async (file: File) => {
+    const targetId = currentTeacher?.id || member?.entityId || member?.loginId || 'teacher_main';
+    setPhotoUploading(true);
+    try {
+      const dataUri = await uploadMediaPhoto('TEACHER', targetId, file);
+      if (dataUri && currentTeacher) {
+        updateCoreDirectory((prev) => ({
+          ...prev,
+          teachers: prev.teachers.map((t) =>
+            t.id === currentTeacher.id ? { ...t, photoUrl: dataUri } : t
+          ),
+        }));
+      }
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
 
   // School Notices for Teacher (Both Hindi & English)
   const bilingualNotices = useMemo(() => {
@@ -336,23 +369,49 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
         {/* Left Column: Teacher Profile Photo & Complete Profile Information */}
         <div className="lg:col-span-6 bg-gradient-to-br from-[#061236] via-[#0B1D51] to-[#0018A8] text-white rounded-2xl p-5 shadow-lg border-2 border-amber-400/80 flex flex-col justify-between gap-4">
           <div className="flex flex-col sm:flex-row items-center sm:items-start gap-4">
-            <div className="relative shrink-0">
-              {teacherPhoto ? (
-                <img
-                  src={teacherPhoto}
-                  alt={currentTeacher?.name || 'Teacher'}
-                  className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl object-cover border-3 border-amber-400 shadow-md bg-white"
-                  referrerPolicy="no-referrer"
+            <div className="flex flex-col items-center gap-2 shrink-0">
+              <div className="relative">
+                {teacherPhoto ? (
+                  <img
+                    src={teacherPhoto}
+                    alt={currentTeacher?.name || 'Teacher'}
+                    className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl object-cover border-3 border-amber-400 shadow-md bg-white"
+                    referrerPolicy="no-referrer"
+                  />
+                ) : (
+                  <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl bg-gradient-to-br from-amber-400 to-[#D90429] text-slate-950 font-black text-3xl flex flex-col items-center justify-center border-3 border-white shadow-md">
+                    <UserIcon className="w-10 h-10 mb-1" />
+                    <span className="text-[11px] font-extrabold">FACULTY</span>
+                  </div>
+                )}
+                <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 font-mono text-[10px] font-black whitespace-nowrap shadow">
+                  ID: {displayLoginId}
+                </span>
+              </div>
+              <label className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-amber-400 hover:text-slate-950 text-amber-200 border border-amber-300/40 text-[10px] font-extrabold cursor-pointer transition-colors">
+                <Camera className="w-3 h-3" />
+                <span>
+                  {photoUploading
+                    ? '...'
+                    : teacherPhoto
+                    ? lang === 'hi'
+                      ? 'फोटो बदलें'
+                      : 'Change Photo'
+                    : lang === 'hi'
+                    ? 'फोटो लगाएं'
+                    : 'Upload Photo'}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    e.target.value = '';
+                    if (file) void handleTeacherPhotoUpload(file);
+                  }}
                 />
-              ) : (
-                <div className="w-24 h-28 sm:w-28 sm:h-32 rounded-2xl bg-gradient-to-br from-amber-400 to-[#D90429] text-slate-950 font-black text-3xl flex flex-col items-center justify-center border-3 border-white shadow-md">
-                  <UserIcon className="w-10 h-10 mb-1" />
-                  <span className="text-[11px] font-extrabold">FACULTY</span>
-                </div>
-              )}
-              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 font-mono text-[10px] font-black whitespace-nowrap shadow">
-                ID: {displayLoginId}
-              </span>
+              </label>
             </div>
 
             <div className="text-center sm:text-left space-y-1.5 min-w-0 flex-1 pt-1">
@@ -462,50 +521,135 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             </span>
           </div>
 
-          <div className="p-3.5 space-y-2.5 max-h-72 overflow-y-auto flex-1 bg-gradient-to-b from-amber-50/40 to-white">
-            {bilingualNotices.map((n) => (
-              <div
-                key={n.id}
-                className="p-3 rounded-xl bg-white border border-amber-300/90 shadow-2xs space-y-1.5"
-              >
-                <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1">
-                  <span
-                    className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
-                      n.isImportant
-                        ? 'bg-red-100 text-[#D90429]'
-                        : 'bg-blue-100 text-[#0018A8]'
-                    }`}
-                  >
-                    {n.isImportant ? '🚨 आवश्यक सूचना / URGENT' : '📢 सूचना / NOTICE'}
-                  </span>
-                  <span className="font-mono text-[11px] font-bold text-slate-500">
-                    दिनांक / Date: {n.date}
-                  </span>
-                </div>
+          <div className="p-3.5 space-y-2.5 max-h-80 overflow-y-auto flex-1 bg-gradient-to-b from-amber-50/40 to-white">
+            {bilingualNotices.map((n) => {
+              const embedVideo = getEmbedVideoUrl(n.videoUrl);
+              return (
+                <div
+                  key={n.id}
+                  className="p-3 rounded-xl bg-white border border-amber-300/90 shadow-2xs space-y-1.5"
+                >
+                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1 flex-wrap">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                          n.category === 'ORDER'
+                            ? 'bg-purple-100 text-purple-800'
+                            : n.category === 'CIRCULAR'
+                            ? 'bg-amber-100 text-amber-900'
+                            : n.isImportant
+                            ? 'bg-red-100 text-[#D90429]'
+                            : 'bg-blue-100 text-[#0018A8]'
+                        }`}
+                      >
+                        {n.category === 'ORDER'
+                          ? '📜 कार्यालय आदेश / ORDER'
+                          : n.category === 'CIRCULAR'
+                          ? '📋 परिपत्र / CIRCULAR'
+                          : n.isImportant
+                          ? '🚨 आवश्यक सूचना / URGENT'
+                          : '📢 सूचना / NOTICE'}
+                      </span>
+                      {n.refNo && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
+                          Ref: {n.refNo}
+                        </span>
+                      )}
+                    </div>
+                    <span className="font-mono text-[11px] font-bold text-slate-500">
+                      दिनांक / Date: {n.date}
+                    </span>
+                  </div>
 
-                {/* Hindi Notice Text */}
-                <div className="space-y-0.5">
-                  <h3 className="text-xs sm:text-sm font-black text-[#0B1D51]">
-                    🇮🇳 {n.titleHi || n.titleEn}
-                  </h3>
-                  <p className="text-xs text-slate-800 leading-relaxed font-medium">
-                    {n.contentHi || n.contentEn}
-                  </p>
-                </div>
-
-                {/* English Notice Text */}
-                {(n.titleEn || n.contentEn) && (
-                  <div className="pt-1 border-t border-dashed border-amber-200 space-y-0.5">
-                    <h4 className="text-xs font-extrabold text-[#0018A8]">
-                      🇬🇧 {n.titleEn || n.titleHi}
-                    </h4>
-                    <p className="text-[11px] text-slate-600 leading-relaxed">
-                      {n.contentEn || n.contentHi}
+                  {/* Hindi Notice Text */}
+                  <div className="space-y-0.5">
+                    <h3 className="text-xs sm:text-sm font-black text-[#0B1D51]">
+                      🇮🇳 {n.titleHi || n.titleEn}
+                    </h3>
+                    <p className="text-xs text-slate-800 leading-relaxed font-medium">
+                      {n.contentHi || n.contentEn}
                     </p>
                   </div>
-                )}
-              </div>
-            ))}
+
+                  {/* English Notice Text */}
+                  {(n.titleEn || n.contentEn) && (
+                    <div className="pt-1 border-t border-dashed border-amber-200 space-y-0.5">
+                      <h4 className="text-xs font-extrabold text-[#0018A8]">
+                        🇬🇧 {n.titleEn || n.titleHi}
+                      </h4>
+                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                        {n.contentEn || n.contentHi}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Attached Image / Order PDF / Video */}
+                  {(n.attachmentUrl || n.videoUrl) && (
+                    <div className="pt-2 border-t border-amber-200 space-y-2">
+                      {n.attachmentUrl &&
+                        (n.attachmentType === 'PDF_ORDER' ||
+                        n.attachmentUrl.startsWith('data:application/pdf') ? (
+                          <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-purple-50 border border-purple-200">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-950 truncate">
+                              <FileCheck2 className="w-4 h-4 text-purple-700 shrink-0" />
+                              {n.attachmentName || 'Official_Order.pdf'}
+                            </span>
+                            <a
+                              href={n.attachmentUrl}
+                              download={n.attachmentName || 'Official_Order.pdf'}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-purple-700 text-white text-[11px] font-bold shrink-0"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>PDF डाउनलोड</span>
+                            </a>
+                          </div>
+                        ) : (
+                          <div className="space-y-1">
+                            <img
+                              src={n.attachmentUrl}
+                              alt={n.titleHi || n.titleEn}
+                              className="max-h-48 w-auto rounded-lg border border-slate-300 object-contain bg-white"
+                            />
+                            <a
+                              href={n.attachmentUrl}
+                              download={n.attachmentName || `Notice_${n.date}.jpg`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-[#0B1D51] text-white text-[10px] font-bold"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>आदेश / फोटो डाउनलोड करें</span>
+                            </a>
+                          </div>
+                        ))}
+
+                      {n.videoUrl && (
+                        <div className="space-y-1">
+                          {embedVideo?.type === 'YOUTUBE' && (
+                            <div className="aspect-video w-full rounded-lg overflow-hidden border border-slate-300 bg-black">
+                              <iframe
+                                src={embedVideo.src}
+                                title={n.titleHi || 'Video'}
+                                className="w-full h-full"
+                                allowFullScreen
+                              />
+                            </div>
+                          )}
+                          <a
+                            href={n.videoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-rose-600 text-white text-[11px] font-bold"
+                          >
+                            <Video className="w-3 h-3" />
+                            <span>वीडियो देखें (Watch Video)</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -661,7 +805,11 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {permittedCards.map((card) => {
             const Icon = card.icon;
-            const subItems = MODULE_SUB_MENUS[card.id] || [];
+            const subItems = (MODULE_SUB_MENUS[card.id] || []).filter(
+              (sub) =>
+                userRole === 'SUPER_ADMIN' ||
+                !allowedModules.includes(`!sub:${card.id}:${sub.id}`)
+            );
             return (
               <div
                 key={card.id}
