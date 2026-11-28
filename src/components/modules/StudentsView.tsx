@@ -139,6 +139,7 @@ export const StudentsView: React.FC = () => {
     activeSession,
     coreDirectory,
     studentsData,
+    academicOps,
     financeData,
     mediaCache,
     updateStudentsData,
@@ -189,13 +190,18 @@ export const StudentsView: React.FC = () => {
   const [reqForm, setReqForm] = useState(() => emptyRequestForm(coreDirectory.classes[0]?.name || 'Class 1'));
   const [copiedPortalLink, setCopiedPortalLink] = useState(false);
 
-  // WhatsApp Hub state
+  // WhatsApp Hub & Bulk All-Parents Broadcast Queue state
   const [waTemplateId, setWaTemplateId] = useState<string>(WHATSAPP_TEMPLATES[0].id);
   const [waCustomBody, setWaCustomBody] = useState<string>(WHATSAPP_TEMPLATES[0].body);
   const [waClassFilter, setWaClassFilter] = useState('ALL');
   const [waVillageFilter, setWaVillageFilter] = useState('ALL');
+  const [waOnlyDefaulters, setWaOnlyDefaulters] = useState(false);
   const [waSearch, setWaSearch] = useState('');
   const [copiedWaStudentId, setCopiedWaStudentId] = useState<string | null>(null);
+  const [waSelectedIds, setWaSelectedIds] = useState<string[]>([]);
+  const [waSentIds, setWaSentIds] = useState<Record<string, boolean>>({});
+  const [waBulkQueueOpen, setWaBulkQueueOpen] = useState<boolean>(false);
+  const [waCopiedAllSummary, setWaCopiedAllSummary] = useState<boolean>(false);
 
   // Certificates & TC state
   const [certStudentId, setCertStudentId] = useState<string>('');
@@ -348,12 +354,51 @@ export const StudentsView: React.FC = () => {
     });
   }, [admissionRequests, reqFilterStatus]);
 
+  const getStudentLiveFeeStats = (s: Student) => {
+    const village = getStudentVillage(s);
+    const customFee = studentsData.studentCustomFees?.[s.id];
+    const annualFee =
+      customFee !== undefined && customFee > 0
+        ? Number(customFee)
+        : getAutoCategoryClassFee(village, s.className);
+    const lastDues = Number(studentsData.studentPreviousDues?.[s.id] || 0);
+    const fixedDisc = Number(studentsData.studentDiscounts?.[s.id] || 0);
+    const concDisc = s.isFeeConcession
+      ? Math.round((annualFee * Number(s.concessionPercent || 0)) / 100)
+      : 0;
+    const myReceipts = financeData.feeRecords.filter((r) => r.studentId === s.id);
+    const receiptDisc = myReceipts.reduce(
+      (acc, r) => acc + Number(r.discountAmount || 0),
+      0
+    );
+    const totalDisc = fixedDisc + concDisc + receiptDisc;
+    const netPayable = Math.max(0, annualFee + lastDues - totalDisc);
+    const totalPaid = myReceipts.reduce((acc, r) => acc + Number(r.amount || 0), 0);
+    const pendingFee = Math.max(0, netPayable - totalPaid);
+    const latestReceipt = myReceipts[0] || null;
+    return {
+      village,
+      annualFee,
+      lastDues,
+      totalDisc,
+      netPayable,
+      totalPaid,
+      pendingFee,
+      latestReceipt,
+    };
+  };
+
   const waRecipients = useMemo(() => {
     const q = waSearch.trim().toLowerCase();
     return studentsData.students.filter((s) => {
+      if ((s.status || 'ACTIVE') === 'TC_ISSUED') return false;
       if (waClassFilter !== 'ALL' && s.className !== waClassFilter) return false;
       const v = getStudentVillage(s);
       if (waVillageFilter !== 'ALL' && v.toLowerCase() !== waVillageFilter.toLowerCase()) return false;
+      if (waOnlyDefaulters) {
+        const feeStats = getStudentLiveFeeStats(s);
+        if (feeStats.pendingFee <= 0) return false;
+      }
       if (!q) return true;
       return (
         `${s.firstName} ${s.lastName}`.toLowerCase().includes(q) ||
@@ -362,7 +407,18 @@ export const StudentsView: React.FC = () => {
         (s.admissionNo || '').toLowerCase().includes(q)
       );
     });
-  }, [studentsData.students, studentsData.studentRouteMap, waClassFilter, waVillageFilter, waSearch]);
+  }, [
+    studentsData.students,
+    studentsData.studentRouteMap,
+    studentsData.studentCustomFees,
+    studentsData.studentPreviousDues,
+    studentsData.studentDiscounts,
+    financeData.feeRecords,
+    waClassFilter,
+    waVillageFilter,
+    waOnlyDefaulters,
+    waSearch,
+  ]);
 
   const promoSourceStudents = useMemo(
     () =>
@@ -1102,20 +1158,117 @@ export const StudentsView: React.FC = () => {
   };
 
   const buildStudentWhatsAppMessage = (s: Student, rawTemplate: string) => {
-    const village = getStudentVillage(s);
-    const fee = getAutoCategoryClassFee(village, s.className);
+    const feeStats = getStudentLiveFeeStats(s);
     const missing = getMissingDocLabels(s);
+
+    // Live Exam Result & Schedule for this student
+    const studentExams = academicOps.exams.filter(
+      (ex) => ex.className === s.className || ex.className === 'ALL'
+    );
+    const latestExam = studentExams[0] || academicOps.exams[0] || null;
+    const studentMarks = academicOps.examMarks.filter(
+      (m) => m.studentId === s.id && (!latestExam || m.examId === latestExam.id)
+    );
+    const totalObt = studentMarks.reduce(
+      (acc, m) => acc + (m.isAbsent ? 0 : Number(m.obtainedMarks || 0)),
+      0
+    );
+    const totalMax = studentMarks.reduce((acc, m) => acc + Number(m.maxMarks || 100), 0);
+    const pct = totalMax > 0 ? ((totalObt / totalMax) * 100).toFixed(1) : '0.0';
+    const grade =
+      Number(pct) >= 85
+        ? 'A+ (प्रथम श्रेणी / Distinction)'
+        : Number(pct) >= 60
+        ? 'A (First Division)'
+        : Number(pct) >= 45
+        ? 'B (Second Division)'
+        : Number(pct) >= 33
+        ? 'C (Pass)'
+        : 'D (Needs Improvement)';
+    const resultStatus =
+      studentMarks.length === 0
+        ? 'परिणाम प्रक्रियाधीन (Pending)'
+        : Number(pct) >= 33
+        ? 'उत्तीर्ण (PASS)'
+        : 'पूरक / अनुत्तीर्ण (FAIL/SUPP)';
+
+    const resultSummary =
+      studentMarks.length > 0
+        ? studentMarks
+            .map(
+              (m) =>
+                `• ${m.subject}: *${
+                  m.isAbsent ? 'AB' : `${m.obtainedMarks}/${m.maxMarks}`
+                }*`
+            )
+            .join('\n')
+        : '• विषयवार अंक विद्यालय पोर्टल पर उपलब्ध हैं।';
+
+    const examSchedules = (academicOps.examSchedules || []).filter(
+      (sch) => !latestExam || sch.examId === latestExam.id
+    );
+    const scheduleSummary =
+      examSchedules.length > 0
+        ? examSchedules
+            .map(
+              (sch) =>
+                `• ${sch.examDate} (${sch.dayName || ''}): *${sch.subject}* (${sch.startTime} - ${sch.endTime})`
+            )
+            .join('\n')
+        : `• परीक्षा प्रारंभ तिथि: *${latestExam?.startDate || todayIso()}* (कक्ष: ${
+            latestExam?.roomNo || 'Hall-1'
+          })`;
+
+    // Latest School Notice
+    const latestNoticeObj = coreDirectory.notices[0];
+    const latestNoticeText = latestNoticeObj
+      ? `*${latestNoticeObj.titleHi || latestNoticeObj.titleEn}*\n${latestNoticeObj.contentHi || latestNoticeObj.contentEn}`
+      : 'विद्यालय की आगामी गतिविधियों एवं सूचनाओं के लिए समय पर संपर्क करें।';
+
+    // Today's Attendance
+    const todayRec = academicOps.studentAttendance.find(
+      (a) => a.studentId === s.id && a.date === todayIso()
+    );
+    const todayAttLabel =
+      todayRec?.status === 'ABSENT'
+        ? 'अनुपस्थित (ABSENT ❌)'
+        : todayRec?.status === 'LATE'
+        ? 'विलंब से उपस्थित (LATE ⏰)'
+        : 'उपस्थित (PRESENT ✅)';
+
     return fillWhatsAppTemplate(rawTemplate, {
       student_name: `${s.firstName} ${s.lastName}`.trim(),
-      father_name: s.fatherName || 'Parent',
+      father_name: s.fatherName || 'अभिभावक',
       mother_name: s.motherName || '',
       class: `${s.className}-${s.section}`,
       admission_no: s.admissionNo || '—',
       roll_no: s.rollNo || '—',
-      village,
-      annual_fee: fee.toLocaleString('en-IN'),
+      village: feeStats.village,
+      annual_fee: feeStats.annualFee.toLocaleString('en-IN'),
+      last_dues: feeStats.lastDues.toLocaleString('en-IN'),
+      discount: feeStats.totalDisc.toLocaleString('en-IN'),
+      net_payable: feeStats.netPayable.toLocaleString('en-IN'),
+      paid_fee: feeStats.totalPaid.toLocaleString('en-IN'),
+      pending_fee: feeStats.pendingFee.toLocaleString('en-IN'),
+      latest_receipt_no: feeStats.latestReceipt?.receiptNo || 'N/A',
+      latest_receipt_date: feeStats.latestReceipt?.paymentDate || todayIso(),
+      latest_receipt_amount: Number(
+        feeStats.latestReceipt?.amount || 0
+      ).toLocaleString('en-IN'),
+      exam_name: latestExam?.name || 'वार्षिक परीक्षा (Annual Exam)',
+      result_summary: resultSummary,
+      total_marks: totalMax > 0 ? `${totalObt}/${totalMax}` : 'N/A',
+      percentage: `${pct}%`,
+      grade,
+      result_status: resultStatus,
+      exam_schedule: scheduleSummary,
+      latest_notice: latestNoticeText,
+      today_attendance: todayAttLabel,
       session: s.academicYear || activeSession,
-      missing_docs: missing.length > 0 ? missing.map((m) => `• ${m}`).join('\n') : 'All documents submitted',
+      missing_docs:
+        missing.length > 0
+          ? missing.map((m) => `• ${m}`).join('\n')
+          : 'सभी दस्तावेज़ जमा हैं ✓',
       portal_link: portalUrl,
       school_phone: coreDirectory.settings.phone || 'School Office',
     });
@@ -3505,185 +3658,578 @@ export const StudentsView: React.FC = () => {
       )}
 
       {/* ===================================================================== */}
-      {/* TAB 3: WHATSAPP COMMUNICATION HUB                                     */}
+      {/* TAB 5: ALL-PARENTS BULK WHATSAPP BROADCAST & DIRECT DOCUMENT SENDER   */}
       {/* ===================================================================== */}
-      {subTab === 'whatsapp' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-          {/* Left: Template Composer */}
-          <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-extrabold text-[#0B1D51] flex items-center gap-2">
-                <MessageCircle className="w-4 h-4 text-emerald-600" />
-                <span>WhatsApp Message Composer (संदेश टेम्पलेट)</span>
-              </h2>
-            </div>
+      {subTab === 'whatsapp' &&
+        (() => {
+          const activeQueueList =
+            waSelectedIds.length > 0
+              ? waRecipients.filter((s) => waSelectedIds.includes(s.id))
+              : waRecipients;
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Choose Ready-Made Template (रेडीमेड टेम्पलेट चुनें)
-              </label>
-              <select
-                value={waTemplateId}
-                onChange={(e) => {
-                  const chosen = WHATSAPP_TEMPLATES.find((x) => x.id === e.target.value);
-                  setWaTemplateId(e.target.value);
-                  if (chosen) setWaCustomBody(chosen.body);
-                }}
-                className="w-full h-10 px-3 text-xs font-semibold border border-slate-300 rounded-lg bg-white"
-              >
-                {WHATSAPP_TEMPLATES.map((tpl) => (
-                  <option key={tpl.id} value={tpl.id}>
-                    {tpl.labelHi} — {tpl.labelEn}
-                  </option>
-                ))}
-              </select>
-            </div>
+          const sentCountInQueue = activeQueueList.filter(
+            (s) => waSentIds[s.id]
+          ).length;
+          const nextUnsentStudent =
+            activeQueueList.find((s) => !waSentIds[s.id]) || null;
 
-            <div>
-              <label className="block text-xs font-bold text-slate-700 mb-1">
-                Edit Message (Auto-fills student details for every parent)
-              </label>
-              <textarea
-                rows={9}
-                value={waCustomBody}
-                onChange={(e) => setWaCustomBody(e.target.value)}
-                className="w-full p-3 text-xs border border-slate-300 rounded-xl font-sans leading-relaxed"
-              />
-              <div className="mt-2 flex flex-wrap gap-1">
-                {[
-                  '{student_name}',
-                  '{father_name}',
-                  '{class}',
-                  '{admission_no}',
-                  '{village}',
-                  '{annual_fee}',
-                  '{missing_docs}',
-                  '{portal_link}',
-                ].map((tag) => (
-                  <button
-                    key={tag}
-                    type="button"
-                    onClick={() => setWaCustomBody((prev) => `${prev} ${tag}`)}
-                    className="px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-50 text-[10px] font-mono text-[#0018A8] cursor-pointer border border-slate-200"
-                  >
-                    +{tag}
-                  </button>
-                ))}
-              </div>
-            </div>
+          const allVisibleSelected =
+            waRecipients.length > 0 &&
+            waRecipients.every((s) => waSelectedIds.includes(s.id));
 
-            <button
-              type="button"
-              onClick={() => {
-                const rows = waRecipients.map((s) => ({
-                  'Student Name': `${s.firstName} ${s.lastName}`.trim(),
-                  Class: `${s.className}-${s.section}`,
-                  Village: getStudentVillage(s),
-                  'Father Name': s.fatherName,
-                  Phone: s.guardianPhone,
-                  'Personalized WhatsApp Message': buildStudentWhatsAppMessage(s, waCustomBody).replace(/\n/g, ' | '),
-                }));
-                downloadCsv(`MMPS_WhatsApp_List_${todayIso()}.csv`, rows);
-              }}
-              className="w-full py-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Export Filtered WhatsApp Broadcast CSV ({waRecipients.length})</span>
-            </button>
-          </div>
-
-          {/* Right: Filtered Parent List with 1-Click Send */}
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
-            <div className="p-4 border-b border-slate-200 flex flex-wrap items-center gap-2.5 bg-slate-50">
-              <input
-                type="text"
-                value={waSearch}
-                onChange={(e) => setWaSearch(e.target.value)}
-                placeholder="Search student / parent / phone..."
-                className="flex-1 min-w-[160px] h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white"
-              />
-              <select
-                value={waClassFilter}
-                onChange={(e) => setWaClassFilter(e.target.value)}
-                className="h-9 px-2.5 text-xs border border-slate-200 rounded-lg bg-white"
-              >
-                <option value="ALL">All Classes</option>
-                {coreDirectory.classes.map((c) => (
-                  <option key={c.id} value={c.name}>{c.name}</option>
-                ))}
-              </select>
-              <select
-                value={waVillageFilter}
-                onChange={(e) => setWaVillageFilter(e.target.value)}
-                className="h-9 px-2.5 text-xs border border-slate-200 rounded-lg bg-white font-semibold text-[#0018A8]"
-              >
-                <option value="ALL">All Villages</option>
-                {villageCategories.map((v) => (
-                  <option key={v.id} value={v.name}>{v.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="divide-y divide-slate-100 max-h-[540px] overflow-y-auto">
-              {waRecipients.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
-                  No students match the selected class/village filter.
+          return (
+            <div className="space-y-5">
+              {/* Top Bulk Broadcast Campaign Hero Banner */}
+              <div className="bg-gradient-to-r from-[#075E54] via-[#128C7E] to-[#0B1D51] text-white rounded-2xl p-5 shadow-md border border-emerald-400/30 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/25 text-emerald-100 text-[10px] font-black uppercase tracking-wider">
+                    All-Parents Bulk WhatsApp Broadcast · Live Fee / Result / Admit Card / Notice Auto-Merge
+                  </span>
+                  <h2 className="text-lg sm:text-xl font-black flex items-center gap-2">
+                    <MessageCircle className="w-5 h-5 text-emerald-300" />
+                    <span>
+                      एक साथ सभी अभिभावकों को WhatsApp संदेश व डॉक्यूमेंट भेजने का केंद्र (Bulk Parent Broadcast Hub)
+                    </span>
+                  </h2>
+                  <p className="text-xs text-emerald-100">
+                    फीस रसीद, बकाया मांग-पत्र (Demand Notice), परीक्षा रिजल्ट, प्रवेश-पत्र (Admit Card), स्कूल नोटिस और उपस्थिति — हर अभिभावक के नाम और बच्चे के लाइव डेटा के साथ एक साथ भेजें।
+                  </p>
                 </div>
-              ) : (
-                waRecipients.map((s) => {
-                  const personalized = buildStudentWhatsAppMessage(s, waCustomBody);
-                  return (
-                    <div key={s.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-slate-900">
-                          {s.firstName} {s.lastName}{' '}
-                          <span className="text-xs font-mono text-slate-500">
-                            ({s.className}-{s.section} · {getStudentVillage(s)})
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (waSelectedIds.length === 0) {
+                        setWaSelectedIds(waRecipients.map((s) => s.id));
+                      }
+                      setWaBulkQueueOpen(true);
+                    }}
+                    className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer shadow-lg"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>
+                      🚀 एक साथ सभी अभिभावकों को भेजें ({activeQueueList.length} Parents Queue)
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const summaryText = activeQueueList
+                        .map((s, idx) => {
+                          const msg = buildStudentWhatsAppMessage(s, waCustomBody);
+                          return `[${idx + 1}] ${s.firstName} ${s.lastName} (${s.className}) — 📞 ${
+                            s.guardianPhone || 'N/A'
+                          }\n${msg}`;
+                        })
+                        .join('\n\n------------------------------\n\n');
+                      navigator.clipboard?.writeText(summaryText);
+                      setWaCopiedAllSummary(true);
+                      setTimeout(() => setWaCopiedAllSummary(false), 2500);
+                    }}
+                    className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    {waCopiedAllSummary ? (
+                      <Check className="w-4 h-4 text-amber-300" />
+                    ) : (
+                      <Copy className="w-4 h-4" />
+                    )}
+                    <span>
+                      {waCopiedAllSummary
+                        ? 'सभी मैसेज कॉपी हो गए ✓'
+                        : 'सभी नंबर व मैसेज कॉपी करें'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick 1-Click Document & Notice Category Buttons */}
+              <div className="bg-white border-2 border-emerald-200 rounded-2xl p-3.5 shadow-2xs space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black text-[#0B1D51]">
+                    1. क्या भेजना चाहते हैं? (1-Click में टेम्पलेट चुनें — छात्र का डेटा अपने-आप जुड़ जाएगा):
+                  </span>
+                  <span className="text-[11px] font-bold text-emerald-700">
+                    ✓ हर अभिभावक को उनके बच्चे की वास्तविक फीस, रसीद या रिजल्ट ही जाएगा
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {WHATSAPP_TEMPLATES.map((tpl) => {
+                    const isActive = waTemplateId === tpl.id;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => {
+                          setWaTemplateId(tpl.id);
+                          setWaCustomBody(tpl.body);
+                          if (tpl.id === 'fee_demand_notice') {
+                            setWaOnlyDefaulters(true);
+                          }
+                        }}
+                        className={`px-3 py-2 rounded-xl text-xs font-extrabold border transition cursor-pointer ${
+                          isActive
+                            ? 'bg-gradient-to-r from-[#075E54] to-[#128C7E] text-white border-transparent shadow-sm'
+                            : 'bg-emerald-50/60 hover:bg-emerald-100 text-emerald-950 border-emerald-200'
+                        }`}
+                      >
+                        {tpl.labelHi}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Rapid Bulk Send Queue Panel (Auto-Next Parent) */}
+              {(waBulkQueueOpen || sentCountInQueue > 0) && (
+                <div className="bg-gradient-to-r from-emerald-950 via-[#075E54] to-[#0B1D51] text-white rounded-2xl p-5 border-2 border-amber-400 shadow-xl space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-3">
+                    <div>
+                      <span className="px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                        RAPID BULK WHATSAPP SENDER QUEUE (ऑटो-नेक्स्ट कतार)
+                      </span>
+                      <h3 className="text-base font-black mt-1">
+                        🚀 एक-एक कर सभी {activeQueueList.length} अभिभावकों को तेज़ी से WhatsApp भेजें (प्रगति: {sentCountInQueue} / {activeQueueList.length} भेजे गए)
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setWaSentIds({})}
+                        className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+                      >
+                        कतार रीसेट करें (Reset Progress)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWaBulkQueueOpen(false)}
+                        className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Progress Bar */}
+                  <div className="w-full h-3 bg-white/15 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-amber-400 transition-all duration-300"
+                      style={{
+                        width: `${
+                          activeQueueList.length > 0
+                            ? Math.round(
+                                (sentCountInQueue / activeQueueList.length) * 100
+                              )
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+
+                  {nextUnsentStudent ? (
+                    <div className="bg-white text-slate-900 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                      <div className="space-y-1 flex-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 text-xs font-black">
+                            अगला अभिभावक #{sentCountInQueue + 1} of{' '}
+                            {activeQueueList.length}
                           </span>
-                        </p>
-                        <p className="text-xs text-slate-600">
-                          Parent: <strong>{s.fatherName || '—'}</strong> ·{' '}
-                          <span className="font-mono text-[#0018A8]">{s.guardianPhone || 'No Phone'}</span>
-                        </p>
-                        <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 whitespace-pre-line">
-                          {personalized}
-                        </p>
+                          <span className="text-sm font-black text-[#0B1D51]">
+                            {nextUnsentStudent.firstName} {nextUnsentStudent.lastName} (
+                            {nextUnsentStudent.className}-{nextUnsentStudent.section} ·{' '}
+                            {getStudentVillage(nextUnsentStudent)})
+                          </span>
+                          <span className="text-xs font-bold text-slate-600">
+                            पिता: {nextUnsentStudent.fatherName || '—'} · 📞{' '}
+                            <strong className="font-mono text-[#D90429]">
+                              {nextUnsentStudent.guardianPhone || 'No Phone'}
+                            </strong>
+                          </span>
+                        </div>
+                        <pre className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-2.5 whitespace-pre-wrap font-sans max-h-36 overflow-y-auto">
+                          {buildStudentWhatsAppMessage(nextUnsentStudent, waCustomBody)}
+                        </pre>
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
+
+                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
+                        <a
+                          href={buildWhatsAppUrl(
+                            nextUnsentStudent.guardianPhone,
+                            buildStudentWhatsAppMessage(nextUnsentStudent, waCustomBody)
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() =>
+                            setWaSentIds((prev) => ({
+                              ...prev,
+                              [nextUnsentStudent.id]: true,
+                            }))
+                          }
+                          className="px-5 py-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-black inline-flex items-center gap-2 shadow-lg"
+                        >
+                          <MessageCircle className="w-5 h-5" />
+                          <span>
+                            📲 WhatsApp भेजें व अगले अभिभावक पर जाएँ (Send &amp; Next →)
+                          </span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setWaSentIds((prev) => ({
+                              ...prev,
+                              [nextUnsentStudent.id]: true,
+                            }))
+                          }
+                          className="px-3 py-3.5 rounded-xl border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer"
+                        >
+                          Skip (छोड़ें)
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-emerald-500/20 border border-emerald-300/40 rounded-xl p-4 text-center space-y-2">
+                      <p className="text-sm font-black text-amber-300">
+                        🎉 बधाई! चुने गए सभी {activeQueueList.length} अभिभावकों को WhatsApp संदेश भेजे जा चुके हैं!
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setWaSentIds({})}
+                        className="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-black cursor-pointer"
+                      >
+                        दोबारा शुरू करें (Start Again)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+                {/* Left: Template Composer */}
+                <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-sm font-extrabold text-[#0B1D51] flex items-center gap-2">
+                      <MessageCircle className="w-4 h-4 text-emerald-600" />
+                      <span>WhatsApp Message Composer (संदेश टेम्पलेट)</span>
+                    </h2>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Choose Ready-Made Template (रेडीमेड टेम्पलेट चुनें)
+                    </label>
+                    <select
+                      value={waTemplateId}
+                      onChange={(e) => {
+                        const chosen = WHATSAPP_TEMPLATES.find(
+                          (x) => x.id === e.target.value
+                        );
+                        setWaTemplateId(e.target.value);
+                        if (chosen) setWaCustomBody(chosen.body);
+                      }}
+                      className="w-full h-10 px-3 text-xs font-semibold border border-slate-300 rounded-lg bg-white"
+                    >
+                      {WHATSAPP_TEMPLATES.map((tpl) => (
+                        <option key={tpl.id} value={tpl.id}>
+                          {tpl.labelHi}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">
+                      Edit Message (Auto-fills student fee, receipt, result &amp; admit card details)
+                    </label>
+                    <textarea
+                      rows={10}
+                      value={waCustomBody}
+                      onChange={(e) => setWaCustomBody(e.target.value)}
+                      className="w-full p-3 text-xs border border-slate-300 rounded-xl font-sans leading-relaxed"
+                    />
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {[
+                        '{student_name}',
+                        '{father_name}',
+                        '{class}',
+                        '{roll_no}',
+                        '{admission_no}',
+                        '{village}',
+                        '{annual_fee}',
+                        '{last_dues}',
+                        '{discount}',
+                        '{net_payable}',
+                        '{paid_fee}',
+                        '{pending_fee}',
+                        '{latest_receipt_no}',
+                        '{latest_receipt_amount}',
+                        '{exam_name}',
+                        '{result_summary}',
+                        '{percentage}',
+                        '{grade}',
+                        '{exam_schedule}',
+                        '{latest_notice}',
+                      ].map((tag) => (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => setWaCustomBody((prev) => `${prev} ${tag}`)}
+                          className="px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-50 text-[10px] font-mono text-[#0018A8] cursor-pointer border border-slate-200"
+                        >
+                          +{tag}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const rows = activeQueueList.map((s) => ({
+                        'Student Name': `${s.firstName} ${s.lastName}`.trim(),
+                        Class: `${s.className}-${s.section}`,
+                        Village: getStudentVillage(s),
+                        'Father Name': s.fatherName,
+                        Phone: s.guardianPhone,
+                        'Personalized WhatsApp Message': buildStudentWhatsAppMessage(
+                          s,
+                          waCustomBody
+                        ).replace(/\n/g, ' | '),
+                      }));
+                      downloadCsv(`MMPS_WhatsApp_List_${todayIso()}.csv`, rows);
+                    }}
+                    className="w-full py-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      Export WhatsApp Broadcast Excel/CSV ({activeQueueList.length})
+                    </span>
+                  </button>
+                </div>
+
+                {/* Right: Filtered Parent List with Multi-Select Checkboxes & 1-Click Send */}
+                <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div className="p-4 border-b border-slate-200 space-y-3 bg-slate-50">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <input
+                        type="text"
+                        value={waSearch}
+                        onChange={(e) => setWaSearch(e.target.value)}
+                        placeholder="Search student / parent / phone..."
+                        className="flex-1 min-w-[160px] h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white"
+                      />
+                      <select
+                        value={waClassFilter}
+                        onChange={(e) => setWaClassFilter(e.target.value)}
+                        className="h-9 px-2.5 text-xs border border-slate-200 rounded-lg bg-white font-bold"
+                      >
+                        <option value="ALL">All Classes (सभी कक्षाएं)</option>
+                        {coreDirectory.classes.map((c) => (
+                          <option key={c.id} value={c.name}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={waVillageFilter}
+                        onChange={(e) => setWaVillageFilter(e.target.value)}
+                        className="h-9 px-2.5 text-xs border border-slate-200 rounded-lg bg-white font-semibold text-[#0018A8]"
+                      >
+                        <option value="ALL">All Villages (सभी गाँव)</option>
+                        {villageCategories.map((v) => (
+                          <option key={v.id} value={v.name}>
+                            {v.name}
+                          </option>
+                        ))}
+                      </select>
+                      <label className="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg bg-rose-50 border border-rose-200 text-[#D90429] text-xs font-extrabold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={waOnlyDefaulters}
+                          onChange={(e) => setWaOnlyDefaulters(e.target.checked)}
+                          className="rounded text-[#D90429]"
+                        />
+                        <span>केवल बकायादार (Fee Due &gt; ₹0)</span>
+                      </label>
+                    </div>
+
+                    {/* Select All & Bulk Queue Launch Bar */}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
+                      <label className="inline-flex items-center gap-2 text-xs font-extrabold text-[#0B1D51] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={allVisibleSelected}
+                          onChange={() => {
+                            if (allVisibleSelected) {
+                              setWaSelectedIds([]);
+                            } else {
+                              setWaSelectedIds(waRecipients.map((s) => s.id));
+                            }
+                          }}
+                          className="w-4 h-4 rounded accent-emerald-600"
+                        />
+                        <span>
+                          सभी {waRecipients.length} अभिभावक चुनें (Select All Parents)
+                        </span>
+                        {waSelectedIds.length > 0 && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
+                            {waSelectedIds.length} Selected
+                          </span>
+                        )}
+                      </label>
+
+                      <div className="flex items-center gap-2">
+                        {sentCountInQueue > 0 && (
+                          <span className="text-[11px] font-extrabold text-emerald-700">
+                            ✓ {sentCountInQueue} को भेजा जा चुका
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() => {
-                            navigator.clipboard?.writeText(personalized);
-                            setCopiedWaStudentId(s.id);
-                            setTimeout(() => setCopiedWaStudentId(null), 2000);
+                            if (waSelectedIds.length === 0) {
+                              setWaSelectedIds(waRecipients.map((s) => s.id));
+                            }
+                            setWaBulkQueueOpen(true);
                           }}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer inline-flex items-center gap-1"
-                        >
-                          {copiedWaStudentId === s.id ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-600" />
-                          ) : (
-                            <Copy className="w-3.5 h-3.5" />
-                          )}
-                          <span>{copiedWaStudentId === s.id ? 'Copied' : 'Copy'}</span>
-                        </button>
-                        <a
-                          href={buildWhatsAppUrl(s.guardianPhone, personalized)}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
                         >
                           <MessageCircle className="w-3.5 h-3.5" />
-                          <span>Send WhatsApp</span>
-                        </a>
+                          <span>
+                            🚀 चुने गए {activeQueueList.length} अभिभावकों को क्रम से भेजें
+                          </span>
+                        </button>
                       </div>
                     </div>
-                  );
-                })
-              )}
+                  </div>
+
+                  <div className="divide-y divide-slate-100 max-h-[560px] overflow-y-auto">
+                    {waRecipients.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-500">
+                        No students match the selected class/village/defaulter filter.
+                      </div>
+                    ) : (
+                      waRecipients.map((s) => {
+                        const personalized = buildStudentWhatsAppMessage(
+                          s,
+                          waCustomBody
+                        );
+                        const feeStats = getStudentLiveFeeStats(s);
+                        const isChecked = waSelectedIds.includes(s.id);
+                        const isSent = Boolean(waSentIds[s.id]);
+                        return (
+                          <div
+                            key={s.id}
+                            className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
+                              isSent
+                                ? 'bg-emerald-50/50'
+                                : isChecked
+                                ? 'bg-blue-50/30'
+                                : 'hover:bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3 min-w-0">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => {
+                                  setWaSelectedIds((prev) =>
+                                    prev.includes(s.id)
+                                      ? prev.filter((id) => id !== s.id)
+                                      : [...prev, s.id]
+                                  );
+                                }}
+                                className="mt-1 w-4 h-4 rounded accent-emerald-600 shrink-0 cursor-pointer"
+                              />
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <p className="text-sm font-bold text-slate-900">
+                                    {s.firstName} {s.lastName}
+                                  </p>
+                                  <span className="text-xs font-mono text-slate-500">
+                                    ({s.className}-{s.section} ·{' '}
+                                    {getStudentVillage(s)})
+                                  </span>
+                                  {feeStats.pendingFee > 0 ? (
+                                    <span className="px-2 py-0.5 rounded bg-rose-50 text-[#D90429] border border-rose-200 text-[10px] font-black">
+                                      बकाया: ₹
+                                      {feeStats.pendingFee.toLocaleString('en-IN')}
+                                    </span>
+                                  ) : (
+                                    <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold">
+                                      Fee Paid ✓
+                                    </span>
+                                  )}
+                                  {isSent && (
+                                    <span className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-black">
+                                      ✓ Sent
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-slate-600">
+                                  Parent: <strong>{s.fatherName || '—'}</strong> ·{' '}
+                                  <span className="font-mono text-[#0018A8]">
+                                    {s.guardianPhone || 'No Phone'}
+                                  </span>
+                                </p>
+                                <p className="text-[11px] text-slate-500 mt-1 line-clamp-2 whitespace-pre-line">
+                                  {personalized}
+                                </p>
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(personalized);
+                                  setCopiedWaStudentId(s.id);
+                                  setTimeout(() => setCopiedWaStudentId(null), 2000);
+                                }}
+                                className="px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer inline-flex items-center gap-1"
+                              >
+                                {copiedWaStudentId === s.id ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-600" />
+                                ) : (
+                                  <Copy className="w-3.5 h-3.5" />
+                                )}
+                                <span>
+                                  {copiedWaStudentId === s.id ? 'Copied' : 'Copy'}
+                                </span>
+                              </button>
+                              <a
+                                href={buildWhatsAppUrl(
+                                  s.guardianPhone,
+                                  personalized
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={() =>
+                                  setWaSentIds((prev) => ({
+                                    ...prev,
+                                    [s.id]: true,
+                                  }))
+                                }
+                                className={`px-3 py-1.5 rounded-lg text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm ${
+                                  isSent
+                                    ? 'bg-emerald-800 hover:bg-emerald-900'
+                                    : 'bg-emerald-600 hover:bg-emerald-700'
+                                }`}
+                              >
+                                <MessageCircle className="w-3.5 h-3.5" />
+                                <span>
+                                  {isSent ? 'Resend WhatsApp' : 'Send WhatsApp'}
+                                </span>
+                              </a>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          );
+        })()}
 
       {/* ===================================================================== */}
       {/* TAB 4: CERTIFICATES & TC GENERATOR                                    */}
@@ -4697,7 +5243,17 @@ export const StudentsView: React.FC = () => {
       {/* PRINT MODALS: ADMISSION FORM, ID CARD, BULK ID CARDS, QR POSTER, CERT */}
       {/* ===================================================================== */}
       {printMode?.type === 'ADMISSION' && (
-        <PrintModal title="Royal Printable Student Admission Form" onClose={() => setPrintMode(null)}>
+        <PrintModal
+          title="Royal Printable Student Admission Form"
+          onClose={() => setPrintMode(null)}
+          whatsappPhone={printMode.student.guardianPhone}
+          studentName={`${printMode.student.firstName} ${printMode.student.lastName}`}
+          whatsappText={buildStudentWhatsAppMessage(
+            printMode.student,
+            WHATSAPP_TEMPLATES.find((t) => t.id === 'admission_welcome')?.body ||
+              WHATSAPP_TEMPLATES[0].body
+          )}
+        >
           <div
             className="relative doc-guilloche-blue border-4 border-[#0B1D51] rounded-2xl p-8 max-w-3xl mx-auto text-slate-900 overflow-hidden shadow-sm"
             style={{
@@ -4803,6 +5359,9 @@ export const StudentsView: React.FC = () => {
         <PrintModal
           title="Royal Designer Student QR Identity Card"
           onClose={() => setPrintMode(null)}
+          whatsappPhone={printMode.student.guardianPhone}
+          studentName={`${printMode.student.firstName} ${printMode.student.lastName}`}
+          whatsappText={`🪪 *Student QR Identity Card — Madani Memorial Public School, Nagora*\n\nप्रिय अभिभावक *${printMode.student.fatherName || 'जी'}*,\nआपके पाल्य *${printMode.student.firstName} ${printMode.student.lastName}* (कक्षा: *${printMode.student.className}-${printMode.student.section}*, Adm No: *${printMode.student.admissionNo}*) का डिजिटल आईडी कार्ड तैयार है।`}
           toolbar={
             <div className="flex flex-wrap items-center justify-center gap-2 bg-white p-2.5 rounded-xl border border-blue-200">
               <span className="text-xs font-extrabold text-[#0B1D51]">ID Card Color Design:</span>
@@ -5065,7 +5624,13 @@ export const StudentsView: React.FC = () => {
       )}
 
       {printMode?.type === 'CERTIFICATE' && (
-        <PrintModal title={`Official Royal ${printMode.certType} Certificate`} onClose={() => setPrintMode(null)}>
+        <PrintModal
+          title={`Official Royal ${printMode.certType} Certificate`}
+          onClose={() => setPrintMode(null)}
+          whatsappPhone={printMode.student.guardianPhone}
+          studentName={`${printMode.student.firstName} ${printMode.student.lastName}`}
+          whatsappText={`📜 *Official ${printMode.certType} Certificate — Madani Memorial Public School, Nagora*\n\nप्रिय अभिभावक *${printMode.student.fatherName || 'जी'}*,\nविद्यार्थी *${printMode.student.firstName} ${printMode.student.lastName}* (कक्षा: *${printMode.student.className}*, Adm No: *${printMode.student.admissionNo}*) का आधिकारिक प्रमाण-पत्र (${printMode.certType}) जारी किया गया है।`}
+        >
           <div
             className="relative doc-guilloche-gold border-4 border-[#0B1D51] rounded-2xl p-10 max-w-3xl mx-auto text-slate-900 space-y-6 overflow-hidden"
             style={{

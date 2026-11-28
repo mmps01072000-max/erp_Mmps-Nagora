@@ -41,6 +41,7 @@ import {
   PrintOrientation,
   PrintPerPage,
 } from '../../lib/printUtils';
+import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 
 type SubTab = 'collect' | 'siblings' | 'dues' | 'structures' | 'expenses' | 'salaries';
 
@@ -205,6 +206,8 @@ export const FinanceView: React.FC = () => {
   const [onlyDefaulters, setOnlyDefaulters] = useState(false);
   const [receiptOrientation, setReceiptOrientation] = useState<PrintOrientation>('PORTRAIT');
   const [receiptPerPage, setReceiptPerPage] = useState<PrintPerPage>(1);
+  const [bulkDemandQueueOpen, setBulkDemandQueueOpen] = useState(false);
+  const [sentDemandIds, setSentDemandIds] = useState<Record<string, boolean>>({});
 
   // Ensure we always have the 5 core village categories (Nagora, Palwada, Badagara, Nogawa, Babarda) + any user-added ones
   const villageCategories: RouteFeeGroup[] = useMemo(() => {
@@ -2658,6 +2661,18 @@ export const FinanceView: React.FC = () => {
                     <span className="text-base font-black text-amber-300">
                       ₹{selectedStudentLedger.pendingTotal.toLocaleString('en-IN')}
                     </span>
+                    <a
+                      href={buildWhatsAppUrl(
+                        selectedStudentLedger.student.guardianPhone,
+                        `📌 *फीस विवरण / मांग-पत्र — Madani Memorial Public School, Nagora*\n\nप्रिय अभिभावक *${selectedStudentLedger.student.fatherName || 'जी'}*,\nविद्यार्थी: *${selectedStudentLedger.student.firstName} ${selectedStudentLedger.student.lastName}* (${selectedStudentLedger.student.className}, ग्राम: ${selectedStudentLedger.villageCategory})\n• कुल देय शुल्क: *₹${selectedStudentLedger.netAnnualPayable.toLocaleString('en-IN')}*\n• अब तक जमा: *₹${selectedStudentLedger.totalPaid.toLocaleString('en-IN')}*\n• शेष बकाया राशि: *₹${selectedStudentLedger.pendingTotal.toLocaleString('en-IN')}*\n\nकृपया समय पर बकाया शुल्क जमा कराने का कष्ट करें। धन्यवाद! 🙏`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="mt-1 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500 hover:bg-emerald-600 text-white text-[10px] font-black shadow-2xs"
+                    >
+                      <MessageCircle className="w-3 h-3" />
+                      <span>📲 WhatsApp</span>
+                    </a>
                   </div>
                 </div>
 
@@ -3295,6 +3310,52 @@ export const FinanceView: React.FC = () => {
                         </td>
                         <td className="py-2.5 px-3 text-right">
                           <div className="inline-flex items-center gap-1">
+                            {(() => {
+                              const stObj = studentsData.students.find(
+                                (s) => s.id === r.studentId
+                              );
+                              const phone = stObj?.guardianPhone || '';
+                              const ledger = studentLedgerMap.get(r.studentId);
+                              const bal =
+                                r.balanceAfterPayment !== undefined
+                                  ? r.balanceAfterPayment
+                                  : ledger?.pendingTotal ?? 0;
+                              const waReceiptMsg =
+                                `✅ *आधिकारिक फीस रसीद (OFFICIAL FEE RECEIPT)*\n` +
+                                `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                                `• रसीद क्र. (Receipt No): *${r.receiptNo}*\n` +
+                                `• दिनांक (Date): *${r.paymentDate}*\n` +
+                                `• विद्यार्थी (Student): *${r.studentName}* (${r.className})\n` +
+                                `• पिता का नाम (Father): *${stObj?.fatherName || '—'}*\n` +
+                                `• ग्राम कैटेगरी (Village): *${r.routeName || 'Nagora'}*\n` +
+                                (r.tuitionAmount
+                                  ? `• शिक्षण शुल्क (Tuition Fee): ₹${Number(r.tuitionAmount).toLocaleString('en-IN')}\n`
+                                  : '') +
+                                (r.previousDuesAmount
+                                  ? `• पिछला बकाया (Last Dues): ₹${Number(r.previousDuesAmount).toLocaleString('en-IN')}\n`
+                                  : '') +
+                                (r.otherAmount
+                                  ? `• अन्य शुल्क (${r.otherLabel || 'Other'}): ₹${Number(r.otherAmount).toLocaleString('en-IN')}\n`
+                                  : '') +
+                                (r.discountAmount
+                                  ? `• विशेष छूट (Discount): -₹${Number(r.discountAmount).toLocaleString('en-IN')}\n`
+                                  : '') +
+                                `• *कुल जमा राशि (Net Paid): ₹${Number(r.amount).toLocaleString('en-IN')}* (${r.paymentMode})\n` +
+                                `• शेष बकाया (Balance Due): *₹${Number(bal).toLocaleString('en-IN')}*\n\n` +
+                                `धन्यवाद! 🙏`;
+                              return (
+                                <a
+                                  href={buildWhatsAppUrl(phone, waReceiptMsg)}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black inline-flex items-center gap-1 transition shadow-2xs"
+                                  title="Share Fee Receipt directly on Parent's WhatsApp"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              );
+                            })()}
                             <button
                               type="button"
                               onClick={() => handleEditFeeReceipt(r)}
@@ -3827,16 +3888,50 @@ export const FinanceView: React.FC = () => {
                         {siblingGrandTotalBalanceNext.toLocaleString('en-IN')}
                       </span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleCollectCombinedSiblingFees}
-                      className="px-5 py-3 bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white rounded-xl text-xs font-black uppercase shadow-md hover:opacity-95 flex items-center gap-2 cursor-pointer"
-                    >
-                      <Printer className="w-4 h-4" />
-                      {lang === 'hi'
-                        ? 'संयुक्त रसीद जारी करें'
-                        : 'Generate Combined Receipt'}
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(() => {
+                        const firstStu = studentsData.students.find(
+                          (s) => s.id === activeSiblingItems[0]?.studentId
+                        );
+                        const famPhone = firstStu?.guardianPhone || '';
+                        const sibLines = activeSiblingItems
+                          .map(
+                            (it, i) =>
+                              `${i + 1}. *${it.studentName}* (${it.className}): आज जमा ₹${Number(it.netAmount).toLocaleString('en-IN')} | शेष ₹${Number(it.balanceAfterPayment || 0).toLocaleString('en-IN')}`
+                          )
+                          .join('\n');
+                        const famWaMsg =
+                          `👨‍👩‍👧‍👦 *भाई-बहन संयुक्त फीस रसीद विवरण (SIBLING COMBINED FEE RECEIPT)*\n` +
+                          `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                          `प्रिय अभिभावक *${firstStu?.fatherName || 'जी'}*,\n` +
+                          `आपके बच्चों का संयुक्त शुल्क विवरण:\n${sibLines}\n\n` +
+                          `• कुल देय राशि: *₹${siblingGrandTotalPayable.toLocaleString('en-IN')}*\n` +
+                          `• *आज कुल जमा (Paid Today): ₹${siblingGrandTotalNet.toLocaleString('en-IN')}*\n` +
+                          `• अगली रसीद हेतु शेष बकाया: *₹${siblingGrandTotalBalanceNext.toLocaleString('en-IN')}*\n\n` +
+                          `धन्यवाद! 🙏`;
+                        return (
+                          <a
+                            href={buildWhatsAppUrl(famPhone, famWaMsg)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-4 py-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black shadow-md flex items-center gap-1.5"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>📲 WhatsApp पर भेजें</span>
+                          </a>
+                        );
+                      })()}
+                      <button
+                        type="button"
+                        onClick={handleCollectCombinedSiblingFees}
+                        className="px-5 py-3 bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white rounded-xl text-xs font-black uppercase shadow-md hover:opacity-95 flex items-center gap-2 cursor-pointer"
+                      >
+                        <Printer className="w-4 h-4" />
+                        {lang === 'hi'
+                          ? 'संयुक्त रसीद जारी करें'
+                          : 'Generate Combined Receipt'}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -3909,8 +4004,137 @@ export const FinanceView: React.FC = () => {
                   className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={() => setBulkDemandQueueOpen((prev) => !prev)}
+                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <MessageCircle className="w-3.5 h-3.5" />
+                <span>
+                  🚀 सभी बकायादारों को एक साथ WhatsApp डिमांड भेजें (
+                  {filteredDuesLedger.filter((i) => i.pendingTotal > 0).length})
+                </span>
+              </button>
             </div>
           </div>
+
+          {/* Bulk WhatsApp Fee Demand Notice Queue Panel */}
+          {bulkDemandQueueOpen &&
+            (() => {
+              const defaultersList = filteredDuesLedger.filter(
+                (i) => i.pendingTotal > 0
+              );
+              const sentCount = defaultersList.filter(
+                (i) => sentDemandIds[i.student.id]
+              ).length;
+              const nextDefaulter =
+                defaultersList.find((i) => !sentDemandIds[i.student.id]) || null;
+
+              const buildDemandMsg = (item: (typeof defaultersList)[number]) => {
+                const st = item.student;
+                return (
+                  `📌 *फीस बकाया मांग-पत्र (FEE DEMAND RECEIPT / NOTICE)*\n` +
+                  `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                  `प्रिय अभिभावक *${st.fatherName || 'जी'}*,\n` +
+                  `आपके पाल्य *${st.firstName} ${st.lastName}* (कक्षा: *${st.className}*, Adm No: *${st.admissionNo}*, ग्राम कैटेगरी: *${item.villageCategory}*) का शुल्क बकाया विवरण:\n\n` +
+                  `• निर्धारित वार्षिक शुल्क: *₹${item.classAnnualFee.toLocaleString('en-IN')}*\n` +
+                  `• पिछला बकाया (Last Dues): *₹${item.lastDues.toLocaleString('en-IN')}*\n` +
+                  `• कुल छूट (Discount): *-₹${(item.concessionDiscount + item.fixedDiscount + item.receiptDiscountsTotal).toLocaleString('en-IN')}*\n` +
+                  `• कुल देय शुल्क (Net Payable): *₹${item.netAnnualPayable.toLocaleString('en-IN')}*\n` +
+                  `• अब तक जमा शुल्क (Paid): *₹${item.totalPaid.toLocaleString('en-IN')}*\n` +
+                  `• ⚠️ *शेष बकाया राशि (Pending Due): ₹${item.pendingTotal.toLocaleString('en-IN')}*\n\n` +
+                  `कृपया विद्यालय कार्यालय में शीघ्र बकाया शुल्क जमा कराकर रसीद प्राप्त करें। धन्यवाद! 🙏`
+                );
+              };
+
+              return (
+                <div className="m-4 p-4 rounded-2xl bg-gradient-to-r from-emerald-950 via-[#075E54] to-[#0B1D51] text-white border-2 border-amber-400 shadow-lg space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                        BULK FEE DEMAND WHATSAPP SENDER (बल्क बकाया मांग-पत्र कतार)
+                      </span>
+                      <h4 className="text-sm font-black mt-1">
+                        🚀 कुल {defaultersList.length} बकायादार अभिभावकों को क्रम से WhatsApp डिमांड नोटिस भेजें (भेजे गए: {sentCount} / {defaultersList.length})
+                      </h4>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSentDemandIds({})}
+                        className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+                      >
+                        रीसेट (Reset)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBulkDemandQueueOpen(false)}
+                        className="p-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {nextDefaulter ? (
+                    <div className="bg-white text-slate-900 rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                      <div className="space-y-1 flex-1">
+                        <p className="text-xs font-black text-[#0B1D51]">
+                          अगला बकायादार #{sentCount + 1}: {nextDefaulter.student.firstName}{' '}
+                          {nextDefaulter.student.lastName} ({nextDefaulter.student.className} ·{' '}
+                          {nextDefaulter.villageCategory}) — पिता:{' '}
+                          {nextDefaulter.student.fatherName || '—'} · 📞{' '}
+                          <span className="font-mono text-[#D90429]">
+                            {nextDefaulter.student.guardianPhone || 'No Phone'}
+                          </span>{' '}
+                          · बकाया: ₹{nextDefaulter.pendingTotal.toLocaleString('en-IN')}
+                        </p>
+                        <pre className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2 whitespace-pre-wrap font-sans max-h-28 overflow-y-auto">
+                          {buildDemandMsg(nextDefaulter)}
+                        </pre>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <a
+                          href={buildWhatsAppUrl(
+                            nextDefaulter.student.guardianPhone,
+                            buildDemandMsg(nextDefaulter)
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() =>
+                            setSentDemandIds((prev) => ({
+                              ...prev,
+                              [nextDefaulter.student.id]: true,
+                            }))
+                          }
+                          className="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-2 shadow-md"
+                        >
+                          <MessageCircle className="w-4 h-4" />
+                          <span>📲 WhatsApp डिमांड नोटिस भेजें व अगले पर जाएँ →</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSentDemandIds((prev) => ({
+                              ...prev,
+                              [nextDefaulter.student.id]: true,
+                            }))
+                          }
+                          className="px-3 py-3 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                        >
+                          Skip
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-center py-3 text-xs font-black text-amber-300">
+                      ✅ सभी {defaultersList.length} बकायादार अभिभावकों को WhatsApp मांग-पत्र भेजे जा चुके हैं!
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -3933,10 +4157,18 @@ export const FinanceView: React.FC = () => {
               <tbody className="divide-y divide-slate-100 text-xs">
                 {filteredDuesLedger.map((item) => {
                   const st = item.student;
-                  const waPhone = (st.guardianPhone || '').replace(/\D/g, '');
-                  const waText = encodeURIComponent(
-                    `नमस्ते ${st.fatherName || 'अभिभावक'}, मदनी मेमोरियल पब्लिक स्कूल (नागोरा) से सूचना: आपके पाल्य ${st.firstName} ${st.lastName} (${st.className}, ग्राम कैटेगरी: ${item.villageCategory}) की कुल देय फीस ₹${item.netAnnualPayable} में से ₹${item.totalPaid} जमा है एवं शेष बकाया राशि ₹${item.pendingTotal} है। कृपया शीघ्र जमा कराएं।`
-                  );
+                  const waDemandMessage =
+                    `📌 *फीस बकाया मांग-पत्र (FEE DEMAND RECEIPT)*\n` +
+                    `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                    `प्रिय अभिभावक *${st.fatherName || 'जी'}*,\n` +
+                    `आपके पाल्य *${st.firstName} ${st.lastName}* (${st.className}, ग्राम कैटेगरी: ${item.villageCategory}, Adm No: ${st.admissionNo}) का शुल्क विवरण:\n` +
+                    `• निर्धारित वार्षिक शुल्क: ₹${item.classAnnualFee.toLocaleString('en-IN')}\n` +
+                    `• पिछला बकाया (Last Dues): ₹${item.lastDues.toLocaleString('en-IN')}\n` +
+                    `• कुल छूट (Discount): -₹${(item.concessionDiscount + item.fixedDiscount + item.receiptDiscountsTotal).toLocaleString('en-IN')}\n` +
+                    `• कुल देय शुल्क (Net Payable): ₹${item.netAnnualPayable.toLocaleString('en-IN')}\n` +
+                    `• अब तक जमा शुल्क (Paid): ₹${item.totalPaid.toLocaleString('en-IN')}\n` +
+                    `• ⚠️ *शेष बकाया राशि (Pending Due): ₹${item.pendingTotal.toLocaleString('en-IN')}*\n\n` +
+                    `कृपया शीघ्र जमा कराएं। धन्यवाद! 🙏`;
 
                   return (
                     <tr key={st.id} className="hover:bg-slate-50/90">
@@ -4094,17 +4326,25 @@ export const FinanceView: React.FC = () => {
                           >
                             <BellRing className="w-3.5 h-3.5" />
                           </button>
-                          {waPhone.length >= 10 && (
-                            <a
-                              href={`https://wa.me/91${waPhone.slice(-10)}?text=${waText}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="p-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
-                              title="Send WhatsApp Fee Reminder"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                            </a>
-                          )}
+                          <a
+                            href={buildWhatsAppUrl(
+                              st.guardianPhone,
+                              waDemandMessage
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              setSentDemandIds((prev) => ({
+                                ...prev,
+                                [st.id]: true,
+                              }))
+                            }
+                            className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black inline-flex items-center gap-1 shadow-2xs"
+                            title="Send Itemized Fee Demand Notice on WhatsApp"
+                          >
+                            <MessageCircle className="w-3 h-3" />
+                            <span>WhatsApp डिमांड</span>
+                          </a>
                         </div>
                       </td>
                     </tr>

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Megaphone, Bus, BookMarked, Check, X as XIcon, Trash2, Edit2 } from 'lucide-react';
+import { Megaphone, Bus, BookMarked, Check, X as XIcon, Trash2, Edit2, MessageCircle } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { generateId, formatCurrency, todayIso } from '../../lib/mediaUtils';
 import { t } from '../../lib/i18n';
+import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 
 export const OperationsView: React.FC = () => {
   const {
@@ -36,6 +37,8 @@ export const OperationsView: React.FC = () => {
   const [contentHi, setContentHi] = useState('');
   const [targetRole, setTargetRole] = useState('ALL');
   const [isImportant, setIsImportant] = useState(false);
+  const [activeWaNoticeId, setActiveWaNoticeId] = useState<string | null>(null);
+  const [sentNoticeStudentIds, setSentNoticeStudentIds] = useState<Record<string, boolean>>({});
 
   // Transport state (Supports Add & Edit/Update)
   const [editingRouteId, setEditingRouteId] = useState<string | null>(null);
@@ -346,59 +349,213 @@ export const OperationsView: React.FC = () => {
             </button>
           </form>
 
-          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-            {coreDirectory.notices.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">No notices published yet.</div>
-            ) : (
-              coreDirectory.notices.map((n) => (
-                <div key={n.id} className="p-5 flex items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
-                      <span>{n.date}</span>
-                      <span>·</span>
-                      <span>{n.targetRole}</span>
-                      {n.isImportant && <span className="text-amber-700 font-semibold">· IMPORTANT</span>}
+          <div className="lg:col-span-7 space-y-4">
+            {activeWaNoticeId &&
+              (() => {
+                const selectedNotice = coreDirectory.notices.find(
+                  (x) => x.id === activeWaNoticeId
+                );
+                if (!selectedNotice) return null;
+                const activeStudents = studentsData.students.filter(
+                  (s) => (s.status || 'ACTIVE') === 'ACTIVE'
+                );
+                const sentCount = activeStudents.filter(
+                  (s) => sentNoticeStudentIds[s.id]
+                ).length;
+                const nextStu =
+                  activeStudents.find((s) => !sentNoticeStudentIds[s.id]) ||
+                  null;
+
+                const buildNoticeWaForStudent = (
+                  stu: (typeof activeStudents)[number]
+                ) =>
+                  `📢 *विद्यालय आवश्यक सूचना (OFFICIAL SCHOOL NOTICE)*\n` +
+                  `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n` +
+                  `📅 दिनांक: *${selectedNotice.date}*\n\n` +
+                  `प्रिय अभिभावक *${stu.fatherName || 'जी'}* (पाल्य: *${stu.firstName} ${stu.lastName}*, कक्षा: *${stu.className}*),\n\n` +
+                  `*${selectedNotice.titleHi || selectedNotice.titleEn}*\n` +
+                  `${selectedNotice.contentHi || selectedNotice.contentEn}\n` +
+                  (selectedNotice.contentEn &&
+                  selectedNotice.contentEn !== selectedNotice.contentHi
+                    ? `\n${selectedNotice.titleEn}\n${selectedNotice.contentEn}\n`
+                    : '') +
+                  `\nआज्ञा से,\nप्राचार्य — ${coreDirectory.settings.schoolName || 'मदनी मेमोरियल पब्लिक स्कूल, नागोरा'} 🙏`;
+
+                return (
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950 via-[#075E54] to-[#0B1D51] text-white border-2 border-amber-400 shadow-lg space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                          BULK SCHOOL NOTICE WHATSAPP SENDER (सभी अभिभावकों को नोटिस भेजें)
+                        </span>
+                        <h4 className="text-sm font-black mt-1">
+                          📢 &ldquo;{selectedNotice.titleHi || selectedNotice.titleEn}&rdquo; — कुल {activeStudents.length} अभिभावकों को भेजें (भेजे गए: {sentCount} / {activeStudents.length})
+                        </h4>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSentNoticeStudentIds({})}
+                          className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+                        >
+                          रीसेट (Reset)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setActiveWaNoticeId(null)}
+                          className="p-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+                        >
+                          <XIcon className="w-4 h-4" />
+                        </button>
+                      </div>
                     </div>
-                    <h3 className="text-sm font-bold text-slate-900">{n.titleEn} / {n.titleHi}</h3>
-                    <p className="text-xs text-slate-600">{n.contentEn}</p>
-                    {n.contentHi && n.contentHi !== n.contentEn && (
-                      <p className="text-xs text-slate-700">{n.contentHi}</p>
+
+                    {nextStu ? (
+                      <div className="bg-white text-slate-900 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                        <div className="space-y-1 flex-1 min-w-0">
+                          <p className="text-xs font-black text-[#0B1D51]">
+                            अगला अभिभावक #{sentCount + 1}: {nextStu.firstName}{' '}
+                            {nextStu.lastName} ({nextStu.className}) — पिता:{' '}
+                            {nextStu.fatherName || '—'} · 📞{' '}
+                            <span className="font-mono text-[#D90429]">
+                              {nextStu.guardianPhone || 'No Phone'}
+                            </span>
+                          </p>
+                          <pre className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2 whitespace-pre-wrap font-sans max-h-28 overflow-y-auto">
+                            {buildNoticeWaForStudent(nextStu)}
+                          </pre>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <a
+                            href={buildWhatsAppUrl(
+                              nextStu.guardianPhone,
+                              buildNoticeWaForStudent(nextStu)
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              setSentNoticeStudentIds((prev) => ({
+                                ...prev,
+                                [nextStu.id]: true,
+                              }))
+                            }
+                            className="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-1.5 shadow-md"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>📲 WhatsApp नोटिस भेजें व अगले पर जाएँ →</span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setSentNoticeStudentIds((prev) => ({
+                                ...prev,
+                                [nextStu.id]: true,
+                              }))
+                            }
+                            className="px-2.5 py-3 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                          >
+                            Skip
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-center py-2 text-xs font-black text-amber-300">
+                        ✅ सभी {activeStudents.length} अभिभावकों को यह स्कूल नोटिस WhatsApp पर भेजा जा चुका है!
+                      </div>
                     )}
                   </div>
-                  <div className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      title="Edit Notice"
-                      onClick={() => {
-                        setEditingNoticeId(n.id);
-                        setTitleEn(n.titleEn);
-                        setTitleHi(n.titleHi);
-                        setContentEn(n.contentEn);
-                        setContentHi(n.contentHi);
-                        setTargetRole(n.targetRole);
-                        setIsImportant(Boolean(n.isImportant));
-                      }}
-                      className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Delete Notice"
-                      onClick={() =>
-                        updateCoreDirectory((prev) => ({
-                          ...prev,
-                          notices: prev.notices.filter((x) => x.id !== n.id),
-                        }))
-                      }
-                      className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
+                );
+              })()}
+
+            <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+              {coreDirectory.notices.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">No notices published yet.</div>
+              ) : (
+                coreDirectory.notices.map((n) => {
+                  const fullNoticeWaMsg =
+                    `📢 *विद्यालय आवश्यक सूचना (OFFICIAL SCHOOL NOTICE)*\n` +
+                    `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n` +
+                    `📅 दिनांक: *${n.date}*\n\n` +
+                    `*${n.titleHi || n.titleEn}*\n` +
+                    `${n.contentHi || n.contentEn}\n` +
+                    (n.contentEn && n.contentEn !== n.contentHi
+                      ? `\n*${n.titleEn}*\n${n.contentEn}\n`
+                      : '') +
+                    `\nआज्ञा से,\nप्राचार्य — ${coreDirectory.settings.schoolName || 'मदनी मेमोरियल पब्लिक स्कूल, नागोरा'} 🙏`;
+
+                  return (
+                    <div key={n.id} className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-xs text-slate-500 font-mono">
+                          <span>{n.date}</span>
+                          <span>·</span>
+                          <span>{n.targetRole}</span>
+                          {n.isImportant && <span className="text-amber-700 font-semibold">· IMPORTANT</span>}
+                        </div>
+                        <h3 className="text-sm font-bold text-slate-900">{n.titleEn} / {n.titleHi}</h3>
+                        <p className="text-xs text-slate-600">{n.contentEn}</p>
+                        {n.contentHi && n.contentHi !== n.contentEn && (
+                          <p className="text-xs text-slate-700">{n.contentHi}</p>
+                        )}
+                      </div>
+                      <div className="inline-flex flex-wrap items-center gap-1.5 shrink-0">
+                        <a
+                          href={buildWhatsAppUrl('', fullNoticeWaMsg)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 text-xs font-extrabold inline-flex items-center gap-1"
+                          title="Share Notice to WhatsApp Group or Contact"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
+                          <span>WA ग्रुप शेयर</span>
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveWaNoticeId(n.id);
+                            setSentNoticeStudentIds({});
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                          title="Send Notice to All Parents on WhatsApp"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>🚀 सभी अभिभावकों को भेजें</span>
+                        </button>
+                        <button
+                          type="button"
+                          title="Edit Notice"
+                          onClick={() => {
+                            setEditingNoticeId(n.id);
+                            setTitleEn(n.titleEn);
+                            setTitleHi(n.titleHi);
+                            setContentEn(n.contentEn);
+                            setContentHi(n.contentHi);
+                            setTargetRole(n.targetRole);
+                            setIsImportant(Boolean(n.isImportant));
+                          }}
+                          className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete Notice"
+                          onClick={() =>
+                            updateCoreDirectory((prev) => ({
+                              ...prev,
+                              notices: prev.notices.filter((x) => x.id !== n.id),
+                            }))
+                          }
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

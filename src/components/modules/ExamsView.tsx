@@ -17,6 +17,8 @@ import {
   Users,
   Save,
   RotateCcw,
+  MessageCircle,
+  X,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { Exam, ExamAttendanceRecord, ExamScheduleItem, Student } from '../../types/erp';
@@ -25,6 +27,7 @@ import { t } from '../../lib/i18n';
 import { PrintModal } from '../PrintModal';
 import { QRCodeSVG } from 'qrcode.react';
 import { CornerOrnament, SchoolStampSvg } from '../DocumentPaperCanvas';
+import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 
 function computeGrade(pct: number): string {
   if (pct >= 91) return 'A1';
@@ -167,6 +170,8 @@ export const ExamsView: React.FC = () => {
   const [tcStudentId, setTcStudentId] = useState('');
   const [tcReason, setTcReason] = useState('Parent Transfer / Higher Studies');
   const [tcCharacter, setTcCharacter] = useState('Exemplary / उत्तम');
+  const [examWaBulkMode, setExamWaBulkMode] = useState<'NONE' | 'RESULTS' | 'ADMIT_CARDS'>('NONE');
+  const [examWaSentIds, setExamWaSentIds] = useState<Record<string, boolean>>({});
 
   const schedules = useMemo(() => academicOps.examSchedules || [], [academicOps.examSchedules]);
   const examAttendances = useMemo(() => academicOps.examAttendance || [], [academicOps.examAttendance]);
@@ -2131,6 +2136,32 @@ export const ExamsView: React.FC = () => {
                 <button
                   type="button"
                   disabled={examStudents.length === 0}
+                  onClick={() =>
+                    setExamWaBulkMode((prev) =>
+                      prev === 'RESULTS' ? 'NONE' : 'RESULTS'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>🚀 पूरी कक्षा का रिजल्ट WhatsApp पर भेजें ({examStudents.length})</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={examStudents.length === 0}
+                  onClick={() =>
+                    setExamWaBulkMode((prev) =>
+                      prev === 'ADMIT_CARDS' ? 'NONE' : 'ADMIT_CARDS'
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                >
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>🎫 सभी प्रवेश पत्र WhatsApp पर भेजें</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={examStudents.length === 0}
                   onClick={() => setPrintReport({ mode: 'BULK_ADMIT_CARDS' })}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-bold cursor-pointer shadow-sm"
                 >
@@ -2166,6 +2197,157 @@ export const ExamsView: React.FC = () => {
                 </button>
               </div>
             </div>
+
+            {/* Bulk Class Result / Admit Card WhatsApp Queue Panel */}
+            {examWaBulkMode !== 'NONE' &&
+              (() => {
+                const sentCount = studentBroadsheetRows.filter(
+                  (r) => examWaSentIds[r.student.id]
+                ).length;
+                const nextRow =
+                  studentBroadsheetRows.find(
+                    (r) => !examWaSentIds[r.student.id]
+                  ) || null;
+
+                const formatRowWaText = (
+                  row: (typeof studentBroadsheetRows)[number]
+                ) => {
+                  if (examWaBulkMode === 'ADMIT_CARDS') {
+                    const schLines =
+                      activeExamSchedules.length > 0
+                        ? activeExamSchedules
+                            .map(
+                              (s) =>
+                                `• ${s.examDate} (${s.dayName}): *${s.subject}* (${s.startTime} - ${s.endTime})`
+                            )
+                            .join('\n')
+                        : `• परीक्षा तिथि: *${activeExam?.startDate || todayIso()}* (कक्ष: ${activeExam?.roomNo || 'Hall-1'})`;
+                    return (
+                      `🎫 *परीक्षा प्रवेश-पत्र (EXAM ADMIT CARD)*\n` +
+                      `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                      `प्रिय अभिभावक *${row.student.fatherName || 'जी'}*,\n` +
+                      `विद्यार्थी *${row.student.firstName} ${row.student.lastName}* (कक्षा: *${row.student.className}-${row.student.section}*, अनुक्रमांक / Roll No: *${row.student.rollNo}*, Adm No: *${row.student.admissionNo}*) का *${activeExam?.name || 'वार्षिक परीक्षा'}* प्रवेश-पत्र एवं समय-सारणी:\n\n` +
+                      `${schLines}\n\n` +
+                      `कृपया विद्यार्थी को समय पर परीक्षा कक्ष में भेजें। शुभकामनाएँ! 🌟`
+                    );
+                  }
+                  const subLines = row.subjectCells
+                    .filter((c) => c.hasEntry || c.isAbsent)
+                    .map(
+                      (c) =>
+                        `• ${c.subject}: *${
+                          c.isAbsent ? 'AB' : `${c.obtained}/${c.max}`
+                        }*`
+                    )
+                    .join('\n');
+                  return (
+                    `🏆 *परीक्षा परिणाम एवं प्रगति पत्रक (EXAM RESULT / REPORT CARD)*\n` +
+                    `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                    `प्रिय अभिभावक *${row.student.fatherName || 'जी'}*,\n` +
+                    `विद्यार्थी *${row.student.firstName} ${row.student.lastName}* (कक्षा: *${row.student.className}-${row.student.section}*, रोल नं.: *${row.student.rollNo}*) का *${activeExam?.name || 'वार्षिक परीक्षा'}* परिणाम:\n\n` +
+                    `${subLines || '• विषयवार अंक दर्ज'}\n\n` +
+                    `• कुल प्राप्तांक (Total Marks): *${row.totalObt}/${row.totalMax}*\n` +
+                    `• प्रतिशत (Percentage): *${row.pct.toFixed(1)}%*\n` +
+                    `• ग्रेड / श्रेणी: *${row.grade} (${row.division})*\n` +
+                    `• कक्षा रैंक (Rank): *${row.rank > 0 ? `#${row.rank}` : '—'}*\n` +
+                    `• परीक्षाफल (Result): *${row.resultStatus}*\n\n` +
+                    `हार्दिक बधाई एवं उज्ज्वल भविष्य की शुभकामनाएँ! 🌟`
+                  );
+                };
+
+                return (
+                  <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-950 via-[#075E54] to-[#0B1D51] text-white border-2 border-amber-400 shadow-lg space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                          {examWaBulkMode === 'RESULTS'
+                            ? 'BULK CLASS RESULT & REPORT CARD WHATSAPP SENDER'
+                            : 'BULK CLASS ADMIT CARD & DATE SHEET WHATSAPP SENDER'}
+                        </span>
+                        <h4 className="text-sm font-black mt-1">
+                          🚀 {activeExam?.className} के सभी {studentBroadsheetRows.length} अभिभावकों को एक-एक कर WhatsApp पर{' '}
+                          {examWaBulkMode === 'RESULTS'
+                            ? 'रिजल्ट / प्रगति पत्रक'
+                            : 'प्रवेश-पत्र व टाइम-टेबल'}{' '}
+                          भेजें (भेजे गए: {sentCount} / {studentBroadsheetRows.length})
+                        </h4>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setExamWaSentIds({})}
+                          className="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold cursor-pointer"
+                        >
+                          रीसेट (Reset)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setExamWaBulkMode('NONE')}
+                          className="p-1 rounded-lg bg-white/15 hover:bg-white/25 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {nextRow ? (
+                      <div className="bg-white text-slate-900 rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        <div className="space-y-1 flex-1">
+                          <p className="text-xs font-black text-[#0B1D51]">
+                            अगला विद्यार्थी #{sentCount + 1}: {nextRow.student.firstName}{' '}
+                            {nextRow.student.lastName} (Roll: {nextRow.student.rollNo}) — पिता:{' '}
+                            {nextRow.student.fatherName || '—'} · 📞{' '}
+                            <span className="font-mono text-[#D90429]">
+                              {nextRow.student.guardianPhone || 'No Phone'}
+                            </span>
+                          </p>
+                          <pre className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2 whitespace-pre-wrap font-sans max-h-28 overflow-y-auto">
+                            {formatRowWaText(nextRow)}
+                          </pre>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <a
+                            href={buildWhatsAppUrl(
+                              nextRow.student.guardianPhone,
+                              formatRowWaText(nextRow)
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() =>
+                              setExamWaSentIds((prev) => ({
+                                ...prev,
+                                [nextRow.student.id]: true,
+                              }))
+                            }
+                            className="px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black inline-flex items-center gap-2 shadow-md"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>
+                              📲 WhatsApp पर भेजें व अगले छात्र पर जाएँ →
+                            </span>
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExamWaSentIds((prev) => ({
+                                ...prev,
+                                [nextRow.student.id]: true,
+                              }))
+                            }
+                            className="px-3 py-3 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 cursor-pointer"
+                          >
+                            Skip
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="text-center py-3 text-xs font-black text-amber-300">
+                        ✅ कक्षा {activeExam?.className} के सभी {studentBroadsheetRows.length} अभिभावकों को WhatsApp संदेश भेजे जा चुके हैं!
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             {/* Class Result Analytics + Top 3 Merit Holders */}
             {(() => {
@@ -2325,6 +2507,76 @@ export const ExamsView: React.FC = () => {
                       </td>
                       <td className="py-2.5 px-4 text-right">
                         <div className="inline-flex flex-wrap gap-1 justify-end">
+                          {(() => {
+                            const schLines =
+                              activeExamSchedules.length > 0
+                                ? activeExamSchedules
+                                    .map(
+                                      (s) =>
+                                        `• ${s.examDate} (${s.dayName}): *${s.subject}* (${s.startTime} - ${s.endTime})`
+                                    )
+                                    .join('\n')
+                                : `• परीक्षा तिथि: *${activeExam?.startDate || todayIso()}* (कक्ष: ${activeExam?.roomNo || 'Hall-1'})`;
+                            const admitWaText =
+                              `🎫 *परीक्षा प्रवेश-पत्र (EXAM ADMIT CARD)*\n` +
+                              `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                              `प्रिय अभिभावक *${row.student.fatherName || 'जी'}*,\n` +
+                              `विद्यार्थी *${row.student.firstName} ${row.student.lastName}* (कक्षा: *${row.student.className}-${row.student.section}*, Roll No: *${row.student.rollNo}*, Adm No: *${row.student.admissionNo}*) का *${activeExam?.name || 'वार्षिक परीक्षा'}* प्रवेश-पत्र व समय-सारणी:\n\n` +
+                              `${schLines}\n\n` +
+                              `शुभकामनाएँ! 🌟`;
+
+                            const subLines = row.subjectCells
+                              .filter((c) => c.hasEntry || c.isAbsent)
+                              .map(
+                                (c) =>
+                                  `• ${c.subject}: *${
+                                    c.isAbsent ? 'AB' : `${c.obtained}/${c.max}`
+                                  }*`
+                              )
+                              .join('\n');
+                            const resultWaText =
+                              `🏆 *परीक्षा परिणाम एवं प्रगति पत्रक (REPORT CARD)*\n` +
+                              `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                              `प्रिय अभिभावक *${row.student.fatherName || 'जी'}*,\n` +
+                              `विद्यार्थी *${row.student.firstName} ${row.student.lastName}* (कक्षा: *${row.student.className}-${row.student.section}*, रोल नं.: *${row.student.rollNo}*) का *${activeExam?.name || 'वार्षिक परीक्षा'}* परिणाम:\n\n` +
+                              `${subLines || '• विषयवार अंक दर्ज'}\n\n` +
+                              `• कुल प्राप्तांक: *${row.totalObt}/${row.totalMax}*\n` +
+                              `• प्रतिशत: *${row.pct.toFixed(1)}%*\n` +
+                              `• ग्रेड / श्रेणी: *${row.grade} (${row.division})*\n` +
+                              `• परिणाम: *${row.resultStatus}*\n\n` +
+                              `शुभकामनाएँ! 🌟`;
+
+                            return (
+                              <>
+                                <a
+                                  href={buildWhatsAppUrl(
+                                    row.student.guardianPhone,
+                                    admitWaText
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-1 rounded-lg bg-teal-50 text-teal-800 border border-teal-300 hover:bg-teal-100 font-extrabold inline-flex items-center gap-1"
+                                  title="Share Admit Card & Exam Schedule on Parent's WhatsApp"
+                                >
+                                  <MessageCircle className="w-3 h-3 text-teal-700" />
+                                  <span>WA प्रवेश-पत्र</span>
+                                </a>
+                                <a
+                                  href={buildWhatsAppUrl(
+                                    row.student.guardianPhone,
+                                    resultWaText
+                                  )}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="px-2 py-1 rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 font-extrabold inline-flex items-center gap-1 shadow-2xs"
+                                  title="Share Exam Result / Report Card directly on Parent's WhatsApp"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>WA रिजल्ट</span>
+                                </a>
+                              </>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => setPrintReport({ mode: 'ADMIT_CARD', student: row.student })}
@@ -2430,6 +2682,65 @@ export const ExamsView: React.FC = () => {
         <PrintModal
           title={`Official Designer Exam Document — ${printReport.mode.replace(/_/g, ' ')}`}
           onClose={() => setPrintReport(null)}
+          whatsappPhone={printReport.student?.guardianPhone || ''}
+          studentName={
+            printReport.student
+              ? `${printReport.student.firstName} ${printReport.student.lastName}`
+              : ''
+          }
+          whatsappText={(() => {
+            const stu = printReport.student;
+            if (!stu) return '';
+            if (printReport.mode === 'ADMIT_CARD') {
+              const schLines =
+                activeExamSchedules.length > 0
+                  ? activeExamSchedules
+                      .map(
+                        (s) =>
+                          `• ${s.examDate} (${s.dayName}): *${s.subject}* (${s.startTime} - ${s.endTime})`
+                      )
+                      .join('\n')
+                  : `• परीक्षा तिथि: *${activeExam?.startDate || todayIso()}*`;
+              return (
+                `🎫 *परीक्षा प्रवेश-पत्र (EXAM ADMIT CARD)*\n` +
+                `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                `प्रिय अभिभावक *${stu.fatherName || 'जी'}*,\n` +
+                `विद्यार्थी *${stu.firstName} ${stu.lastName}* (कक्षा: *${stu.className}-${stu.section}*, Roll No: *${stu.rollNo}*, Adm No: *${stu.admissionNo}*) का *${activeExam?.name || 'वार्षिक परीक्षा'}* प्रवेश-पत्र:\n\n` +
+                `${schLines}`
+              );
+            }
+            if (
+              printReport.mode === 'PRAGATI_PATRA' ||
+              printReport.mode === 'CBSE_CARD'
+            ) {
+              const bRow = studentBroadsheetRows.find(
+                (r) => r.student.id === stu.id
+              );
+              if (bRow) {
+                const subLines = bRow.subjectCells
+                  .filter((c) => c.hasEntry || c.isAbsent)
+                  .map(
+                    (c) =>
+                      `• ${c.subject}: *${
+                        c.isAbsent ? 'AB' : `${c.obtained}/${c.max}`
+                      }*`
+                  )
+                  .join('\n');
+                return (
+                  `🏆 *वार्षिक प्रगति पत्रक / रिपोर्ट कार्ड (REPORT CARD)*\n` +
+                  `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                  `प्रिय अभिभावक *${stu.fatherName || 'जी'}*,\n` +
+                  `विद्यार्थी *${stu.firstName} ${stu.lastName}* (कक्षा: *${stu.className}-${stu.section}*, Roll No: *${stu.rollNo}*) का *${activeExam?.name || 'वार्षिक परीक्षा'}* परिणाम:\n\n` +
+                  `${subLines}\n\n` +
+                  `• कुल प्राप्तांक: *${bRow.totalObt}/${bRow.totalMax}*\n` +
+                  `• प्रतिशत: *${bRow.pct.toFixed(1)}%*\n` +
+                  `• ग्रेड / श्रेणी: *${bRow.grade} (${bRow.division})*\n` +
+                  `• परीक्षाफल: *${bRow.resultStatus}*`
+                );
+              }
+            }
+            return '';
+          })()}
           defaultOrientation={
             printReport.mode === 'TABULATION_GAZETTE' || printReport.mode === 'SEATING_PLAN'
               ? 'LANDSCAPE'
