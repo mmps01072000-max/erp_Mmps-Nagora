@@ -235,6 +235,109 @@ async function startServer() {
     }
   });
 
+  // 3) Generate a 100% self-contained single-file production index.html for https://mmpsnagora.in
+  //    so the browser URL bar ALWAYS stays https://mmpsnagora.in (no redirect, no iframe) and syncs live via Firestore!
+  app.get('/api/download-standalone-html', (_req, res) => {
+    try {
+      const distAssetsDir = path.resolve(__dirname, 'dist', 'assets');
+      if (!fs.existsSync(distAssetsDir)) {
+        res.status(404).send('Production build not found. Please build first.');
+        return;
+      }
+
+      const assetFiles = fs.readdirSync(distAssetsDir);
+      const cssFile = assetFiles.find((f) => f.startsWith('index-') && f.endsWith('.css'));
+      const jsFile = assetFiles.find(
+        (f) => f.startsWith('index-') && f.endsWith('.js') && !f.includes('index.es-')
+      );
+
+      if (!cssFile || !jsFile) {
+        res.status(404).send('Compiled CSS/JS bundle files not found in dist/assets.');
+        return;
+      }
+
+      const cssContent = fs.readFileSync(path.join(distAssetsDir, cssFile), 'utf-8');
+      const jsContent = fs
+        .readFileSync(path.join(distAssetsDir, jsFile), 'utf-8')
+        .replace(/<\/script/gi, '<\\/script');
+
+      // Inline official school crest logo as base64 data URI
+      let inlineLogoDataUri = '';
+      const logoPath = path.resolve(
+        __dirname,
+        'public',
+        'assets',
+        'aistudio',
+        'Mmps_Logo_and_Name_734e7e60.jpeg'
+      );
+      if (fs.existsSync(logoPath)) {
+        const buf = fs.readFileSync(logoPath);
+        inlineLogoDataUri = `data:image/jpeg;base64,${buf.toString('base64')}`;
+      }
+
+      // Embed current primary school database snapshot so initial load on mmpsnagora.in has all records immediately
+      const primaryDb = ensureDatabaseFile('mmps_nagora');
+      const embeddedDbJson = JSON.stringify({
+        schoolId: 'mmps_nagora',
+        updatedAt: primaryDb.updatedAt,
+        modules: primaryDb.modules,
+        media: primaryDb.media,
+        authorizedEmails: primaryDb.authorizedEmails,
+        schoolsRegistry: normalizeSchoolsRegistry(primaryDb.schoolsRegistry),
+      }).replace(/<\/script/gi, '<\\/script');
+
+      const standaloneHtml = `<!doctype html>
+<html lang="hi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, minimum-scale=0.3, maximum-scale=5.0, user-scalable=yes" />
+    <meta name="theme-color" content="#0B1D51" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="MMPS Nagora ERP" />
+    <title>Madani Memorial Public School, Nagora — Official School ERP Portal (mmpsnagora.in)</title>
+    <meta
+      name="description"
+      content="Official Bilingual School ERP Portal for Madani Memorial Public School (Nagora, Badnawar, Dhar - M.P.) — https://mmpsnagora.in"
+    />
+    <meta property="og:title" content="Madani Memorial Public School, Nagora — Official ERP (mmpsnagora.in)" />
+    <meta
+      property="og:description"
+      content="Admission, Fee Receipt, Admit Card, Report Card & School Management Portal for Madani Memorial Public School, Nagora."
+    />
+    <meta property="og:type" content="website" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <style>${cssContent}</style>
+    <script>
+      window.__MMPS_STANDALONE_DOMAIN__ = "mmpsnagora.in";
+      window.__MMPS_INLINE_LOGO__ = ${JSON.stringify(inlineLogoDataUri)};
+      window.__MMPS_EMBEDDED_DB__ = ${embeddedDbJson};
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-sky-100 selection:text-sky-900">
+    <div id="root"></div>
+    <script type="module">
+${jsContent}
+    </script>
+  </body>
+</html>`;
+
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="index.html"');
+      res.send(standaloneHtml);
+    } catch (err) {
+      res.status(500).send(
+        err instanceof Error ? err.message : 'Failed to generate standalone index.html'
+      );
+    }
+  });
+
   // Mount Vite middleware in development or static dist in production
   const distPath = path.resolve(__dirname, 'dist');
   const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(distPath);

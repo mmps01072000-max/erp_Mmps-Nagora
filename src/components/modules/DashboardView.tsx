@@ -540,8 +540,64 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const ringOffset =
     ringCircumference - (intel.attendancePct / 100) * ringCircumference;
 
+  const isLiveCustomDomain =
+    typeof window !== 'undefined' &&
+    ((window as unknown as { __MMPS_STANDALONE_DOMAIN__?: string }).__MMPS_STANDALONE_DOMAIN__ ===
+      'mmpsnagora.in' ||
+      window.location.hostname.includes('mmpsnagora.in') ||
+      window.location.hostname.includes('netlify.app'));
+
+  const handleDownloadDomainBridgeHtml = () => {
+    const a = document.createElement('a');
+    a.href = '/api/download-standalone-html';
+    a.download = 'index.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  };
+
   return (
     <div className="space-y-6 max-w-[1440px] mx-auto">
+      {/* ================================================================= */}
+      {/* 0. MMPSNAGORA.IN CUSTOM DOMAIN 1-CLICK AUTO-SYNC DOWNLOAD BAR     */}
+      {/* ================================================================= */}
+      {!isLiveCustomDomain && (
+        <div className="rounded-2xl bg-gradient-to-r from-emerald-700 via-emerald-600 to-[#0B1D51] text-white p-4 border-2 border-amber-300 shadow-lg flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                🌐 FULL STANDALONE APP FOR: mmpsnagora.in
+              </span>
+              <span className="text-xs font-extrabold text-emerald-100">
+                URL हमेशा https://mmpsnagora.in ही रहेगा · 100% Live Cloud Sync
+              </span>
+            </div>
+            <p className="text-sm font-black">
+              ब्राउज़र में ऊपर लिंक हमेशा <span className="text-amber-300 underline">https://mmpsnagora.in</span> ही दिखाने वाली फुल वेबसाइट फ़ाइल यहाँ से डाउनलोड करें:
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadDomainBridgeHtml}
+              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer shadow-md"
+            >
+              <CloudUpload className="w-4 h-4" />
+              <span>📥 फुल वेबसाइट index.html डाउनलोड करें (For mmpsnagora.in)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('students')}
+              className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <MessageCircle className="w-4 h-4 text-emerald-300" />
+              <span>📲 बल्क WhatsApp केंद्र</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ================================================================= */}
       {/* 1. EXECUTIVE ROYAL SCHOOL COMMAND HERO + OMNI-SEARCH              */}
       {/* ================================================================= */}

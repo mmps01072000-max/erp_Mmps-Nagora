@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
-import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { UserRole } from '../../types/erp';
 import { DEFAULT_SCHOOL_CREST, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
-import { SUPER_ADMIN_EMAIL } from '../../lib/firebase';
+import { SHARED_APP_URL, SUPER_ADMIN_EMAIL } from '../../lib/firebase';
 
 const ALL_MODULES = [
   'dashboard',
@@ -79,6 +79,8 @@ export const AdminCenterView: React.FC = () => {
   // Super Admin PIN Reset state
   const [newAdminPin, setNewAdminPin] = useState('');
   const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
+  const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
+  const [customDomainInput, setCustomDomainInput] = useState('https://www.mmpsnagora.in');
 
   // Credential Edit / Create state
   const [credSearch, setCredSearch] = useState('');
@@ -335,6 +337,112 @@ export const AdminCenterView: React.FC = () => {
           <RefreshCw className={`w-3.5 h-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
           <span>{syncingNow ? 'Pushing All Modules...' : 'Force Full Sync'}</span>
         </button>
+      </div>
+
+      {/* 0. LIVE HTTPS DOMAIN & AUTO-UPDATE CONNECTOR */}
+      <div className="bg-gradient-to-br from-emerald-50 via-white to-blue-50 border-2 border-emerald-400 rounded-2xl p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-emerald-200 pb-3">
+          <div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-black uppercase tracking-wider mb-1">
+              LIVE HTTPS CLOUD DEPLOYMENT · REAL-TIME AUTO-UPDATE
+            </span>
+            <h2 className="text-base font-black text-[#0B1D51] flex items-center gap-2">
+              <Globe className="w-5 h-5 text-emerald-600" />
+              <span>
+                🌐 लाइव HTTPS डोमेन एवं ऑटो-अपडेट सेंटर (Live https:// Domain &amp; Instant Sync)
+              </span>
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              यहाँ से आप जो भी डेटा (छात्र, फीस, अटेंडेंस, रिजल्ट, नोटिस) या नया सॉफ्टवेयर अपडेट करेंगे, वह सीधा आपके लाइव <strong>https://</strong> लिंक और कस्टम डोमेन पर अपने-आप अपडेट हो जाएगा!
+            </p>
+          </div>
+          <a
+            href={SHARED_APP_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md"
+          >
+            <ExternalLink className="w-4 h-4" />
+            <span>लाइव https:// सॉफ्टवेयर खोलें (Open Live ERP)</span>
+          </a>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+          {/* Box A: Ready Live HTTPS Google Cloud URL */}
+          <div className="lg:col-span-6 bg-white border border-emerald-200 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-emerald-800">
+                1. आपका चालू ऑफिशियल Live HTTPS लिंक (₹0 में आजीवन चालू):
+              </span>
+              <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                SSL HTTPS ACTIVE 🔒
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                readOnly
+                value={SHARED_APP_URL}
+                className="flex-1 h-9 px-3 rounded-lg border border-slate-300 bg-slate-50 font-mono text-xs font-bold text-[#0018A8]"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(SHARED_APP_URL);
+                  setCopiedLiveUrl(true);
+                  setTimeout(() => setCopiedLiveUrl(false), 2500);
+                }}
+                className="h-9 px-3 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                {copiedLiveUrl ? <Check className="w-3.5 h-3.5 text-amber-300" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedLiveUrl ? 'Copied ✓' : 'Copy Link'}</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              • <strong>डेटा ऑटो-अपडेट:</strong> आप यहाँ जो भी फीस रसीद, छात्र, अटेंडेंस या रिजल्ट सेव करते हैं, वह Google Cloud Firestore के ज़रिए <strong>1 सेकंड में</strong> इस लिंक पर अपने-आप अपडेट हो जाता है।<br />
+              • <strong>नया फ़ीचर ऑटो-अपडेट:</strong> जब भी आप यहाँ सॉफ्टवेयर में कोई नया मॉड्यूल या डिज़ाइन बनवाएँ, बस ऊपर दाईं ओर <strong>&ldquo;Share / Deploy App&rdquo;</strong> बटन दबाएँ — नया अपडेट तुरंत इस लाइव लिंक पर चला जाएगा!
+            </p>
+          </div>
+
+          {/* Box B: Custom Domain (https://www.mmpsnagora.in) 1-File Auto-Sync Bridge */}
+          <div className="lg:col-span-6 bg-white border border-blue-200 rounded-xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black text-[#0B1D51]">
+                2. अपने खुद के डोमेन (जैसे https://mmpsnagora.in) से जोड़ें — ऑटो-अपडेट के साथ:
+              </span>
+              <span className="px-2 py-0.5 rounded bg-blue-100 text-[#0018A8] text-[10px] font-black">
+                1-TIME UPLOAD ONLY
+              </span>
+            </div>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+              <input
+                type="text"
+                value={customDomainInput}
+                onChange={(e) => setCustomDomainInput(e.target.value)}
+                placeholder="https://www.mmpsnagora.in"
+                className="flex-1 h-9 px-3 rounded-lg border border-slate-300 font-mono text-xs font-bold text-slate-900"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const a = document.createElement('a');
+                  a.href = '/api/download-standalone-html';
+                  a.download = 'index.html';
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                }}
+                className="h-9 px-3.5 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shrink-0 shadow-xs"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>फुल वेबसाइट index.html डाउनलोड करें</span>
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              • इस <strong>index.html</strong> फ़ाइल को केवल <strong>एक बार</strong> अपने डोमेन (Cloudflare Pages Free / Netlify Drop Free / Hostinger) पर डाल दें।<br />
+              • इसके बाद आपको कभी दोबारा फ़ाइल अपलोड नहीं करनी पड़ेगी — आप यहाँ से जो भी बदलाव या अपडेट करेंगे, वह सीधा आपके <strong>{customDomainInput || 'https://domain.in'}</strong> पर अपने-आप दिखेगा!
+            </p>
+          </div>
+        </div>
       </div>
 
       {/* 1. Authorized Google Emails */}

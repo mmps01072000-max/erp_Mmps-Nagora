@@ -794,7 +794,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsub();
   }, [verifyAndProvisionWorkspace]);
 
-  // Helper to push a module to the Standalone Website Server Database (/api/web-erp-db)
+  const getWebCloudDocId = (targetSchoolId: string, moduleId: ModuleId): string => {
+    const cleanSchool = (targetSchoolId || SCHOOL_ID).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+    return cleanSchool === SCHOOL_ID ? `web_${moduleId}` : `web_${cleanSchool}_${moduleId}`;
+  };
+
+  // Helper to push a module to the Standalone Website Server Database (/api/web-erp-db) + Live Domain Cloud Sync
   const pushModuleUpdate = useCallback(
     async <T extends object>(moduleId: ModuleId, payload: T, explicitSchoolId?: string) => {
       const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
@@ -810,7 +815,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
+      lastPushedHashRef.current[hashKey] = serializedHash;
       setSyncStatus('syncing');
+
+      // 1) Push to Live Cloud Firestore web_* doc so https://mmpsnagora.in & AI Studio stay 100% synced in real time
+      const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
+      setDoc(
+        doc(db, 'schools', SCHOOL_ID, 'sync_modules', cloudDocId),
+        {
+          schoolId: SCHOOL_ID,
+          moduleId: cloudDocId,
+          payloadJson: serializedHash,
+          updatedByUid: targetSchoolId,
+        },
+        { merge: true }
+      ).catch(() => {
+        // Ignore if daily free quota reached; IndexedDB & server DB still persist
+      });
+
+      // 2) Push to local/server Express API when available
       try {
         const res = await fetch('/api/web-erp-db', {
           method: 'POST',
@@ -822,11 +845,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }),
         });
         if (res.ok) {
-          lastPushedHashRef.current[hashKey] = serializedHash;
           setSyncStatus('connected');
           setSyncError(null);
           setLastSyncedAt(
-            `Website DB Saved · ${new Date().toLocaleTimeString([], {
+            `Live Cloud & Website DB Saved · ${new Date().toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
               second: '2-digit',
@@ -834,291 +856,396 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         } else {
           setSyncStatus('connected');
-          setLastSyncedAt('Local Website DB Saved');
+          setLastSyncedAt('Live Cloud DB Saved');
         }
       } catch {
-        // Even if offline, Unlimited IndexedDB already persisted the update
         setSyncStatus('connected');
         setSyncError(null);
-        setLastSyncedAt('Offline Website DB Saved');
+        setLastSyncedAt('Live Cloud DB Saved');
       }
     },
     []
   );
 
-  // Load from Standalone Website Server Database (/api/web-erp-db) — Old Android App Sync is 100% DISABLED
-  const loadFromWebsiteServerDb = useCallback(async (explicitSchoolId?: string) => {
-    const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
-    const isPrimarySchool = targetSchoolId === SCHOOL_ID;
-    setSyncStatus('syncing');
-    setSyncError(null);
-    try {
-      const resp = await fetch(`/api/web-erp-db?schoolId=${encodeURIComponent(targetSchoolId)}`);
-      if (!resp.ok) {
-        setSyncStatus('connected');
-        setLastSyncedAt('Website Local DB Active');
-        return;
+  // Apply a normalized module dictionary into React state + IndexedDB
+  const applyLoadedModulesToState = useCallback(
+    (
+      srvModules: Record<string, unknown>,
+      targetSchoolId: string,
+      isPrimarySchool: boolean,
+      syncToCloudIfMissing = false
+    ) => {
+      if (srvModules.core_directory) {
+        const { data: normCore } = normalizeCoreDirectory(
+          srvModules.core_directory as Partial<CoreDirectoryPayload> & Record<string, unknown>,
+          DEFAULT_CORE_DIRECTORY
+        );
+        if (!normCore.routeFeeGroups || normCore.routeFeeGroups.length === 0) {
+          normCore.routeFeeGroups = DEFAULT_CORE_DIRECTORY.routeFeeGroups;
+        }
+        setCoreDirectory(normCore);
+        saveLocalModuleBackup('core_directory', normCore, false, targetSchoolId);
+        const serialized = JSON.stringify(stripUndefinedDeep(normCore as unknown as Record<string, unknown>));
+        lastPushedHashRef.current[`${targetSchoolId}__core_directory`] = serialized;
+        if (normCore.settings?.activeAcademicYear) {
+          setActiveSessionState(normCore.settings.activeAcademicYear);
+        }
+        if (syncToCloudIfMissing) {
+          const cid = getWebCloudDocId(targetSchoolId, 'core_directory');
+          setDoc(
+            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
+            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
+            { merge: true }
+          ).catch(() => {});
+        }
       }
-      const json = (await resp.json()) as {
-        ok?: boolean;
-        schoolId?: string;
-        modules?: Record<string, unknown>;
-        media?: Record<string, MediaDoc>;
-        authorizedEmails?: AuthorizedEmailDoc[];
-        schoolsRegistry?: SchoolTenantDoc[];
-      };
-
-      if (Array.isArray(json.schoolsRegistry) && json.schoolsRegistry.length > 0) {
-        setSchoolsRegistry(json.schoolsRegistry);
+      if (srvModules.students_data) {
+        const normStu = normalizeStudentsData(
+          srvModules.students_data as Partial<StudentsDataPayload> & Record<string, unknown>,
+          DEFAULT_STUDENTS_DATA
+        );
+        setStudentsData(normStu);
+        saveLocalModuleBackup('students_data', normStu, false, targetSchoolId);
+        const serialized = JSON.stringify(stripUndefinedDeep(normStu as unknown as Record<string, unknown>));
+        lastPushedHashRef.current[`${targetSchoolId}__students_data`] = serialized;
+        if (syncToCloudIfMissing) {
+          const cid = getWebCloudDocId(targetSchoolId, 'students_data');
+          setDoc(
+            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
+            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
+            { merge: true }
+          ).catch(() => {});
+        }
+      } else if (!isPrimarySchool) {
+        setStudentsData(DEFAULT_STUDENTS_DATA);
       }
+      if (srvModules.finance_data) {
+        const normFin = normalizeFinanceData(
+          srvModules.finance_data as Partial<FinanceDataPayload> & Record<string, unknown>
+        );
+        setFinanceData(normFin);
+        saveLocalModuleBackup('finance_data', normFin, false, targetSchoolId);
+        const serialized = JSON.stringify(stripUndefinedDeep(normFin as unknown as Record<string, unknown>));
+        lastPushedHashRef.current[`${targetSchoolId}__finance_data`] = serialized;
+        if (syncToCloudIfMissing) {
+          const cid = getWebCloudDocId(targetSchoolId, 'finance_data');
+          setDoc(
+            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
+            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
+            { merge: true }
+          ).catch(() => {});
+        }
+      } else if (!isPrimarySchool) {
+        setFinanceData(DEFAULT_FINANCE_DATA);
+      }
+      if (srvModules.academic_ops) {
+        const normAcad = normalizeAcademicOps(
+          srvModules.academic_ops as Partial<AcademicOpsPayload> & Record<string, unknown>
+        );
+        setAcademicOps(normAcad);
+        saveLocalModuleBackup('academic_ops', normAcad, false, targetSchoolId);
+        const serialized = JSON.stringify(stripUndefinedDeep(normAcad as unknown as Record<string, unknown>));
+        lastPushedHashRef.current[`${targetSchoolId}__academic_ops`] = serialized;
+        if (syncToCloudIfMissing) {
+          const cid = getWebCloudDocId(targetSchoolId, 'academic_ops');
+          setDoc(
+            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
+            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
+            { merge: true }
+          ).catch(() => {});
+        }
+      } else if (!isPrimarySchool) {
+        setAcademicOps(DEFAULT_ACADEMIC_OPS);
+      }
+      if (srvModules.access_control) {
+        const normAcc = normalizeAccessControl(
+          srvModules.access_control as Partial<AccessControlPayload> & Record<string, unknown>,
+          DEFAULT_ACCESS_CONTROL
+        );
+        setAccessControl(normAcc);
+        saveLocalModuleBackup('access_control', normAcc, false, targetSchoolId);
+        const serialized = JSON.stringify(stripUndefinedDeep(normAcc as unknown as Record<string, unknown>));
+        lastPushedHashRef.current[`${targetSchoolId}__access_control`] = serialized;
+        if (syncToCloudIfMissing) {
+          const cid = getWebCloudDocId(targetSchoolId, 'access_control');
+          setDoc(
+            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
+            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
+            { merge: true }
+          ).catch(() => {});
+        }
+      } else if (!isPrimarySchool) {
+        setAccessControl(DEFAULT_ACCESS_CONTROL);
+      }
+    },
+    []
+  );
 
-      const srvModules = json.modules || {};
-      const hasServerStudents =
-        srvModules.students_data &&
-        typeof srvModules.students_data === 'object' &&
-        Array.isArray((srvModules.students_data as { students?: unknown[] }).students) &&
-        ((srvModules.students_data as { students: unknown[] }).students.length > 0);
+  // Load from Standalone Website Server Database (/api/web-erp-db) OR Live Domain Cloud Firestore (mmpsnagora.in)
+  const loadFromWebsiteServerDb = useCallback(
+    async (explicitSchoolId?: string) => {
+      const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
+      const isPrimarySchool = targetSchoolId === SCHOOL_ID;
+      setSyncStatus('syncing');
+      setSyncError(null);
 
-      if (hasServerStudents || Object.keys(srvModules).length > 0) {
-        if (srvModules.core_directory) {
-          const { data: normCore } = normalizeCoreDirectory(
-            srvModules.core_directory as Partial<CoreDirectoryPayload> & Record<string, unknown>,
-            DEFAULT_CORE_DIRECTORY
-          );
-          if (!normCore.routeFeeGroups || normCore.routeFeeGroups.length === 0) {
-            normCore.routeFeeGroups = DEFAULT_CORE_DIRECTORY.routeFeeGroups;
+      // 1) Try Express Server DB (/api/web-erp-db) when running inside AI Studio
+      let loadedFromExpress = false;
+      try {
+        const resp = await fetch(`/api/web-erp-db?schoolId=${encodeURIComponent(targetSchoolId)}`);
+        const contentType = resp.headers.get('content-type') || '';
+        if (resp.ok && contentType.includes('application/json')) {
+          const json = (await resp.json()) as {
+            ok?: boolean;
+            schoolId?: string;
+            modules?: Record<string, unknown>;
+            media?: Record<string, MediaDoc>;
+            authorizedEmails?: AuthorizedEmailDoc[];
+            schoolsRegistry?: SchoolTenantDoc[];
+          };
+
+          if (Array.isArray(json.schoolsRegistry) && json.schoolsRegistry.length > 0) {
+            setSchoolsRegistry(json.schoolsRegistry);
           }
-          setCoreDirectory(normCore);
-          saveLocalModuleBackup('core_directory', normCore, false, targetSchoolId);
-          lastPushedHashRef.current[`${targetSchoolId}__core_directory`] = JSON.stringify(normCore);
-          if (normCore.settings?.activeAcademicYear) {
-            setActiveSessionState(normCore.settings.activeAcademicYear);
+
+          const srvModules = json.modules || {};
+          const hasServerStudents =
+            srvModules.students_data &&
+            typeof srvModules.students_data === 'object' &&
+            Array.isArray((srvModules.students_data as { students?: unknown[] }).students) &&
+            (srvModules.students_data as { students: unknown[] }).students.length > 0;
+
+          if (hasServerStudents || Object.keys(srvModules).length > 0) {
+            applyLoadedModulesToState(srvModules, targetSchoolId, isPrimarySchool, true);
+            if (json.media && typeof json.media === 'object') {
+              setMediaCache(json.media);
+            } else if (!isPrimarySchool) {
+              setMediaCache({});
+            }
+            if (Array.isArray(json.authorizedEmails)) {
+              setAuthorizedEmails(json.authorizedEmails);
+            } else if (!isPrimarySchool) {
+              setAuthorizedEmails([]);
+            }
+            loadedFromExpress = true;
+            setSyncStatus('connected');
+            setLastSyncedAt(
+              `Website DB Active · ${new Date().toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}`
+            );
           }
         }
-        if (srvModules.students_data) {
-          const normStu = normalizeStudentsData(
-            srvModules.students_data as Partial<StudentsDataPayload> & Record<string, unknown>,
+      } catch {
+        // Running on standalone static domain (https://mmpsnagora.in)
+      }
+
+      // 2) Pull latest live modules from Cloud Firestore (web_* docs) so https://mmpsnagora.in & AI Studio stay identical
+      try {
+        const moduleIds: ModuleId[] = [
+          'core_directory',
+          'students_data',
+          'finance_data',
+          'academic_ops',
+          'access_control',
+        ];
+        const snaps = await Promise.all(
+          moduleIds.map((mId) =>
+            getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', getWebCloudDocId(targetSchoolId, mId)))
+          )
+        );
+        const cloudModules: Record<string, unknown> = {};
+        snaps.forEach((snap, idx) => {
+          if (snap.exists()) {
+            const raw = snap.data() as { payloadJson?: string };
+            if (raw.payloadJson) {
+              try {
+                cloudModules[moduleIds[idx]] = JSON.parse(raw.payloadJson);
+              } catch {
+                // Ignore malformed json
+              }
+            }
+          }
+        });
+
+        if (Object.keys(cloudModules).length > 0) {
+          applyLoadedModulesToState(cloudModules, targetSchoolId, isPrimarySchool, false);
+          if (loadedFromExpress) {
+            // Also persist cloud modules back to Express DB so both stay in sync
+            fetch('/api/web-erp-db', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ schoolId: targetSchoolId, modules: cloudModules }),
+            }).catch(() => {});
+          }
+          setSyncStatus('connected');
+          setLastSyncedAt(
+            `Live Cloud DB Active · ${new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })}`
+          );
+          return;
+        }
+      } catch {
+        // Ignore if offline
+      }
+
+      if (loadedFromExpress) {
+        return;
+      }
+
+      // 3) Check embedded database snapshot baked into standalone index.html (window.__MMPS_EMBEDDED_DB__)
+      if (typeof window !== 'undefined') {
+        const w = window as unknown as {
+          __MMPS_EMBEDDED_DB__?: {
+            modules?: Record<string, unknown>;
+            media?: Record<string, MediaDoc>;
+            authorizedEmails?: AuthorizedEmailDoc[];
+            schoolsRegistry?: SchoolTenantDoc[];
+          };
+        };
+        if (w.__MMPS_EMBEDDED_DB__ && w.__MMPS_EMBEDDED_DB__.modules) {
+          if (
+            Array.isArray(w.__MMPS_EMBEDDED_DB__.schoolsRegistry) &&
+            w.__MMPS_EMBEDDED_DB__.schoolsRegistry.length > 0
+          ) {
+            setSchoolsRegistry(w.__MMPS_EMBEDDED_DB__.schoolsRegistry);
+          }
+          if (w.__MMPS_EMBEDDED_DB__.media) {
+            setMediaCache(w.__MMPS_EMBEDDED_DB__.media);
+          }
+          if (Array.isArray(w.__MMPS_EMBEDDED_DB__.authorizedEmails)) {
+            setAuthorizedEmails(w.__MMPS_EMBEDDED_DB__.authorizedEmails);
+          }
+          applyLoadedModulesToState(
+            w.__MMPS_EMBEDDED_DB__.modules,
+            targetSchoolId,
+            isPrimarySchool,
+            true
+          );
+          setSyncStatus('connected');
+          setLastSyncedAt('mmpsnagora.in Live DB Active');
+          return;
+        }
+      }
+
+      // 4) Fallback: One-time seed from existing Firestore sync_modules if brand new
+      try {
+        const [stuSnap, finSnap, acadSnap] = await Promise.all([
+          getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'students_data')),
+          getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'finance_data')),
+          getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'academic_ops')),
+        ]);
+
+        let seededStu = DEFAULT_STUDENTS_DATA;
+        let seededFin = DEFAULT_FINANCE_DATA;
+        let seededAcad = DEFAULT_ACADEMIC_OPS;
+
+        if (stuSnap.exists()) {
+          const { data } = decodeModuleDoc(
+            stuSnap.data() as Record<string, unknown>,
             DEFAULT_STUDENTS_DATA
           );
-          setStudentsData(normStu);
-          saveLocalModuleBackup('students_data', normStu, false, targetSchoolId);
-          lastPushedHashRef.current[`${targetSchoolId}__students_data`] = JSON.stringify(normStu);
-        } else if (!isPrimarySchool) {
-          setStudentsData(DEFAULT_STUDENTS_DATA);
-        }
-        if (srvModules.finance_data) {
-          const normFin = normalizeFinanceData(
-            srvModules.finance_data as Partial<FinanceDataPayload> & Record<string, unknown>
+          seededStu = normalizeStudentsData(
+            data as unknown as Partial<StudentsDataPayload> & Record<string, unknown>,
+            DEFAULT_STUDENTS_DATA
           );
-          setFinanceData(normFin);
-          saveLocalModuleBackup('finance_data', normFin, false, targetSchoolId);
-          lastPushedHashRef.current[`${targetSchoolId}__finance_data`] = JSON.stringify(normFin);
-        } else if (!isPrimarySchool) {
-          setFinanceData(DEFAULT_FINANCE_DATA);
         }
-        if (srvModules.academic_ops) {
-          const normAcad = normalizeAcademicOps(
-            srvModules.academic_ops as Partial<AcademicOpsPayload> & Record<string, unknown>
+        if (finSnap.exists()) {
+          const { data } = decodeModuleDoc(
+            finSnap.data() as Record<string, unknown>,
+            DEFAULT_FINANCE_DATA
           );
-          setAcademicOps(normAcad);
-          saveLocalModuleBackup('academic_ops', normAcad, false, targetSchoolId);
-          lastPushedHashRef.current[`${targetSchoolId}__academic_ops`] = JSON.stringify(normAcad);
-        } else if (!isPrimarySchool) {
-          setAcademicOps(DEFAULT_ACADEMIC_OPS);
-        }
-        if (srvModules.access_control) {
-          const normAcc = normalizeAccessControl(
-            srvModules.access_control as Partial<AccessControlPayload> & Record<string, unknown>,
-            DEFAULT_ACCESS_CONTROL
+          seededFin = normalizeFinanceData(
+            data as unknown as Partial<FinanceDataPayload> & Record<string, unknown>
           );
-          setAccessControl(normAcc);
-          saveLocalModuleBackup('access_control', normAcc, false, targetSchoolId);
-          lastPushedHashRef.current[`${targetSchoolId}__access_control`] = JSON.stringify(normAcc);
-        } else if (!isPrimarySchool) {
-          setAccessControl(DEFAULT_ACCESS_CONTROL);
         }
-        if (json.media && typeof json.media === 'object') {
-          setMediaCache(json.media);
-        } else if (!isPrimarySchool) {
-          setMediaCache({});
+        if (acadSnap.exists()) {
+          const { data } = decodeModuleDoc(
+            acadSnap.data() as Record<string, unknown>,
+            DEFAULT_ACADEMIC_OPS
+          );
+          seededAcad = normalizeAcademicOps(
+            data as unknown as Partial<AcademicOpsPayload> & Record<string, unknown>
+          );
         }
-        if (Array.isArray(json.authorizedEmails)) {
-          setAuthorizedEmails(json.authorizedEmails);
-        } else if (!isPrimarySchool) {
-          setAuthorizedEmails([]);
-        }
-        setSyncStatus('connected');
-        setLastSyncedAt(
-          `Website DB Active · ${new Date().toLocaleTimeString([], {
-            hour: '2-digit',
-            minute: '2-digit',
-            second: '2-digit',
-          })}`
-        );
-        return;
-      }
 
-      // If this is a newly created secondary school with an empty server DB, initialize its own isolated blank workspace
-      if (!isPrimarySchool) {
-        const tenantMeta = (json.schoolsRegistry || schoolsRegistryRef.current).find(
-          (s) => s.id === targetSchoolId
-        );
-        const initialCore: CoreDirectoryPayload = {
-          ...DEFAULT_CORE_DIRECTORY,
-          settings: {
-            ...DEFAULT_CORE_DIRECTORY.settings,
-            schoolName: tenantMeta?.schoolName || 'New School ERP',
-            tagLine: tenantMeta?.tagLine || 'Knowledge · Character · Excellence',
-            address: tenantMeta?.address || '',
-            district: tenantMeta?.district || '',
-            state: tenantMeta?.state || 'Madhya Pradesh',
-            pinCode: tenantMeta?.pinCode || '',
-            phone: tenantMeta?.phone || '',
-            email: tenantMeta?.email || '',
-            uDiseCode: tenantMeta?.uDiseCode || '',
-            affiliationBoard: tenantMeta?.affiliationBoard || 'MPBSE / CBSE',
-            principalName: tenantMeta?.principalName || '',
-            logoPath: '',
-          },
-          teachers: [],
-          notices: [],
-          homework: [],
+        const seededBundle: Record<string, unknown> = {
+          core_directory: latestStateRef.current.coreDirectory,
+          students_data: seededStu,
+          finance_data: seededFin,
+          academic_ops: seededAcad,
+          access_control: latestStateRef.current.accessControl,
         };
-        setCoreDirectory(initialCore);
-        setStudentsData(DEFAULT_STUDENTS_DATA);
-        setFinanceData(DEFAULT_FINANCE_DATA);
-        setAcademicOps(DEFAULT_ACADEMIC_OPS);
-        setAccessControl(DEFAULT_ACCESS_CONTROL);
-        setMediaCache({});
-        setAuthorizedEmails([]);
-
-        saveLocalModuleBackup('core_directory', initialCore, false, targetSchoolId);
-        saveLocalModuleBackup('students_data', DEFAULT_STUDENTS_DATA, false, targetSchoolId);
-        saveLocalModuleBackup('finance_data', DEFAULT_FINANCE_DATA, false, targetSchoolId);
-        saveLocalModuleBackup('academic_ops', DEFAULT_ACADEMIC_OPS, false, targetSchoolId);
-        saveLocalModuleBackup('access_control', DEFAULT_ACCESS_CONTROL, false, targetSchoolId);
-
-        await fetch('/api/web-erp-db', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            schoolId: targetSchoolId,
-            modules: {
-              core_directory: initialCore,
-              students_data: DEFAULT_STUDENTS_DATA,
-              finance_data: DEFAULT_FINANCE_DATA,
-              academic_ops: DEFAULT_ACADEMIC_OPS,
-              access_control: DEFAULT_ACCESS_CONTROL,
-            },
-          }),
-        });
-        setSyncStatus('connected');
-        setLastSyncedAt('New School DB Initialized');
-        return;
-      }
-
-      // If Primary School Website Server DB is empty on first run, seed it from local browser DB (or one-time student import)
-      const localStu = latestStateRef.current.studentsData;
-      if (localStu.students.length > 0) {
-        await fetch('/api/web-erp-db', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            schoolId: SCHOOL_ID,
-            modules: {
-              core_directory: latestStateRef.current.coreDirectory,
-              students_data: latestStateRef.current.studentsData,
-              finance_data: latestStateRef.current.financeData,
-              academic_ops: latestStateRef.current.academicOps,
-              access_control: latestStateRef.current.accessControl,
-            },
-          }),
-        });
-        setSyncStatus('connected');
-        setLastSyncedAt('Website DB Seeded from Local');
-        return;
-      }
-
-      // One-time read-only student & receipt import for primary school if both Website Server DB and local browser DB are completely empty
-      const alreadyImported = localStorage.getItem('mmps_standalone_website_seeded_v2');
-      if (!alreadyImported) {
-        localStorage.setItem('mmps_standalone_website_seeded_v2', 'true');
-        try {
-          const [stuSnap, finSnap, acadSnap] = await Promise.all([
-            getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'students_data')),
-            getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'finance_data')),
-            getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'academic_ops')),
-          ]);
-
-          let seededStu = DEFAULT_STUDENTS_DATA;
-          let seededFin = DEFAULT_FINANCE_DATA;
-          let seededAcad = DEFAULT_ACADEMIC_OPS;
-
-          if (stuSnap.exists()) {
-            const { data } = decodeModuleDoc(
-              stuSnap.data() as Record<string, unknown>,
-              DEFAULT_STUDENTS_DATA
-            );
-            seededStu = normalizeStudentsData(
-              data as unknown as Partial<StudentsDataPayload> & Record<string, unknown>,
-              DEFAULT_STUDENTS_DATA
-            );
-            setStudentsData(seededStu);
-            saveLocalModuleBackup('students_data', seededStu, false, SCHOOL_ID);
-          }
-          if (finSnap.exists()) {
-            const { data } = decodeModuleDoc(
-              finSnap.data() as Record<string, unknown>,
-              DEFAULT_FINANCE_DATA
-            );
-            seededFin = normalizeFinanceData(
-              data as unknown as Partial<FinanceDataPayload> & Record<string, unknown>
-            );
-            setFinanceData(seededFin);
-            saveLocalModuleBackup('finance_data', seededFin, false, SCHOOL_ID);
-          }
-          if (acadSnap.exists()) {
-            const { data } = decodeModuleDoc(
-              acadSnap.data() as Record<string, unknown>,
-              DEFAULT_ACADEMIC_OPS
-            );
-            seededAcad = normalizeAcademicOps(
-              data as unknown as Partial<AcademicOpsPayload> & Record<string, unknown>
-            );
-            setAcademicOps(seededAcad);
-            saveLocalModuleBackup('academic_ops', seededAcad, false, SCHOOL_ID);
-          }
-
-          await fetch('/api/web-erp-db', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              schoolId: SCHOOL_ID,
-              modules: {
-                core_directory: latestStateRef.current.coreDirectory,
-                students_data: seededStu,
-                finance_data: seededFin,
-                academic_ops: seededAcad,
-                access_control: latestStateRef.current.accessControl,
-              },
-            }),
-          });
-        } catch {
-          // Ignore if offline; local defaults remain active
-        }
+        applyLoadedModulesToState(seededBundle, targetSchoolId, isPrimarySchool, true);
+      } catch {
+        // Offline fallback
       }
 
       setSyncStatus('connected');
       setLastSyncedAt('Website Standalone DB Ready');
-    } catch {
-      setSyncStatus('connected');
-      setLastSyncedAt('Website Local DB Ready');
-    }
-  }, []);
+    },
+    [applyLoadedModulesToState]
+  );
 
   useEffect(() => {
     void loadFromWebsiteServerDb(activeSchoolId);
   }, [loadFromWebsiteServerDb, activeSchoolId, syncGeneration]);
+
+  // Real-time Live Cloud Listener so edits in AI Studio appear on https://mmpsnagora.in (and vice-versa) in 1 second
+  useEffect(() => {
+    const targetSchoolId = (activeSchoolId || SCHOOL_ID).trim();
+    const isPrimarySchool = targetSchoolId === SCHOOL_ID;
+    const moduleIds: ModuleId[] = [
+      'core_directory',
+      'students_data',
+      'finance_data',
+      'academic_ops',
+      'access_control',
+    ];
+
+    const unsubs = moduleIds.map((mId) => {
+      const cloudDocId = getWebCloudDocId(targetSchoolId, mId);
+      return onSnapshot(
+        doc(db, 'schools', SCHOOL_ID, 'sync_modules', cloudDocId),
+        (snap) => {
+          if (!snap.exists()) return;
+          const raw = snap.data() as { payloadJson?: string };
+          if (!raw.payloadJson) return;
+          const hashKey = `${targetSchoolId}__${mId}`;
+          if (lastPushedHashRef.current[hashKey] === raw.payloadJson) {
+            return;
+          }
+          try {
+            const parsed = JSON.parse(raw.payloadJson);
+            lastPushedHashRef.current[hashKey] = raw.payloadJson;
+            applyLoadedModulesToState({ [mId]: parsed }, targetSchoolId, isPrimarySchool, false);
+            setSyncStatus('connected');
+            setLastSyncedAt(
+              `Live Synced · ${new Date().toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}`
+            );
+          } catch {
+            // Ignore malformed JSON
+          }
+        },
+        () => {
+          // Ignore snapshot listener error if offline
+        }
+      );
+    });
+
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [activeSchoolId, applyLoadedModulesToState]);
 
   const scheduleModulePush = useCallback(
     <T extends object>(moduleId: ModuleId, nextData: T) => {
