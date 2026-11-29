@@ -35,6 +35,10 @@ import {
   saveElementToPdf,
 } from '../../lib/printUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
+import {
+  DEFAULT_MP_SCHOOL_HOLIDAYS,
+  isSundayOrHoliday,
+} from '../../lib/academicAutoGenerators';
 
 type ReportCategoryTab =
   | 'ENROLLMENT_CATEGORY'
@@ -292,8 +296,16 @@ export const ReportsView: React.FC = () => {
 
   // Enriched Student Master List
   const enrichedStudents = useMemo(() => {
+    const schoolHolidays =
+      academicOps.holidays && academicOps.holidays.length > 0
+        ? academicOps.holidays
+        : DEFAULT_MP_SCHOOL_HOLIDAYS;
+
     const attByStudent: Record<string, { present: number; total: number; monthPresent: number; monthTotal: number }> = {};
     for (const rec of academicOps.studentAttendance) {
+      if (rec.date && isSundayOrHoliday(rec.date, schoolHolidays).isOff) {
+        continue;
+      }
       const sid = String(rec.studentId);
       if (!attByStudent[sid]) {
         attByStudent[sid] = { present: 0, total: 0, monthPresent: 0, monthTotal: 0 };
@@ -321,9 +333,9 @@ export const ReportsView: React.FC = () => {
         monthTotal: 0,
       };
       const attendancePct =
-        att.total > 0 ? Math.round((att.present / att.total) * 100) : 0;
+        att.total > 0 ? Math.round((att.present / att.total) * 1000) / 10 : 0;
       const monthAttendancePct =
-        att.monthTotal > 0 ? Math.round((att.monthPresent / att.monthTotal) * 100) : 0;
+        att.monthTotal > 0 ? Math.round((att.monthPresent / att.monthTotal) * 1000) / 10 : 0;
 
       return {
         ...s,
@@ -345,6 +357,7 @@ export const ReportsView: React.FC = () => {
     financeData,
     coreDirectory.routeFeeGroups,
     academicOps.studentAttendance,
+    academicOps.holidays,
     activeSession,
     attendanceMonth,
   ]);

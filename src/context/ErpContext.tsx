@@ -51,7 +51,12 @@ import {
   StudentsDataPayload,
   UserRole,
 } from '../types/erp';
-import { compressImageToDataUri, generateId } from '../lib/mediaUtils';
+import { compressImageToDataUri, generateId, todayIso } from '../lib/mediaUtils';
+import {
+  DEFAULT_MP_SCHOOL_HOLIDAYS,
+  generateAutoHalfYearlyAndAnnualMarks,
+  generateAutoStudentAttendance,
+} from '../lib/academicAutoGenerators';
 import { loadModuleFromIndexedDb, saveModuleToIndexedDb } from '../lib/unlimitedLocalDb';
 import {
   CoreDirectoryFormatMeta,
@@ -261,6 +266,7 @@ export const DEFAULT_ACADEMIC_OPS: AcademicOpsPayload = {
   leaveRequests: [],
   libraryBooks: [],
   libraryIssues: [],
+  holidays: DEFAULT_MP_SCHOOL_HOLIDAYS,
 };
 
 export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
@@ -1361,6 +1367,92 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     [scheduleModulePush]
   );
+
+  // Automatically populate holidays, 75%–90% working-day attendance (skipping Sundays & holidays),
+  // and 55–95 Half-Yearly & Annual Exam marks for all active students if not yet auto-populated
+  useEffect(() => {
+    const activeStudents = studentsData.students.filter((s) => s.status !== 'TC_ISSUED');
+    if (activeStudents.length === 0) return;
+
+    const seedFlagKey = `mmps_auto_att_marks_v2_${activeSchoolId}`;
+    const alreadySeeded = localStorage.getItem(seedFlagKey);
+
+    const hasHalfYearly = academicOps.exams.some(
+      (e) => e.examType === 'HALF_YEARLY' || /half|अर्धवार्षिक/i.test(e.name)
+    );
+    const hasAnnual = academicOps.exams.some(
+      (e) =>
+        e.examType === 'ANNUAL' ||
+        (/annual|वार्षिक/i.test(e.name) && !/half|अर्ध/i.test(e.name))
+    );
+    const hasSufficientMarks =
+      academicOps.examMarks.length >= activeStudents.length * Math.max(1, coreDirectory.subjects.length);
+    const hasSufficientAttendance =
+      academicOps.studentAttendance.length >= activeStudents.length * 10;
+
+    if (alreadySeeded === '1' && hasHalfYearly && hasAnnual && hasSufficientMarks && hasSufficientAttendance) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      localStorage.setItem(seedFlagKey, '1');
+      updateAcademicOps((prev) => {
+        const currentHolidays =
+          prev.holidays && prev.holidays.length > 0 ? prev.holidays : DEFAULT_MP_SCHOOL_HOLIDAYS;
+
+        // Calculate a ~35 calendar day window ending today (gives ~26-28 working days excluding Sundays & holidays)
+        const endIso = todayIso();
+        const startObj = new Date(`${endIso}T00:00:00`);
+        startObj.setDate(startObj.getDate() - 34);
+        const startIso = startObj.toISOString().slice(0, 10);
+
+        const attResult = generateAutoStudentAttendance({
+          students: activeStudents,
+          fromDate: startIso,
+          toDate: endIso,
+          holidays: currentHolidays,
+          existingAttendance: prev.studentAttendance,
+          minPercent: 76,
+          maxPercent: 89,
+          markedBy: 'Auto 75-90% Engine',
+        });
+
+        const marksResult = generateAutoHalfYearlyAndAnnualMarks({
+          students: activeStudents,
+          classes: coreDirectory.classes,
+          subjects: coreDirectory.subjects,
+          activeSession: coreDirectory.settings.activeAcademicYear || '2026-27',
+          existingExams: prev.exams,
+          existingSchedules: prev.examSchedules || [],
+          existingMarks: prev.examMarks,
+          minMarks: 55,
+          maxMarks: 95,
+          targetMode: 'BOTH_HALF_AND_ANNUAL',
+        });
+
+        return {
+          ...prev,
+          holidays: currentHolidays,
+          studentAttendance: attResult.nextAttendance,
+          exams: marksResult.nextExams,
+          examSchedules: marksResult.nextSchedules,
+          examMarks: marksResult.nextMarks,
+        };
+      });
+    }, 600);
+
+    return () => clearTimeout(timer);
+  }, [
+    activeSchoolId,
+    studentsData.students,
+    coreDirectory.classes,
+    coreDirectory.subjects,
+    coreDirectory.settings.activeAcademicYear,
+    academicOps.exams.length,
+    academicOps.examMarks.length,
+    academicOps.studentAttendance.length,
+    updateAcademicOps,
+  ]);
 
   const updateAccessControl = useCallback(
     (updater: (prev: AccessControlPayload) => AccessControlPayload) => {

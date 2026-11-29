@@ -83,6 +83,8 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'qr', labelHi: '2. QR कार्ड स्कैनर', labelEn: '2. QR Card Scanner' },
     { id: 'teachers', labelHi: '3. शिक्षक / स्टाफ उपस्थिति', labelEn: '3. Staff Attendance' },
     { id: 'monthly', labelHi: '4. मासिक उपस्थिति शीट', labelEn: '4. Monthly Attendance Sheet' },
+    { id: 'holidays', labelHi: '5. अवकाश कैलेंडर (School Holidays)', labelEn: '5. School Holiday Calendar' },
+    { id: 'auto_generator', labelHi: '6. ऑटो उपस्थिति (75%–90% Auto)', labelEn: '6. Auto Attendance (75%–90%)' },
   ],
   finance: [
     { id: 'collect', labelHi: '1. स्मार्ट फीस काउंटर', labelEn: '1. Smart Fee Counter' },

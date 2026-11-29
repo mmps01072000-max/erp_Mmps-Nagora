@@ -4,12 +4,15 @@ import {
   AcademicSession,
   CoreDirectoryPayload,
   FinanceDataPayload,
+  HolidayCategory,
   SchoolClass,
+  SchoolHoliday,
   SchoolSection,
   StudentsDataPayload,
   SubjectItem,
   UserRole,
 } from '../types/erp';
+import { DEFAULT_MP_SCHOOL_HOLIDAYS } from './academicAutoGenerators';
 
 export interface CoreDirectoryFormatMeta {
   sessionsAsStrings: boolean;
@@ -732,6 +735,28 @@ export function normalizeAcademicOps(
     status: (obj.status as 'ISSUED' | 'RETURNED') || 'ISSUED',
   }));
 
+  const seenHol = new Set<string>();
+  const rawHolidays = asArray<Record<string, unknown>>(raw.holidays, []);
+  const holidays: SchoolHoliday[] =
+    rawHolidays.length > 0
+      ? rawHolidays.map((obj, idx) => {
+          const fromDate = String(obj.fromDate ?? obj.date ?? '');
+          const toDate = String(obj.toDate ?? obj.fromDate ?? obj.date ?? fromDate);
+          return {
+            ...obj,
+            id: ensureUniqueId(obj.id ?? obj.holidayId ?? `hol_${fromDate}`, 'hol', idx, seenHol),
+            title: String(obj.title ?? obj.name ?? 'School Holiday'),
+            titleHi: String(obj.titleHi ?? obj.title ?? 'विद्यालय अवकाश'),
+            fromDate,
+            toDate,
+            category:
+              (obj.category as HolidayCategory) || 'FESTIVAL',
+            description: String(obj.description ?? ''),
+            academicYear: String(obj.academicYear ?? '2026-27'),
+          };
+        })
+      : DEFAULT_MP_SCHOOL_HOLIDAYS;
+
   return stripUndefinedDeep({
     exams,
     examSchedules,
@@ -743,6 +768,7 @@ export function normalizeAcademicOps(
     leaveRequests,
     libraryBooks,
     libraryIssues,
+    holidays,
   });
 }
 

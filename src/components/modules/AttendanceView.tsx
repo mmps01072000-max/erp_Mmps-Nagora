@@ -1,21 +1,64 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { QrCode, CheckCircle2, Printer, Users, Camera, X, Save, RotateCcw } from 'lucide-react';
+import {
+  QrCode,
+  CheckCircle2,
+  Printer,
+  Users,
+  Camera,
+  X,
+  Save,
+  RotateCcw,
+  Calendar,
+  Wand2,
+  Plus,
+  Trash2,
+  Sparkles,
+  AlertTriangle,
+} from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
-import { AttendanceStatus } from '../../types/erp';
-import { generateId, todayIso } from '../../lib/mediaUtils';
+import { AttendanceStatus, HolidayCategory, SchoolHoliday } from '../../types/erp';
+import {
+  DEFAULT_SCHOOL_CREST,
+  generateId,
+  resolveDocumentLogo,
+  todayIso,
+} from '../../lib/mediaUtils';
+import {
+  DEFAULT_MP_SCHOOL_HOLIDAYS,
+  generateAutoStudentAttendance,
+  getWorkingDaysInRange,
+  isSundayOrHoliday,
+} from '../../lib/academicAutoGenerators';
 import { t } from '../../lib/i18n';
 import { PrintModal } from '../PrintModal';
 
-export const AttendanceView: React.FC = () => {
-  const { lang, coreDirectory, studentsData, academicOps, updateAcademicOps, user } = useErp();
+type AttendanceSubTab =
+  | 'register'
+  | 'qr'
+  | 'teachers'
+  | 'monthly'
+  | 'holidays'
+  | 'auto_generator';
 
-  const [subTab, setSubTab] = useState<'register' | 'qr' | 'teachers' | 'monthly'>('register');
+export const AttendanceView: React.FC = () => {
+  const {
+    lang,
+    activeSession,
+    coreDirectory,
+    studentsData,
+    academicOps,
+    mediaCache,
+    updateAcademicOps,
+    user,
+  } = useErp();
+
+  const [subTab, setSubTab] = useState<AttendanceSubTab>('register');
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
       if (custom.detail?.tab === 'attendance' && custom.detail?.subTab) {
-        setSubTab(custom.detail.subTab as 'register' | 'qr' | 'teachers' | 'monthly');
+        setSubTab(custom.detail.subTab as AttendanceSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
@@ -50,6 +93,51 @@ export const AttendanceView: React.FC = () => {
 
   const [selectedMonth, setSelectedMonth] = useState(todayIso().slice(0, 7));
   const [showMonthlyPrint, setShowMonthlyPrint] = useState(false);
+  const [showHolidayPrint, setShowHolidayPrint] = useState(false);
+
+  // 5. Holiday Management state
+  const holidays = useMemo(
+    () =>
+      academicOps.holidays && academicOps.holidays.length > 0
+        ? academicOps.holidays
+        : DEFAULT_MP_SCHOOL_HOLIDAYS,
+    [academicOps.holidays]
+  );
+
+  const [holTitleHi, setHolTitleHi] = useState('');
+  const [holTitleEn, setHolTitleEn] = useState('');
+  const [holFromDate, setHolFromDate] = useState(todayIso());
+  const [holToDate, setHolToDate] = useState(todayIso());
+  const [holCategory, setHolCategory] = useState<HolidayCategory>('FESTIVAL');
+  const [holDesc, setHolDesc] = useState('');
+
+  // 6. Auto Attendance (75% - 90%) Generator state
+  const defaultAutoStart = useMemo(() => {
+    const endObj = new Date(`${todayIso()}T00:00:00`);
+    endObj.setDate(endObj.getDate() - 34);
+    return endObj.toISOString().slice(0, 10);
+  }, []);
+
+  const [autoFromDate, setAutoFromDate] = useState(defaultAutoStart);
+  const [autoToDate, setAutoToDate] = useState(todayIso());
+  const [autoScope, setAutoScope] = useState<'ALL_STUDENTS' | 'SELECTED_CLASS'>('ALL_STUDENTS');
+  const [autoMinPct, setAutoMinPct] = useState(76);
+  const [autoMaxPct, setAutoMaxPct] = useState(89);
+
+  const selectedDateHolidayInfo = useMemo(
+    () => isSundayOrHoliday(selectedDate, holidays),
+    [selectedDate, holidays]
+  );
+
+  const autoRangePreview = useMemo(
+    () => getWorkingDaysInRange(autoFromDate, autoToDate, holidays),
+    [autoFromDate, autoToDate, holidays]
+  );
+
+  const activeStudentsAll = useMemo(
+    () => studentsData.students.filter((s) => s.status !== 'TC_ISSUED'),
+    [studentsData.students]
+  );
 
   const classStudents = useMemo(() => {
     return studentsData.students.filter(
@@ -76,7 +164,7 @@ export const AttendanceView: React.FC = () => {
   const pendingStudentCount = Object.keys(studentDrafts).length;
   const pendingTeacherCount = Object.keys(teacherDrafts).length;
 
-  // Stage student attendance in local draft (does not auto-save until Save Changes is clicked)
+  // Stage student attendance in local draft
   const stageStudentAttendance = (studentId: string, status: AttendanceStatus) => {
     setSaveBanner(null);
     setStudentDrafts((prev) => ({
@@ -164,7 +252,7 @@ export const AttendanceView: React.FC = () => {
     });
   };
 
-  // Stage teacher attendance in local draft (requires clicking Save Changes)
+  // Stage teacher attendance in local draft
   const stageTeacherAttendance = (teacherId: string, status: AttendanceStatus) => {
     setSaveBanner(null);
     setTeacherDrafts((prev) => ({
@@ -220,6 +308,117 @@ export const AttendanceView: React.FC = () => {
     );
   };
 
+  // Holiday Management Handlers
+  const handleAddHoliday = (e: React.FormEvent) => {
+    e.preventDefault();
+    const titleHiClean = holTitleHi.trim() || holTitleEn.trim();
+    const titleEnClean = holTitleEn.trim() || holTitleHi.trim();
+    if (!titleHiClean || !holFromDate) return;
+
+    const safeToDate = holToDate && holToDate >= holFromDate ? holToDate : holFromDate;
+    const newHol: SchoolHoliday = {
+      id: generateId('hol'),
+      title: titleEnClean,
+      titleHi: titleHiClean,
+      fromDate: holFromDate,
+      toDate: safeToDate,
+      category: holCategory,
+      description: holDesc.trim(),
+      academicYear: activeSession,
+    };
+
+    updateAcademicOps((prev) => {
+      const current =
+        prev.holidays && prev.holidays.length > 0 ? prev.holidays : DEFAULT_MP_SCHOOL_HOLIDAYS;
+      const next = [...current, newHol].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+      return { ...prev, holidays: next };
+    });
+
+    setHolTitleHi('');
+    setHolTitleEn('');
+    setHolDesc('');
+    setSaveBanner(`✓ नया विद्यालय अवकाश "${titleHiClean}" (${holFromDate} से ${safeToDate}) सफलतापूर्वक जोड़ दिया गया है!`);
+  };
+
+  const handleDeleteHoliday = (holidayId: string) => {
+    updateAcademicOps((prev) => {
+      const current =
+        prev.holidays && prev.holidays.length > 0 ? prev.holidays : DEFAULT_MP_SCHOOL_HOLIDAYS;
+      return {
+        ...prev,
+        holidays: current.filter((h) => h.id !== holidayId),
+      };
+    });
+    setSaveBanner('✓ अवकाश सूची से हटा दिया गया है।');
+  };
+
+  const handleLoadDefaultMpHolidays = () => {
+    updateAcademicOps((prev) => {
+      const existing = prev.holidays || [];
+      const byId = new Map<string, SchoolHoliday>();
+      existing.forEach((h) => byId.set(h.id, h));
+      DEFAULT_MP_SCHOOL_HOLIDAYS.forEach((h) => byId.set(h.id, h));
+      const merged = Array.from(byId.values()).sort((a, b) =>
+        a.fromDate.localeCompare(b.fromDate)
+      );
+      return { ...prev, holidays: merged };
+    });
+    setSaveBanner('✓ म.प्र. शासकीय एवं विद्यालय अवकाश कैलेंडर (राष्ट्रीय पर्व, दीपावली, दशहरा, ईद, होली, शीतकालीन अवकाश) लोड हो गया है!');
+  };
+
+  // Automatic 75% - 90% Attendance Generator Handler
+  const handleRunAutoAttendance = (customScope?: 'ALL_STUDENTS' | 'SELECTED_CLASS') => {
+    const scopeToUse = customScope || autoScope;
+    const targetList = scopeToUse === 'ALL_STUDENTS' ? activeStudentsAll : classStudents;
+    if (targetList.length === 0) {
+      setSaveBanner('⚠️ कोई सक्रिय छात्र नहीं मिला। कृपया पहले छात्र सूची जांचें।');
+      return;
+    }
+
+    const safeMin = Math.max(76, Math.min(89, Number(autoMinPct) || 76));
+    const safeMax = Math.max(safeMin, Math.min(89, Number(autoMaxPct) || 89));
+
+    const result = generateAutoStudentAttendance({
+      students: targetList,
+      fromDate: autoFromDate,
+      toDate: autoToDate,
+      holidays,
+      existingAttendance: academicOps.studentAttendance,
+      minPercent: safeMin,
+      maxPercent: safeMax,
+      markedBy: user?.email || 'Auto 75-90% Engine',
+      variationSalt: String(Date.now()).slice(-4),
+    });
+
+    if (result.workingDaysCount === 0) {
+      setSaveBanner('⚠️ चुनी गई तारीखों के बीच कोई कार्य दिवस (Working Day) नहीं है (सभी दिन रविवार या अवकाश हैं)।');
+      return;
+    }
+
+    updateAcademicOps((prev) => ({
+      ...prev,
+      holidays,
+      studentAttendance: result.nextAttendance,
+    }));
+
+    setSaveBanner(
+      `✓ सफल! ${result.studentsUpdated} छात्रों के लिए ${result.workingDaysCount} कार्य दिवसों (रविवार: ${result.sundaysSkipped} व छुट्टियाँ: ${result.holidaysSkipped} छोड़कर) की ${safeMin}% से ${safeMax}% के बीच ऑटोमैटिक उपस्थिति (${result.recordsGenerated} रिकॉर्ड्स) जोड़ दी गई है!`
+    );
+  };
+
+  const setAutoPresetMonth = (ym: string) => {
+    const [yStr, mStr] = ym.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    if (!y || !m) return;
+    const firstDay = `${ym}-01`;
+    const lastDayNum = new Date(y, m, 0).getDate();
+    const lastDay = `${ym}-${String(lastDayNum).padStart(2, '0')}`;
+    const today = todayIso();
+    setAutoFromDate(firstDay);
+    setAutoToDate(lastDay > today && ym === today.slice(0, 7) ? today : lastDay);
+  };
+
   const handleQrTokenSubmit = (tokenOrQuery: string) => {
     const q = tokenOrQuery.trim().toLowerCase();
     if (!q) return;
@@ -264,7 +463,13 @@ export const AttendanceView: React.FC = () => {
   useEffect(() => {
     if (!cameraActive) return;
     let cancelled = false;
-    const BarcodeDetectorCtor = (window as unknown as { BarcodeDetector?: new (opts: { formats: string[] }) => { detect: (src: HTMLVideoElement) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector;
+    const BarcodeDetectorCtor = (
+      window as unknown as {
+        BarcodeDetector?: new (opts: { formats: string[] }) => {
+          detect: (src: HTMLVideoElement) => Promise<Array<{ rawValue: string }>>;
+        };
+      }
+    ).BarcodeDetector;
     if (!BarcodeDetectorCtor) return;
     const detector = new BarcodeDetectorCtor({ formats: ['qr_code'] });
 
@@ -288,10 +493,27 @@ export const AttendanceView: React.FC = () => {
 
   useEffect(() => () => stopCamera(), []);
 
+  const monthCalendarStats = useMemo(() => {
+    const [yStr, mStr] = selectedMonth.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    if (!y || !m) {
+      return { totalCalendarDays: 0, sundaysCount: 0, holidaysCount: 0, workingDates: [], offDaysList: [] };
+    }
+    const firstIso = `${selectedMonth}-01`;
+    const lastDayNum = new Date(y, m, 0).getDate();
+    const lastIso = `${selectedMonth}-${String(lastDayNum).padStart(2, '0')}`;
+    return getWorkingDaysInRange(firstIso, lastIso, holidays);
+  }, [selectedMonth, holidays]);
+
   const monthlySummary = useMemo(() => {
     return classStudents.map((s) => {
+      // Only count working days (not Sundays or declared holidays)
       const recs = academicOps.studentAttendance.filter(
-        (a) => a.studentId === s.id && a.date.startsWith(selectedMonth)
+        (a) =>
+          a.studentId === s.id &&
+          a.date.startsWith(selectedMonth) &&
+          !isSundayOrHoliday(a.date, holidays).isOff
       );
       const present = recs.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
       const absent = recs.filter((r) => r.status === 'ABSENT').length;
@@ -303,40 +525,44 @@ export const AttendanceView: React.FC = () => {
         absent,
         leave,
         total,
-        pct: total > 0 ? Math.round((present / total) * 100) : 0,
+        pct: total > 0 ? Math.round((present / total) * 1000) / 10 : 0,
       };
     });
-  }, [classStudents, academicOps.studentAttendance, selectedMonth]);
+  }, [classStudents, academicOps.studentAttendance, selectedMonth, holidays]);
+
+  const schoolLogo = resolveDocumentLogo(coreDirectory.settings, mediaCache);
 
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
       <div className="bg-gradient-to-r from-[#064E3B] via-[#047857] to-[#0D9488] text-white rounded-2xl p-5 shadow-md border border-emerald-900/20 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/25 text-emerald-100 text-[10px] font-black uppercase tracking-wider mb-1">
-            Smart Daily Register · QR Check-In · Monthly Matrix
+            Smart Daily Register · Holiday Calendar · Auto 75%–90% Attendance Engine
           </span>
           <h1 className="text-xl font-extrabold text-white">{t(lang, 'navAttendance')}</h1>
           <p className="text-xs text-emerald-100 mt-0.5">
             {lang === 'hi'
-              ? 'उपस्थिति चुनें और नीचे या ऊपर "बदलाव सहेजें (Save Changes)" बटन दबाकर सेव करें'
-              : 'Select attendance options and click "Save Changes" to confirm and save'}
+              ? 'दैनिक उपस्थिति, विद्यालय अवकाश कैलेंडर एवं रविवार/छुट्टियाँ छोड़कर 75%–90% ऑटो उपस्थिति जनरेटर'
+              : 'Daily Attendance Register, School Holiday Calendar & Auto 75%–90% Working-Day Attendance Generator'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/95 border border-emerald-200 rounded-xl shadow-xs">
           {(
             [
-              ['register', '1. Class Register', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
-              ['qr', '2. QR / Search Check-in', 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'],
-              ['teachers', '3. Teacher Attendance', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
-              ['monthly', '4. Monthly Report', 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'],
+              ['register', '1. Class Register (दैनिक)', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
+              ['qr', '2. QR Check-in', 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'],
+              ['teachers', '3. Staff Attendance', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
+              ['monthly', '4. Monthly Report (मासिक)', 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'],
+              ['holidays', '5. Holidays (अवकाश कैलेंडर)', 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
+              ['auto_generator', '⚡ 6. Auto 75%–90% Attendance', 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'],
             ] as const
           ).map(([id, label, tone]) => (
             <button
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
-              className={`px-3.5 py-2 text-xs font-extrabold rounded-lg transition-all cursor-pointer whitespace-nowrap border ${
+              className={`px-3 py-2 text-xs font-extrabold rounded-lg transition-all cursor-pointer whitespace-nowrap border ${
                 subTab === id
                   ? 'bg-gradient-to-r from-[#064E3B] via-[#047857] to-[#0018A8] text-white border-transparent shadow-sm'
                   : tone
@@ -361,122 +587,616 @@ export const AttendanceView: React.FC = () => {
         </div>
       )}
 
-      {/* Filters */}
-      <div className="bg-white/95 border-2 border-emerald-200/80 rounded-xl p-4 flex flex-wrap items-center gap-3 shadow-xs">
-        <div>
-          <label className="block text-[11px] font-medium text-slate-500 mb-1">Date</label>
-          <input
-            type="date"
-            value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg"
-          />
+      {/* Sunday / Declared Holiday Warning Banner on Daily Register */}
+      {(subTab === 'register' || subTab === 'teachers') && selectedDateHolidayInfo.isOff && (
+        <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-400 text-xs font-extrabold text-amber-950 flex flex-wrap items-center justify-between gap-3 shadow-xs">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 text-[#D90429] shrink-0" />
+            <span>
+              🎉 आज चुनी गई तारीख ({selectedDate}){' '}
+              {selectedDateHolidayInfo.isSunday
+                ? 'रविवार साप्ताहिक अवकाश (Sunday Weekly Off)'
+                : `घोषित विद्यालय अवकाश — ${
+                    selectedDateHolidayInfo.holiday?.titleHi || selectedDateHolidayInfo.holiday?.title
+                  }`}{' '}
+              है! ऑटो उपस्थिति जनरेटर में रविवार और छुट्टियों को स्वतः छोड़ दिया जाता है।
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSubTab('holidays')}
+            className="px-3 py-1 rounded-lg bg-[#0B1D51] text-white text-[11px] font-bold cursor-pointer"
+          >
+            अवकाश कैलेंडर देखें ({holidays.length})
+          </button>
         </div>
-        {(subTab === 'register' || subTab === 'monthly') && (
-          <>
+      )}
+
+      {/* Filters for Register, QR, Teachers & Monthly */}
+      {subTab !== 'holidays' && subTab !== 'auto_generator' && (
+        <div className="bg-white/95 border-2 border-emerald-200/80 rounded-xl p-4 flex flex-wrap items-center gap-3 shadow-xs">
+          {subTab !== 'monthly' && (
             <div>
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">Class</label>
-              <select
-                value={selectedClass}
-                onChange={(e) => setSelectedClass(e.target.value)}
-                className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
-              >
-                {coreDirectory.classes.map((c) => (
-                  <option key={c.id} value={c.name}>{c.name}</option>
-                ))}
-              </select>
+              <label className="block text-[11px] font-medium text-slate-500 mb-1">Date</label>
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg"
+              />
             </div>
-            <div>
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">Section</label>
-              <select
-                value={selectedSection}
-                onChange={(e) => setSelectedSection(e.target.value)}
-                className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
-              >
-                {coreDirectory.sections.map((sec) => (
-                  <option key={sec.id} value={sec.name}>Section {sec.name}</option>
-                ))}
-              </select>
-            </div>
-          </>
-        )}
-        {subTab === 'register' && (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={stageAllStudentsPresent}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{lang === 'hi' ? 'सभी उपस्थित चुनें (Select All Present)' : 'Select All Present'}</span>
-            </button>
-            {pendingStudentCount > 0 && (
+          )}
+          {(subTab === 'register' || subTab === 'monthly') && (
+            <>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">Class</label>
+                <select
+                  value={selectedClass}
+                  onChange={(e) => setSelectedClass(e.target.value)}
+                  className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
+                >
+                  {coreDirectory.classes.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">Section</label>
+                <select
+                  value={selectedSection}
+                  onChange={(e) => setSelectedSection(e.target.value)}
+                  className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
+                >
+                  {coreDirectory.sections.map((sec) => (
+                    <option key={sec.id} value={sec.name}>
+                      Section {sec.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </>
+          )}
+
+          {subTab === 'register' && (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => setStudentDrafts({})}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                onClick={() => setSubTab('auto_generator')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-indigo-700 via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? 'रीसेट (Reset)' : 'Reset'}</span>
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>⚡ ऑटो 75%–90% उपस्थिति जोड़ें (Skip Sunday/Holiday)</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={handleSaveStudentAttendanceChanges}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
-                pendingStudentCount > 0
-                  ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
-                  : 'bg-[#0018A8] hover:bg-[#0B1D51]'
-              }`}
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>
-                {lang === 'hi'
-                  ? `उपस्थिति सहेजें (Save Changes${pendingStudentCount > 0 ? ` • ${pendingStudentCount}` : ''})`
-                  : `Save Attendance Changes${pendingStudentCount > 0 ? ` (${pendingStudentCount})` : ''}`}
-              </span>
-            </button>
-          </div>
-        )}
-        {subTab === 'teachers' && (
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={stageAllTeachersPresent}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>{lang === 'hi' ? 'सभी शिक्षक उपस्थित चुनें' : 'Select All Staff Present'}</span>
-            </button>
-            {pendingTeacherCount > 0 && (
               <button
                 type="button"
-                onClick={() => setTeacherDrafts({})}
-                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                onClick={stageAllStudentsPresent}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? 'रीसेट (Reset)' : 'Reset'}</span>
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'सभी उपस्थित चुनें (Select All Present)' : 'Select All Present'}</span>
               </button>
-            )}
+              {pendingStudentCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStudentDrafts({})}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'रीसेट (Reset)' : 'Reset'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSaveStudentAttendanceChanges}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
+                  pendingStudentCount > 0
+                    ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                    : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+                }`}
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'hi'
+                    ? `उपस्थिति सहेजें (Save Changes${pendingStudentCount > 0 ? ` • ${pendingStudentCount}` : ''})`
+                    : `Save Attendance Changes${pendingStudentCount > 0 ? ` (${pendingStudentCount})` : ''}`}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {subTab === 'teachers' && (
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={stageAllTeachersPresent}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'सभी शिक्षक उपस्थित चुनें' : 'Select All Staff Present'}</span>
+              </button>
+              {pendingTeacherCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setTeacherDrafts({})}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'रीसेट (Reset)' : 'Reset'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={handleSaveTeacherAttendanceChanges}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
+                  pendingTeacherCount > 0
+                    ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                    : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+                }`}
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'hi'
+                    ? `शिक्षक उपस्थिति सहेजें (Save Changes${pendingTeacherCount > 0 ? ` • ${pendingTeacherCount}` : ''})`
+                    : `Save Staff Attendance${pendingTeacherCount > 0 ? ` (${pendingTeacherCount})` : ''}`}
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUBTAB 5: SCHOOL HOLIDAY CALENDAR MODULE (अवकाश कैलेंडर)
+         ===================================================================== */}
+      {subTab === 'holidays' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Add New Holiday Form */}
+          <form
+            onSubmit={handleAddHoliday}
+            className="lg:col-span-4 bg-white border-2 border-rose-200 rounded-2xl p-5 space-y-3.5 shadow-xs"
+          >
+            <div className="border-b border-slate-100 pb-2.5 flex items-center justify-between">
+              <div>
+                <span className="px-2 py-0.5 rounded bg-rose-100 text-[#D90429] text-[10px] font-black uppercase">
+                  Holiday Master
+                </span>
+                <h2 className="text-sm font-extrabold text-[#0B1D51] mt-1">
+                  नया विद्यालय अवकाश जोड़ें (Add School Holiday)
+                </h2>
+              </div>
+              <Calendar className="w-5 h-5 text-[#D90429]" />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                अवकाश का नाम (हिंदी में / Holiday Title Hindi) *
+              </label>
+              <input
+                required
+                value={holTitleHi}
+                onChange={(e) => setHolTitleHi(e.target.value)}
+                placeholder="जैसे: दीपावली अवकाश / स्थानीय मेला अवकाश"
+                className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Holiday Title (English)
+              </label>
+              <input
+                value={holTitleEn}
+                onChange={(e) => setHolTitleEn(e.target.value)}
+                placeholder="e.g. Diwali Vacation / Local Tehsil Holiday"
+                className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  कब से (From Date) *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={holFromDate}
+                  onChange={(e) => {
+                    setHolFromDate(e.target.value);
+                    if (holToDate < e.target.value) {
+                      setHolToDate(e.target.value);
+                    }
+                  }}
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  कब तक (To Date) *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={holToDate}
+                  min={holFromDate}
+                  onChange={(e) => setHolToDate(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                अवकाश श्रेणी (Holiday Category)
+              </label>
+              <select
+                value={holCategory}
+                onChange={(e) => setHolCategory(e.target.value as HolidayCategory)}
+                className="w-full h-9 px-3 text-xs font-bold border border-slate-300 rounded-lg bg-white text-[#0B1D51]"
+              >
+                <option value="FESTIVAL">त्यौहार अवकाश (Festival Holiday)</option>
+                <option value="NATIONAL">राष्ट्रीय पर्व (National Holiday)</option>
+                <option value="VACATION">दीर्घकालीन अवकाश (Diwali / Winter / Summer Vacation)</option>
+                <option value="LOCAL_ORDER">कलेक्टर / स्थानीय आदेश (Collector / Local Order)</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                विवरण / आदेश नोट (Remarks)
+              </label>
+              <input
+                value={holDesc}
+                onChange={(e) => setHolDesc(e.target.value)}
+                placeholder="म.प्र. शासन / प्राचार्य आदेशानुसार"
+                className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+
             <button
-              type="button"
-              onClick={handleSaveTeacherAttendanceChanges}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
-                pendingTeacherCount > 0
-                  ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
-                  : 'bg-[#0018A8] hover:bg-[#0B1D51]'
-              }`}
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>
-                {lang === 'hi'
-                  ? `शिक्षक उपस्थिति सहेजें (Save Changes${pendingTeacherCount > 0 ? ` • ${pendingTeacherCount}` : ''})`
-                  : `Save Staff Attendance${pendingTeacherCount > 0 ? ` (${pendingTeacherCount})` : ''}`}
-              </span>
+              <Plus className="w-4 h-4" />
+              <span>अवकाश कैलेंडर में जोड़ें (Save Holiday)</span>
             </button>
+
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <button
+                type="button"
+                onClick={handleLoadDefaultMpHolidays}
+                className="w-full py-2 rounded-xl border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-extrabold cursor-pointer"
+              >
+                🔄 म.प्र. शासकीय अवकाश सूची लोड करें (Load M.P. Holidays)
+              </button>
+              <button
+                type="button"
+                onClick={() => setSubTab('auto_generator')}
+                className="w-full py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-300 text-indigo-950 text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <Wand2 className="w-3.5 h-3.5 text-indigo-700" />
+                <span>⚡ छुट्टियाँ छोड़कर 75%–90% ऑटो उपस्थिति पर जाएं</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Declared Holidays Directory Table */}
+          <div className="lg:col-span-8 bg-white border-2 border-blue-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-blue-50 via-white to-rose-50 flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-[#0B1D51]">
+                  घोषित विद्यालय अवकाश कैलेंडर — Session {activeSession} ({holidays.length} Holidays)
+                </h2>
+                <p className="text-[11px] text-slate-600">
+                  रविवार (Sundays) और नीचे सूचीबद्ध सभी छुट्टियों को ऑटो उपस्थिति (75%–90%) में स्वतः छोड़ दिया जाता है।
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowHolidayPrint(true)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Holiday Calendar</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="bg-[#0B1D51] text-white text-[11px] uppercase">
+                    <th className="py-3 px-3">क्र.</th>
+                    <th className="py-3 px-3">अवकाश का नाम (Holiday Name)</th>
+                    <th className="py-3 px-3">तारीख (From – To)</th>
+                    <th className="py-3 px-3 text-center">दिन (Days)</th>
+                    <th className="py-3 px-3">श्रेणी (Category)</th>
+                    <th className="py-3 px-3 text-right">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {holidays.map((hol, idx) => {
+                    const d1 = new Date(`${hol.fromDate}T00:00:00`);
+                    const d2 = new Date(`${(hol.toDate || hol.fromDate)}T00:00:00`);
+                    const diffDays =
+                      !Number.isNaN(d1.getTime()) && !Number.isNaN(d2.getTime()) && d2 >= d1
+                        ? Math.round((d2.getTime() - d1.getTime()) / (1000 * 60 * 60 * 24)) + 1
+                        : 1;
+                    return (
+                      <tr key={hol.id} className="hover:bg-slate-50">
+                        <td className="py-2.5 px-3 font-mono font-bold text-slate-500">{idx + 1}</td>
+                        <td className="py-2.5 px-3">
+                          <div className="font-extrabold text-[#0B1D51]">
+                            {hol.titleHi || hol.title}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {hol.title} {hol.description ? `· ${hol.description}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-3 font-mono font-bold text-[#0018A8]">
+                          {hol.fromDate === hol.toDate || !hol.toDate
+                            ? hol.fromDate
+                            : `${hol.fromDate} → ${hol.toDate}`}
+                        </td>
+                        <td className="py-2.5 px-3 text-center">
+                          <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-mono font-extrabold text-[11px]">
+                            {diffDays} {diffDays === 1 ? 'Day' : 'Days'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
+                              hol.category === 'NATIONAL'
+                                ? 'bg-orange-100 text-orange-900'
+                                : hol.category === 'VACATION'
+                                ? 'bg-purple-100 text-purple-900'
+                                : hol.category === 'LOCAL_ORDER'
+                                ? 'bg-blue-100 text-blue-900'
+                                : 'bg-emerald-100 text-emerald-900'
+                            }`}
+                          >
+                            {hol.category}
+                          </span>
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteHoliday(hol.id)}
+                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                            title="Delete Holiday"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
-        )}
-      </div>
+        </div>
+      )}
+
+      {/* =====================================================================
+          SUBTAB 6: SMART AUTO 75% - 90% ATTENDANCE GENERATOR (SKIP SUNDAYS & HOLIDAYS)
+         ===================================================================== */}
+      {subTab === 'auto_generator' && (
+        <div className="space-y-5">
+          <div className="bg-white border-2 border-indigo-200 rounded-2xl p-6 shadow-sm space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-indigo-100 text-indigo-900 text-[11px] font-black uppercase">
+                  <Sparkles className="w-3.5 h-3.5 text-[#D90429]" />
+                  Smart Working-Day Attendance Engine (75% से ऊपर और 90% के अंदर)
+                </span>
+                <h2 className="text-lg font-extrabold text-[#0B1D51] mt-1">
+                  ⚡ रविवार (Sunday) एवं विद्यालय अवकाश (Holidays) छोड़कर ऑटोमैटिक 75%–90% उपस्थिति जनरेटर
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  यह टूल चुनी गई तारीखों के बीच सभी रविवार और घोषित छुट्टियों को अपने-आप छोड़ देता है और केवल कार्य दिवसों (Working Days) के हिसाब से प्रत्येक बच्चे की उपस्थिति 75% से अधिक और 90% से कम (76%–89%) के बीच सेट करता है।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('holidays')}
+                className="px-3.5 py-2 rounded-xl border-2 border-rose-300 bg-rose-50 hover:bg-rose-100 text-rose-900 text-xs font-extrabold cursor-pointer"
+              >
+                📅 छुट्टियाँ देखें / जोड़ें ({holidays.length} Holidays)
+              </button>
+            </div>
+
+            {/* Quick Date Range Preset Buttons */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs font-extrabold text-slate-700">त्वरित अवधि चुनें (Quick Presets):</span>
+              <button
+                type="button"
+                onClick={() => setAutoPresetMonth(todayIso().slice(0, 7))}
+                className="px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-bold text-[#0018A8] cursor-pointer"
+              >
+                इस महीने (Current Month)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const endIso = todayIso();
+                  const startObj = new Date(`${endIso}T00:00:00`);
+                  startObj.setDate(startObj.getDate() - 34);
+                  setAutoFromDate(startObj.toISOString().slice(0, 10));
+                  setAutoToDate(endIso);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-emerald-900 cursor-pointer"
+              >
+                पिछले 35 दिन (~26 कार्य दिवस)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const endIso = todayIso();
+                  const startObj = new Date(`${endIso}T00:00:00`);
+                  startObj.setDate(startObj.getDate() - 59);
+                  setAutoFromDate(startObj.toISOString().slice(0, 10));
+                  setAutoToDate(endIso);
+                }}
+                className="px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-200 text-xs font-bold text-purple-900 cursor-pointer"
+              >
+                पिछले 60 दिन (~45 कार्य दिवस)
+              </button>
+            </div>
+
+            {/* Controls Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-4 bg-slate-50 p-4 rounded-xl border border-slate-200">
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1D51] mb-1">
+                  कब से (Start Date)
+                </label>
+                <input
+                  type="date"
+                  value={autoFromDate}
+                  onChange={(e) => setAutoFromDate(e.target.value)}
+                  className="w-full h-10 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1D51] mb-1">
+                  कब तक (End Date)
+                </label>
+                <input
+                  type="date"
+                  value={autoToDate}
+                  min={autoFromDate}
+                  onChange={(e) => setAutoToDate(e.target.value)}
+                  className="w-full h-10 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1D51] mb-1">
+                  किन छात्रों के लिए (Target Students)
+                </label>
+                <select
+                  value={autoScope}
+                  onChange={(e) =>
+                    setAutoScope(e.target.value as 'ALL_STUDENTS' | 'SELECTED_CLASS')
+                  }
+                  className="w-full h-10 px-3 text-xs font-bold border border-slate-300 rounded-lg bg-white text-[#0B1D51]"
+                >
+                  <option value="ALL_STUDENTS">
+                    सभी कक्षाओं के सभी छात्र ({activeStudentsAll.length} Students)
+                  </option>
+                  <option value="SELECTED_CLASS">
+                    केवल {selectedClass} - {selectedSection} ({classStudents.length} Students)
+                  </option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1D51] mb-1">
+                  न्यूनतम % (&gt;75%)
+                </label>
+                <input
+                  type="number"
+                  min={76}
+                  max={89}
+                  value={autoMinPct}
+                  onChange={(e) => setAutoMinPct(Number(e.target.value))}
+                  className="w-full h-10 px-3 text-xs font-mono font-bold border border-slate-300 rounded-lg bg-white text-emerald-800"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-extrabold text-[#0B1D51] mb-1">
+                  अधिकतम % (&lt;90%)
+                </label>
+                <input
+                  type="number"
+                  min={76}
+                  max={89}
+                  value={autoMaxPct}
+                  onChange={(e) => setAutoMaxPct(Number(e.target.value))}
+                  className="w-full h-10 px-3 text-xs font-mono font-bold border border-slate-300 rounded-lg bg-white text-[#0018A8]"
+                />
+              </div>
+            </div>
+
+            {/* Working Days Breakdown Cards */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-300 text-center">
+                <div className="text-[11px] font-bold text-slate-600">कुल कैलेंडर दिन (Total Days)</div>
+                <div className="text-2xl font-black font-mono text-slate-900 mt-0.5">
+                  {autoRangePreview.totalCalendarDays}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-center">
+                <div className="text-[11px] font-bold text-rose-800">रविवार अवकाश (Sundays Skipped)</div>
+                <div className="text-2xl font-black font-mono text-[#D90429] mt-0.5">
+                  -{autoRangePreview.sundaysCount}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-center">
+                <div className="text-[11px] font-bold text-amber-900">त्यौहार/शासकीय अवकाश (Holidays Skipped)</div>
+                <div className="text-2xl font-black font-mono text-amber-800 mt-0.5">
+                  -{autoRangePreview.holidaysCount}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-center">
+                <div className="text-[11px] font-extrabold text-emerald-900">
+                  शुद्ध कार्य दिवस (Net Working Days)
+                </div>
+                <div className="text-2xl font-black font-mono text-emerald-700 mt-0.5">
+                  {autoRangePreview.workingDates.length}
+                </div>
+              </div>
+            </div>
+
+            {/* Skipped Off-Days Chips Preview */}
+            {autoRangePreview.offDaysList.length > 0 && (
+              <div className="p-3.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
+                <div className="text-xs font-extrabold text-amber-950">
+                  🚫 इस अवधि में छोड़े जाने वाले रविवार एवं विद्यालय अवकाश ({autoRangePreview.offDaysList.length} दिन):
+                </div>
+                <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                  {autoRangePreview.offDaysList.map((off) => (
+                    <span
+                      key={off.date}
+                      className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold border ${
+                        off.type === 'SUNDAY'
+                          ? 'bg-rose-100/80 text-rose-900 border-rose-200'
+                          : 'bg-amber-100 text-amber-950 border-amber-300'
+                      }`}
+                    >
+                      {off.date}: {off.label}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+              <div className="text-xs font-bold text-slate-600">
+                प्रत्येक छात्र की उपस्थिति <strong>{autoRangePreview.workingDates.length} कार्य दिवसों</strong> में से{' '}
+                <strong className="text-emerald-700">
+                  {Math.max(1, Math.floor((autoRangePreview.workingDates.length * 75) / 100) + 1)} से{' '}
+                  {Math.max(1, Math.ceil((autoRangePreview.workingDates.length * 90) / 100) - 1)} दिन PRESENT
+                </strong>{' '}
+                (अर्थात 75% से ऊपर और 90% के अंदर) दर्ज की जाएगी।
+              </div>
+              <button
+                type="button"
+                onClick={() => handleRunAutoAttendance()}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#D90429] via-[#9333EA] to-[#0018A8] text-white text-sm font-black cursor-pointer shadow-md hover:opacity-95"
+              >
+                <Wand2 className="w-4 h-4" />
+                <span>
+                  ⚡ अभी सभी छात्रों की 75%–90% ऑटो उपस्थिति जनरेट व सेव करें (
+                  {autoScope === 'ALL_STUDENTS' ? activeStudentsAll.length : classStudents.length} Students)
+                </span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* SubTab 1: Daily Register */}
       {subTab === 'register' && (
@@ -789,31 +1509,48 @@ export const AttendanceView: React.FC = () => {
 
       {/* SubTab 4: Monthly Report */}
       {subTab === 'monthly' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden space-y-3">
           <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <label className="text-xs font-medium text-slate-600">Select Month:</label>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="text-xs font-bold text-slate-700">माह चुनें (Select Month):</label>
               <input
                 type="month"
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="h-8 px-2.5 text-xs font-mono border border-slate-200 rounded-md"
+                className="h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"
               />
+              <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-extrabold">
+                कार्य दिवस (Working Days): {monthCalendarStats.workingDates.length} · रविवार: {monthCalendarStats.sundaysCount} · अवकाश: {monthCalendarStats.holidaysCount}
+              </span>
             </div>
-            <button
-              type="button"
-              onClick={() => setShowMonthlyPrint(true)}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Print Monthly Report</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoPresetMonth(selectedMonth);
+                  setSubTab('auto_generator');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-indigo-700 to-[#D90429] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>⚡ इस माह की 75%–90% ऑटो उपस्थिति भरें</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMonthlyPrint(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print Monthly Report</span>
+              </button>
+            </div>
           </div>
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
                 <th className="py-3 px-4">Roll</th>
                 <th className="py-3 px-4">Student</th>
+                <th className="py-3 px-4 text-right">Working Days</th>
                 <th className="py-3 px-4 text-right">Present</th>
                 <th className="py-3 px-4 text-right">Absent</th>
                 <th className="py-3 px-4 text-right">Leave</th>
@@ -822,17 +1559,22 @@ export const AttendanceView: React.FC = () => {
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {monthlySummary.map((row) => (
-                <tr key={row.student.id}>
+                <tr key={row.student.id} className="hover:bg-slate-50">
                   <td className="py-2.5 px-4 font-mono tabular-nums text-xs">{row.student.rollNo}</td>
                   <td className="py-2.5 px-4 font-medium text-slate-900">
                     {row.student.firstName} {row.student.lastName}
+                  </td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
+                    {row.total}
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-700 font-semibold">
                     {row.present}
                   </td>
                   <td className="py-2.5 px-4 text-right font-mono tabular-nums text-red-600">{row.absent}</td>
                   <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">{row.leave}</td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums font-bold">{row.pct}%</td>
+                  <td className="py-2.5 px-4 text-right font-mono tabular-nums font-extrabold text-[#0018A8]">
+                    {row.pct}%
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -842,31 +1584,107 @@ export const AttendanceView: React.FC = () => {
 
       {showMonthlyPrint && (
         <PrintModal title="Monthly Attendance Register" onClose={() => setShowMonthlyPrint(false)}>
-          <div className="bg-white p-6 border border-slate-300">
-            <h2 className="text-lg font-bold text-center">{coreDirectory.settings.schoolName}</h2>
-            <p className="text-xs text-center text-slate-600 mb-4">
-              Monthly Attendance Summary · {selectedClass} - {selectedSection} · {selectedMonth}
-            </p>
-            <table className="w-full border-collapse border border-slate-400 text-xs">
+          <div className="relative overflow-hidden bg-white p-6 border-2 border-[#0B1D51] rounded-xl">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+              <img src={schoolLogo} alt="" className="w-64 h-64 rounded-full object-contain opacity-[0.08]" />
+            </div>
+            <div className="relative z-10 flex items-center gap-3.5 border-b-2 border-[#0B1D51] pb-3 mb-4">
+              <img
+                src={schoolLogo}
+                alt="School Crest"
+                className="w-16 h-16 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+              />
+              <div>
+                <img
+                  src={DEFAULT_SCHOOL_CREST}
+                  alt="Madani Memorial Public School"
+                  className="h-16 w-auto max-w-[440px] object-contain object-left"
+                />
+                <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
+                  Monthly Working-Day Attendance Register · {selectedClass} - {selectedSection} · {selectedMonth} (Working Days: {monthCalendarStats.workingDates.length})
+                </p>
+              </div>
+            </div>
+            <table className="relative z-10 w-full border-collapse border border-slate-400 text-xs">
               <thead>
                 <tr className="bg-slate-100">
                   <th className="border border-slate-400 p-2 text-left">Roll No</th>
                   <th className="border border-slate-400 p-2 text-left">Student Name</th>
+                  <th className="border border-slate-400 p-2 text-right">Working Days</th>
                   <th className="border border-slate-400 p-2 text-right">Present</th>
                   <th className="border border-slate-400 p-2 text-right">Absent</th>
                   <th className="border border-slate-400 p-2 text-right">Leave</th>
-                  <th className="border border-slate-400 p-2 text-right">%</th>
+                  <th className="border border-slate-400 p-2 text-right">Attendance %</th>
                 </tr>
               </thead>
               <tbody>
                 {monthlySummary.map((r) => (
                   <tr key={r.student.id}>
                     <td className="border border-slate-400 p-2 font-mono">{r.student.rollNo}</td>
-                    <td className="border border-slate-400 p-2">{r.student.firstName} {r.student.lastName}</td>
-                    <td className="border border-slate-400 p-2 text-right font-mono">{r.present}</td>
-                    <td className="border border-slate-400 p-2 text-right font-mono">{r.absent}</td>
+                    <td className="border border-slate-400 p-2 font-bold">
+                      {r.student.firstName} {r.student.lastName}
+                    </td>
+                    <td className="border border-slate-400 p-2 text-right font-mono">{r.total}</td>
+                    <td className="border border-slate-400 p-2 text-right font-mono text-emerald-800 font-bold">
+                      {r.present}
+                    </td>
+                    <td className="border border-slate-400 p-2 text-right font-mono text-rose-700">{r.absent}</td>
                     <td className="border border-slate-400 p-2 text-right font-mono">{r.leave}</td>
-                    <td className="border border-slate-400 p-2 text-right font-mono font-bold">{r.pct}%</td>
+                    <td className="border border-slate-400 p-2 text-right font-mono font-extrabold">{r.pct}%</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </PrintModal>
+      )}
+
+      {showHolidayPrint && (
+        <PrintModal
+          title="Official School Holiday Calendar"
+          onClose={() => setShowHolidayPrint(false)}
+        >
+          <div className="relative overflow-hidden bg-white p-6 border-2 border-[#0B1D51] rounded-xl">
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+              <img src={schoolLogo} alt="" className="w-72 h-72 rounded-full object-contain opacity-[0.08]" />
+            </div>
+            <div className="relative z-10 flex items-center gap-3.5 border-b-2 border-[#0B1D51] pb-3 mb-4">
+              <img
+                src={schoolLogo}
+                alt="School Crest"
+                className="w-18 h-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+              />
+              <div>
+                <img
+                  src={DEFAULT_SCHOOL_CREST}
+                  alt="Madani Memorial Public School"
+                  className="h-18 w-auto max-w-[460px] object-contain object-left"
+                />
+                <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
+                  आधिकारिक विद्यालय अवकाश कैलेंडर (OFFICIAL SCHOOL HOLIDAY CALENDAR) — Session {activeSession}
+                </p>
+              </div>
+            </div>
+            <table className="relative z-10 w-full border-collapse border border-slate-400 text-xs">
+              <thead>
+                <tr className="bg-[#0B1D51] text-white">
+                  <th className="border border-slate-400 p-2 text-left">क्र.</th>
+                  <th className="border border-slate-400 p-2 text-left">अवकाश का नाम (Holiday Name)</th>
+                  <th className="border border-slate-400 p-2 text-left">तारीख (From – To)</th>
+                  <th className="border border-slate-400 p-2 text-left">श्रेणी (Category)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {holidays.map((h, i) => (
+                  <tr key={h.id}>
+                    <td className="border border-slate-400 p-2 font-mono">{i + 1}</td>
+                    <td className="border border-slate-400 p-2 font-bold">
+                      {h.titleHi || h.title} ({h.title})
+                    </td>
+                    <td className="border border-slate-400 p-2 font-mono font-bold">
+                      {h.fromDate === h.toDate || !h.toDate ? h.fromDate : `${h.fromDate} → ${h.toDate}`}
+                    </td>
+                    <td className="border border-slate-400 p-2 font-mono">{h.category}</td>
                   </tr>
                 ))}
               </tbody>

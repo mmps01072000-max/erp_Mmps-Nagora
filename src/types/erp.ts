@@ -478,6 +478,19 @@ export interface LibraryIssue {
   status: 'ISSUED' | 'RETURNED';
 }
 
+export type HolidayCategory = 'NATIONAL' | 'FESTIVAL' | 'VACATION' | 'LOCAL_ORDER';
+
+export interface SchoolHoliday {
+  id: string;
+  title: string;
+  titleHi?: string;
+  fromDate: string; // YYYY-MM-DD
+  toDate: string;   // YYYY-MM-DD (same as fromDate for single-day holiday)
+  category: HolidayCategory;
+  description?: string;
+  academicYear?: string;
+}
+
 export interface AcademicOpsPayload {
   exams: Exam[];
   examSchedules?: ExamScheduleItem[];
@@ -489,6 +502,7 @@ export interface AcademicOpsPayload {
   leaveRequests: LeaveRequest[];
   libraryBooks: LibraryBook[];
   libraryIssues: LibraryIssue[];
+  holidays?: SchoolHoliday[];
 }
 
 export interface RoleDefinition {

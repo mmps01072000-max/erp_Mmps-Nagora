@@ -46,6 +46,10 @@ import {
   saveElementToPdf,
 } from '../../lib/printUtils';
 import {
+  DEFAULT_MP_SCHOOL_HOLIDAYS,
+  isSundayOrHoliday,
+} from '../../lib/academicAutoGenerators';
+import {
   getBrowserRouteSegments,
   getEmbedVideoUrl,
   setBrowserRoute,
@@ -423,8 +427,17 @@ export const StudentPortalView: React.FC = () => {
         }>,
       };
     }
+    const schoolHolidays =
+      academicOps.holidays && academicOps.holidays.length > 0
+        ? academicOps.holidays
+        : DEFAULT_MP_SCHOOL_HOLIDAYS;
+
     const records = academicOps.studentAttendance
-      .filter((r) => r.studentId === currentStudent.id)
+      .filter(
+        (r) =>
+          r.studentId === currentStudent.id &&
+          !isSundayOrHoliday(r.date, schoolHolidays).isOff
+      )
       .sort((a, b) => b.date.localeCompare(a.date));
 
     const total = records.length;
@@ -454,11 +467,11 @@ export const StudentPortalView: React.FC = () => {
       .map(([month, m]) => ({
         month,
         ...m,
-        percent: m.total > 0 ? Math.round((m.present / m.total) * 100) : 0,
+        percent: m.total > 0 ? Math.round((m.present / m.total) * 1000) / 10 : 0,
       }));
 
     return { records, total, present, absent, late, leave, percentage, monthlyMap };
-  }, [academicOps.studentAttendance, currentStudent]);
+  }, [academicOps.studentAttendance, academicOps.holidays, currentStudent]);
 
   // Fee Calculation & Receipts for this student
   const feeStats = useMemo(() => {
@@ -2368,6 +2381,38 @@ export const StudentPortalView: React.FC = () => {
                         )}
                       </tbody>
                     </table>
+                  </div>
+                </div>
+
+                {/* Official School Holiday Calendar in Student Portal */}
+                <div className="bg-white border-2 border-rose-200 rounded-2xl p-5 shadow-xs space-y-3">
+                  <h3 className="text-sm font-black text-[#0B1D51]">
+                    {lang === 'hi'
+                      ? '🎉 घोषित विद्यालय अवकाश कैलेंडर (Official School Holiday Calendar)'
+                      : '🎉 Official School Holiday Calendar'}
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                    {(academicOps.holidays && academicOps.holidays.length > 0
+                      ? academicOps.holidays
+                      : DEFAULT_MP_SCHOOL_HOLIDAYS
+                    ).map((hol) => (
+                      <div
+                        key={hol.id}
+                        className="p-3 rounded-xl bg-rose-50/50 border border-rose-200 flex items-start justify-between gap-2 text-xs"
+                      >
+                        <div>
+                          <div className="font-extrabold text-[#0B1D51]">
+                            {hol.titleHi || hol.title}
+                          </div>
+                          <div className="text-[11px] text-slate-600">{hol.title}</div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-white border border-rose-200 font-mono text-[10px] font-bold text-[#D90429] shrink-0">
+                          {hol.fromDate === hol.toDate || !hol.toDate
+                            ? hol.fromDate
+                            : `${hol.fromDate} → ${hol.toDate}`}
+                        </span>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>

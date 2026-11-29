@@ -34,6 +34,7 @@ import { PrintModal } from '../PrintModal';
 import { QRCodeSVG } from 'qrcode.react';
 import { CornerOrnament, SchoolStampSvg } from '../DocumentPaperCanvas';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
+import { generateAutoHalfYearlyAndAnnualMarks } from '../../lib/academicAutoGenerators';
 
 function computeGrade(pct: number): string {
   if (pct >= 91) return 'A1';
@@ -618,6 +619,57 @@ export const ExamsView: React.FC = () => {
     );
   };
 
+  // Automatic 55-95 Marks Generator for Half-Yearly & Annual Exams across all students
+  const [autoMinMarks, setAutoMinMarks] = useState(55);
+  const [autoMaxMarks, setAutoMaxMarks] = useState(95);
+
+  const handleAutoGenerateMarks55To95 = (
+    targetMode: 'BOTH_HALF_AND_ANNUAL' | 'HALF_YEARLY_ONLY' | 'ANNUAL_ONLY' | 'SINGLE_EXAM'
+  ) => {
+    const safeMin = Math.max(35, Math.min(94, Number(autoMinMarks) || 55));
+    const safeMax = Math.max(safeMin + 1, Math.min(99, Number(autoMaxMarks) || 95));
+
+    const res = generateAutoHalfYearlyAndAnnualMarks({
+      students: studentsData.students,
+      classes: coreDirectory.classes,
+      subjects: coreDirectory.subjects,
+      activeSession,
+      existingExams: academicOps.exams,
+      existingSchedules: academicOps.examSchedules || [],
+      existingMarks: academicOps.examMarks,
+      minMarks: safeMin,
+      maxMarks: safeMax,
+      targetMode,
+      singleExamId: activeExam?.id,
+      variationSalt: String(Date.now()).slice(-4),
+    });
+
+    updateAcademicOps((prev) => ({
+      ...prev,
+      exams: res.nextExams,
+      examSchedules: res.nextSchedules,
+      examMarks: res.nextMarks,
+    }));
+
+    if (!selectedExamId && res.nextExams[0]) {
+      setSelectedExamId(res.nextExams[0].id);
+    }
+    setMarksDrafts({});
+
+    const label =
+      targetMode === 'BOTH_HALF_AND_ANNUAL'
+        ? 'अर्धवार्षिक (Half-Yearly) एवं वार्षिक (Annual) दोनों परीक्षाओं'
+        : targetMode === 'HALF_YEARLY_ONLY'
+        ? 'अर्धवार्षिक परीक्षा (Half-Yearly Exam)'
+        : targetMode === 'ANNUAL_ONLY'
+        ? 'वार्षिक परीक्षा (Annual Exam)'
+        : `${activeExam?.name || 'चुनी गई परीक्षा'} (${activeExam?.className || ''})`;
+
+    setExamSaveBanner(
+      `✓ सफल! ${label} के लिए ${res.studentsMarked} छात्रों के सभी विषयों में ${safeMin} से ${safeMax} के बीच ऑटोमैटिक अंक (${res.marksGenerated} प्रविष्टियाँ) जोड़ दिए गए हैं!`
+    );
+  };
+
   // 6. Tabulation Broadsheet & Ranks computation
   const studentBroadsheetRows = useMemo(() => {
     if (!activeExam) return [];
@@ -813,7 +865,73 @@ export const ExamsView: React.FC = () => {
             </button>
           ))}
         </div>
+
+        {/* One-Click Auto Marks Generator Bar (55 to 95 Marks for Half-Yearly & Annual Exams) */}
+        <div className="pt-3 border-t border-rose-200/70 flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-indigo-50/90 via-amber-50/80 to-emerald-50/90 p-3 rounded-xl border border-indigo-200">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-amber-300 text-[10px] font-black uppercase">
+              ⚡ Auto Marks (55–95)
+            </span>
+            <span className="text-xs font-extrabold text-[#0B1D51]">
+              सभी छात्रों के अर्धवार्षिक (Half-Yearly) एवं वार्षिक (Annual) परीक्षा अंक ऑटोमैटिक जोड़ें:
+            </span>
+            <div className="inline-flex items-center gap-1 text-xs font-bold text-slate-700 bg-white px-2 py-1 rounded-lg border border-slate-300">
+              <span>Min:</span>
+              <input
+                type="number"
+                min={35}
+                max={94}
+                value={autoMinMarks}
+                onChange={(e) => setAutoMinMarks(Number(e.target.value))}
+                className="w-12 h-6 px-1 text-center font-mono font-extrabold border border-slate-200 rounded text-emerald-800"
+              />
+              <span>Max:</span>
+              <input
+                type="number"
+                min={40}
+                max={99}
+                value={autoMaxMarks}
+                onChange={(e) => setAutoMaxMarks(Number(e.target.value))}
+                className="w-12 h-6 px-1 text-center font-mono font-extrabold border border-slate-200 rounded text-[#0018A8]"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => handleAutoGenerateMarks55To95('BOTH_HALF_AND_ANNUAL')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#D90429] via-[#9333EA] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-sm hover:opacity-95"
+            >
+              <Wand2 className="w-3.5 h-3.5" />
+              <span>⚡ सभी कक्षाओं के Half-Yearly + Annual अंक ({autoMinMarks}–{autoMaxMarks}) ऑटो जोड़ें</span>
+            </button>
+            {activeExam && (
+              <button
+                type="button"
+                onClick={() => handleAutoGenerateMarks55To95('SINGLE_EXAM')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+              >
+                <Wand2 className="w-3.5 h-3.5" />
+                <span>इस परीक्षा ({activeExam.className}) के अंक ({autoMinMarks}–{autoMaxMarks}) भरें</span>
+              </button>
+            )}
+          </div>
+        </div>
       </div>
+
+      {examSaveBanner && subTab !== 'marks' && (
+        <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-xs font-extrabold text-emerald-900 flex items-center justify-between shadow-xs">
+          <span>{examSaveBanner}</span>
+          <button
+            type="button"
+            onClick={() => setExamSaveBanner(null)}
+            className="px-2 py-0.5 rounded bg-emerald-200/70 text-emerald-950 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* =====================================================================
           SUB-TAB 1: EXAMS & TERMS SETUP
@@ -1805,7 +1923,17 @@ export const ExamsView: React.FC = () => {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {activeExam && (
+                <button
+                  type="button"
+                  onClick={() => handleAutoGenerateMarks55To95('SINGLE_EXAM')}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>⚡ सभी छात्रों के अंक ({autoMinMarks}–{autoMaxMarks}) ऑटो भरें</span>
+                </button>
+              )}
               {pendingMarksCount > 0 && (
                 <button
                   type="button"
