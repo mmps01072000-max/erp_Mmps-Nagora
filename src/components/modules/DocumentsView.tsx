@@ -34,9 +34,11 @@ import {
   Teacher,
 } from '../../types/erp';
 import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
   generateId,
+  resolveDocumentLogo,
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
@@ -275,11 +277,31 @@ export const DocumentsView: React.FC = () => {
     financeData,
     mediaCache,
     updateCoreDirectory,
+    uploadMediaPhoto,
   } = useErp();
 
-  const logoSrc: string =
-    resolveMediaUri(coreDirectory.settings.logoPath, mediaCache, DEFAULT_SCHOOL_CREST) ||
-    DEFAULT_SCHOOL_CREST;
+  const logoSrc: string = resolveDocumentLogo(coreDirectory.settings, mediaCache);
+
+  const handleUploadDocLogo = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'school_document_logo', file);
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, documentLogoPath: uri },
+      }));
+    } catch {
+      // handled in context
+    }
+  };
+
+  const handleResetDocLogo = () => {
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, documentLogoPath: DEFAULT_DOCUMENT_CREST_LOGO },
+    }));
+  };
 
   const savedStudioConfig = useMemo<PrintStudioConfig>(() => {
     const raw = coreDirectory.customTemplateConfigs?.printStudioConfig as
@@ -1852,38 +1874,44 @@ export const DocumentsView: React.FC = () => {
                     return (
                       <div
                         key={s.id}
-                        className="border-2 rounded-xl overflow-hidden doc-guilloche-blue break-inside-avoid shadow-xs"
+                        className="relative border-2 rounded-xl overflow-hidden doc-guilloche-blue break-inside-avoid shadow-xs"
                         style={{
                           borderColor: palette.primary,
                           boxShadow: 'inset 0 0 0 2px #FFFDF7, inset 0 0 0 3.5px #F59E0B',
                         }}
                       >
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                          <img
+                            src={logoSrc}
+                            alt=""
+                            className="w-28 h-28 object-contain rounded-full opacity-[0.08]"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
                         <div
-                          className="h-1.5"
+                          className="h-1.5 relative z-10"
                           style={{
                             background: `linear-gradient(90deg, ${palette.secondary}, #F59E0B, ${palette.primary})`,
                           }}
                         />
                         <div
-                          className="px-2.5 py-1.5 text-white flex items-center justify-between gap-2"
-                          style={{
-                            background: palette.headerGradient,
-                          }}
+                          className="relative z-10 px-2.5 py-1.5 bg-white border-b border-amber-300 flex items-center justify-between gap-2"
                         >
                           <div className="flex items-center gap-2 min-w-0">
-                            {config.showLogo && (
+                            <img
+                              src={logoSrc}
+                              alt=""
+                              className="h-8 w-8 rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div className="min-w-0 leading-tight">
                               <img
-                                src={logoSrc}
-                                alt=""
-                                className="h-7 w-7 object-contain bg-white rounded-md p-0.5 shrink-0"
+                                src={DEFAULT_SCHOOL_CREST}
+                                alt={schoolName}
+                                className="h-6 w-auto max-w-[175px] object-contain"
                                 referrerPolicy="no-referrer"
                               />
-                            )}
-                            <div className="min-w-0 leading-tight">
-                              <div className="text-[10px] font-black uppercase truncate">
-                                {schoolName}
-                              </div>
-                              <div className="text-[8.5px] text-amber-200 font-semibold truncate">
+                              <div className="text-[8.5px] text-[#0018A8] font-bold truncate">
                                 Nagora, Badnawar, Dhar (MP) · {activeSession}
                               </div>
                             </div>
@@ -1892,7 +1920,7 @@ export const DocumentsView: React.FC = () => {
                             ID CARD
                           </span>
                         </div>
-                        <div className="p-2.5 flex items-center gap-2.5">
+                        <div className="relative z-10 p-2.5 flex items-center gap-2.5">
                           <div className="w-16 h-20 border-2 border-[#D90429] ring-1 ring-amber-400 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0">
                             {photo ? (
                               <img
@@ -1930,7 +1958,7 @@ export const DocumentsView: React.FC = () => {
                           </div>
                         </div>
                         <div
-                          className="text-center py-0.5 px-2 text-[8px] font-bold text-amber-200"
+                          className="relative z-10 text-center py-0.5 px-2 text-[8px] font-bold text-amber-200"
                           style={{ backgroundColor: palette.primary }}
                         >
                           Official Student Identity Card · Principal Sign &amp; Seal Verified
@@ -2083,27 +2111,35 @@ export const DocumentsView: React.FC = () => {
                     return (
                       <div
                         key={s.id}
-                        className="border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-gold shadow-xs"
+                        className="relative border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-gold shadow-xs overflow-hidden"
                         style={{ borderColor: palette.primary }}
                       >
+                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                          <img
+                            src={logoSrc}
+                            alt=""
+                            className="w-24 h-24 object-contain rounded-full opacity-[0.07]"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
                         <div
-                          className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-white"
-                          style={{ background: palette.headerGradient }}
+                          className="relative z-10 flex items-center justify-between rounded-lg px-2.5 py-1.5 bg-white border border-amber-300"
                         >
                           <div className="flex items-center gap-1.5">
-                            {config.showLogo && (
-                              <img
-                                src={logoSrc}
-                                alt=""
-                                className="h-5 w-5 bg-white rounded p-0.5 object-contain"
-                                referrerPolicy="no-referrer"
-                              />
-                            )}
-                            <span className="font-extrabold text-[10px] uppercase truncate">
-                              {schoolName}
-                            </span>
+                            <img
+                              src={logoSrc}
+                              alt=""
+                              className="h-6 w-6 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
+                              referrerPolicy="no-referrer"
+                            />
+                            <img
+                              src={DEFAULT_SCHOOL_CREST}
+                              alt={schoolName}
+                              className="h-5 w-auto max-w-[160px] object-contain"
+                              referrerPolicy="no-referrer"
+                            />
                           </div>
-                          <span className="font-mono text-[9px] text-amber-200 font-bold">{issueDate}</span>
+                          <span className="font-mono text-[9px] text-[#D90429] font-bold">{issueDate}</span>
                         </div>
                         <div className="font-black text-xs text-[#0B1D51] pt-0.5">
                           {s.firstName} {s.lastName} <span className="text-[#D90429]">({s.className}-{s.section})</span>
@@ -2252,6 +2288,33 @@ export const DocumentsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 bg-white/15 border border-white/25 rounded-xl px-2.5 py-1.5">
+            <img
+              src={logoSrc}
+              alt="Document Crest Logo"
+              className="w-8 h-8 rounded-full object-contain bg-white p-0.5 border border-amber-300 shrink-0"
+              referrerPolicy="no-referrer"
+            />
+            <label className="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer transition-colors">
+              {lang === 'hi' ? '🏛️ डॉक्यूमेंट लोगो बदलें' : '🏛️ Change Document Logo'}
+              <input
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleUploadDocLogo}
+              />
+            </label>
+            {coreDirectory.settings.documentLogoPath &&
+              coreDirectory.settings.documentLogoPath !== DEFAULT_DOCUMENT_CREST_LOGO && (
+                <button
+                  type="button"
+                  onClick={handleResetDocLogo}
+                  className="px-2 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[10px] font-bold cursor-pointer"
+                >
+                  {lang === 'hi' ? 'डिफ़ॉल्ट क्रेस्ट' : 'Default Crest'}
+                </button>
+              )}
+          </div>
           <button
             type="button"
             onClick={handleSavePresetToCloud}

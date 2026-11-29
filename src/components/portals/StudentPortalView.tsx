@@ -36,6 +36,7 @@ import {
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
   generateId,
+  resolveDocumentLogo,
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
@@ -391,6 +392,8 @@ export const StudentPortalView: React.FC = () => {
     mediaCache,
     DEFAULT_SCHOOL_CREST
   );
+
+  const docLogo = resolveDocumentLogo(coreDirectory.settings, mediaCache);
 
   const studentPhoto = resolveMediaUri(
     currentStudent?.photoUrl || member?.photoUrl,
@@ -788,14 +791,23 @@ export const StudentPortalView: React.FC = () => {
   ) => {
     if (!currentStudent) return;
     const s = coreDirectory.settings;
+    const prevDuesAmt = Number(rec.previousDuesAmount || 0);
+    const prevDuesSess = rec.previousDuesSession || '2025-26';
+    const currSessAmt = Number(rec.tuitionAmount || 0) + Number(rec.transportAmount || 0);
+    const otherAmt = Number(rec.otherAmount || 0);
+    const discAmt = Number(rec.discountAmount || 0);
+    const hasBreakup = prevDuesAmt > 0 || currSessAmt > 0 || otherAmt > 0 || discAmt > 0;
     const html = `
-      <div style="font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif; border: 3px double #0B1D51; border-radius: 14px; padding: 20px; background: #ffffff; color: #0f172a;">
-        <div style="display:flex; align-items:center; justify-content:space-between; border-bottom: 2px solid #0B1D51; padding-bottom: 12px; margin-bottom: 14px;">
+      <div style="position:relative; overflow:hidden; font-family: 'Plus Jakarta Sans', 'Noto Sans Devanagari', sans-serif; border: 3px double #0B1D51; border-radius: 14px; padding: 20px; background: #ffffff; color: #0f172a;">
+        <div style="position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; z-index:0;">
+          <img src="${docLogo}" alt="" style="width:240px; height:240px; object-fit:contain; border-radius:50%; opacity:0.08;" />
+        </div>
+        <div style="position:relative; z-index:1; display:flex; align-items:center; justify-content:space-between; border-bottom: 2px solid #0B1D51; padding-bottom: 12px; margin-bottom: 14px;">
           <div style="display:flex; align-items:center; gap: 14px;">
-            <img src="${schoolLogo}" alt="School Logo" style="height: 60px; object-fit: contain;" />
+            <img src="${docLogo}" alt="School Crest Logo" style="width: 72px; height: 72px; object-fit: contain; border-radius: 50%; border: 2.5px solid #F59E0B; background: #fff; padding: 2px; flex-shrink: 0;" />
             <div>
-              <h1 style="margin:0; font-size: 20px; font-weight: 900; color: #0B1D51;">${s.schoolName}</h1>
-              <p style="margin:2px 0 0; font-size: 12px; font-weight: 700; color: #D90429;">${s.address}, ${s.district} (${s.state}) - ${s.pinCode}</p>
+              <img src="${DEFAULT_SCHOOL_CREST}" alt="Madani Memorial Public School" style="height: 48px; width: auto; max-width: 340px; object-fit: contain; display: block;" />
+              <p style="margin:3px 0 0; font-size: 12px; font-weight: 800; color: #1e3a8a;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा · ${s.address}, ${s.district} (${s.state}) - ${s.pinCode}</p>
               <p style="margin:2px 0 0; font-size: 11px; color: #475569;">UDISE: ${s.uDiseCode || '—'} · Session: ${rec.academicYear || activeSession}</p>
             </div>
           </div>
@@ -823,14 +835,65 @@ export const StudentPortalView: React.FC = () => {
             </tr>
           </thead>
           <tbody>
-            <tr>
-              <td style="padding:8px 12px; border:1px solid #cbd5e1; font-weight:700;">
-                ${rec.feeType || 'School Tuition & Annual Fee'} ${rec.isSiblingCombined ? '(संयुक्त पारिवारिक रसीद में छात्र का हिस्सा)' : ''}
-              </td>
-              <td style="padding:8px 12px; border:1px solid #cbd5e1; text-align:right; font-weight:800; font-family:monospace;">
-                ${formatCurrency(studentPaidAmount)}
-              </td>
-            </tr>
+            ${
+              hasBreakup
+                ? `
+                  <tr>
+                    <td style="padding:8px 12px; border:1px solid #cbd5e1; font-weight:700;">
+                      1. चालू सत्र शिक्षण शुल्क (Current Session ${rec.academicYear || activeSession} Fee) — ${rec.feeType || 'Tuition Fee'}
+                    </td>
+                    <td style="padding:8px 12px; border:1px solid #cbd5e1; text-align:right; font-weight:800; font-family:monospace;">
+                      ${formatCurrency(currSessAmt > 0 ? currSessAmt : studentPaidAmount)}
+                    </td>
+                  </tr>
+                  ${
+                    prevDuesAmt > 0
+                      ? `<tr>
+                          <td style="padding:8px 12px; border:1px solid #cbd5e1; font-weight:700; color:#b45309;">
+                            2. पिछला सत्र बकाया जमा (Last Session Dues — Old Session: ${prevDuesSess})
+                          </td>
+                          <td style="padding:8px 12px; border:1px solid #cbd5e1; text-align:right; font-weight:800; color:#b45309; font-family:monospace;">
+                            ${formatCurrency(prevDuesAmt)}
+                          </td>
+                        </tr>`
+                      : ''
+                  }
+                  ${
+                    otherAmt > 0
+                      ? `<tr>
+                          <td style="padding:8px 12px; border:1px solid #cbd5e1; font-weight:700;">
+                            3. अन्य शुल्क (Other Fee / Exam / Form / Tie-Belt)
+                          </td>
+                          <td style="padding:8px 12px; border:1px solid #cbd5e1; text-align:right; font-weight:800; font-family:monospace;">
+                            ${formatCurrency(otherAmt)}
+                          </td>
+                        </tr>`
+                      : ''
+                  }
+                  ${
+                    discAmt > 0
+                      ? `<tr style="background:#f0fdf4;">
+                          <td style="padding:8px 12px; border:1px solid #cbd5e1; font-weight:700; color:#15803d;">
+                            4. विशेष छूट / रियायत (Less Concession / Discount)
+                          </td>
+                          <td style="padding:8px 12px; border:1px solid #cbd5e1; text-align:right; font-weight:800; color:#15803d; font-family:monospace;">
+                            - ${formatCurrency(discAmt)}
+                          </td>
+                        </tr>`
+                      : ''
+                  }
+                `
+                : `
+                  <tr>
+                    <td style="padding:8px 12px; border:1px solid #cbd5e1; font-weight:700;">
+                      ${rec.feeType || 'School Tuition & Annual Fee'} ${rec.isSiblingCombined ? '(संयुक्त पारिवारिक रसीद में छात्र का हिस्सा)' : ''}
+                    </td>
+                    <td style="padding:8px 12px; border:1px solid #cbd5e1; text-align:right; font-weight:800; font-family:monospace;">
+                      ${formatCurrency(studentPaidAmount)}
+                    </td>
+                  </tr>
+                `
+            }
             ${
               studentBalanceAfter !== undefined
                 ? `<tr style="background:#fffbeb;">
@@ -2041,26 +2104,44 @@ export const StudentPortalView: React.FC = () => {
 
                   <div
                     ref={idCardRef}
-                    className="w-full max-w-sm bg-white border-2 border-[#0B1D51] rounded-2xl overflow-hidden shadow-md"
+                    className="relative w-full max-w-sm bg-white border-2 border-[#0B1D51] rounded-2xl overflow-hidden shadow-md"
                   >
-                    <div className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white p-3 text-center">
-                      <div className="bg-white rounded-lg p-1.5 mb-1.5 mx-auto max-w-[220px]">
+                    {/* Center Watermark */}
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                      <img
+                        src={docLogo}
+                        alt=""
+                        className="w-36 h-36 rounded-full object-contain opacity-[0.08]"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+
+                    <div className="relative z-10 bg-white border-b-2 border-[#0B1D51] p-2.5 text-center">
+                      <div className="flex items-center gap-2 mb-1">
                         <img
-                          src={schoolLogo}
-                          alt="School Logo"
-                          className="h-9 w-full object-contain"
+                          src={docLogo}
+                          alt="School Crest Logo"
+                          className="w-12 h-12 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                           referrerPolicy="no-referrer"
                         />
+                        <div className="text-left min-w-0 flex-1">
+                          <img
+                            src={DEFAULT_SCHOOL_CREST}
+                            alt="Madani Memorial Public School"
+                            className="h-8 w-auto max-w-full object-contain"
+                            referrerPolicy="no-referrer"
+                          />
+                          <p className="text-[10px] font-bold text-[#0B1D51] truncate mt-0.5">
+                            मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.district} (M.P.)
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-[11px] font-bold text-amber-300">
-                        {coreDirectory.settings.address}, {coreDirectory.settings.district} (M.P.)
-                      </p>
-                      <span className="inline-block mt-1 px-2.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                      <span className="inline-block px-3 py-0.5 rounded bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white text-[10px] font-black uppercase tracking-wider">
                         STUDENT IDENTITY CARD · {activeSession}
                       </span>
                     </div>
 
-                    <div className="p-4 flex items-start gap-3.5">
+                    <div className="relative z-10 p-4 flex items-start gap-3.5">
                       <div className="shrink-0 flex flex-col items-center gap-2">
                         {studentPhoto ? (
                           <img
@@ -2477,22 +2558,35 @@ export const StudentPortalView: React.FC = () => {
                 <div className="overflow-x-auto">
                   <div
                     ref={admitCardRef}
-                    className="bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[640px]"
+                    className="relative overflow-hidden bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[640px]"
                   >
-                    {/* School Header */}
-                    <div className="flex items-center justify-between border-b-2 border-[#0B1D51] pb-3">
+                    {/* Center Watermark */}
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
                       <img
-                        src={schoolLogo}
-                        alt="School Logo"
-                        className="h-16 w-auto object-contain"
+                        src={docLogo}
+                        alt=""
+                        className="w-64 h-64 rounded-full object-contain opacity-[0.08]"
                         referrerPolicy="no-referrer"
                       />
-                      <div className="text-center flex-1 px-4">
-                        <h2 className="text-xl font-black text-[#0B1D51] uppercase">
-                          {coreDirectory.settings.schoolName}
-                        </h2>
-                        <p className="text-xs font-bold text-[#D90429]">
-                          {coreDirectory.settings.address}, {coreDirectory.settings.district} (
+                    </div>
+
+                    {/* School Header */}
+                    <div className="relative z-10 flex items-center justify-between border-b-2 border-[#0B1D51] pb-3">
+                      <img
+                        src={docLogo}
+                        alt="School Crest Logo"
+                        className="h-20 w-20 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="text-center flex-1 px-4 flex flex-col items-center">
+                        <img
+                          src={DEFAULT_SCHOOL_CREST}
+                          alt="Madani Memorial Public School"
+                          className="h-12 w-auto max-w-[360px] object-contain"
+                          referrerPolicy="no-referrer"
+                        />
+                        <p className="text-xs font-extrabold text-[#0018A8] mt-1">
+                          मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address}, {coreDirectory.settings.district} (
                           {coreDirectory.settings.state}) - {coreDirectory.settings.pinCode}
                         </p>
                         <div className="inline-block mt-1.5 px-4 py-1 rounded-md bg-[#0B1D51] text-white text-xs font-black uppercase tracking-wider">
@@ -2500,7 +2594,7 @@ export const StudentPortalView: React.FC = () => {
                           {activeExam?.name || `Annual Exam ${activeSession}`}
                         </div>
                       </div>
-                      <div className="p-1.5 border border-slate-300 rounded-xl">
+                      <div className="p-1.5 border border-slate-300 rounded-xl bg-white">
                         <QRCodeSVG
                           value={`ADMIT:${currentStudent.admissionNo}:${activeExam?.name || activeSession}`}
                           size={64}
@@ -2722,22 +2816,35 @@ export const StudentPortalView: React.FC = () => {
                 <div className="overflow-x-auto">
                   <div
                     ref={reportCardRef}
-                    className="bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[660px]"
+                    className="relative overflow-hidden bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[660px]"
                   >
-                    {/* Header */}
-                    <div className="flex items-center justify-between border-b-2 border-[#0B1D51] pb-3">
+                    {/* Center Watermark */}
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
                       <img
-                        src={schoolLogo}
-                        alt="School Logo"
-                        className="h-16 w-auto object-contain"
+                        src={docLogo}
+                        alt=""
+                        className="w-72 h-72 rounded-full object-contain opacity-[0.08]"
                         referrerPolicy="no-referrer"
                       />
-                      <div className="text-center flex-1 px-4">
-                        <h2 className="text-xl font-black text-[#0B1D51] uppercase">
-                          {coreDirectory.settings.schoolName}
-                        </h2>
-                        <p className="text-xs font-bold text-[#D90429]">
-                          {coreDirectory.settings.address}, {coreDirectory.settings.district} (
+                    </div>
+
+                    {/* Header */}
+                    <div className="relative z-10 flex items-center justify-between border-b-2 border-[#0B1D51] pb-3">
+                      <img
+                        src={docLogo}
+                        alt="School Crest Logo"
+                        className="h-20 w-20 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="text-center flex-1 px-4 flex flex-col items-center">
+                        <img
+                          src={DEFAULT_SCHOOL_CREST}
+                          alt="Madani Memorial Public School"
+                          className="h-12 w-auto max-w-[360px] object-contain"
+                          referrerPolicy="no-referrer"
+                        />
+                        <p className="text-xs font-extrabold text-[#0018A8] mt-1">
+                          मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address}, {coreDirectory.settings.district} (
                           {coreDirectory.settings.state}) - {coreDirectory.settings.pinCode}
                         </p>
                         <p className="text-[11px] text-slate-600 font-semibold">

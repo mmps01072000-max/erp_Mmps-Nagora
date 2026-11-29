@@ -5,6 +5,7 @@ import {
   PrintStudioConfig,
   SchoolSettings,
 } from '../types/erp';
+import { DEFAULT_SCHOOL_CREST } from '../lib/mediaUtils';
 
 export const DEFAULT_PRINT_STUDIO_CONFIG: PrintStudioConfig = {
   borderStyle: 'ROYAL_DOUBLE',
@@ -319,52 +320,48 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
         </>
       )}
 
-      {/* Watermark Layer */}
-      {config.watermarkMode !== 'NONE' && (
-        <div
-          className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-hidden select-none z-0"
-          aria-hidden="true"
-        >
-          {(config.watermarkMode === 'LOGO' || config.watermarkMode === 'BOTH') && (
-            <img
-              src={logoSrc}
-              alt=""
-              referrerPolicy="no-referrer"
-              className="w-76 h-76 object-contain"
-              style={{ opacity: wmOpacity }}
-            />
-          )}
-          {(config.watermarkMode === 'TEXT' || config.watermarkMode === 'BOTH') && (
-            <div
-              className="absolute inset-0 flex items-center justify-center"
-              style={{ opacity: wmOpacity * 1.15 }}
+      {/* Center Watermark Layer (Always shows uploaded Circular Crest Logo in center + optional text) */}
+      <div
+        className="absolute inset-0 pointer-events-none flex items-center justify-center overflow-hidden select-none z-0"
+        aria-hidden="true"
+      >
+        <img
+          src={logoSrc}
+          alt=""
+          referrerPolicy="no-referrer"
+          className="w-80 h-80 object-contain rounded-full"
+          style={{ opacity: config.watermarkMode === 'NONE' ? 0.08 : Math.max(0.08, wmOpacity) }}
+        />
+        {(config.watermarkMode === 'TEXT' || config.watermarkMode === 'BOTH') && (
+          <div
+            className="absolute inset-0 flex items-center justify-center"
+            style={{ opacity: wmOpacity * 1.15 }}
+          >
+            <span
+              className="text-4xl font-extrabold tracking-[0.18em] uppercase text-center leading-tight -rotate-30 whitespace-nowrap"
+              style={{ color: palette.primary }}
             >
+              {wmText}
+            </span>
+          </div>
+        )}
+        {config.watermarkMode === 'TILED_TEXT' && (
+          <div
+            className="absolute -inset-24 grid grid-cols-3 gap-12 -rotate-25 items-center justify-items-center"
+            style={{ opacity: wmOpacity }}
+          >
+            {Array.from({ length: 18 }).map((_, idx) => (
               <span
-                className="text-4xl font-extrabold tracking-[0.18em] uppercase text-center leading-tight -rotate-30 whitespace-nowrap"
+                key={idx}
+                className="text-xs font-extrabold tracking-widest uppercase whitespace-nowrap"
                 style={{ color: palette.primary }}
               >
                 {wmText}
               </span>
-            </div>
-          )}
-          {config.watermarkMode === 'TILED_TEXT' && (
-            <div
-              className="absolute -inset-24 grid grid-cols-3 gap-12 -rotate-25 items-center justify-items-center"
-              style={{ opacity: wmOpacity }}
-            >
-              {Array.from({ length: 18 }).map((_, idx) => (
-                <span
-                  key={idx}
-                  className="text-xs font-extrabold tracking-widest uppercase whitespace-nowrap"
-                  style={{ color: palette.primary }}
-                >
-                  {wmText}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* Main Content Container above Watermark */}
       <div
@@ -373,7 +370,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
         }`}
       >
         <div>
-          {/* School Letterhead Header with Soft Tinted Gradient Card */}
+          {/* School Letterhead Header: Top-Left Circular Crest Logo + 2-Color M+School Name Banner as School Name */}
           {!hideHeader && (
             <header
               className="p-3.5 rounded-xl mb-4 border"
@@ -385,53 +382,51 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
               }}
             >
               {config.headerLayout === 'CENTERED' && (
-                <div className="text-center space-y-1">
-                  {config.showLogo && (
+                <div className="flex items-center justify-between gap-4">
+                  <img
+                    src={logoSrc}
+                    alt={schoolName}
+                    referrerPolicy="no-referrer"
+                    className="h-18 w-18 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                  />
+                  <div className="flex-1 flex flex-col items-center text-center space-y-1">
                     <img
-                      src={logoSrc}
+                      src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className={`${logoHeightClass} mx-auto object-contain mb-1.5 bg-white/90 px-3 py-1 rounded-lg border border-white shadow-2xs`}
+                      className="h-14 sm:h-16 w-auto max-w-[360px] object-contain bg-white px-3 py-1 rounded-lg border border-slate-200 shadow-2xs"
                     />
-                  )}
-                  <h1
-                    className="text-xl sm:text-2xl font-extrabold tracking-wide uppercase leading-tight"
-                    style={{ color: palette.primary }}
-                  >
-                    {schoolName}
-                  </h1>
-                  {settings.tagLine && (
-                    <p
-                      className="text-[11px] font-bold italic"
-                      style={{ color: palette.secondary }}
-                    >
-                      {settings.tagLine}
-                    </p>
-                  )}
-                  <p className="text-xs text-slate-700 font-semibold">{addressLine}</p>
-                  {contactParts.length > 0 && (
-                    <p className="text-[10.5px] font-medium text-slate-600">{contactParts.join(' · ')}</p>
-                  )}
+                    {settings.tagLine && (
+                      <p
+                        className="text-[11px] font-bold italic"
+                        style={{ color: palette.secondary }}
+                      >
+                        {settings.tagLine}
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-700 font-semibold">{addressLine}</p>
+                    {contactParts.length > 0 && (
+                      <p className="text-[10.5px] font-medium text-slate-600">{contactParts.join(' · ')}</p>
+                    )}
+                  </div>
                 </div>
               )}
 
               {config.headerLayout === 'LEFT_LOGO' && (
                 <div className="flex items-center gap-4">
-                  {config.showLogo && (
+                  <img
+                    src={logoSrc}
+                    alt={schoolName}
+                    referrerPolicy="no-referrer"
+                    className="h-18 w-18 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                  />
+                  <div className="min-w-0 flex-1">
                     <img
-                      src={logoSrc}
+                      src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className={`${logoHeightClass} w-auto max-w-[150px] object-contain shrink-0 bg-white p-1.5 rounded-lg border border-slate-200`}
+                      className="h-14 sm:h-16 w-auto max-w-[350px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200 mb-1"
                     />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <h1
-                      className="text-lg sm:text-xl font-extrabold uppercase tracking-wide leading-tight"
-                      style={{ color: palette.primary }}
-                    >
-                      {schoolName}
-                    </h1>
                     {settings.tagLine && (
                       <p
                         className="text-[11px] font-bold italic"
@@ -452,27 +447,25 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
 
               {config.headerLayout === 'DUAL_EMBLEM' && (
                 <div className="flex items-center justify-between gap-3">
-                  <div className="shrink-0 w-24 flex items-center justify-start">
-                    {config.showLogo && (
-                      <img
-                        src={logoSrc}
-                        alt={schoolName}
-                        referrerPolicy="no-referrer"
-                        className={`${logoHeightClass} object-contain bg-white p-1 rounded-lg border border-slate-200`}
-                      />
-                    )}
+                  <div className="shrink-0 flex items-center justify-start">
+                    <img
+                      src={logoSrc}
+                      alt={schoolName}
+                      referrerPolicy="no-referrer"
+                      className="h-18 w-18 rounded-full object-contain bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                    />
                   </div>
-                  <div className="text-center flex-1 min-w-0">
-                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#D90429]">
+                  <div className="text-center flex-1 min-w-0 flex flex-col items-center">
+                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#D90429] mb-1">
                       {settings.affiliationBoard || 'Recognized Educational Institution'}
                     </p>
-                    <h1
-                      className="text-lg sm:text-xl font-extrabold uppercase tracking-wide leading-tight"
-                      style={{ color: palette.primary }}
-                    >
-                      {schoolName}
-                    </h1>
-                    <p className="text-[11px] font-semibold text-slate-700 mt-0.5">{addressLine}</p>
+                    <img
+                      src={DEFAULT_SCHOOL_CREST}
+                      alt={schoolName}
+                      referrerPolicy="no-referrer"
+                      className="h-14 w-auto max-w-[330px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200"
+                    />
+                    <p className="text-[11px] font-semibold text-slate-700 mt-1">{addressLine}</p>
                     {contactParts.length > 0 && (
                       <p className="text-[10px] text-slate-600">{contactParts.join(' · ')}</p>
                     )}
@@ -495,22 +488,22 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
               {config.headerLayout === 'COMPACT' && (
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    {config.showLogo && (
+                    <img
+                      src={logoSrc}
+                      alt={schoolName}
+                      referrerPolicy="no-referrer"
+                      className="h-13 w-13 rounded-full object-contain shrink-0 bg-white p-0.5 border-2 border-amber-400"
+                    />
+                    <div className="min-w-0">
                       <img
-                        src={logoSrc}
+                        src={DEFAULT_SCHOOL_CREST}
                         alt={schoolName}
                         referrerPolicy="no-referrer"
-                        className="h-11 object-contain shrink-0 bg-white p-1 rounded-lg border border-slate-200"
+                        className="h-10 w-auto max-w-[260px] object-contain bg-white px-2 py-0.5 rounded border border-slate-200"
                       />
-                    )}
-                    <div className="min-w-0">
-                      <h1
-                        className="text-sm sm:text-base font-extrabold uppercase truncate"
-                        style={{ color: palette.primary }}
-                      >
-                        {schoolName}
-                      </h1>
-                      <p className="text-[10px] font-medium text-slate-600 truncate">{addressLine}</p>
+                      <p className="text-[10px] font-bold text-[#0018A8] truncate mt-0.5">
+                        {addressLine}
+                      </p>
                     </div>
                   </div>
                   <div className="text-right text-[10px] font-mono text-slate-700 shrink-0 bg-white/80 px-2.5 py-1 rounded border border-slate-200">

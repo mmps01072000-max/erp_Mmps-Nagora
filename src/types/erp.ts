@@ -24,6 +24,8 @@ export interface SchoolSettings {
   activeAcademicYear: string;
   principalName: string;
   logoPath: string;
+  /** Circular crest logo compulsory on all school documents, receipts, ID cards, admit cards & certificates */
+  documentLogoPath?: string;
 }
 
 export interface AcademicSession {
@@ -245,6 +247,7 @@ export interface SiblingFeeItem {
   tuitionAmount: number;
   transportAmount: number;
   previousDuesAmount: number;
+  previousDuesSession?: string;
   otherAmount: number;
   discountAmount: number;
   /** Net Payable for this student before today's payment (after discount) */
@@ -275,6 +278,7 @@ export interface FeeRecord {
   tuitionAmount?: number;
   transportAmount?: number;
   previousDuesAmount?: number;
+  previousDuesSession?: string;
   otherAmount?: number;
   otherLabel?: string;
   discountAmount?: number;

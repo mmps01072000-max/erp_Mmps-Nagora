@@ -1,4 +1,5 @@
-import { MediaDoc } from '../types/erp';
+import { MediaDoc, SchoolSettings } from '../types/erp';
+import { EMBEDDED_BANNER_LOGO, EMBEDDED_DOCUMENT_CREST_LOGO } from './defaultLogos';
 
 function getInlineLogo(): string | undefined {
   if (typeof window !== 'undefined') {
@@ -10,8 +11,17 @@ function getInlineLogo(): string | undefined {
   return undefined;
 }
 
-export const DEFAULT_SCHOOL_CREST =
-  getInlineLogo() || '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg';
+/**
+ * Horizontal M-Banner Logo with School Name used on Website, Login Page & Dashboard/Sidebar.
+ * Embedded as base64 data URI so it always loads offline, in print windows, and on mmpsnagora.in.
+ */
+export const DEFAULT_SCHOOL_CREST = getInlineLogo() || EMBEDDED_BANNER_LOGO;
+
+/**
+ * Circular Gold & Navy School Crest Logo ("MADANI MEMORIAL PUBLIC SCHOOL, Add. Nagora, Dhar, 454001")
+ * compulsory on all official school documents, fee receipts, ID cards, admit cards, report cards & certificates.
+ */
+export const DEFAULT_DOCUMENT_CREST_LOGO = EMBEDDED_DOCUMENT_CREST_LOGO;
 
 export function resolveMediaUri(
   uri: string | undefined | null,
@@ -21,7 +31,9 @@ export function resolveMediaUri(
 ): string | undefined {
   const effectiveFallback =
     fallback === '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg'
-      ? getInlineLogo() || fallback
+      ? DEFAULT_SCHOOL_CREST
+      : fallback === '/assets/aistudio/Madani_Memorial_School_Crest_2___1__d38f2fea.png'
+      ? DEFAULT_DOCUMENT_CREST_LOGO
       : fallback;
 
   const findByEntityKey = (key?: string | null): string | undefined => {
@@ -45,7 +57,10 @@ export function resolveMediaUri(
     uri.includes('school_crest_emblem') ||
     uri === '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg'
   ) {
-    return getInlineLogo() || DEFAULT_SCHOOL_CREST;
+    return DEFAULT_SCHOOL_CREST;
+  }
+  if (uri === '/assets/aistudio/Madani_Memorial_School_Crest_2___1__d38f2fea.png') {
+    return DEFAULT_DOCUMENT_CREST_LOGO;
   }
   if (uri.startsWith('cloud_media:')) {
     const mediaId = uri.slice('cloud_media:'.length).trim();
@@ -61,6 +76,34 @@ export function resolveMediaUri(
     return uri;
   }
   return findByEntityKey(entityKey) || effectiveFallback;
+}
+
+/**
+ * Resolves the compulsory Document Crest Logo for all printed & digital school documents:
+ * Fee Receipts, ID Cards, Admit Cards, Report Cards, TC, Certificates, Demand Bills & Salary Vouchers.
+ * Uses settings.documentLogoPath if customized by Super Admin, otherwise defaults to DEFAULT_DOCUMENT_CREST_LOGO.
+ */
+export function resolveDocumentLogo(
+  settings?: Partial<SchoolSettings> | null,
+  mediaCache: Record<string, MediaDoc> = {}
+): string {
+  const customDocUri = settings?.documentLogoPath;
+  if (customDocUri) {
+    const resolved = resolveMediaUri(
+      customDocUri,
+      mediaCache,
+      DEFAULT_DOCUMENT_CREST_LOGO,
+      'document_crest_logo'
+    );
+    if (resolved) return resolved;
+  }
+  const fromCache = resolveMediaUri(
+    undefined,
+    mediaCache,
+    DEFAULT_DOCUMENT_CREST_LOGO,
+    'document_crest_logo'
+  );
+  return fromCache || DEFAULT_DOCUMENT_CREST_LOGO;
 }
 
 /**
@@ -104,7 +147,6 @@ export async function compressImageToDataUri(file: File, maxBytes = 250 * 1024):
         };
 
         let result = attemptEncode();
-        // Estimate byte size from base64 length (~3/4 of chars after prefix)
         const base64Size = (uri: string) => {
           const idx = uri.indexOf(',');
           return idx >= 0 ? Math.ceil(((uri.length - idx - 1) * 3) / 4) : uri.length;

@@ -42,6 +42,12 @@ import {
   PrintPerPage,
 } from '../../lib/printUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
+import {
+  resolveDocumentLogo,
+  compressImageToDataUri,
+  DEFAULT_DOCUMENT_CREST_LOGO,
+  DEFAULT_SCHOOL_CREST,
+} from '../../lib/mediaUtils';
 
 type SubTab = 'collect' | 'siblings' | 'dues' | 'structures' | 'expenses' | 'salaries';
 
@@ -161,9 +167,55 @@ export const FinanceView: React.FC = () => {
     updateFinanceData,
     updateCoreDirectory,
     updateStudentsData,
+    mediaCache,
+    uploadMediaPhoto,
     lang,
     user,
   } = useErp();
+
+  const documentLogoUrl = useMemo(
+    () => resolveDocumentLogo(coreDirectory.settings, mediaCache),
+    [coreDirectory.settings, mediaCache]
+  );
+
+  const handleUploadReceiptDocumentLogo = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const ref = await uploadMediaPhoto('SCHOOL_LOGO', 'document_crest_logo', file);
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        settings: {
+          ...prev.settings,
+          documentLogoPath: ref,
+        },
+      }));
+      showToast(
+        '✓ सभी स्कूल रसीदों व डॉक्यूमेंट्स का लोगो सफलतापूर्वक अपडेट हो गया!',
+        'success'
+      );
+    } catch {
+      showToast('लोगो अपलोड में त्रुटि हुई', 'error');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleResetReceiptDocumentLogo = async () => {
+    await updateCoreDirectory((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        documentLogoPath: DEFAULT_DOCUMENT_CREST_LOGO,
+      },
+    }));
+    showToast(
+      '✓ डिफ़ॉल्ट गोल स्कूल क्रेस्ट लोगो (School Document Crest) रीस्टोर हो गया!',
+      'success'
+    );
+  };
 
   const [toastMsg, setToastMsg] = useState<{
     text: string;
@@ -266,6 +318,8 @@ export const FinanceView: React.FC = () => {
   const [tuitionAmount, setTuitionAmount] = useState<string>('0');
   const [transportAmount, setTransportAmount] = useState<string>('0');
   const [previousDuesAmount, setPreviousDuesAmount] = useState<string>('0');
+  const [previousDuesSession, setPreviousDuesSession] = useState<string>('2025-26');
+  const [customReceiptNoInput, setCustomReceiptNoInput] = useState<string>('');
   const [otherAmount, setOtherAmount] = useState<string>('0');
   const [otherLabel, setOtherLabel] = useState<string>('Exam / Tie-Belt / ID / Misc');
   const [discountAmount, setDiscountAmount] = useState<string>('0');
@@ -290,12 +344,19 @@ export const FinanceView: React.FC = () => {
         tuitionAmount: number;
         transportAmount: number;
         previousDuesAmount: number;
+        previousDuesSession?: string;
         otherAmount: number;
         discountAmount: number;
         paidNowAmount: number;
       }
     >
   >({});
+  const [siblingPreviousDuesSession, setSiblingPreviousDuesSession] =
+    useState<string>('2025-26');
+  const [siblingPaymentDateInput, setSiblingPaymentDateInput] = useState<string>(
+    new Date().toISOString().slice(0, 10)
+  );
+  const [siblingCustomReceiptNo, setSiblingCustomReceiptNo] = useState<string>('');
   const [siblingPaymentMode, setSiblingPaymentMode] = useState<
     'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE'
   >('CASH');
@@ -531,6 +592,7 @@ export const FinanceView: React.FC = () => {
   const handleSelectStudentForCollection = (studentId: string) => {
     setEditingReceiptId(null);
     setSelectedStudentId(studentId);
+    setCustomReceiptNoInput('');
     const ledger = studentLedgerMap.get(studentId);
     if (!ledger) {
       setTuitionAmount('0');
@@ -543,6 +605,7 @@ export const FinanceView: React.FC = () => {
     setTuitionAmount(String(ledger.pendingTuition));
     setTransportAmount('0');
     setPreviousDuesAmount(String(ledger.pendingLastDues));
+    setPreviousDuesSession('2025-26');
     setOtherAmount('0');
     setDiscountAmount('0');
     setPaymentDateInput(new Date().toISOString().slice(0, 10));
@@ -553,6 +616,7 @@ export const FinanceView: React.FC = () => {
     setSubTab('collect');
     setEditingReceiptId(record.id);
     setSelectedStudentId(record.studentId);
+    setCustomReceiptNoInput(record.receiptNo || '');
     setTuitionAmount(
       String(
         record.tuitionAmount !== undefined ? record.tuitionAmount : record.amount
@@ -560,6 +624,7 @@ export const FinanceView: React.FC = () => {
     );
     setTransportAmount(String(record.transportAmount || 0));
     setPreviousDuesAmount(String(record.previousDuesAmount || 0));
+    setPreviousDuesSession(record.previousDuesSession || '2025-26');
     setOtherAmount(String(record.otherAmount || 0));
     setOtherLabel(record.otherLabel || 'Exam / Tie-Belt / ID / Misc');
     setDiscountAmount(String(record.discountAmount || 0));
@@ -611,8 +676,12 @@ export const FinanceView: React.FC = () => {
     const oldLastDues = existingEditingRecord
       ? Number(existingEditingRecord.previousDuesAmount || 0)
       : 0;
-    return Math.max(0, selectedStudentLedger.pendingLastDues + oldLastDues);
-  }, [selectedStudentLedger, existingEditingRecord]);
+    return Math.max(
+      0,
+      selectedStudentLedger.pendingLastDues + oldLastDues,
+      Number(previousDuesAmount || 0)
+    );
+  }, [selectedStudentLedger, existingEditingRecord, previousDuesAmount]);
 
   const effectivePendingBeforeThisReceipt = useMemo(() => {
     if (!selectedStudentLedger) return 0;
@@ -623,6 +692,16 @@ export const FinanceView: React.FC = () => {
       : 0;
     return Math.max(0, selectedStudentLedger.pendingTotal + oldNetAndDisc);
   }, [selectedStudentLedger, existingEditingRecord]);
+
+  // Any Last Session Dues entered on the counter beyond existing pendingLastDues is automatically added to the student's ledger
+  const extraLastDuesAddedOnCounter = useMemo(() => {
+    if (!selectedStudentLedger) return 0;
+    const oldLastDues = existingEditingRecord
+      ? Number(existingEditingRecord.previousDuesAmount || 0)
+      : 0;
+    const baselinePendingDues = selectedStudentLedger.pendingLastDues + oldLastDues;
+    return Math.max(0, Number(previousDuesAmount || 0) - baselinePendingDues);
+  }, [selectedStudentLedger, existingEditingRecord, previousDuesAmount]);
 
   const currentGrossAmount =
     Number(tuitionAmount || 0) +
@@ -635,15 +714,14 @@ export const FinanceView: React.FC = () => {
   );
   const maxCollectibleTotal =
     effectivePendingBeforeThisReceipt +
+    extraLastDuesAddedOnCounter +
     Number(otherAmount || 0) +
     Number(transportAmount || 0);
 
   const isOverCollectingTuition =
     selectedStudentLedger !== undefined &&
     Number(tuitionAmount || 0) > maxAllowedTuition;
-  const isOverCollectingLastDues =
-    selectedStudentLedger !== undefined &&
-    Number(previousDuesAmount || 0) > maxAllowedLastDues;
+  const isOverCollectingLastDues = false;
   const isOverCollectingTotal =
     selectedStudentLedger !== undefined &&
     currentGrossAmount > maxCollectibleTotal;
@@ -651,6 +729,7 @@ export const FinanceView: React.FC = () => {
     selectedStudentLedger !== undefined &&
     !editingReceiptId &&
     selectedStudentLedger.pendingTotal <= 0 &&
+    Number(previousDuesAmount || 0) <= 0 &&
     Number(otherAmount || 0) <= 0 &&
     Number(transportAmount || 0) <= 0;
 
@@ -658,6 +737,7 @@ export const FinanceView: React.FC = () => {
     ? Math.max(
         0,
         effectivePendingBeforeThisReceipt +
+          extraLastDuesAddedOnCounter +
           Number(otherAmount || 0) +
           Number(transportAmount || 0) -
           Number(discountAmount || 0) -
@@ -767,7 +847,7 @@ export const FinanceView: React.FC = () => {
       return;
     }
 
-    // Strict Lock 1: Block new fee receipt when student's pending balance is already ₹0 (unless billing Other/Extra charges)
+    // Strict Lock 1: Block new fee receipt when student's pending balance is already ₹0 (unless billing Last Session Dues or Other/Extra charges)
     if (isAlreadyFullyPaid) {
       showToast(
         `रोक लगाई गई: ${selectedStudentLedger.student.firstName} की पूरी फीस (₹${selectedStudentLedger.netAnnualPayable.toLocaleString('en-IN')}) पहले ही जमा हो चुकी है (बकाया ₹0)। नई रसीद नहीं काटी जा सकती!`,
@@ -790,16 +870,7 @@ export const FinanceView: React.FC = () => {
       return;
     }
 
-    // Strict Lock 3: Block Last Year Dues exceeding pending last dues
-    if (Number(previousDuesAmount || 0) > maxAllowedLastDues) {
-      showToast(
-        `अधिक बकाया त्रुटि: इस छात्र का पिछला बकाया (Last Dues) केवल ₹${maxAllowedLastDues.toLocaleString('en-IN')} है। आप ₹${Number(previousDuesAmount).toLocaleString('en-IN')} जमा नहीं कर सकते!`,
-        'error'
-      );
-      return;
-    }
-
-    // Strict Lock 4: Block Gross or Net amount exceeding total pending payable
+    // Strict Lock 3: Block Gross or Net amount exceeding total pending payable
     if (currentGrossAmount > maxCollectibleTotal) {
       showToast(
         `ओवर-कलेक्शन रोक: कुल देय शेष राशि ₹${maxCollectibleTotal.toLocaleString('en-IN')} से अधिक (₹${currentGrossAmount.toLocaleString('en-IN')}) फीस जमा करने की अनुमति नहीं है!`,
@@ -811,11 +882,29 @@ export const FinanceView: React.FC = () => {
     const student = selectedStudentLedger.student;
     const existingRecord = existingEditingRecord;
 
-    const receiptNo = existingRecord
-      ? existingRecord.receiptNo
-      : `MMPS-${new Date().getFullYear()}-${String(
-          financeData.feeRecords.length + 1001
-        )}`;
+    // If Last Session Dues entered on the counter exceeds the student's stored studentPreviousDues, auto-sync it into studentsData
+    if (extraLastDuesAddedOnCounter > 0) {
+      const updatedLastDuesTotal =
+        selectedStudentLedger.lastDues + extraLastDuesAddedOnCounter;
+      await saveStudentsData({
+        ...studentsData,
+        studentPreviousDues: {
+          ...(studentsData.studentPreviousDues || {}),
+          [student.id]: updatedLastDuesTotal,
+        },
+      });
+    }
+
+    const cleanCustomRcpt = customReceiptNoInput.trim();
+    const receiptNo =
+      cleanCustomRcpt ||
+      (existingRecord
+        ? existingRecord.receiptNo
+        : `MMPS-${new Date().getFullYear()}-${String(
+            financeData.feeRecords.length + 1001
+          )}`);
+
+    const duesSessionLabel = (previousDuesSession || '2025-26').trim();
 
     const activeHeads: string[] = [];
     if (Number(tuitionAmount || 0) > 0)
@@ -824,7 +913,8 @@ export const FinanceView: React.FC = () => {
       );
     if (Number(transportAmount || 0) > 0)
       activeHeads.push(`Extra Bus Fee`);
-    if (Number(previousDuesAmount || 0) > 0) activeHeads.push('Last Dues');
+    if (Number(previousDuesAmount || 0) > 0)
+      activeHeads.push(`Old Session Dues (${duesSessionLabel})`);
     if (Number(otherAmount || 0) > 0)
       activeHeads.push(otherLabel || 'Other Fee');
 
@@ -849,6 +939,7 @@ export const FinanceView: React.FC = () => {
       tuitionAmount: Number(tuitionAmount || 0),
       transportAmount: Number(transportAmount || 0),
       previousDuesAmount: Number(previousDuesAmount || 0),
+      previousDuesSession: duesSessionLabel,
       otherAmount: Number(otherAmount || 0),
       otherLabel: otherLabel.trim() || 'Other Charges',
       discountAmount: Number(discountAmount || 0),
@@ -878,6 +969,7 @@ export const FinanceView: React.FC = () => {
     }
     setEditingReceiptId(null);
     setSelectedStudentId('');
+    setCustomReceiptNoInput('');
     setTuitionAmount('0');
     setTransportAmount('0');
     setPreviousDuesAmount('0');
@@ -1192,17 +1284,6 @@ export const FinanceView: React.FC = () => {
         'error'
       );
     }
-    if (
-      ledger &&
-      field === 'previousDuesAmount' &&
-      cleanVal > ledger.pendingLastDues
-    ) {
-      cleanVal = ledger.pendingLastDues;
-      showToast(
-        `${ledger.student.firstName} का पिछला बकाया केवल ₹${ledger.pendingLastDues.toLocaleString('en-IN')} है (अधिकतम सीमा लागू)`,
-        'error'
-      );
-    }
 
     setSiblingDrafts((prev) => {
       const existing = prev[studentId] || {
@@ -1310,9 +1391,14 @@ export const FinanceView: React.FC = () => {
           totalPayableAfterDisc,
           Math.max(0, Number(d.paidNowAmount ?? totalPayableAfterDisc))
         );
+        const extraLastDues = Math.max(
+          0,
+          Number(d.previousDuesAmount || 0) - l.pendingLastDues
+        );
         const balAfter = Math.max(
           0,
           l.pendingTotal +
+            extraLastDues +
             Number(d.otherAmount || 0) -
             Number(d.discountAmount || 0) -
             paidNow
@@ -1326,6 +1412,7 @@ export const FinanceView: React.FC = () => {
           tuitionAmount: Number(d.tuitionAmount || 0),
           transportAmount: Number(d.transportAmount || 0),
           previousDuesAmount: Number(d.previousDuesAmount || 0),
+          previousDuesSession: siblingPreviousDuesSession || '2025-26',
           otherAmount: Number(d.otherAmount || 0),
           discountAmount: Number(d.discountAmount || 0),
           totalPayableBeforePayment: totalPayableAfterDisc,
@@ -1335,7 +1422,7 @@ export const FinanceView: React.FC = () => {
         };
       })
       .filter(Boolean) as SiblingFeeItem[];
-  }, [manualSiblingIds, siblingDrafts, studentLedgerMap]);
+  }, [manualSiblingIds, siblingDrafts, studentLedgerMap, siblingPreviousDuesSession]);
 
   const siblingGrandTotalPayable = useMemo(
     () =>
@@ -1378,11 +1465,20 @@ export const FinanceView: React.FC = () => {
       return;
     }
 
-    // Validate each sibling does not exceed their pending balance
+    // Validate each sibling does not exceed their pending balance (accounting for any Last Session Dues added inline)
+    const nextPrevDuesMap = { ...(studentsData.studentPreviousDues || {}) };
+    let prevDuesChanged = false;
+
     for (const item of activeSiblingItems) {
       const l = studentLedgerMap.get(item.studentId);
       if (!l) continue;
-      const maxForSibling = l.pendingTotal + item.otherAmount + item.transportAmount;
+      const extraLastDues = Math.max(0, item.previousDuesAmount - l.pendingLastDues);
+      if (extraLastDues > 0) {
+        nextPrevDuesMap[item.studentId] = l.lastDues + extraLastDues;
+        prevDuesChanged = true;
+      }
+      const maxForSibling =
+        l.pendingTotal + extraLastDues + item.otherAmount + item.transportAmount;
       if (item.netAmount + item.discountAmount > maxForSibling) {
         showToast(
           `ओवर-कलेक्शन रोक: ${item.studentName} की कुल बकाया फीस ₹${maxForSibling} से अधिक जमा नहीं की जा सकती!`,
@@ -1392,15 +1488,25 @@ export const FinanceView: React.FC = () => {
       }
     }
 
-    const familyReceiptBase = `FAM-${new Date().getFullYear()}-${String(
-      financeData.feeRecords.length + 1001
-    )}`;
+    if (prevDuesChanged) {
+      await saveStudentsData({
+        ...studentsData,
+        studentPreviousDues: nextPrevDuesMap,
+      });
+    }
+
+    const familyReceiptBase =
+      siblingCustomReceiptNo.trim() ||
+      `FAM-${new Date().getFullYear()}-${String(
+        financeData.feeRecords.length + 1001
+      )}`;
     const siblingGroupId = `sibgrp_${Date.now()}`;
-    const paymentDate = new Date().toISOString().slice(0, 10);
+    const paymentDate =
+      siblingPaymentDateInput || new Date().toISOString().slice(0, 10);
+    const duesSessionLabel = (siblingPreviousDuesSession || '2025-26').trim();
 
     const createdRecords: FeeRecord[] = activeSiblingItems.map((item, idx) => {
       // Allocate the actual paidNowAmount + discountAmount across previousDues -> other -> transport -> tuition
-      // so studentLedgerMap accurately tracks remaining pendingLastDues and pendingTuition for the NEXT receipt!
       let creditPool = item.netAmount + item.discountAmount;
       const allocPrevDues = Math.min(item.previousDuesAmount, creditPool);
       creditPool = Math.max(0, creditPool - allocPrevDues);
@@ -1435,10 +1541,11 @@ export const FinanceView: React.FC = () => {
         remarks:
           siblingRemarks.trim() ||
           `Combined Family Receipt (${activeSiblingItems.length} Siblings • Paid: ₹${item.netAmount}, Next Bal: ₹${item.balanceAfterPayment || 0})`,
-        collectedBy: user?.email || 'Accountant',
+        collectedBy: user?.email || 'Super Admin',
         tuitionAmount: allocTuition,
         transportAmount: allocTransport,
         previousDuesAmount: allocPrevDues,
+        previousDuesSession: duesSessionLabel,
         otherAmount: allocOther,
         otherLabel: 'Other Charges',
         discountAmount: item.discountAmount,
@@ -1457,6 +1564,7 @@ export const FinanceView: React.FC = () => {
       feeRecords: [...createdRecords, ...financeData.feeRecords],
     });
 
+    setSiblingCustomReceiptNo('');
     showToast(
       `संयुक्त रसीद ${familyReceiptBase} जारी! आज जमा: ₹${siblingGrandTotalNet.toLocaleString('en-IN')} • अगली रसीद हेतु शेष बकाया: ₹${siblingGrandTotalBalanceNext.toLocaleString('en-IN')}`,
       'success'
@@ -1479,6 +1587,8 @@ export const FinanceView: React.FC = () => {
     }
 
     const s = coreDirectory.settings;
+    const docLogo = resolveDocumentLogo(s, mediaCache);
+    const schoolTitleEn = (s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL').toUpperCase();
     const student = studentsData.students.find(
       (st) => st.id === record.studentId
     );
@@ -1488,6 +1598,7 @@ export const FinanceView: React.FC = () => {
       record.tuitionAmount !== undefined ? record.tuitionAmount : record.amount;
     const transportVal = record.transportAmount || 0;
     const prevDuesVal = record.previousDuesAmount || 0;
+    const prevDuesSessionName = record.previousDuesSession || '2025-26';
     const otherVal = record.otherAmount || 0;
     const discVal = record.discountAmount || 0;
     const grossVal =
@@ -1505,7 +1616,9 @@ export const FinanceView: React.FC = () => {
       const html = `
         <div style="width: 76mm; margin: 0 auto; font-family: monospace; font-size: 11px; border: 1px dashed #000; padding: 8px;">
           <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px;">
-            <img src="/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg" style="max-width: 68mm; height: auto; margin: 0 auto 4px auto; display: block;" />
+            <img src="${docLogo}" style="width: 18mm; height: 18mm; object-fit: contain; margin: 0 auto 4px auto; display: block; border-radius: 50%;" />
+            <div style="font-size: 12px; font-weight: 900; color: #0B1D51;">${schoolTitleEn}</div>
+            <div style="font-size: 10px; font-weight: 700;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा</div>
             <div style="font-size: 10px;">${s.address} | Ph: ${s.phone}</div>
             <div style="font-weight: bold; margin-top: 4px; background: #0B1D51; color: #fff; padding: 2px;">FEE RECEIPT (${record.academicYear})</div>
           </div>
@@ -1517,7 +1630,7 @@ export const FinanceView: React.FC = () => {
           <div style="border-top: 1px dashed #000; border-bottom: 1px dashed #000; margin: 6px 0; padding: 4px 0;">
             <div style="display:flex; justify-content:space-between;"><span>Class Fee (${catName}):</span><span>Rs.${tuitionVal}</span></div>
             ${transportVal > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Extra Bus Fee:</span><span>Rs.${transportVal}</span></div>` : ''}
-            ${prevDuesVal > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Last Year Dues:</span><span>Rs.${prevDuesVal}</span></div>` : ''}
+            ${prevDuesVal > 0 ? `<div style="display:flex; justify-content:space-between;"><span>Old Session Dues (${prevDuesSessionName}):</span><span>Rs.${prevDuesVal}</span></div>` : ''}
             ${otherVal > 0 ? `<div style="display:flex; justify-content:space-between;"><span>${record.otherLabel || 'Other Fee'}:</span><span>Rs.${otherVal}</span></div>` : ''}
             ${discVal > 0 ? `<div style="display:flex; justify-content:space-between; color:#D90429;"><span>Less Discount:</span><span>-Rs.${discVal}</span></div>` : ''}
             <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:13px; border-top:1px solid #000; margin-top:4px; padding-top:3px;">
@@ -1528,7 +1641,7 @@ export const FinanceView: React.FC = () => {
             </div>
           </div>
           <div style="text-align: center; font-size: 9px; margin-top: 8px;">
-            Collected By: ${record.collectedBy}<br/>Thank You! Madani Memorial Public School
+            Collected By: ${record.collectedBy}<br/>Thank You! ${s.schoolName}
           </div>
         </div>
       `;
@@ -1538,12 +1651,19 @@ export const FinanceView: React.FC = () => {
 
     const html = `
       <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 780px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
+          <img src="${docLogo}" alt="" style="width: 280px; height: 280px; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+        </div>
+        <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
-        <div style="text-align: center; background: rgba(255,255,255,0.92); border: 2px solid #F59E0B; border-radius: 12px; padding: 12px; margin-bottom: 14px;">
-          <img src="/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg" alt="${s.schoolName}" style="max-height: 78px; width: auto; margin: 0 auto 6px auto; display: block;" />
-          <div style="font-size: 12px; color: #1E293B; font-weight: 700;">${s.address} • Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
-          <div style="margin-top: 8px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 5px 22px; border-radius: 8px; font-size: 12px; font-weight: 900; letter-spacing: 0.6px;">
-            OFFICIAL ITEMIZED FEE RECEIPT · आधिकारिक शुल्क रसीद (${record.academicYear})
+        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 16px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px;">
+          <img src="${docLogo}" alt="School Crest" style="width: 84px; height: 84px; object-fit: contain; border-radius: 50%; border: 2px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+          <div style="text-align: center; flex: 1;">
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 54px; width: auto; max-width: 390px; object-fit: contain; margin: 0 auto 3px auto; display: block;" />
+            <div style="font-size: 11.5px; color: #1E293B; font-weight: 700; margin-top: 2px;">${s.address} • Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
+            <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 20px; border-radius: 8px; font-size: 11.5px; font-weight: 900; letter-spacing: 0.6px;">
+              OFFICIAL ITEMIZED FEE RECEIPT · आधिकारिक शुल्क रसीद (${record.academicYear})
+            </div>
           </div>
         </div>
 
@@ -1576,7 +1696,7 @@ export const FinanceView: React.FC = () => {
           <tbody>
             <tr>
               <td style="padding: 7px 8px; border: 1px solid #cbd5e1;">1</td>
-              <td style="padding: 7px 8px; border: 1px solid #cbd5e1;"><strong>Class &amp; Category Fee</strong> (${record.className} • Village Category: <strong>${catName}</strong>)</td>
+              <td style="padding: 7px 8px; border: 1px solid #cbd5e1;"><strong>Class &amp; Category Fee</strong> (${record.className} • Village Category: <strong>${catName}</strong> • Session ${record.academicYear})</td>
               <td style="padding: 7px 8px; border: 1px solid #cbd5e1; text-align: right; font-weight: 700;">₹${tuitionVal.toLocaleString('en-IN')}</td>
             </tr>
             ${
@@ -1590,7 +1710,7 @@ export const FinanceView: React.FC = () => {
             }
             <tr>
               <td style="padding: 7px 8px; border: 1px solid #cbd5e1;">${transportVal > 0 ? 3 : 2}</td>
-              <td style="padding: 7px 8px; border: 1px solid #cbd5e1;"><strong>Last Dues / Previous Session Arrears (पिछला बकाया)</strong></td>
+              <td style="padding: 7px 8px; border: 1px solid #cbd5e1;"><strong>Last Session Dues / पिछला सत्र बकाया (Old Session: <span style="color:#D90429;">${prevDuesSessionName}</span>)</strong></td>
               <td style="padding: 7px 8px; border: 1px solid #cbd5e1; text-align: right; font-weight: 700;">₹${prevDuesVal.toLocaleString('en-IN')}</td>
             </tr>
             <tr>
@@ -1630,6 +1750,7 @@ export const FinanceView: React.FC = () => {
           </div>
           <div style="text-align: right;"><div style="border-top: 2px solid #0B1D51; padding-top: 4px; font-weight: 900; color: #0B1D51;">Cashier / Principal Signature &amp; Seal</div><span>${s.schoolName}</span></div>
         </div>
+        </div>
       </div>
     `;
     printHtmlDocument(`Fee Receipt ${record.receiptNo}`, html, {
@@ -1645,6 +1766,9 @@ export const FinanceView: React.FC = () => {
     format: 'A4' | 'THERMAL' = 'A4'
   ) => {
     const s = coreDirectory.settings;
+    const docLogo = resolveDocumentLogo(s, mediaCache);
+    const schoolTitleEn = (s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL').toUpperCase();
+    const prevDuesSessionName = record.previousDuesSession || '2025-26';
     const items = record.siblingItems || [];
     const firstStudent = studentsData.students.find(
       (st) => st.id === record.studentId
@@ -1686,8 +1810,10 @@ export const FinanceView: React.FC = () => {
       const html = `
         <div style="width: 76mm; margin: 0 auto; font-family: monospace; font-size: 11px; border: 1px dashed #000; padding: 8px;">
           <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px;">
-            <img src="/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg" style="max-width: 68mm; height: auto; margin: 0 auto 4px auto; display: block;" />
-            <div style="font-weight: bold; background: #0B1D51; color: #fff; padding: 2px;">SIBLING COMBINED RECEIPT</div>
+            <img src="${docLogo}" style="width: 18mm; height: 18mm; object-fit: contain; margin: 0 auto 4px auto; display: block; border-radius: 50%;" />
+            <div style="font-size: 12px; font-weight: 900; color: #0B1D51;">${schoolTitleEn}</div>
+            <div style="font-size: 10px; font-weight: 700;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा</div>
+            <div style="font-weight: bold; margin-top: 3px; background: #0B1D51; color: #fff; padding: 2px;">SIBLING COMBINED RECEIPT</div>
           </div>
           <div style="display:flex; justify-content:space-between;"><span>Rcpt: <b>${record.receiptNo}</b></span><span>${record.paymentDate}</span></div>
           <div>Father: <b>${firstStudent?.fatherName || 'Parent'}</b> (${firstStudent?.guardianPhone || ''})</div>
@@ -1735,13 +1861,20 @@ export const FinanceView: React.FC = () => {
       .join('');
 
     const html = `
-      <div style="border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 960px; margin: 0 auto; font-family: 'Inter', sans-serif;">
+      <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 960px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
+          <img src="${docLogo}" alt="" style="width: 300px; height: 300px; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+        </div>
+        <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
-        <div style="text-align: center; background: rgba(255,255,255,0.92); border: 2px solid #F59E0B; border-radius: 12px; padding: 12px; margin-bottom: 14px;">
-          <img src="/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg" alt="${s.schoolName}" style="max-height: 78px; width: auto; margin: 0 auto 6px auto; display: block;" />
-          <div style="font-size: 12px; color: #1E293B; font-weight: 700;">${s.address} • Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
-          <div style="margin-top: 8px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 5px 22px; border-radius: 8px; font-size: 12px; font-weight: 900;">
-            SIBLINGS / FAMILY COMBINED FEE RECEIPT (भाई-बहन संयुक्त फीस रसीद • ${record.academicYear})
+        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 16px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px;">
+          <img src="${docLogo}" alt="School Crest" style="width: 84px; height: 84px; object-fit: contain; border-radius: 50%; border: 2px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+          <div style="text-align: center; flex: 1;">
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 54px; width: auto; max-width: 390px; object-fit: contain; margin: 0 auto 3px auto; display: block;" />
+            <div style="font-size: 11.5px; color: #1E293B; font-weight: 700; margin-top: 2px;">${s.address} • Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
+            <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 20px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
+              SIBLINGS / FAMILY COMBINED FEE RECEIPT (भाई-बहन संयुक्त फीस रसीद • ${record.academicYear})
+            </div>
           </div>
         </div>
 
@@ -1759,7 +1892,7 @@ export const FinanceView: React.FC = () => {
               <th style="padding: 7px; border: 1px solid #0B1D51; text-align:left;">Class</th>
               <th style="padding: 7px; border: 1px solid #0B1D51; text-align:left;">Village</th>
               <th style="padding: 7px; border: 1px solid #0B1D51; text-align:right;">Class Fee</th>
-              <th style="padding: 7px; border: 1px solid #0B1D51; text-align:right;">Last Dues</th>
+              <th style="padding: 7px; border: 1px solid #0B1D51; text-align:right;">Old Dues (${prevDuesSessionName})</th>
               <th style="padding: 7px; border: 1px solid #0B1D51; text-align:right;">Other</th>
               <th style="padding: 7px; border: 1px solid #0B1D51; text-align:right;">Discount</th>
               <th style="padding: 7px; border: 1px solid #0B1D51; text-align:right;">Net Payable (कुल देय)</th>
@@ -1791,6 +1924,7 @@ export const FinanceView: React.FC = () => {
           </div>
           <div><div style="border-top: 2px solid #0B1D51; padding-top: 4px; font-weight: 900; color: #0B1D51;">Authorized Signatory / Principal</div>(${s.schoolName})</div>
         </div>
+        </div>
       </div>
     `;
     printHtmlDocument(`Combined Family Receipt ${record.receiptNo}`, html, {
@@ -1805,15 +1939,24 @@ export const FinanceView: React.FC = () => {
     const l = studentLedgerMap.get(studentId);
     if (!l) return;
     const s = coreDirectory.settings;
+    const docLogo = resolveDocumentLogo(s, mediaCache);
+    const schoolTitleEn = (s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL').toUpperCase();
     const st = l.student;
     const html = `
-      <div style="border: 3px solid #D90429; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #0018A8; background: linear-gradient(135deg, #FFFBEB 0%, #FFFFFF 52%, #FEF3C7 100%); padding: 20px; border-radius: 16px; max-width: 720px; margin: 0 auto; font-family: 'Inter', sans-serif;">
+      <div style="position: relative; border: 3px solid #D90429; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #0018A8; background: linear-gradient(135deg, #FFFBEB 0%, #FFFFFF 52%, #FEF3C7 100%); padding: 20px; border-radius: 16px; max-width: 720px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
+          <img src="${docLogo}" alt="" style="width: 260px; height: 260px; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+        </div>
+        <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
-        <div style="text-align: center; background: rgba(255,255,255,0.95); border: 2px solid #F59E0B; border-radius: 12px; padding: 12px; margin-bottom: 12px;">
-          <img src="/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg" style="max-height: 72px; width: auto; margin: 0 auto 6px auto; display: block;" />
-          <div style="font-size: 12px; color: #334155; font-weight: 700;">${s.address} • Phone: ${s.phone}</div>
-          <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #D90429, #0018A8); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 12px; font-weight: 900;">
-            FEE DEMAND BILL &amp; REMINDER NOTICE / बकाया शुल्क सूचना पत्र (${s.activeAcademicYear})
+        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 16px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin-bottom: 12px;">
+          <img src="${docLogo}" alt="School Crest" style="width: 78px; height: 78px; object-fit: contain; border-radius: 50%; border: 2px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+          <div style="text-align: center; flex: 1;">
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 50px; width: auto; max-width: 370px; object-fit: contain; margin: 0 auto 3px auto; display: block;" />
+            <div style="font-size: 11px; color: #334155; font-weight: 700;">${s.address} • Phone: ${s.phone}</div>
+            <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #D90429, #0018A8); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
+              FEE DEMAND BILL &amp; REMINDER NOTICE / बकाया शुल्क सूचना पत्र (${s.activeAcademicYear})
+            </div>
           </div>
         </div>
         <p style="font-size: 12px; line-height: 1.6; background: #fff; padding: 10px 14px; border-radius: 10px; border: 1px solid #FDE68A;">
@@ -1826,7 +1969,7 @@ export const FinanceView: React.FC = () => {
             <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: right; font-weight: 700;">₹${l.classAnnualFee.toLocaleString('en-IN')}</td>
           </tr>
           <tr style="background: #f8fafc;">
-            <td style="padding: 7px; border: 1px solid #cbd5e1;"><strong>2. Last Year Pending Dues / पिछला बकाया</strong></td>
+            <td style="padding: 7px; border: 1px solid #cbd5e1;"><strong>2. Last Session Pending Dues / पिछला सत्र बकाया (2025-26)</strong></td>
             <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: right; font-weight: 700;">₹${l.lastDues.toLocaleString('en-IN')}</td>
           </tr>
           <tr>
@@ -1846,10 +1989,11 @@ export const FinanceView: React.FC = () => {
             <td style="padding: 9px; border: 1px solid #FDA4AF; text-align: right; color: #991b1b; font-weight: 900;">₹${l.pendingTotal.toLocaleString('en-IN')}</td>
           </tr>
         </table>
-        <p style="font-size: 11px; color: #334155; font-weight: 600;">कृपया उपरोक्त बकाया शुल्क विद्यालय कार्यालय में शीघ्र जमा कराकर आधिकारिक रसीद प्राप्त करें। धन्यवाद!</p>
+        <p style="font-size: 11px; color: #334155; font-weight: 600;">कृपया उपरोक्त बकाया शुल्क विद्यालय कार्यालय में शीघ्र जमा कराकर आधिकारिक रसीद प्राप्त करें।</p>
         <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 24px; font-size: 11px;">
           <div><strong>Issue Date:</strong> ${new Date().toISOString().slice(0, 10)}</div>
           <div style="border-top: 2px solid #0B1D51; padding-top: 4px; font-weight: 900; color: #0B1D51;">Principal / Accountant (${s.schoolName})</div>
+        </div>
         </div>
       </div>
     `;
@@ -2119,14 +2263,23 @@ export const FinanceView: React.FC = () => {
 
   const handlePrintSalarySlip = (sal: SalaryRecord) => {
     const s = coreDirectory.settings;
+    const docLogo = resolveDocumentLogo(s, mediaCache);
+    const schoolTitleEn = (s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL').toUpperCase();
     const html = `
-      <div style="border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 680px; margin: 0 auto; font-family: 'Inter', sans-serif;">
+      <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 680px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
+          <img src="${docLogo}" alt="" style="width: 240px; height: 240px; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+        </div>
+        <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
-        <div style="text-align: center; background: #fff; border: 2px solid #F59E0B; border-radius: 12px; padding: 12px; margin-bottom: 16px;">
-          <img src="/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg" alt="${s.schoolName}" style="max-height: 76px; width: auto; margin: 0 auto 6px auto; display: block;" />
-          <div style="font-size: 12px; color: #334155; font-weight: 700;">${s.address} | Phone: ${s.phone}</div>
-          <div style="margin-top: 8px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 12px; font-weight: 900;">
-            OFFICIAL STAFF SALARY VOUCHER (${sal.month} ${sal.year})
+        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 16px; background: #fff; border: 2px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin-bottom: 16px;">
+          <img src="${docLogo}" alt="School Crest" style="width: 78px; height: 78px; object-fit: contain; border-radius: 50%; border: 2px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+          <div style="text-align: center; flex: 1;">
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 50px; width: auto; max-width: 360px; object-fit: contain; margin: 0 auto 3px auto; display: block;" />
+            <div style="font-size: 11px; color: #334155; font-weight: 700;">${s.address} | Phone: ${s.phone}</div>
+            <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
+              OFFICIAL STAFF SALARY VOUCHER (${sal.month} ${sal.year})
+            </div>
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px; background:#fff; padding:10px; border-radius:10px; border:1px solid #93C5FD;">
@@ -2142,6 +2295,7 @@ export const FinanceView: React.FC = () => {
         <div style="display:flex; justify-content:space-between; margin-top:24px; font-size:11px;">
           <div style="border-top:2px solid #334155; padding-top:4px; font-weight:700;">Employee Signature</div>
           <div style="border-top:2px solid #0B1D51; padding-top:4px; font-weight:900; color:#0B1D51;">Principal / DDO Signature &amp; Seal</div>
+        </div>
         </div>
       </div>
     `;
@@ -2221,23 +2375,59 @@ export const FinanceView: React.FC = () => {
         </div>
       )}
 
-      {/* Colorful Finance Header Banner */}
+      {/* Colorful Finance Header Banner with Compulsory Document Crest Logo Preview & Change Button */}
       <div className="bg-gradient-to-r from-[#78350F] via-[#B45309] to-[#D90429] text-white rounded-2xl p-5 shadow-md border border-amber-900/20 flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/25 text-amber-100 text-[10px] font-black uppercase tracking-wider mb-1">
-            Royal Fee Counter · Village Category Matrix · Designer Receipts
-          </span>
-          <h1 className="text-xl font-extrabold text-white flex items-center gap-2">
-            <IndianRupee className="w-5 h-5 text-amber-300" />
-            <span>
-              {lang === 'hi'
-                ? 'शाही फीस, बकाया लेजर एवं अकाउंट्स प्रबंधन (Fees, Dues & Payroll Suite)'
-                : 'Royal Fees, Village Category Ledger & Payroll Suite'}
+        <div className="flex items-center gap-3.5">
+          <img
+            src={documentLogoUrl}
+            alt="Document Crest Logo"
+            className="w-14 h-14 rounded-full object-contain bg-white p-1 border-2 border-amber-300 shadow-md shrink-0"
+          />
+          <div>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/25 text-amber-100 text-[10px] font-black uppercase tracking-wider mb-1">
+              Royal Fee Counter · Compulsory Document Crest Logo · Back-Date &amp; Old Session Dues
             </span>
-          </h1>
-          <p className="text-xs text-amber-100 mt-0.5">
-            Strict Overpayment Cap · Sibling Combined Receipts · Village Category × Class Fee Matrix · Royal Printable A4 &amp; Thermal Receipts
-          </p>
+            <h1 className="text-xl font-extrabold text-white flex items-center gap-2">
+              <IndianRupee className="w-5 h-5 text-amber-300" />
+              <span>
+                {lang === 'hi'
+                  ? 'शाही फीस, बकाया लेजर एवं अकाउंट्स प्रबंधन (Fees, Dues & Payroll Suite)'
+                  : 'Royal Fees, Village Category Ledger & Payroll Suite'}
+              </span>
+            </h1>
+            <p className="text-xs text-amber-100 mt-0.5">
+              Editable Old Session Dues with Session Name · Back-Dated Receipts · Super Admin Add/Edit/Delete · Official School Crest on All Receipts
+            </p>
+          </div>
+        </div>
+
+        {/* 1-Click Change Document & Receipt Crest Logo Control */}
+        <div className="flex flex-wrap items-center gap-2 bg-black/25 border border-white/20 rounded-xl px-3 py-2">
+          <div className="text-[11px]">
+            <p className="font-black text-amber-300">
+              {lang === 'hi' ? '🏛️ रसीद व डॉक्यूमेंट लोगो' : '🏛️ Receipt & Document Logo'}
+            </p>
+            <p className="text-[10px] text-amber-100">
+              सभी रसीदों व प्रमाण-पत्रों पर अनिवार्य
+            </p>
+          </div>
+          <label className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer transition shadow-xs">
+            {lang === 'hi' ? 'लोगो बदलें (Upload)' : 'Change Logo'}
+            <input
+              type="file"
+              accept="image/*"
+              onChange={handleUploadReceiptDocumentLogo}
+              className="hidden"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={handleResetReceiptDocumentLogo}
+            className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-bold cursor-pointer"
+            title="डिफ़ॉल्ट गोल स्कूल लोगो रीस्टोर करें"
+          >
+            डिफ़ॉल्ट लोगो
+          </button>
         </div>
       </div>
 
@@ -2921,40 +3111,32 @@ export const FinanceView: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-[11px] font-bold text-amber-800">
-                    2. Last Dues / Arrears (₹)
+                    2. Last Session Dues / पिछला बकाया (₹)
                   </label>
-                  {selectedStudentLedger && (
-                    <span className="text-[10px] font-extrabold text-amber-800">
-                      Max: ₹{maxAllowedLastDues.toLocaleString('en-IN')}
-                    </span>
-                  )}
+                  <select
+                    value={previousDuesSession}
+                    onChange={(e) => setPreviousDuesSession(e.target.value)}
+                    className="px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-[10px] font-extrabold text-amber-950"
+                    title="पुराने सत्र का नाम चुनें (Select Old Session Name)"
+                  >
+                    <option value="2025-26">सत्र 2025-26</option>
+                    <option value="2024-25">सत्र 2024-25</option>
+                    <option value="2023-24">सत्र 2023-24</option>
+                    <option value="2022-23">सत्र 2022-23</option>
+                    <option value="Old Session">Old Session</option>
+                  </select>
                 </div>
                 <input
                   type="number"
                   min={0}
-                  max={selectedStudentLedger ? maxAllowedLastDues : undefined}
                   value={previousDuesAmount}
                   onChange={(e) => setPreviousDuesAmount(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-xl border bg-amber-50/50 text-sm font-bold ${
-                    isOverCollectingLastDues
-                      ? 'border-[#D90429] ring-2 ring-rose-200 text-[#D90429]'
-                      : 'border-amber-300 text-amber-900'
-                  }`}
+                  placeholder="पिछले सत्र का बकाया ₹"
+                  className="w-full px-3 py-2 rounded-xl border border-amber-400 bg-amber-50/70 text-sm font-black text-amber-950 focus:ring-2 focus:ring-amber-500"
                 />
-                {isOverCollectingLastDues && (
-                  <div className="mt-1 flex items-center justify-between text-[10px] font-bold text-[#D90429]">
-                    <span>शेष बकाया ₹{maxAllowedLastDues} से अधिक नहीं!</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPreviousDuesAmount(String(maxAllowedLastDues))
-                      }
-                      className="underline font-black cursor-pointer"
-                    >
-                      ₹{maxAllowedLastDues} सेट करें
-                    </button>
-                  </div>
-                )}
+                <span className="block text-[9px] font-bold text-amber-800 mt-0.5">
+                  ✓ रसीद में &ldquo;Last Session Dues ({previousDuesSession})&rdquo; नाम सहित जुड़ेगा
+                </span>
               </div>
 
               <div>
@@ -3011,8 +3193,8 @@ export const FinanceView: React.FC = () => {
               </div>
             </div>
 
-            {/* Installment, Payment Mode & Date */}
-            <div className="grid grid-cols-3 gap-2.5">
+            {/* Installment, Payment Mode, Back-Date Receipt Date & Custom Receipt No */}
+            <div className="grid grid-cols-2 gap-2.5 bg-blue-50/50 p-3 rounded-2xl border border-blue-200/80">
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
                   Installment Title
@@ -3020,7 +3202,7 @@ export const FinanceView: React.FC = () => {
                 <select
                   value={installmentLabel}
                   onChange={(e) => setInstallmentLabel(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
                 >
                   <option value="1st Installment">1st Installment</option>
                   <option value="2nd Installment">2nd Installment</option>
@@ -3032,7 +3214,7 @@ export const FinanceView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Mode
+                  Payment Mode
                 </label>
                 <select
                   value={paymentMode}
@@ -3045,7 +3227,7 @@ export const FinanceView: React.FC = () => {
                         | 'CHEQUE'
                     )
                   }
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold"
                 >
                   <option value="CASH">Cash (नकद)</option>
                   <option value="UPI">UPI / Online</option>
@@ -3054,14 +3236,27 @@ export const FinanceView: React.FC = () => {
                 </select>
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                  Date
+                <label className="block text-[11px] font-extrabold text-[#D90429] mb-1">
+                  📅 रसीद दिनांक (Back-Date / Today)
                 </label>
                 <input
                   type="date"
                   value={paymentDateInput}
                   onChange={(e) => setPaymentDateInput(e.target.value)}
-                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                  className="w-full px-2.5 py-2 rounded-xl border-2 border-blue-300 bg-white text-xs font-mono font-bold text-[#0B1D51]"
+                  title="यहाँ से आप आज की या पिछली किसी भी तारीख (Back-Date) की रसीद बना सकते हैं"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-[#0018A8] mb-1">
+                  Receipt No. (Auto / Custom)
+                </label>
+                <input
+                  type="text"
+                  value={customReceiptNoInput}
+                  onChange={(e) => setCustomReceiptNoInput(e.target.value)}
+                  placeholder="Auto (या पुरानी रसीद नं. लिखें)"
+                  className="w-full px-2.5 py-2 rounded-xl border border-blue-200 bg-white text-xs font-mono font-bold"
                 />
               </div>
             </div>
@@ -3625,7 +3820,23 @@ export const FinanceView: React.FC = () => {
                         <th className="py-3 px-2">Village Category (गाँव)</th>
                         <th className="py-3 px-2 text-right">Total Pending</th>
                         <th className="py-3 px-2">Class &amp; Cat. Fee (₹)</th>
-                        <th className="py-3 px-2">Last Dues (₹)</th>
+                        <th className="py-3 px-2">
+                          <div className="flex flex-col gap-0.5">
+                            <span>Old Session Dues (₹)</span>
+                            <select
+                              value={siblingPreviousDuesSession}
+                              onChange={(e) =>
+                                setSiblingPreviousDuesSession(e.target.value)
+                              }
+                              className="px-1 py-0.5 rounded bg-amber-300 text-slate-950 text-[10px] font-black"
+                            >
+                              <option value="2025-26">सत्र 2025-26</option>
+                              <option value="2024-25">सत्र 2024-25</option>
+                              <option value="2023-24">सत्र 2023-24</option>
+                              <option value="Old Session">Old Session</option>
+                            </select>
+                          </div>
+                        </th>
                         <th className="py-3 px-2">Other Fee (₹)</th>
                         <th className="py-3 px-2">Discount (₹)</th>
                         <th className="py-3 px-2 text-right">कुल देय (Net Payable)</th>
@@ -3818,7 +4029,7 @@ export const FinanceView: React.FC = () => {
                 </div>
 
                 {/* Combined Family Checkout Footer */}
-                <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center bg-emerald-50/80 border-2 border-emerald-300 p-4 rounded-2xl">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-center bg-emerald-50/80 border-2 border-emerald-300 p-4 rounded-2xl">
                   <div className="md:col-span-2">
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Installment / Receipt Title
@@ -3856,6 +4067,33 @@ export const FinanceView: React.FC = () => {
                     </select>
                   </div>
                   <div className="md:col-span-2">
+                    <label className="block text-[11px] font-extrabold text-[#D90429] mb-1">
+                      📅 रसीद दिनांक (Back-Date)
+                    </label>
+                    <input
+                      type="date"
+                      value={siblingPaymentDateInput}
+                      onChange={(e) =>
+                        setSiblingPaymentDateInput(e.target.value)
+                      }
+                      className="w-full px-2.5 py-2 rounded-xl border-2 border-blue-300 bg-white text-xs font-mono font-bold text-[#0B1D51]"
+                    />
+                  </div>
+                  <div className="md:col-span-2">
+                    <label className="block text-[11px] font-bold text-[#0018A8] mb-1">
+                      Receipt No (Auto / Custom)
+                    </label>
+                    <input
+                      type="text"
+                      value={siblingCustomReceiptNo}
+                      onChange={(e) =>
+                        setSiblingCustomReceiptNo(e.target.value)
+                      }
+                      placeholder="Auto / Custom Rcpt"
+                      className="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono font-bold"
+                    />
+                  </div>
+                  <div className="md:col-span-4">
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Family Note / Remarks
                     </label>
@@ -3867,8 +4105,8 @@ export const FinanceView: React.FC = () => {
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
                     />
                   </div>
-                  <div className="md:col-span-6 flex flex-wrap items-center justify-between md:justify-end gap-4">
-                    <div className="text-right space-y-0.5">
+                  <div className="md:col-span-12 flex flex-wrap items-center justify-between gap-4 border-t border-emerald-200 pt-3">
+                    <div className="space-y-0.5">
                       <span className="text-[11px] font-bold text-slate-600 block">
                         कुल देय (Net Payable):{' '}
                         <strong className="font-mono text-slate-900">
@@ -3933,6 +4171,86 @@ export const FinanceView: React.FC = () => {
                       </button>
                     </div>
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Super Admin Combined Sibling Receipts Daybook (Print / Edit / Delete) */}
+            {financeData.feeRecords.some((r) => r.isSiblingCombined) && (
+              <div className="pt-4 border-t border-slate-200 space-y-2.5">
+                <h4 className="text-xs font-black text-[#0B1D51] uppercase tracking-wider">
+                  {lang === 'hi'
+                    ? 'जारी की गई भाई-बहन संयुक्त रसीदें (Super Admin Edit / Print / Delete)'
+                    : 'Issued Combined Sibling Receipts (Super Admin Edit / Print / Delete)'}
+                </h4>
+                <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-100 text-[10px] font-bold uppercase text-slate-600">
+                        <th className="py-2 px-3">Receipt No &amp; Date</th>
+                        <th className="py-2 px-3">Sibling Student</th>
+                        <th className="py-2 px-3">Old Session Dues</th>
+                        <th className="py-2 px-3 text-right">Paid Amount</th>
+                        <th className="py-2 px-3 text-right">Actions (Edit / Print / Delete)</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {financeData.feeRecords
+                        .filter((r) => r.isSiblingCombined)
+                        .slice(0, 25)
+                        .map((r) => (
+                          <tr key={r.id} className="hover:bg-slate-50">
+                            <td className="py-2 px-3 font-mono font-bold text-[#0018A8]">
+                              {r.receiptNo}{' '}
+                              <span className="text-slate-400 font-normal">
+                                ({r.paymentDate})
+                              </span>
+                            </td>
+                            <td className="py-2 px-3 font-bold text-slate-900">
+                              {r.studentName} ({r.className})
+                            </td>
+                            <td className="py-2 px-3 text-amber-800 font-semibold">
+                              ₹{Number(r.previousDuesAmount || 0).toLocaleString('en-IN')}{' '}
+                              ({r.previousDuesSession || '2025-26'})
+                            </td>
+                            <td className="py-2 px-3 text-right font-black text-emerald-700">
+                              ₹{Number(r.amount || 0).toLocaleString('en-IN')}
+                            </td>
+                            <td className="py-2 px-3 text-right">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleEditFeeReceipt(r)}
+                                  className="p-1.5 rounded-lg bg-blue-50 text-[#0018A8] hover:bg-[#0018A8] hover:text-white cursor-pointer"
+                                  title="Edit Receipt"
+                                >
+                                  <Edit2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handlePrintCombinedSiblingReceipt(r, 'A4')
+                                  }
+                                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-[#0018A8] hover:text-white text-[10px] font-bold cursor-pointer"
+                                >
+                                  Print Family A4
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleDeleteFeeReceipt(r.id, r.receiptNo)
+                                  }
+                                  className="p-1.5 rounded-lg bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white cursor-pointer"
+                                  title="Delete Receipt"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
                 </div>
               </div>
             )}

@@ -2,7 +2,14 @@ import React, { useState } from 'react';
 import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { ActiveTab, UserRole } from '../../types/erp';
-import { DEFAULT_SCHOOL_CREST, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
+import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
+  DEFAULT_SCHOOL_CREST,
+  generateId,
+  resolveDocumentLogo,
+  resolveMediaUri,
+  todayIso,
+} from '../../lib/mediaUtils';
 import { SHARED_APP_URL, SUPER_ADMIN_EMAIL } from '../../lib/firebase';
 import { MODULE_SUB_MENUS } from '../Layout';
 import { STUDENT_SUB_MENUS } from '../portals/StudentPortalView';
@@ -62,6 +69,11 @@ export const AdminCenterView: React.FC = () => {
   const [newRole, setNewRole] = useState<UserRole>('TEACHER');
   const [syncingNow, setSyncingNow] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingDocLogo, setUploadingDocLogo] = useState(false);
+  const [editingEmailId, setEditingEmailId] = useState<string | null>(null);
+  const [editEmailAddress, setEditEmailAddress] = useState('');
+  const [editEmailName, setEditEmailName] = useState('');
+  const [editEmailRole, setEditEmailRole] = useState<UserRole>('TEACHER');
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
 
@@ -126,8 +138,28 @@ export const AdminCenterView: React.FC = () => {
     try {
       const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'mmps_logo', file);
       setSettingsDraft((prev) => ({ ...prev, logoPath: uri }));
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, logoPath: uri },
+      }));
     } finally {
       setUploadingLogo(false);
+    }
+  };
+
+  const handleDocumentLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingDocLogo(true);
+    try {
+      const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'school_document_logo', file);
+      setSettingsDraft((prev) => ({ ...prev, documentLogoPath: uri }));
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, documentLogoPath: uri },
+      }));
+    } finally {
+      setUploadingDocLogo(false);
     }
   };
 
@@ -353,7 +385,19 @@ export const AdminCenterView: React.FC = () => {
     setBackupMessage('All dummy records cleared! School profile, classes, sections & subjects are ready for original data import.');
   };
 
-  const schoolLogo = resolveMediaUri(settingsDraft.logoPath || coreDirectory.settings.logoPath, mediaCache, DEFAULT_SCHOOL_CREST);
+  const schoolLogo = resolveMediaUri(
+    settingsDraft.logoPath || coreDirectory.settings.logoPath,
+    mediaCache,
+    DEFAULT_SCHOOL_CREST
+  );
+  const documentLogo = resolveDocumentLogo(
+    {
+      ...coreDirectory.settings,
+      documentLogoPath:
+        settingsDraft.documentLogoPath ?? coreDirectory.settings.documentLogoPath,
+    },
+    mediaCache
+  );
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
@@ -522,6 +566,7 @@ export const AdminCenterView: React.FC = () => {
             onChange={(e) => setNewRole(e.target.value as UserRole)}
             className="h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white"
           >
+            <option value="SUPER_ADMIN">Super Admin</option>
             <option value="ADMIN">Admin / Principal</option>
             <option value="TEACHER">Teacher</option>
             <option value="ACCOUNTANT">Accountant</option>
@@ -544,50 +589,128 @@ export const AdminCenterView: React.FC = () => {
                 <th className="py-2 px-3">Name</th>
                 <th className="py-2 px-3">Assigned Role</th>
                 <th className="py-2 px-3">Status</th>
-                <th className="py-2 px-3 text-right">Actions</th>
+                <th className="py-2 px-3 text-right">Actions (Edit / Delete)</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {authorizedEmails.map((item) => (
-                <tr key={item.id}>
-                  <td className="py-2.5 px-3 font-mono font-medium text-slate-900">{item.email}</td>
-                  <td className="py-2.5 px-3 text-slate-700">{item.displayName || '—'}</td>
-                  <td className="py-2.5 px-3">
-                    <select
-                      value={item.role}
-                      onChange={(e) => updateAuthorizedEmailRole(item.id, e.target.value as UserRole)}
-                      className="h-7 px-2 border border-slate-200 rounded bg-white text-xs"
-                    >
-                      <option value="ADMIN">ADMIN</option>
-                      <option value="TEACHER">TEACHER</option>
-                      <option value="ACCOUNTANT">ACCOUNTANT</option>
-                      <option value="CLERK">CLERK</option>
-                    </select>
-                  </td>
-                  <td className="py-2.5 px-3">
-                    <button
-                      type="button"
-                      onClick={() => toggleAuthorizedEmail(item.id, !item.isActive)}
-                      className={`px-2.5 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${
-                        item.isActive
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                          : 'bg-slate-100 border-slate-200 text-slate-500'
-                      }`}
-                    >
-                      {item.isActive ? 'ACTIVE' : 'DISABLED'}
-                    </button>
-                  </td>
-                  <td className="py-2.5 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => removeAuthorizedEmail(item.id)}
-                      className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {authorizedEmails.map((item) => {
+                const isEditing = editingEmailId === item.id;
+                return (
+                  <tr key={item.id}>
+                    <td className="py-2.5 px-3 font-mono font-medium text-slate-900">
+                      {isEditing ? (
+                        <input
+                          type="email"
+                          value={editEmailAddress}
+                          onChange={(e) => setEditEmailAddress(e.target.value)}
+                          className="h-7 px-2 border border-blue-300 rounded text-xs w-full"
+                        />
+                      ) : (
+                        item.email
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-slate-700">
+                      {isEditing ? (
+                        <input
+                          type="text"
+                          value={editEmailName}
+                          onChange={(e) => setEditEmailName(e.target.value)}
+                          className="h-7 px-2 border border-blue-300 rounded text-xs w-full"
+                        />
+                      ) : (
+                        item.displayName || '—'
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <select
+                        value={isEditing ? editEmailRole : item.role}
+                        onChange={(e) => {
+                          const roleVal = e.target.value as UserRole;
+                          if (isEditing) {
+                            setEditEmailRole(roleVal);
+                          } else {
+                            void updateAuthorizedEmailRole(item.id, roleVal);
+                          }
+                        }}
+                        className="h-7 px-2 border border-slate-200 rounded bg-white text-xs"
+                      >
+                        <option value="SUPER_ADMIN">SUPER_ADMIN</option>
+                        <option value="ADMIN">ADMIN</option>
+                        <option value="TEACHER">TEACHER</option>
+                        <option value="ACCOUNTANT">ACCOUNTANT</option>
+                        <option value="CLERK">CLERK</option>
+                      </select>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <button
+                        type="button"
+                        onClick={() => toggleAuthorizedEmail(item.id, !item.isActive)}
+                        className={`px-2.5 py-0.5 rounded border text-[11px] font-semibold cursor-pointer ${
+                          item.isActive
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                            : 'bg-slate-100 border-slate-200 text-slate-500'
+                        }`}
+                      >
+                        {item.isActive ? 'ACTIVE' : 'DISABLED'}
+                      </button>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <div className="inline-flex items-center gap-1.5">
+                        {isEditing ? (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (
+                                editEmailAddress.trim() &&
+                                editEmailAddress.trim().toLowerCase() !== item.email.toLowerCase()
+                              ) {
+                                await removeAuthorizedEmail(item.id);
+                                await addAuthorizedEmail(
+                                  editEmailAddress.trim(),
+                                  editEmailRole,
+                                  editEmailName.trim()
+                                );
+                              } else {
+                                await addAuthorizedEmail(
+                                  item.email,
+                                  editEmailRole,
+                                  editEmailName.trim()
+                                );
+                              }
+                              setEditingEmailId(null);
+                            }}
+                            className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Save
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingEmailId(item.id);
+                              setEditEmailAddress(item.email);
+                              setEditEmailName(item.displayName || '');
+                              setEditEmailRole(item.role);
+                            }}
+                            className="p-1 text-blue-600 hover:bg-blue-50 rounded cursor-pointer"
+                            title="Edit Account"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeAuthorizedEmail(item.id)}
+                          className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          title="Delete Account"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
               {authorizedEmails.length === 0 && (
                 <tr>
                   <td colSpan={5} className="py-4 text-center text-slate-500">
@@ -959,42 +1082,98 @@ export const AdminCenterView: React.FC = () => {
               MMPS Red &amp; Blue Theme
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-4 p-3 rounded-xl bg-slate-50 border border-slate-200">
-            <img
-              src={schoolLogo}
-              alt="Madani Memorial Public School"
-              className="h-16 w-auto max-w-[280px] rounded-lg border border-slate-200 object-contain bg-white px-3 py-1.5 shadow-sm"
-              referrerPolicy="no-referrer"
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <label className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer hover:bg-slate-100">
-                <Camera className="w-3.5 h-3.5 text-[#0018A8]" />
-                <span>{uploadingLogo ? 'Uploading...' : 'Upload Custom Logo'}</span>
-                <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
-              </label>
-              <button
-                type="button"
-                onClick={async () => {
-                  setUploadingLogo(true);
-                  try {
-                    const res = await fetch(DEFAULT_SCHOOL_CREST);
-                    const blob = await res.blob();
-                    const file = new File([blob], 'Mmps_Logo_and_Name.jpeg', { type: 'image/jpeg' });
-                    const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'mmps_official_logo', file);
-                    setSettingsDraft((prev) => ({ ...prev, logoPath: uri }));
+          {/* 1. Website, Login Page & Dashboard M-Banner Logo */}
+          <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-[#0B1D51]">
+                1. वेबसाइट, लॉगिन पेज व डैशबोर्ड लोगो (Website, Login &amp; Dashboard M-Banner Logo)
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-100 text-[#0018A8]">
+                Header &amp; Website
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <img
+                src={schoolLogo}
+                alt="Madani Memorial Public School Banner Logo"
+                className="h-14 w-auto max-w-[240px] rounded-lg border border-slate-200 object-contain bg-white px-2.5 py-1 shadow-2xs"
+                referrerPolicy="no-referrer"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold cursor-pointer hover:bg-slate-100">
+                  <Camera className="w-3.5 h-3.5 text-[#0018A8]" />
+                  <span>{uploadingLogo ? 'Uploading...' : 'Change Website/Dashboard Logo'}</span>
+                  <input type="file" accept="image/*" onChange={handleLogoUpload} className="hidden" />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsDraft((prev) => ({ ...prev, logoPath: DEFAULT_SCHOOL_CREST }));
                     updateCoreDirectory((prev) => ({
                       ...prev,
-                      settings: { ...prev.settings, logoPath: uri },
+                      settings: { ...prev.settings, logoPath: DEFAULT_SCHOOL_CREST },
                     }));
-                  } finally {
-                    setUploadingLogo(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-bold cursor-pointer shadow-sm"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${uploadingLogo ? 'animate-spin' : ''}`} />
-                <span>Sync Official MMPS Logo</span>
-              </button>
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Default M-Banner</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 2. Compulsory School Document, Receipt, ID Card & Certificate Circular Crest Logo */}
+          <div className="p-3 rounded-xl bg-amber-50/70 border-2 border-amber-300 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-[#0B1D51]">
+                2. सभी स्कूल डॉक्यूमेंट, फीस रसीद व आईडी कार्ड लोगो (Compulsory Document &amp; Receipt Crest Logo)
+              </span>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded bg-amber-400 text-slate-950">
+                COMPULSORY ON ALL DOCS
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <img
+                src={documentLogo}
+                alt="Madani Memorial Public School Document Crest"
+                className="h-16 w-16 rounded-full border-2 border-amber-400 object-contain bg-white p-0.5 shadow-2xs"
+                referrerPolicy="no-referrer"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white text-xs font-bold cursor-pointer shadow-xs">
+                  <Camera className="w-3.5 h-3.5 text-amber-300" />
+                  <span>
+                    {uploadingDocLogo ? 'Uploading...' : '🏛️ डॉक्यूमेंट व रसीद लोगो बदलें (Upload Logo)'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleDocumentLogoUpload}
+                    className="hidden"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsDraft((prev) => ({
+                      ...prev,
+                      documentLogoPath: DEFAULT_DOCUMENT_CREST_LOGO,
+                    }));
+                    updateCoreDirectory((prev) => ({
+                      ...prev,
+                      settings: {
+                        ...prev.settings,
+                        documentLogoPath: DEFAULT_DOCUMENT_CREST_LOGO,
+                      },
+                    }));
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-200 hover:bg-amber-300 text-amber-950 text-xs font-bold cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>डिफ़ॉल्ट गोल क्रेस्ट लोगो (Default Crest)</span>
+                </button>
+              </div>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3 text-xs">

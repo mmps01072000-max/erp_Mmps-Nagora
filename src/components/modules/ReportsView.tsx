@@ -24,6 +24,7 @@ import { Student } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
+  resolveDocumentLogo,
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
@@ -204,9 +205,7 @@ export const ReportsView: React.FC = () => {
 
   const printableReportRef = useRef<HTMLDivElement | null>(null);
 
-  const logoSrc =
-    resolveMediaUri(coreDirectory.settings.logoPath, mediaCache, DEFAULT_SCHOOL_CREST) ||
-    DEFAULT_SCHOOL_CREST;
+  const logoSrc = resolveDocumentLogo(coreDirectory.settings, mediaCache);
 
   const isSameAcademicSession = (a?: string, b?: string): boolean => {
     if (!a || !b) return true;
@@ -1305,22 +1304,35 @@ export const ReportsView: React.FC = () => {
       {/* ================================================================= */}
       <div
         ref={printableReportRef}
-        className="bg-white rounded-2xl border-2 border-[#0B1D51] shadow-lg overflow-hidden p-4 sm:p-6 space-y-5"
+        className="relative bg-white rounded-2xl border-2 border-[#0B1D51] shadow-lg overflow-hidden p-4 sm:p-6 space-y-5"
       >
+        {/* Center Watermark */}
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+          <img
+            src={logoSrc}
+            alt=""
+            className="w-72 h-72 rounded-full object-contain opacity-[0.07]"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+
         {/* Official School Letterhead inside Printable Area */}
-        <div className="border-b-2 border-[#0B1D51] pb-4 flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="relative z-10 border-b-2 border-[#0B1D51] pb-4 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-3.5">
             <img
               src={logoSrc}
-              alt="Madani Memorial Public School"
-              className="h-16 w-auto object-contain"
+              alt="Madani Memorial Public School Crest"
+              className="h-18 w-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
               referrerPolicy="no-referrer"
             />
             <div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-[#0B1D51] tracking-tight">
-                MADANI MEMORIAL PUBLIC SCHOOL
-              </h2>
-              <p className="text-xs font-bold text-[#D90429]">
+              <img
+                src={DEFAULT_SCHOOL_CREST}
+                alt="Madani Memorial Public School"
+                className="h-11 w-auto max-w-[330px] object-contain object-left"
+                referrerPolicy="no-referrer"
+              />
+              <p className="text-xs font-bold text-[#D90429] mt-0.5">
                 मदनी मेमोरियल पब्लिक स्कूल — नगोरा, तहसील बदनावर, जिला धार (म.प्र.)
               </p>
               <p className="text-[11px] text-slate-600 font-medium">
