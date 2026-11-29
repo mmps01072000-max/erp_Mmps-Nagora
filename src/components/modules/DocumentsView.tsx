@@ -1897,18 +1897,18 @@ export const DocumentsView: React.FC = () => {
                         <div
                           className="relative z-10 px-2.5 py-1.5 bg-white border-b border-amber-300 flex items-center justify-between gap-2"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
                             <img
                               src={logoSrc}
                               alt=""
-                              className="h-8 w-8 rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0"
+                              className="h-9 w-9 rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0"
                               referrerPolicy="no-referrer"
                             />
-                            <div className="min-w-0 leading-tight">
+                            <div className="min-w-0 flex-1 leading-tight">
                               <img
                                 src={DEFAULT_SCHOOL_CREST}
                                 alt={schoolName}
-                                className="h-6 w-auto max-w-[175px] object-contain"
+                                className="h-9 w-auto max-w-[225px] object-contain object-left"
                                 referrerPolicy="no-referrer"
                               />
                               <div className="text-[8.5px] text-[#0018A8] font-bold truncate">
@@ -2125,21 +2125,21 @@ export const DocumentsView: React.FC = () => {
                         <div
                           className="relative z-10 flex items-center justify-between rounded-lg px-2.5 py-1.5 bg-white border border-amber-300"
                         >
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex items-center gap-2 min-w-0 flex-1">
                             <img
                               src={logoSrc}
                               alt=""
-                              className="h-6 w-6 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
+                              className="h-8 w-8 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
                               referrerPolicy="no-referrer"
                             />
                             <img
                               src={DEFAULT_SCHOOL_CREST}
                               alt={schoolName}
-                              className="h-5 w-auto max-w-[160px] object-contain"
+                              className="h-9 w-auto max-w-[225px] object-contain object-left"
                               referrerPolicy="no-referrer"
                             />
                           </div>
-                          <span className="font-mono text-[9px] text-[#D90429] font-bold">{issueDate}</span>
+                          <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">{issueDate}</span>
                         </div>
                         <div className="font-black text-xs text-[#0B1D51] pt-0.5">
                           {s.firstName} {s.lastName} <span className="text-[#D90429]">({s.className}-{s.section})</span>
@@ -2207,17 +2207,35 @@ export const DocumentsView: React.FC = () => {
                 {pageStudents.map((s) => (
                   <div
                     key={s.id}
-                    className="border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-blue shadow-xs"
+                    className="relative overflow-hidden border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-blue shadow-xs"
                     style={{ borderColor: palette.primary }}
                   >
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                      <img
+                        src={logoSrc}
+                        alt=""
+                        className="w-24 h-24 object-contain rounded-full opacity-[0.07]"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
                     <div
-                      className="flex items-center justify-between rounded-lg px-2.5 py-1 text-white"
-                      style={{ background: palette.headerGradient }}
+                      className="relative z-10 flex items-center justify-between rounded-lg px-2.5 py-1.5 bg-white border border-amber-300"
                     >
-                      <span className="font-extrabold text-[10px]">
-                        {schoolName} — GATE PASS
-                      </span>
-                      <span className="font-mono text-[9px] text-amber-200">Date: {issueDate}</span>
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <img
+                          src={logoSrc}
+                          alt=""
+                          className="h-8 w-8 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
+                          referrerPolicy="no-referrer"
+                        />
+                        <img
+                          src={DEFAULT_SCHOOL_CREST}
+                          alt={schoolName}
+                          className="h-9 w-auto max-w-[215px] object-contain object-left"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                      <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">GATE PASS · {issueDate}</span>
                     </div>
                     <div>
                       Student: <strong className="text-[#0B1D51]">{s.firstName} {s.lastName}</strong> · Class:{' '}

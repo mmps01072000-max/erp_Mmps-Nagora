@@ -387,14 +387,14 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                     src={logoSrc}
                     alt={schoolName}
                     referrerPolicy="no-referrer"
-                    className="h-18 w-18 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                    className="h-20 w-20 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
                   />
                   <div className="flex-1 flex flex-col items-center text-center space-y-1">
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-14 sm:h-16 w-auto max-w-[360px] object-contain bg-white px-3 py-1 rounded-lg border border-slate-200 shadow-2xs"
+                      className="h-20 sm:h-24 w-auto max-w-[520px] object-contain bg-white px-3 py-1 rounded-lg border border-slate-200 shadow-2xs"
                     />
                     {settings.tagLine && (
                       <p
@@ -418,14 +418,14 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                     src={logoSrc}
                     alt={schoolName}
                     referrerPolicy="no-referrer"
-                    className="h-18 w-18 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                    className="h-20 w-20 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
                   />
                   <div className="min-w-0 flex-1">
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-14 sm:h-16 w-auto max-w-[350px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200 mb-1"
+                      className="h-20 sm:h-24 w-auto max-w-[520px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200 mb-1"
                     />
                     {settings.tagLine && (
                       <p
@@ -452,7 +452,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       src={logoSrc}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-18 w-18 rounded-full object-contain bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                      className="h-20 w-20 rounded-full object-contain bg-white p-1 border-2 border-amber-400 shadow-2xs"
                     />
                   </div>
                   <div className="text-center flex-1 min-w-0 flex flex-col items-center">
@@ -463,7 +463,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-14 w-auto max-w-[330px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200"
+                      className="h-20 sm:h-22 w-auto max-w-[490px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200"
                     />
                     <p className="text-[11px] font-semibold text-slate-700 mt-1">{addressLine}</p>
                     {contactParts.length > 0 && (
@@ -487,19 +487,19 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
 
               {config.headerLayout === 'COMPACT' && (
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
                     <img
                       src={logoSrc}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-13 w-13 rounded-full object-contain shrink-0 bg-white p-0.5 border-2 border-amber-400"
+                      className="h-15 w-15 rounded-full object-contain shrink-0 bg-white p-0.5 border-2 border-amber-400"
                     />
                     <div className="min-w-0">
                       <img
                         src={DEFAULT_SCHOOL_CREST}
                         alt={schoolName}
                         referrerPolicy="no-referrer"
-                        className="h-10 w-auto max-w-[260px] object-contain bg-white px-2 py-0.5 rounded border border-slate-200"
+                        className="h-14 sm:h-16 w-auto max-w-[390px] object-contain bg-white px-2 py-0.5 rounded border border-slate-200"
                       />
                       <p className="text-[10px] font-bold text-[#0018A8] truncate mt-0.5">
                         {addressLine}

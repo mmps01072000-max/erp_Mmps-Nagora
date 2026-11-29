@@ -806,7 +806,7 @@ export const StudentPortalView: React.FC = () => {
           <div style="display:flex; align-items:center; gap: 14px;">
             <img src="${docLogo}" alt="School Crest Logo" style="width: 72px; height: 72px; object-fit: contain; border-radius: 50%; border: 2.5px solid #F59E0B; background: #fff; padding: 2px; flex-shrink: 0;" />
             <div>
-              <img src="${DEFAULT_SCHOOL_CREST}" alt="Madani Memorial Public School" style="height: 48px; width: auto; max-width: 340px; object-fit: contain; display: block;" />
+              <img src="${DEFAULT_SCHOOL_CREST}" alt="Madani Memorial Public School" style="height: 80px; width: 100%; max-width: 490px; object-fit: contain; object-position: left center; display: block;" />
               <p style="margin:3px 0 0; font-size: 12px; font-weight: 800; color: #1e3a8a;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा · ${s.address}, ${s.district} (${s.state}) - ${s.pinCode}</p>
               <p style="margin:2px 0 0; font-size: 11px; color: #475569;">UDISE: ${s.uDiseCode || '—'} · Session: ${rec.academicYear || activeSession}</p>
             </div>
@@ -2128,7 +2128,7 @@ export const StudentPortalView: React.FC = () => {
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt="Madani Memorial Public School"
-                            className="h-8 w-auto max-w-full object-contain"
+                            className="h-11 w-full max-w-[250px] object-contain object-left"
                             referrerPolicy="no-referrer"
                           />
                           <p className="text-[10px] font-bold text-[#0B1D51] truncate mt-0.5">
@@ -2582,7 +2582,7 @@ export const StudentPortalView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School"
-                          className="h-12 w-auto max-w-[360px] object-contain"
+                          className="h-20 w-auto max-w-[490px] object-contain"
                           referrerPolicy="no-referrer"
                         />
                         <p className="text-xs font-extrabold text-[#0018A8] mt-1">
@@ -2840,7 +2840,7 @@ export const StudentPortalView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School"
-                          className="h-12 w-auto max-w-[360px] object-contain"
+                          className="h-20 w-auto max-w-[490px] object-contain"
                           referrerPolicy="no-referrer"
                         />
                         <p className="text-xs font-extrabold text-[#0018A8] mt-1">

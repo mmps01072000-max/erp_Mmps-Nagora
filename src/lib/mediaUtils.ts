@@ -55,11 +55,15 @@ export function resolveMediaUri(
   }
   if (
     uri.includes('school_crest_emblem') ||
+    uri.includes('Mmps_Logo_and_Name') ||
     uri === '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg'
   ) {
     return DEFAULT_SCHOOL_CREST;
   }
-  if (uri === '/assets/aistudio/Madani_Memorial_School_Crest_2___1__d38f2fea.png') {
+  if (
+    uri.includes('Madani_Memorial_School_Crest') ||
+    uri === '/assets/aistudio/Madani_Memorial_School_Crest_2___1__d38f2fea.png'
+  ) {
     return DEFAULT_DOCUMENT_CREST_LOGO;
   }
   if (uri.startsWith('cloud_media:')) {
@@ -67,13 +71,11 @@ export function resolveMediaUri(
     const doc = mediaCache[mediaId];
     return doc?.dataUri || findByEntityKey(entityKey) || effectiveFallback;
   }
-  if (
-    uri.startsWith('data:image/') ||
-    uri.startsWith('http://') ||
-    uri.startsWith('https://') ||
-    uri.startsWith('/')
-  ) {
+  if (uri.startsWith('data:image/') || uri.startsWith('http://') || uri.startsWith('https://')) {
     return uri;
+  }
+  if (uri.startsWith('/')) {
+    return findByEntityKey(entityKey) || effectiveFallback || DEFAULT_SCHOOL_CREST;
   }
   return findByEntityKey(entityKey) || effectiveFallback;
 }
@@ -95,7 +97,14 @@ export function resolveDocumentLogo(
       DEFAULT_DOCUMENT_CREST_LOGO,
       'document_crest_logo'
     );
-    if (resolved) return resolved;
+    if (
+      resolved &&
+      (resolved.startsWith('data:image/') ||
+        resolved.startsWith('https://') ||
+        resolved.startsWith('http://'))
+    ) {
+      return resolved;
+    }
   }
   const fromCache = resolveMediaUri(
     undefined,
@@ -103,7 +112,15 @@ export function resolveDocumentLogo(
     DEFAULT_DOCUMENT_CREST_LOGO,
     'document_crest_logo'
   );
-  return fromCache || DEFAULT_DOCUMENT_CREST_LOGO;
+  if (
+    fromCache &&
+    (fromCache.startsWith('data:image/') ||
+      fromCache.startsWith('https://') ||
+      fromCache.startsWith('http://'))
+  ) {
+    return fromCache;
+  }
+  return DEFAULT_DOCUMENT_CREST_LOGO;
 }
 
 /**

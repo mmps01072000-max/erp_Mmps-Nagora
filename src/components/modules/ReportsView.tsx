@@ -1329,7 +1329,7 @@ export const ReportsView: React.FC = () => {
               <img
                 src={DEFAULT_SCHOOL_CREST}
                 alt="Madani Memorial Public School"
-                className="h-11 w-auto max-w-[330px] object-contain object-left"
+                className="h-18 sm:h-20 w-auto max-w-[490px] object-contain object-left"
                 referrerPolicy="no-referrer"
               />
               <p className="text-xs font-bold text-[#D90429] mt-0.5">

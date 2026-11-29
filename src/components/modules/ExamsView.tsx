@@ -2777,7 +2777,7 @@ export const ExamsView: React.FC = () => {
                         <div className="flex items-center gap-3 min-w-0">
                           <img src={schoolLogo} alt="Madani Memorial Public School Crest" className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs" referrerPolicy="no-referrer" />
                           <div className="min-w-0">
-                            <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-10 w-auto max-w-[300px] object-contain object-left" referrerPolicy="no-referrer" />
+                            <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-16 sm:h-18 w-auto max-w-[440px] object-contain object-left" referrerPolicy="no-referrer" />
                             <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
                               मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
                             </p>
@@ -2906,7 +2906,7 @@ export const ExamsView: React.FC = () => {
                           <div className="flex items-center gap-3 min-w-0">
                             <img src={schoolLogo} alt="Madani Memorial Public School Crest" className="h-18 w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs" referrerPolicy="no-referrer" />
                             <div className="min-w-0">
-                              <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-11 w-auto max-w-[320px] object-contain object-left" referrerPolicy="no-referrer" />
+                              <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-18 sm:h-20 w-auto max-w-[460px] object-contain object-left" referrerPolicy="no-referrer" />
                               <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
                                 मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
                               </p>
@@ -3069,7 +3069,7 @@ export const ExamsView: React.FC = () => {
                       <img
                         src={DEFAULT_SCHOOL_CREST}
                         alt="Madani Memorial Public School"
-                        className="h-11 w-auto max-w-[320px] object-contain object-left"
+                        className="h-18 sm:h-20 w-auto max-w-[460px] object-contain object-left"
                         referrerPolicy="no-referrer"
                       />
                       <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
@@ -3189,7 +3189,7 @@ export const ExamsView: React.FC = () => {
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School"
-                      className="h-10 w-auto max-w-[310px] object-contain object-left"
+                      className="h-16 sm:h-18 w-auto max-w-[450px] object-contain object-left"
                       referrerPolicy="no-referrer"
                     />
                     <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
@@ -3305,7 +3305,7 @@ export const ExamsView: React.FC = () => {
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School"
-                      className="h-10 w-auto max-w-[310px] object-contain object-left"
+                      className="h-16 sm:h-18 w-auto max-w-[450px] object-contain object-left"
                       referrerPolicy="no-referrer"
                     />
                     <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
@@ -3391,7 +3391,7 @@ export const ExamsView: React.FC = () => {
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School"
-                      className="h-10 w-auto max-w-[310px] object-contain object-left"
+                      className="h-16 sm:h-18 w-auto max-w-[450px] object-contain object-left"
                       referrerPolicy="no-referrer"
                     />
                     <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
@@ -3475,7 +3475,7 @@ export const ExamsView: React.FC = () => {
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School"
-                      className="h-10 w-auto max-w-[310px] object-contain object-left"
+                      className="h-16 sm:h-18 w-auto max-w-[450px] object-contain object-left"
                       referrerPolicy="no-referrer"
                     />
                     <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
@@ -3586,7 +3586,7 @@ export const ExamsView: React.FC = () => {
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt="Madani Memorial Public School"
-                            className="h-10 w-auto max-w-[300px] object-contain object-left"
+                            className="h-16 sm:h-18 w-auto max-w-[440px] object-contain object-left"
                             referrerPolicy="no-referrer"
                           />
                           <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
@@ -3780,7 +3780,7 @@ export const ExamsView: React.FC = () => {
                       <img
                         src={DEFAULT_SCHOOL_CREST}
                         alt="Madani Memorial Public School"
-                        className="h-11 w-auto max-w-[320px] object-contain object-left"
+                        className="h-18 sm:h-20 w-auto max-w-[460px] object-contain object-left"
                         referrerPolicy="no-referrer"
                       />
                       <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
@@ -3928,7 +3928,7 @@ export const ExamsView: React.FC = () => {
                             <img
                               src={DEFAULT_SCHOOL_CREST}
                               alt="Madani Memorial Public School"
-                              className="h-11 w-auto max-w-[320px] object-contain object-left"
+                              className="h-18 sm:h-20 w-auto max-w-[460px] object-contain object-left"
                               referrerPolicy="no-referrer"
                             />
                             <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
