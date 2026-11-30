@@ -26,6 +26,7 @@ import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { NoticeCategory } from '../../types/erp';
 import { getEmbedVideoUrl } from '../../lib/routeUtils';
+import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 
 export const OperationsView: React.FC = () => {
   const {
@@ -677,9 +678,11 @@ export const OperationsView: React.FC = () => {
                 );
               })()}
 
-            <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+            <div className="space-y-4">
               {coreDirectory.notices.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-500">No notices published yet.</div>
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
+                  No notices published yet.
+                </div>
               ) : (
                 coreDirectory.notices.map((n) => {
                   const fullNoticeWaMsg =
@@ -693,61 +696,23 @@ export const OperationsView: React.FC = () => {
                       : '') +
                     `\nआज्ञा से,\nप्राचार्य — ${coreDirectory.settings.schoolName || 'मदनी मेमोरियल पब्लिक स्कूल, नागोरा'} 🙏`;
 
-                  const resolvedAttachment = resolveMediaUri(n.attachmentUrl, mediaCache);
-                  const embedVideo = getEmbedVideoUrl(n.videoUrl);
-                  const catBadge =
-                    n.category === 'ORDER'
-                      ? { label: '⚖️ कार्यालय आदेश / ORDER', cls: 'bg-purple-100 text-purple-900 border-purple-300' }
-                      : n.category === 'CIRCULAR'
-                      ? { label: '📜 परिपत्र / CIRCULAR', cls: 'bg-amber-100 text-amber-900 border-amber-300' }
-                      : n.category === 'EVENT'
-                      ? { label: '🎉 कार्यक्रम / EVENT', cls: 'bg-emerald-100 text-emerald-900 border-emerald-300' }
-                      : { label: '📢 सूचना / NOTICE', cls: 'bg-blue-100 text-[#0018A8] border-blue-300' };
-
                   return (
-                    <div key={n.id} className="p-5 flex flex-col gap-3">
-                      <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-                        <div className="space-y-1.5 flex-1">
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
-                            <span className={`px-2 py-0.5 rounded border text-[10px] font-black ${catBadge.cls}`}>
-                              {catBadge.label}
-                            </span>
-                            {n.refNo && (
-                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
-                                क्र.: {n.refNo}
-                              </span>
-                            )}
-                            <span className="font-mono text-slate-500">{n.date}</span>
-                            <span className="text-slate-400">·</span>
-                            <span className="font-semibold text-slate-600">{n.targetRole}</span>
-                            {n.isImportant && (
-                              <span className="px-2 py-0.5 rounded bg-red-100 text-[#D90429] text-[10px] font-black">
-                                🚨 URGENT
-                              </span>
-                            )}
-                          </div>
-                          <h3 className="text-sm font-extrabold text-[#0B1D51]">
-                            {n.titleHi || n.titleEn}
-                            {n.titleEn && n.titleEn !== n.titleHi ? ` / ${n.titleEn}` : ''}
-                          </h3>
-                          <p className="text-xs text-slate-800 whitespace-pre-line leading-relaxed">
-                            {n.contentHi || n.contentEn}
-                          </p>
-                          {n.contentEn && n.contentEn !== n.contentHi && (
-                            <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">
-                              {n.contentEn}
-                            </p>
-                          )}
-                        </div>
-                        <div className="inline-flex flex-wrap items-center gap-1.5 shrink-0">
+                    <OfficialSchoolNoticeCard
+                      key={n.id}
+                      notice={n}
+                      settings={coreDirectory.settings}
+                      mediaCache={mediaCache}
+                      lang={lang}
+                      actionsSlot={
+                        <>
                           <a
                             href={buildWhatsAppUrl('', fullNoticeWaMsg)}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 text-xs font-extrabold inline-flex items-center gap-1"
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-extrabold inline-flex items-center gap-1"
                             title="Share Notice to WhatsApp Group or Contact"
                           >
-                            <MessageCircle className="w-3.5 h-3.5 text-emerald-700" />
+                            <MessageCircle className="w-3.5 h-3.5" />
                             <span>WA ग्रुप शेयर</span>
                           </a>
                           <button
@@ -756,7 +721,7 @@ export const OperationsView: React.FC = () => {
                               setActiveWaNoticeId(n.id);
                               setSentNoticeStudentIds({});
                             }}
-                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
                             title="Send Notice to All Parents on WhatsApp"
                           >
                             <MessageCircle className="w-3.5 h-3.5" />
@@ -780,7 +745,7 @@ export const OperationsView: React.FC = () => {
                               setAttachmentName(n.attachmentName || '');
                               setVideoUrl(n.videoUrl || '');
                             }}
-                            className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
+                            className="p-1.5 bg-white/15 hover:bg-white/25 text-white rounded-lg cursor-pointer"
                           >
                             <Edit2 className="w-3.5 h-3.5" />
                           </button>
@@ -793,84 +758,13 @@ export const OperationsView: React.FC = () => {
                                 notices: prev.notices.filter((x) => x.id !== n.id),
                               }))
                             }
-                            className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                            className="p-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded-lg cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        </div>
-                      </div>
-
-                      {/* Attached Image / Order Scan / PDF / Video Preview */}
-                      {(resolvedAttachment || embedVideo) && (
-                        <div className="pt-2 border-t border-slate-100 flex flex-wrap items-start gap-4">
-                          {resolvedAttachment &&
-                            (n.attachmentType === 'PDF_ORDER' ||
-                            resolvedAttachment.startsWith('data:application/pdf') ? (
-                              <a
-                                href={resolvedAttachment}
-                                download={n.attachmentName || `MMPS_Order_${n.date}.pdf`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-extrabold hover:bg-amber-100"
-                              >
-                                <FileText className="w-4 h-4 text-[#D90429]" />
-                                <span>
-                                  📄 आधिकारिक आदेश / सर्कुलर PDF डाउनलोड करें ({n.attachmentName || 'Order.pdf'})
-                                </span>
-                              </a>
-                            ) : (
-                              <div className="rounded-xl overflow-hidden border-2 border-blue-200 bg-slate-50 p-1.5 max-w-md">
-                                <img
-                                  src={resolvedAttachment}
-                                  alt={n.titleHi || n.titleEn}
-                                  className="max-h-60 w-auto object-contain rounded-lg"
-                                  referrerPolicy="no-referrer"
-                                />
-                                <div className="flex items-center justify-between px-1 pt-1 text-[10px] font-bold text-slate-600">
-                                  <span>{n.attachmentName || 'संलग्न चित्र / आदेश प्रति'}</span>
-                                  <a
-                                    href={resolvedAttachment}
-                                    download={n.attachmentName || `MMPS_Notice_${n.date}.jpg`}
-                                    className="text-[#0018A8] hover:underline"
-                                  >
-                                    Download Image
-                                  </a>
-                                </div>
-                              </div>
-                            ))}
-
-                          {embedVideo && (
-                            <div className="w-full max-w-md rounded-xl overflow-hidden border-2 border-rose-200 bg-slate-950">
-                              {embedVideo.type === 'YOUTUBE' ? (
-                                <iframe
-                                  src={embedVideo.src}
-                                  title={n.titleHi || n.titleEn}
-                                  className="w-full aspect-video"
-                                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                  allowFullScreen
-                                />
-                              ) : (
-                                <div className="p-3 bg-rose-50 text-slate-900 flex items-center justify-between">
-                                  <span className="text-xs font-extrabold flex items-center gap-1.5">
-                                    <Video className="w-4 h-4 text-[#D90429]" />
-                                    <span>संलग्न विद्यालय वीडियो (School Video)</span>
-                                  </span>
-                                  <a
-                                    href={embedVideo.src}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#D90429] text-white text-xs font-bold"
-                                  >
-                                    <span>वीडियो देखें</span>
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
+                        </>
+                      }
+                    />
                   );
                 })
               )}

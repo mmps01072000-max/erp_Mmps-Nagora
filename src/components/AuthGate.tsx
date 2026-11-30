@@ -38,11 +38,11 @@ import { SUPER_ADMIN_EMAIL } from '../lib/firebase';
 import { t } from '../lib/i18n';
 import {
   getBrowserRouteSegments,
-  getEmbedVideoUrl,
   setBrowserRoute,
 } from '../lib/routeUtils';
 import { PWAInstallButton } from './PWAControls';
 import { AdmissionRequest, Notice } from '../types/erp';
+import { OfficialSchoolNoticeCard } from './OfficialSchoolNoticeCard';
 
 const DEFAULT_PUBLIC_NOTICES: Notice[] = [
   {
@@ -695,128 +695,16 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </span>
               </div>
 
-              <div className="p-5 grid grid-cols-1 md:grid-cols-2 gap-4 bg-gradient-to-b from-amber-50/40 to-white">
-                {publicNotices.slice(0, 8).map((n) => {
-                  const embedVideo = getEmbedVideoUrl(n.videoUrl);
-                  return (
-                    <div
-                      key={n.id}
-                      className="p-4 rounded-xl bg-white border border-amber-300 shadow-2xs space-y-2.5 flex flex-col justify-between"
-                    >
-                      <div className="space-y-1.5">
-                        <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 flex-wrap">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span
-                              className={`px-2 py-0.5 rounded text-[10px] font-black ${
-                                n.category === 'ORDER'
-                                  ? 'bg-purple-100 text-purple-800'
-                                  : n.category === 'CIRCULAR'
-                                  ? 'bg-amber-100 text-amber-900'
-                                  : n.isImportant
-                                  ? 'bg-red-100 text-[#D90429]'
-                                  : 'bg-blue-100 text-[#0018A8]'
-                              }`}
-                            >
-                              {n.category === 'ORDER'
-                                ? '📜 कार्यालय आदेश / ORDER'
-                                : n.category === 'CIRCULAR'
-                                ? '📋 परिपत्र / CIRCULAR'
-                                : n.category === 'EVENT'
-                                ? '🎉 कार्यक्रम / EVENT'
-                                : n.isImportant
-                                ? '🚨 महत्वपूर्ण सूचना / IMPORTANT'
-                                : '📢 सूचना / NOTICE'}
-                            </span>
-                            {n.refNo && (
-                              <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-mono text-[10px] font-bold">
-                                Ref: {n.refNo}
-                              </span>
-                            )}
-                          </div>
-                          <span className="font-mono text-[11px] font-bold text-slate-500">
-                            {n.date}
-                          </span>
-                        </div>
-                        <h3 className="text-sm font-black text-[#0B1D51]">
-                          {n.titleHi || n.titleEn}
-                        </h3>
-                        <p className="text-xs text-slate-700 leading-relaxed">
-                          {n.contentHi || n.contentEn}
-                        </p>
-                      </div>
-                      {(n.titleEn || n.contentEn) && (
-                        <div className="pt-2 border-t border-dashed border-amber-200">
-                          <h4 className="text-xs font-extrabold text-[#0018A8]">{n.titleEn}</h4>
-                          <p className="text-[11px] text-slate-600 mt-0.5">{n.contentEn}</p>
-                        </div>
-                      )}
-                      {(n.attachmentUrl || n.videoUrl) && (
-                        <div className="pt-2.5 border-t border-amber-200 space-y-2">
-                          {n.attachmentUrl &&
-                            (n.attachmentType === 'PDF_ORDER' ||
-                            n.attachmentUrl.startsWith('data:application/pdf') ? (
-                              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-purple-50 border border-purple-200">
-                                <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-purple-950 truncate">
-                                  <FileCheck2 className="w-4 h-4 text-purple-700 shrink-0" />
-                                  {n.attachmentName || 'Official_School_Order.pdf'}
-                                </span>
-                                <a
-                                  href={n.attachmentUrl}
-                                  download={n.attachmentName || 'Official_School_Order.pdf'}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-700 text-white text-[11px] font-extrabold shrink-0"
-                                >
-                                  <Download className="w-3 h-3" />
-                                  <span>PDF डाउनलोड</span>
-                                </a>
-                              </div>
-                            ) : (
-                              <div className="space-y-1.5">
-                                <img
-                                  src={n.attachmentUrl}
-                                  alt={n.titleHi || n.titleEn}
-                                  className="max-h-56 w-auto rounded-xl border border-slate-300 object-contain bg-white shadow-2xs"
-                                />
-                                <a
-                                  href={n.attachmentUrl}
-                                  download={n.attachmentName || `School_Notice_${n.date}.jpg`}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1D51] text-white text-[10px] font-bold"
-                                >
-                                  <Download className="w-3 h-3" />
-                                  <span>आदेश / फोटो डाउनलोड करें (Download Circular/Image)</span>
-                                </a>
-                              </div>
-                            ))}
-
-                          {n.videoUrl && (
-                            <div className="space-y-1.5">
-                              {embedVideo?.type === 'YOUTUBE' && (
-                                <div className="aspect-video w-full rounded-xl overflow-hidden border border-slate-300 bg-black">
-                                  <iframe
-                                    src={embedVideo.src}
-                                    title={n.titleHi || 'School Video'}
-                                    className="w-full h-full"
-                                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                    allowFullScreen
-                                  />
-                                </div>
-                              )}
-                              <a
-                                href={n.videoUrl}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-extrabold"
-                              >
-                                <Video className="w-3.5 h-3.5" />
-                                <span>वीडियो देखें (Watch Video)</span>
-                                <ExternalLink className="w-3 h-3" />
-                              </a>
-                            </div>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+              <div className="p-5 grid grid-cols-1 lg:grid-cols-2 gap-5 bg-gradient-to-b from-amber-50/40 to-white">
+                {publicNotices.slice(0, 8).map((n) => (
+                  <OfficialSchoolNoticeCard
+                    key={n.id}
+                    notice={n}
+                    settings={s}
+                    mediaCache={mediaCache}
+                    lang={lang}
+                  />
+                ))}
               </div>
             </div>
           </section>

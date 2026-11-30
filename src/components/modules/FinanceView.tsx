@@ -1114,14 +1114,25 @@ export const FinanceView: React.FC = () => {
 
     studentsData.students.forEach((s) => {
       if (s.status === 'TC_ISSUED' || s.status === 'INACTIVE') return;
-      const famId = (s.familyId || '').trim();
-      const cleanPhone = (s.guardianPhone || '').replace(/\D/g, '').slice(-10);
+      const rawFam = (s.familyId || '').trim();
+      const famId =
+        rawFam.length >= 2 &&
+        !['0', '-1', '-', 'na', 'n/a', 'none', 'null', 'undefined', 'no'].includes(
+          rawFam.toLowerCase()
+        )
+          ? rawFam
+          : '';
+      const rawPhone = (s.guardianPhone || '').replace(/\D/g, '').slice(-10);
+      const cleanPhone =
+        rawPhone.length === 10 && /^[6-9]\d{9}$/.test(rawPhone) && !/^(\d)\1{9}$/.test(rawPhone)
+          ? rawPhone
+          : '';
 
       // Strict Rule requested by user: Match ONLY by Mobile No. (10 digits) or Manual Sibling Family Group ID — NEVER by Father/Mother Name
       let key = '';
-      if (famId.length >= 2) {
+      if (famId) {
         key = `FAM_${famId.toUpperCase()}`;
-      } else if (cleanPhone.length === 10) {
+      } else if (cleanPhone) {
         key = `PH_${cleanPhone}`;
       }
 

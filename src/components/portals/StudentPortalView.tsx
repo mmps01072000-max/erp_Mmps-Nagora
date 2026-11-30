@@ -51,10 +51,10 @@ import {
 } from '../../lib/academicAutoGenerators';
 import {
   getBrowserRouteSegments,
-  getEmbedVideoUrl,
   setBrowserRoute,
 } from '../../lib/routeUtils';
 import { FeeRecord } from '../../types/erp';
+import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 
 export const STUDENT_PORTAL_TABS = [
   {
@@ -292,46 +292,53 @@ export const StudentPortalView: React.FC = () => {
     );
   }, [studentsData.students, member, user]);
 
-  // Automatically detect all linked siblings (Family ID, 10-digit Guardian Mobile, or Father Name + Village)
+  // Strictly detect linked siblings ONLY by Manual Sibling Family Group ID (familyId) OR exact 10-digit Guardian Mobile Number — NEVER by Father Name or Village
   const linkedSiblings = useMemo(() => {
     if (!baseStudent) return [];
-    const baseFam = (baseStudent.familyId || '').trim().toLowerCase();
-    const basePhone = (baseStudent.guardianPhone || '').replace(/\D/g, '').slice(-10);
-    const baseFather = (baseStudent.fatherName || '').trim().toLowerCase();
-    const baseVillage = (
-      studentsData.studentRouteMap?.[baseStudent.id] ||
-      baseStudent.villageCategory ||
-      baseStudent.busRouteId ||
-      ''
-    )
-      .trim()
-      .toLowerCase();
+    const isValidFamilyId = (raw?: string) => {
+      const val = (raw || '').trim().toLowerCase();
+      return (
+        val.length >= 2 &&
+        !['0', '-1', '-', 'na', 'n/a', 'none', 'null', 'undefined', 'no'].includes(val)
+      );
+    };
+    const extractValid10DigitMobile = (raw?: string) => {
+      const digits = (raw || '').replace(/\D/g, '').slice(-10);
+      if (digits.length !== 10) return '';
+      if (!/^[6-9]\d{9}$/.test(digits)) return '';
+      if (/^(\d)\1{9}$/.test(digits)) return '';
+      return digits;
+    };
+
+    const baseFam = isValidFamilyId(baseStudent.familyId)
+      ? (baseStudent.familyId || '').trim().toLowerCase()
+      : '';
+    const basePhone = extractValid10DigitMobile(baseStudent.guardianPhone);
+
+    // If student has neither a manual sibling group ID nor a valid 10-digit mobile number, only show this student
+    if (!baseFam && !basePhone) {
+      return [baseStudent];
+    }
 
     const matched = studentsData.students.filter((s) => {
+      if (s.status === 'TC_ISSUED' || s.status === 'INACTIVE') return s.id === baseStudent.id;
       if (s.id === baseStudent.id) return true;
-      const sFam = (s.familyId || '').trim().toLowerCase();
-      if (baseFam.length >= 2 && sFam === baseFam) return true;
 
-      const sPhone = (s.guardianPhone || '').replace(/\D/g, '').slice(-10);
-      if (basePhone.length === 10 && sPhone === basePhone) return true;
-
-      const sFather = (s.fatherName || '').trim().toLowerCase();
-      const sVillage = (
-        studentsData.studentRouteMap?.[s.id] ||
-        s.villageCategory ||
-        s.busRouteId ||
-        ''
-      )
-        .trim()
-        .toLowerCase();
-      if (baseFather.length >= 3 && sFather === baseFather && baseVillage && sVillage === baseVillage) {
-        return true;
+      if (baseFam && isValidFamilyId(s.familyId)) {
+        const sFam = (s.familyId || '').trim().toLowerCase();
+        if (sFam === baseFam) return true;
       }
+
+      if (basePhone) {
+        const sPhone = extractValid10DigitMobile(s.guardianPhone);
+        if (sPhone && sPhone === basePhone) return true;
+      }
+
       return false;
     });
 
     return matched.length > 0 ? matched : [baseStudent];
-  }, [baseStudent, studentsData.students, studentsData.studentRouteMap]);
+  }, [baseStudent, studentsData.students]);
 
   const [selectedSiblingId, setSelectedSiblingId] = useState<string>('');
 
@@ -1541,145 +1548,17 @@ export const StudentPortalView: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Bilingual Notices List (Shows both Hindi and English + Attached Images/Orders/Circulars/Videos) */}
-                  <div className="space-y-3 max-h-[300px] overflow-y-auto pr-1">
-                    {studentNotices.slice(0, 6).map((notice) => {
-                      const embedVideo = getEmbedVideoUrl(notice.videoUrl);
-                      return (
-                        <div
-                          key={notice.id}
-                          className={`p-3.5 rounded-xl border-2 transition-all ${
-                            notice.isImportant
-                              ? 'bg-gradient-to-r from-rose-50/90 via-amber-50/70 to-white border-rose-300'
-                              : 'bg-slate-50/90 border-blue-200'
-                          }`}
-                        >
-                          <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span
-                                className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
-                                  notice.category === 'ORDER'
-                                    ? 'bg-purple-700 text-white'
-                                    : notice.category === 'CIRCULAR'
-                                    ? 'bg-amber-500 text-slate-950'
-                                    : notice.isImportant
-                                    ? 'bg-[#D90429] text-white'
-                                    : 'bg-[#0018A8] text-white'
-                                }`}
-                              >
-                                {notice.category === 'ORDER'
-                                  ? '📜 कार्यालय आदेश / ORDER'
-                                  : notice.category === 'CIRCULAR'
-                                  ? '📋 परिपत्र / CIRCULAR'
-                                  : notice.category === 'EVENT'
-                                  ? '🎉 कार्यक्रम / EVENT'
-                                  : notice.isImportant
-                                  ? '🚨 अति महत्वपूर्ण / IMPORTANT'
-                                  : '📢 विद्यालय सूचना / NOTICE'}
-                              </span>
-                              {notice.refNo && (
-                                <span className="px-2 py-0.5 rounded bg-slate-200 text-slate-800 font-mono text-[10px] font-bold">
-                                  Ref: {notice.refNo}
-                                </span>
-                              )}
-                            </div>
-                            <span className="text-[11px] font-mono font-bold text-slate-600">
-                              📅 {notice.date}
-                            </span>
-                          </div>
-
-                          {/* Hindi Notice Block */}
-                          <div className="mb-2 pb-2 border-b border-slate-200/80">
-                            <div className="text-xs sm:text-sm font-black text-[#0B1D51] flex items-start gap-1.5">
-                              <span className="text-[#D90429] shrink-0">🇮🇳 हिन्दी:</span>
-                              <span>{notice.titleHi || notice.titleEn}</span>
-                            </div>
-                            <p className="text-xs text-slate-700 mt-0.5 leading-relaxed">
-                              {notice.contentHi || notice.contentEn}
-                            </p>
-                          </div>
-
-                          {/* English Notice Block */}
-                          <div>
-                            <div className="text-xs font-extrabold text-[#0018A8] flex items-start gap-1.5">
-                              <span className="shrink-0">🇬🇧 English:</span>
-                              <span>{notice.titleEn || notice.titleHi}</span>
-                            </div>
-                            <p className="text-[11px] sm:text-xs text-slate-600 mt-0.5 leading-relaxed">
-                              {notice.contentEn || notice.contentHi}
-                            </p>
-                          </div>
-
-                          {/* Attached Image / Scanned Circular / PDF Order / Video */}
-                          {(notice.attachmentUrl || notice.videoUrl) && (
-                            <div className="mt-2.5 pt-2.5 border-t border-amber-200/80 space-y-2">
-                              {notice.attachmentUrl &&
-                                (notice.attachmentType === 'PDF_ORDER' ||
-                                notice.attachmentUrl.startsWith('data:application/pdf') ? (
-                                  <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-purple-50 border border-purple-200">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                      <FileCheck2 className="w-4 h-4 text-purple-700 shrink-0" />
-                                      <span className="text-xs font-extrabold text-purple-950 truncate">
-                                        {notice.attachmentName || 'Official_School_Order.pdf'}
-                                      </span>
-                                    </div>
-                                    <a
-                                      href={notice.attachmentUrl}
-                                      download={notice.attachmentName || 'School_Order.pdf'}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-700 hover:bg-purple-800 text-white text-[11px] font-extrabold shrink-0"
-                                    >
-                                      <Download className="w-3 h-3" />
-                                      <span>PDF डाउनलोड</span>
-                                    </a>
-                                  </div>
-                                ) : (
-                                  <div className="space-y-1.5">
-                                    <img
-                                      src={notice.attachmentUrl}
-                                      alt={notice.titleHi || notice.titleEn}
-                                      className="max-h-56 w-auto rounded-xl border border-slate-300 object-contain bg-white shadow-2xs"
-                                    />
-                                    <a
-                                      href={notice.attachmentUrl}
-                                      download={notice.attachmentName || `Notice_${notice.date}.jpg`}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-[10px] font-bold"
-                                    >
-                                      <Download className="w-3 h-3" />
-                                      <span>आदेश / फोटो डाउनलोड करें (Download Image/Circular)</span>
-                                    </a>
-                                  </div>
-                                ))}
-
-                              {notice.videoUrl && (
-                                <div className="space-y-1.5">
-                                  {embedVideo?.type === 'YOUTUBE' ? (
-                                    <div className="aspect-video w-full max-w-md rounded-xl overflow-hidden border border-slate-300 bg-black">
-                                      <iframe
-                                        src={embedVideo.src}
-                                        title={notice.titleHi || 'School Video'}
-                                        className="w-full h-full"
-                                        allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                                        allowFullScreen
-                                      />
-                                    </div>
-                                  ) : null}
-                                  <a
-                                    href={notice.videoUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold"
-                                  >
-                                    <Video className="w-3.5 h-3.5" />
-                                    <span>वीडियो देखें (Watch Attached Video)</span>
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                </div>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })}
+                  {/* Official School Notice Paper List (Both Hindi and English + Print + Attachments) */}
+                  <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
+                    {studentNotices.slice(0, 8).map((notice) => (
+                      <OfficialSchoolNoticeCard
+                        key={notice.id}
+                        notice={notice}
+                        settings={coreDirectory.settings}
+                        mediaCache={mediaCache}
+                        lang={lang}
+                      />
+                    ))}
                   </div>
                 </div>
 
@@ -3179,91 +3058,16 @@ export const StudentPortalView: React.FC = () => {
                         No active notices posted.
                       </p>
                     ) : (
-                      <div className="space-y-2.5 max-h-96 overflow-y-auto">
-                        {studentNotices.map((n) => {
-                          const embedVideo = getEmbedVideoUrl(n.videoUrl);
-                          return (
-                            <div
-                              key={n.id}
-                              className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5"
-                            >
-                              <div className="flex items-center justify-between text-[11px] flex-wrap gap-1">
-                                <span className="font-extrabold text-[#D90429]">
-                                  🇮🇳 {n.titleHi || n.titleEn}
-                                </span>
-                                <span className="font-mono text-slate-500">
-                                  {n.refNo ? `Ref: ${n.refNo} · ` : ''}
-                                  {n.date}
-                                </span>
-                              </div>
-                              <p className="text-xs text-slate-800">{n.contentHi || n.contentEn}</p>
-                              <div className="pt-1 border-t border-amber-200/70">
-                                <div className="text-[11px] font-extrabold text-[#0018A8]">
-                                  🇬🇧 {n.titleEn || n.titleHi}
-                                </div>
-                                <p className="text-[11px] text-slate-600">
-                                  {n.contentEn || n.contentHi}
-                                </p>
-                              </div>
-                              {n.attachmentUrl && (
-                                <div className="pt-1.5">
-                                  {n.attachmentType === 'PDF_ORDER' ||
-                                  n.attachmentUrl.startsWith('data:application/pdf') ? (
-                                    <a
-                                      href={n.attachmentUrl}
-                                      download={n.attachmentName || 'School_Order.pdf'}
-                                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-purple-700 text-white text-[11px] font-bold"
-                                    >
-                                      <Download className="w-3 h-3" />
-                                      <span>
-                                        {n.attachmentName || 'आदेश / परिपत्र PDF डाउनलोड करें'}
-                                      </span>
-                                    </a>
-                                  ) : (
-                                    <div className="space-y-1">
-                                      <img
-                                        src={n.attachmentUrl}
-                                        alt={n.titleHi}
-                                        className="max-h-44 rounded-lg border border-slate-300 object-contain bg-white"
-                                      />
-                                      <a
-                                        href={n.attachmentUrl}
-                                        download={n.attachmentName || `Notice_${n.date}.jpg`}
-                                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0018A8] underline"
-                                      >
-                                        <Download className="w-3 h-3" />
-                                        <span>फोटो / सर्कुलर डाउनलोड करें</span>
-                                      </a>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                              {n.videoUrl && (
-                                <div className="pt-1.5 space-y-1">
-                                  {embedVideo?.type === 'YOUTUBE' && (
-                                    <div className="aspect-video w-full rounded-lg overflow-hidden border border-slate-300 bg-black">
-                                      <iframe
-                                        src={embedVideo.src}
-                                        title={n.titleHi || 'Video'}
-                                        className="w-full h-full"
-                                        allowFullScreen
-                                      />
-                                    </div>
-                                  )}
-                                  <a
-                                    href={n.videoUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[11px] font-bold"
-                                  >
-                                    <Video className="w-3 h-3" />
-                                    <span>वीडियो खोलें (Watch Video)</span>
-                                  </a>
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
+                      <div className="space-y-4 max-h-[540px] overflow-y-auto pr-1">
+                        {studentNotices.map((n) => (
+                          <OfficialSchoolNoticeCard
+                            key={n.id}
+                            notice={n}
+                            settings={coreDirectory.settings}
+                            mediaCache={mediaCache}
+                            lang={lang}
+                          />
+                        ))}
                       </div>
                     )}
                   </div>
