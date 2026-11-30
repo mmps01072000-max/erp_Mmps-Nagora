@@ -59,6 +59,26 @@ import {
 } from '../lib/academicAutoGenerators';
 import { loadModuleFromIndexedDb, saveModuleToIndexedDb } from '../lib/unlimitedLocalDb';
 import {
+  getWebCloudDocId,
+  readModuleFromFirestore,
+  reassembleModuleSnapshot,
+  writeModuleToFirestore,
+} from '../lib/cloudSyncUtils';
+import {
+  CloudDailyBackupMeta,
+  diffAndUpdateFeeLedger,
+  diffAndUpdateStudentLedger,
+  FeeLedgerMap,
+  listCloudDailyBackups,
+  loadAtomicLedgerFromCloud,
+  loadCloudDailyBackupSnapshot,
+  mergeLedgers,
+  mergeRecordsWithLedger,
+  saveAtomicLedgerToCloud,
+  saveCloudDailyBackupSnapshot,
+  StudentLedgerMap,
+} from '../lib/atomicLedger';
+import {
   CoreDirectoryFormatMeta,
   normalizeAcademicOps,
   normalizeAccessControl,
@@ -339,6 +359,18 @@ interface ErpContextValue {
   syncStatus: 'connected' | 'syncing' | 'error';
   lastSyncedAt: string | null;
   syncError: string | null;
+  pendingSyncCount: number;
+  cloudBackups: CloudDailyBackupMeta[];
+  cloudBackupLoading: boolean;
+  atomicLedgerStats: {
+    studentEntries: number;
+    deletedStudents: number;
+    feeEntries: number;
+    deletedFees: number;
+  };
+  createCloudDailyBackupNow: (note?: string) => Promise<boolean>;
+  restoreCloudDailyBackup: (dateKey: string) => Promise<boolean>;
+  refreshCloudBackupsList: () => Promise<void>;
   storageMode: StorageQuotaMode;
   setStorageMode: (mode: StorageQuotaMode) => void;
   downloadFullPcBackup: () => void;
@@ -385,6 +417,7 @@ interface ErpContextValue {
   updateAuthorizedEmailRole: (docId: string, role: UserRole) => Promise<void>;
   removeAuthorizedEmail: (docId: string) => Promise<void>;
   reconnectAndPullSync: () => Promise<void>;
+  retryPendingCloudSync: () => Promise<void>;
   forceFullSync: () => Promise<void>;
 }
 
@@ -421,8 +454,11 @@ const KNOWN_SUPER_ADMIN_UIDS = ['2UaQrd198CWMecDGQftuFEVYcDW2', 'super_admin_mmp
 interface LocalModuleBackup<T> {
   updatedAtMs: number;
   pendingCloudWrite: boolean;
-  data: T;
+  data?: T;
+  storedInIndexedDbOnly?: boolean;
 }
+
+const LOCAL_STORAGE_MAX_MODULE_CHARS = 750_000;
 
 function getLocalModuleBackupKey(moduleId: ModuleId, schoolId: string = SCHOOL_ID): string {
   const cleanId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
@@ -432,13 +468,13 @@ function getLocalModuleBackupKey(moduleId: ModuleId, schoolId: string = SCHOOL_I
 function readLocalModuleBackup<T>(
   moduleId: ModuleId,
   schoolId: string = SCHOOL_ID
-): LocalModuleBackup<T> | null {
+): (LocalModuleBackup<T> & { data: T }) | null {
   try {
     const raw = localStorage.getItem(getLocalModuleBackupKey(moduleId, schoolId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as LocalModuleBackup<T>;
     if (parsed && typeof parsed === 'object' && parsed.data) {
-      return parsed;
+      return parsed as LocalModuleBackup<T> & { data: T };
     }
     return null;
   } catch {
@@ -446,24 +482,112 @@ function readLocalModuleBackup<T>(
   }
 }
 
+function readLocalModuleMeta(
+  moduleId: ModuleId,
+  schoolId: string = SCHOOL_ID
+): { updatedAtMs: number; pendingCloudWrite: boolean } | null {
+  try {
+    const raw = localStorage.getItem(getLocalModuleBackupKey(moduleId, schoolId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LocalModuleBackup<unknown>;
+    if (parsed && typeof parsed === 'object' && typeof parsed.updatedAtMs === 'number') {
+      return {
+        updatedAtMs: parsed.updatedAtMs,
+        pendingCloudWrite: Boolean(parsed.pendingCloudWrite),
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function readBestLocalModuleBackup<T>(
+  moduleId: ModuleId,
+  schoolId: string = SCHOOL_ID
+): Promise<{ updatedAtMs: number; pendingCloudWrite: boolean; data: T } | null> {
+  const cleanId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
+  const [idbRec, lsRec] = await Promise.all([
+    loadModuleFromIndexedDb<T>(moduleId, cleanId),
+    Promise.resolve(readLocalModuleBackup<T>(moduleId, cleanId)),
+  ]);
+  const lsMeta = readLocalModuleMeta(moduleId, cleanId);
+
+  if (idbRec?.data && lsRec?.data) {
+    if (idbRec.updatedAtMs >= lsRec.updatedAtMs) {
+      return {
+        updatedAtMs: idbRec.updatedAtMs,
+        pendingCloudWrite:
+          idbRec.pendingCloudWrite ||
+          (idbRec.updatedAtMs === lsRec.updatedAtMs && lsRec.pendingCloudWrite),
+        data: idbRec.data,
+      };
+    }
+    return {
+      updatedAtMs: lsRec.updatedAtMs,
+      pendingCloudWrite: lsRec.pendingCloudWrite,
+      data: lsRec.data,
+    };
+  }
+  if (idbRec?.data) {
+    return {
+      updatedAtMs: Math.max(idbRec.updatedAtMs, lsMeta?.updatedAtMs || 0),
+      pendingCloudWrite: Boolean(idbRec.pendingCloudWrite || lsMeta?.pendingCloudWrite),
+      data: idbRec.data,
+    };
+  }
+  if (lsRec?.data) {
+    return {
+      updatedAtMs: lsRec.updatedAtMs,
+      pendingCloudWrite: Boolean(lsRec.pendingCloudWrite),
+      data: lsRec.data,
+    };
+  }
+  return null;
+}
+
 function saveLocalModuleBackup<T>(
   moduleId: ModuleId,
   data: T,
   pendingCloudWrite: boolean,
-  schoolId: string = SCHOOL_ID
+  schoolId: string = SCHOOL_ID,
+  updatedAtMs: number = Date.now()
 ): void {
   const cleanId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
-  // Always persist to Unlimited IndexedDB (supports multiple GBs without any storage/write quota)
-  void saveModuleToIndexedDb(moduleId, data, pendingCloudWrite, cleanId);
+  // Always persist full payload to Unlimited IndexedDB (supports GBs with zero 5MB browser cap)
+  void saveModuleToIndexedDb(moduleId, data, pendingCloudWrite, cleanId, updatedAtMs);
+  const lsKey = getLocalModuleBackupKey(moduleId, cleanId);
   try {
-    const entry: LocalModuleBackup<T> = {
-      updatedAtMs: Date.now(),
-      pendingCloudWrite,
-      data,
-    };
-    localStorage.setItem(getLocalModuleBackupKey(moduleId, cleanId), JSON.stringify(entry));
+    const serializedData = JSON.stringify(data);
+    if (serializedData.length <= LOCAL_STORAGE_MAX_MODULE_CHARS) {
+      const entry: LocalModuleBackup<T> = {
+        updatedAtMs,
+        pendingCloudWrite,
+        data,
+      };
+      localStorage.setItem(lsKey, JSON.stringify(entry));
+    } else {
+      // Oversized module (e.g. multi-MB academic_ops): keep lightweight metadata stub in localStorage
+      // so localStorage never hits 5MB quota and never blocks students_data / finance_data / login session
+      const metaStub: LocalModuleBackup<T> = {
+        updatedAtMs,
+        pendingCloudWrite,
+        storedInIndexedDbOnly: true,
+      };
+      localStorage.setItem(lsKey, JSON.stringify(metaStub));
+    }
   } catch {
-    // If localStorage hits 5MB browser limit, IndexedDB still holds the complete unlimited data
+    // If localStorage hits 5MB browser limit, clear oversized stub and rely on Unlimited IndexedDB
+    try {
+      const metaStub: LocalModuleBackup<T> = {
+        updatedAtMs,
+        pendingCloudWrite,
+        storedInIndexedDbOnly: true,
+      };
+      localStorage.setItem(lsKey, JSON.stringify(metaStub));
+    } catch {
+      // Ignore if browser storage is restricted
+    }
   }
 }
 
@@ -514,6 +638,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [syncStatus, setSyncStatus] = useState<'connected' | 'syncing' | 'error'>('connected');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
+  const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+  const [cloudBackups, setCloudBackups] = useState<CloudDailyBackupMeta[]>([]);
+  const [cloudBackupLoading, setCloudBackupLoading] = useState<boolean>(false);
+  const [atomicLedgerStats, setAtomicLedgerStats] = useState({
+    studentEntries: 0,
+    deletedStudents: 0,
+    feeEntries: 0,
+    deletedFees: 0,
+  });
   const [syncGeneration, setSyncGeneration] = useState<number>(0);
   const [storageMode, setStorageModeState] = useState<StorageQuotaMode>(() => {
     const saved = localStorage.getItem('mmps_erp_storage_quota_mode');
@@ -580,6 +713,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const localWriteIdsRef = useRef<Set<string>>(new Set());
   const debounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const lastPushedHashRef = useRef<Record<string, string>>({});
+  const moduleTimestampsRef = useRef<Record<string, number>>({});
+  const dirtyLocalModulesRef = useRef<Set<string>>(new Set());
+  const pendingPayloadsRef = useRef<
+    Record<string, { moduleId: ModuleId; data: unknown; schoolId: string; updatedAtMs: number }>
+  >({});
+  const initialCloudHydratedRef = useRef<boolean>(false);
+  const studentLedgerRef = useRef<StudentLedgerMap>({});
+  const feeLedgerRef = useRef<FeeLedgerMap>({});
   const quotaWritePausedRef = useRef<boolean>(false);
   const storageModeRef = useRef<StorageQuotaMode>(storageMode);
   useEffect(() => {
@@ -604,7 +745,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [coreDirectory, studentsData, financeData, academicOps, accessControl]);
 
-  // Hydrate from Unlimited IndexedDB on startup if IndexedDB has newer records than localStorage
+  // Hydrate from Unlimited IndexedDB on startup ONLY if IndexedDB is newer than in-memory state
   useEffect(() => {
     let mounted = true;
     const currentSchId = activeSchoolIdRef.current;
@@ -613,10 +754,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         moduleId: ModuleId,
         setter: React.Dispatch<React.SetStateAction<T>>
       ) => {
+        const hashKey = `${currentSchId}__${moduleId}`;
+        if (dirtyLocalModulesRef.current.has(hashKey)) return;
         const idbRecord = await loadModuleFromIndexedDb<T>(moduleId, currentSchId);
         const lsRecord = readLocalModuleBackup<T>(moduleId, currentSchId);
         if (!mounted || !idbRecord?.data) return;
-        if (!lsRecord || idbRecord.updatedAtMs >= lsRecord.updatedAtMs) {
+        const currentKnownTs = moduleTimestampsRef.current[hashKey] || 0;
+        const lsTs = lsRecord?.updatedAtMs || 0;
+        if (idbRecord.updatedAtMs >= lsTs && idbRecord.updatedAtMs > currentKnownTs) {
+          moduleTimestampsRef.current[hashKey] = idbRecord.updatedAtMs;
           setter(idbRecord.data);
         }
       };
@@ -811,299 +957,597 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsub();
   }, [verifyAndProvisionWorkspace]);
 
-  const getWebCloudDocId = (targetSchoolId: string, moduleId: ModuleId): string => {
-    const cleanSchool = (targetSchoolId || SCHOOL_ID).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
-    return cleanSchool === SCHOOL_ID ? `web_${moduleId}` : `web_${cleanSchool}_${moduleId}`;
-  };
+  const updatePendingCounter = useCallback(() => {
+    setPendingSyncCount(dirtyLocalModulesRef.current.size);
+  }, []);
 
-  // Helper to push a module to the Standalone Website Server Database (/api/web-erp-db) + Live Domain Cloud Sync
-  const pushModuleUpdate = useCallback(
-    async <T extends object>(moduleId: ModuleId, payload: T, explicitSchoolId?: string) => {
-      const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
-      const outgoingPayload = stripUndefinedDeep(payload as unknown as Record<string, unknown>);
-      const serializedHash = JSON.stringify(outgoingPayload);
+  const refreshLedgerStats = useCallback(() => {
+    const stuVals = Object.values(studentLedgerRef.current);
+    const feeVals = Object.values(feeLedgerRef.current);
+    setAtomicLedgerStats({
+      studentEntries: stuVals.filter((v) => !v.isDeleted).length,
+      deletedStudents: stuVals.filter((v) => v.isDeleted).length,
+      feeEntries: feeVals.filter((v) => !v.isDeleted).length,
+      deletedFees: feeVals.filter((v) => v.isDeleted).length,
+    });
+  }, []);
 
-      // Always save to browser Unlimited IndexedDB + localStorage immediately
-      saveLocalModuleBackup(moduleId, payload, false, targetSchoolId);
-
-      const hashKey = `${targetSchoolId}__${moduleId}`;
-      if (lastPushedHashRef.current[hashKey] === serializedHash) {
-        setSyncStatus('connected');
-        return;
-      }
-
-      lastPushedHashRef.current[hashKey] = serializedHash;
-      setSyncStatus('syncing');
-
-      // 1) Push to Live Cloud Firestore web_* doc so https://mmpsnagora.in & AI Studio stay 100% synced in real time
-      const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
-      setDoc(
-        doc(db, 'schools', SCHOOL_ID, 'sync_modules', cloudDocId),
-        {
-          schoolId: SCHOOL_ID,
-          moduleId: cloudDocId,
-          payloadJson: serializedHash,
-          updatedByUid: targetSchoolId,
-        },
-        { merge: true }
-      ).catch(() => {
-        // Ignore if daily free quota reached; IndexedDB & server DB still persist
-      });
-
-      // 2) Push to local/server Express API when available
-      try {
-        const res = await fetch('/api/web-erp-db', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            schoolId: targetSchoolId,
-            moduleId,
-            data: outgoingPayload,
-          }),
-        });
-        if (res.ok) {
-          setSyncStatus('connected');
-          setSyncError(null);
-          setLastSyncedAt(
-            `Live Cloud & Website DB Saved · ${new Date().toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            })}`
-          );
-        } else {
-          setSyncStatus('connected');
-          setLastSyncedAt('Live Cloud DB Saved');
-        }
-      } catch {
-        setSyncStatus('connected');
-        setSyncError(null);
-        setLastSyncedAt('Live Cloud DB Saved');
-      }
-    },
-    []
-  );
-
-  // Apply a normalized module dictionary into React state + IndexedDB
-  const applyLoadedModulesToState = useCallback(
+  // Helper to apply a single normalized module into React state + local IndexedDB/localStorage
+  const applySingleModuleToState = useCallback(
     (
-      srvModules: Record<string, unknown>,
+      moduleId: ModuleId,
+      rawPayload: unknown,
       targetSchoolId: string,
-      isPrimarySchool: boolean,
-      syncToCloudIfMissing = false
-    ) => {
-      if (srvModules.core_directory) {
+      updatedAtMs: number,
+      pendingCloudWrite: boolean
+    ): { normalized: Record<string, unknown>; serialized: string } => {
+      const hashKey = `${targetSchoolId}__${moduleId}`;
+      let normalizedObj: unknown;
+
+      if (moduleId === 'core_directory') {
         const { data: normCore } = normalizeCoreDirectory(
-          srvModules.core_directory as Partial<CoreDirectoryPayload> & Record<string, unknown>,
+          (rawPayload || {}) as Partial<CoreDirectoryPayload> & Record<string, unknown>,
           DEFAULT_CORE_DIRECTORY
         );
         if (!normCore.routeFeeGroups || normCore.routeFeeGroups.length === 0) {
           normCore.routeFeeGroups = DEFAULT_CORE_DIRECTORY.routeFeeGroups;
         }
         setCoreDirectory(normCore);
-        saveLocalModuleBackup('core_directory', normCore, false, targetSchoolId);
-        const serialized = JSON.stringify(stripUndefinedDeep(normCore as unknown as Record<string, unknown>));
-        lastPushedHashRef.current[`${targetSchoolId}__core_directory`] = serialized;
         if (normCore.settings?.activeAcademicYear) {
           setActiveSessionState(normCore.settings.activeAcademicYear);
         }
-        if (syncToCloudIfMissing) {
-          const cid = getWebCloudDocId(targetSchoolId, 'core_directory');
-          setDoc(
-            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
-            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
-            { merge: true }
-          ).catch(() => {});
-        }
-      }
-      if (srvModules.students_data) {
+        normalizedObj = normCore;
+      } else if (moduleId === 'students_data') {
         const normStu = normalizeStudentsData(
-          srvModules.students_data as Partial<StudentsDataPayload> & Record<string, unknown>,
+          (rawPayload || {}) as Partial<StudentsDataPayload> & Record<string, unknown>,
           DEFAULT_STUDENTS_DATA
         );
+        // Merge against atomic per-student ledger so edits win and deleted students NEVER reappear
+        normStu.students = mergeRecordsWithLedger(
+          normStu.students,
+          updatedAtMs,
+          studentLedgerRef.current
+        );
         setStudentsData(normStu);
-        saveLocalModuleBackup('students_data', normStu, false, targetSchoolId);
-        const serialized = JSON.stringify(stripUndefinedDeep(normStu as unknown as Record<string, unknown>));
-        lastPushedHashRef.current[`${targetSchoolId}__students_data`] = serialized;
-        if (syncToCloudIfMissing) {
-          const cid = getWebCloudDocId(targetSchoolId, 'students_data');
-          setDoc(
-            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
-            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
-            { merge: true }
-          ).catch(() => {});
-        }
-      } else if (!isPrimarySchool) {
-        setStudentsData(DEFAULT_STUDENTS_DATA);
-      }
-      if (srvModules.finance_data) {
+        normalizedObj = normStu;
+      } else if (moduleId === 'finance_data') {
         const normFin = normalizeFinanceData(
-          srvModules.finance_data as Partial<FinanceDataPayload> & Record<string, unknown>
+          (rawPayload || {}) as Partial<FinanceDataPayload> & Record<string, unknown>
+        );
+        // Merge against atomic per-receipt ledger so new receipts NEVER vanish and deleted receipts stay deleted
+        normFin.feeRecords = mergeRecordsWithLedger(
+          normFin.feeRecords,
+          updatedAtMs,
+          feeLedgerRef.current
         );
         setFinanceData(normFin);
-        saveLocalModuleBackup('finance_data', normFin, false, targetSchoolId);
-        const serialized = JSON.stringify(stripUndefinedDeep(normFin as unknown as Record<string, unknown>));
-        lastPushedHashRef.current[`${targetSchoolId}__finance_data`] = serialized;
-        if (syncToCloudIfMissing) {
-          const cid = getWebCloudDocId(targetSchoolId, 'finance_data');
-          setDoc(
-            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
-            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
-            { merge: true }
-          ).catch(() => {});
-        }
-      } else if (!isPrimarySchool) {
-        setFinanceData(DEFAULT_FINANCE_DATA);
-      }
-      if (srvModules.academic_ops) {
+        normalizedObj = normFin;
+      } else if (moduleId === 'academic_ops') {
         const normAcad = normalizeAcademicOps(
-          srvModules.academic_ops as Partial<AcademicOpsPayload> & Record<string, unknown>
+          (rawPayload || {}) as Partial<AcademicOpsPayload> & Record<string, unknown>
         );
         setAcademicOps(normAcad);
-        saveLocalModuleBackup('academic_ops', normAcad, false, targetSchoolId);
-        const serialized = JSON.stringify(stripUndefinedDeep(normAcad as unknown as Record<string, unknown>));
-        lastPushedHashRef.current[`${targetSchoolId}__academic_ops`] = serialized;
-        if (syncToCloudIfMissing) {
-          const cid = getWebCloudDocId(targetSchoolId, 'academic_ops');
-          setDoc(
-            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
-            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
-            { merge: true }
-          ).catch(() => {});
-        }
-      } else if (!isPrimarySchool) {
-        setAcademicOps(DEFAULT_ACADEMIC_OPS);
-      }
-      if (srvModules.access_control) {
+        normalizedObj = normAcad;
+      } else {
         const normAcc = normalizeAccessControl(
-          srvModules.access_control as Partial<AccessControlPayload> & Record<string, unknown>,
+          (rawPayload || {}) as Partial<AccessControlPayload> & Record<string, unknown>,
           DEFAULT_ACCESS_CONTROL
         );
         setAccessControl(normAcc);
-        saveLocalModuleBackup('access_control', normAcc, false, targetSchoolId);
-        const serialized = JSON.stringify(stripUndefinedDeep(normAcc as unknown as Record<string, unknown>));
-        lastPushedHashRef.current[`${targetSchoolId}__access_control`] = serialized;
-        if (syncToCloudIfMissing) {
-          const cid = getWebCloudDocId(targetSchoolId, 'access_control');
-          setDoc(
-            doc(db, 'schools', SCHOOL_ID, 'sync_modules', cid),
-            { schoolId: SCHOOL_ID, moduleId: cid, payloadJson: serialized, updatedByUid: targetSchoolId },
-            { merge: true }
-          ).catch(() => {});
-        }
-      } else if (!isPrimarySchool) {
-        setAccessControl(DEFAULT_ACCESS_CONTROL);
+        normalizedObj = normAcc;
       }
+
+      const cleaned = stripUndefinedDeep(normalizedObj as Record<string, unknown>);
+      const serialized = JSON.stringify(cleaned);
+      moduleTimestampsRef.current[hashKey] = Math.max(
+        moduleTimestampsRef.current[hashKey] || 0,
+        updatedAtMs
+      );
+      if (!pendingCloudWrite) {
+        lastPushedHashRef.current[hashKey] = serialized;
+      }
+      saveLocalModuleBackup(moduleId, normalizedObj, pendingCloudWrite, targetSchoolId, updatedAtMs);
+      return { normalized: cleaned, serialized };
     },
     []
   );
 
-  // Load from Standalone Website Server Database (/api/web-erp-db) OR Live Domain Cloud Firestore (mmpsnagora.in)
+  // Awaited, timestamp-protected, multi-chunk Cloud Firestore + Express DB save
+  const pushModuleUpdate = useCallback(
+    async <T extends object>(
+      moduleId: ModuleId,
+      payload: T,
+      explicitSchoolId?: string,
+      explicitUpdatedAtMs?: number,
+      forcePush = false
+    ): Promise<boolean> => {
+      const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
+      const hashKey = `${targetSchoolId}__${moduleId}`;
+      const outgoingPayload = stripUndefinedDeep(payload as unknown as Record<string, unknown>);
+      const serializedHash = JSON.stringify(outgoingPayload);
+      const updatedAtMs =
+        typeof explicitUpdatedAtMs === 'number' && explicitUpdatedAtMs > 0
+          ? explicitUpdatedAtMs
+          : Math.max(Date.now(), (moduleTimestampsRef.current[hashKey] || 0) + 1);
+
+      moduleTimestampsRef.current[hashKey] = Math.max(
+        moduleTimestampsRef.current[hashKey] || 0,
+        updatedAtMs
+      );
+
+      // Skip identical payload if already confirmed on Cloud and not forced
+      if (
+        !forcePush &&
+        lastPushedHashRef.current[hashKey] === serializedHash &&
+        !dirtyLocalModulesRef.current.has(hashKey)
+      ) {
+        setSyncStatus(dirtyLocalModulesRef.current.size > 0 ? 'error' : 'connected');
+        return true;
+      }
+
+      // If user selected 100% Local Unlimited mode, save locally + Express only (honest label)
+      if (storageModeRef.current === 'LOCAL_UNLIMITED') {
+        saveLocalModuleBackup(moduleId, payload, false, targetSchoolId, updatedAtMs);
+        dirtyLocalModulesRef.current.delete(hashKey);
+        delete pendingPayloadsRef.current[hashKey];
+        lastPushedHashRef.current[hashKey] = serializedHash;
+        updatePendingCounter();
+        fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolId: targetSchoolId,
+            moduleId,
+            data: outgoingPayload,
+            updatedAtMs,
+          }),
+        }).catch(() => {});
+        setSyncStatus('connected');
+        setSyncError(null);
+        setLastSyncedAt(
+          `Local Unlimited DB Saved · ${new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })}`
+        );
+        return true;
+      }
+
+      // 1) Mark pendingCloudWrite = true in Unlimited IndexedDB & localStorage BEFORE awaiting Cloud
+      dirtyLocalModulesRef.current.add(hashKey);
+      pendingPayloadsRef.current[hashKey] = {
+        moduleId,
+        data: payload,
+        schoolId: targetSchoolId,
+        updatedAtMs,
+      };
+      saveLocalModuleBackup(moduleId, payload, true, targetSchoolId, updatedAtMs);
+      updatePendingCounter();
+      setSyncStatus('syncing');
+
+      // 2) Push to Express server DB in background (when running inside AI Studio / Node server)
+      fetch('/api/web-erp-db', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          schoolId: targetSchoolId,
+          moduleId,
+          data: outgoingPayload,
+          updatedAtMs,
+        }),
+      }).catch(() => {
+        // Expected on static Netlify hosting (mmpsnagora.in)
+      });
+
+      // 3) AWAIT real Google Cloud Firestore write (with automatic byte-safe chunking for large modules)
+      const cloudRes = await writeModuleToFirestore(
+        targetSchoolId,
+        moduleId,
+        serializedHash,
+        updatedAtMs
+      );
+
+      if (cloudRes.ok) {
+        quotaWritePausedRef.current = false;
+        // Only clear pending flag if a newer edit hasn't arrived while this write was in flight
+        const latestLocalTs = moduleTimestampsRef.current[hashKey] || 0;
+        if (latestLocalTs <= updatedAtMs) {
+          dirtyLocalModulesRef.current.delete(hashKey);
+          delete pendingPayloadsRef.current[hashKey];
+          lastPushedHashRef.current[hashKey] = serializedHash;
+          saveLocalModuleBackup(moduleId, payload, false, targetSchoolId, updatedAtMs);
+        }
+        updatePendingCounter();
+        if (dirtyLocalModulesRef.current.size === 0) {
+          setSyncStatus('connected');
+          setSyncError(null);
+          setLastSyncedAt(
+            `Cloud Saved ✓ · ${new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })}`
+          );
+        }
+        return true;
+      }
+
+      // 4) Cloud write FAILED — stay 100% HONEST, keep pendingCloudWrite=true so it retries and NEVER gets overwritten!
+      if (cloudRes.isQuotaError) {
+        quotaWritePausedRef.current = true;
+        setSyncError(
+          '⚠️ Firebase फ्री कोटा आज के लिए भर गया है। आपका नया डेटा अभी इस डिवाइस में सुरक्षित है (Cloud पर सेव बाकी है) — कृपया तुरंत "PC बैकअप" डाउनलोड करें और बाद में "अभी Cloud पर सेव करें" दबाएँ।'
+        );
+      } else if (cloudRes.isOfflineError) {
+        setSyncError(
+          '⚠️ इंटरनेट या Cloud से कनेक्शन टूट गया है। आपका बदलाव इस डिवाइस में सुरक्षित है — नेटवर्क आते ही अपने-आप Cloud पर सेव हो जाएगा।'
+        );
+      } else {
+        setSyncError(
+          `⚠️ Cloud पर सेव करने में त्रुटि आई (${cloudRes.errorMessage || 'Unknown error'})। आपका डेटा इस डिवाइस में सुरक्षित है — कृपया "अभी Cloud पर सेव करें" दबाएँ या PC बैकअप लें।`
+        );
+      }
+      setSyncStatus('error');
+      updatePendingCounter();
+      return false;
+    },
+    [updatePendingCounter]
+  );
+
+  // Retry all pending local changes that haven't yet been confirmed by Cloud Firestore
+  const retryPendingCloudSync = useCallback(async () => {
+    const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+    const moduleIds: ModuleId[] = [
+      'core_directory',
+      'students_data',
+      'finance_data',
+      'academic_ops',
+      'access_control',
+    ];
+
+    // Also inspect IndexedDB for any pending edits surviving a browser refresh
+    for (const mId of moduleIds) {
+      const hashKey = `${targetSchoolId}__${mId}`;
+      if (!pendingPayloadsRef.current[hashKey]) {
+        const localRec = await readBestLocalModuleBackup<Record<string, unknown>>(mId, targetSchoolId);
+        if (localRec?.pendingCloudWrite && localRec.data) {
+          pendingPayloadsRef.current[hashKey] = {
+            moduleId: mId,
+            data: localRec.data,
+            schoolId: targetSchoolId,
+            updatedAtMs: localRec.updatedAtMs,
+          };
+          dirtyLocalModulesRef.current.add(hashKey);
+        }
+      }
+    }
+    updatePendingCounter();
+
+    const pendingEntries = Object.values(pendingPayloadsRef.current);
+    if (pendingEntries.length === 0) return;
+
+    setSyncStatus('syncing');
+    for (const item of pendingEntries) {
+      await pushModuleUpdate(
+        item.moduleId,
+        item.data as Record<string, unknown>,
+        item.schoolId,
+        item.updatedAtMs,
+        true
+      );
+    }
+  }, [pushModuleUpdate, updatePendingCounter]);
+
+  // Authoritative Cloud-First Startup & Sync Loader with Strict Monotonic Timestamp Protection
+  // GUARANTEES: Older Express JSON or static index.html snapshots can NEVER overwrite newer Cloud or Local edits!
   const loadFromWebsiteServerDb = useCallback(
     async (explicitSchoolId?: string) => {
       const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
       const isPrimarySchool = targetSchoolId === SCHOOL_ID;
+      const moduleIds: ModuleId[] = [
+        'core_directory',
+        'students_data',
+        'finance_data',
+        'academic_ops',
+        'access_control',
+      ];
       setSyncStatus('syncing');
-      setSyncError(null);
 
-      // 1) Try Express Server DB (/api/web-erp-db) when running inside AI Studio
-      let loadedFromExpress = false;
+      // Step 1: Read Local Best (IndexedDB + localStorage) for all 5 modules
+      const localMap: Partial<
+        Record<ModuleId, { updatedAtMs: number; pendingCloudWrite: boolean; data: Record<string, unknown> }>
+      > = {};
+      await Promise.all(
+        moduleIds.map(async (mId) => {
+          const rec = await readBestLocalModuleBackup<Record<string, unknown>>(mId, targetSchoolId);
+          if (rec?.data) {
+            localMap[mId] = rec;
+          }
+        })
+      );
+
+      // Step 2: Read Cloud Firestore FIRST (server-first read so stale SDK cache never wins)
+      // + load atomic per-record ledgers (student & fee tombstones/edits) and Cloud backup index
+      const cloudResults: Record<
+        ModuleId,
+        Awaited<ReturnType<typeof readModuleFromFirestore>>
+      > = {} as Record<ModuleId, Awaited<ReturnType<typeof readModuleFromFirestore>>>;
+
+      const [, loadedStuLedger, loadedFeeLedger, loadedBackupList] = await Promise.all([
+        Promise.all(
+          moduleIds.map(async (mId) => {
+            cloudResults[mId] = await readModuleFromFirestore(targetSchoolId, mId, true);
+          })
+        ),
+        loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
+          targetSchoolId,
+          'students'
+        ),
+        loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
+          targetSchoolId,
+          'finance'
+        ),
+        listCloudDailyBackups(targetSchoolId),
+      ]);
+
+      studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, loadedStuLedger);
+      feeLedgerRef.current = mergeLedgers(feeLedgerRef.current, loadedFeeLedger);
+      refreshLedgerStats();
+      if (loadedBackupList.length > 0) {
+        setCloudBackups(loadedBackupList);
+      }
+
+      const anyCloudReachable = moduleIds.some((mId) => cloudResults[mId]?.reachable);
+      const anyCloudQuotaError = moduleIds.some((mId) => cloudResults[mId]?.isQuotaError);
+
+      // Step 3: Read Express Server DB (/api/web-erp-db) if running inside AI Studio / Node server
+      let expressModules: Record<string, unknown> = {};
+      let expressTimestamps: Record<string, number> = {};
+      let expressAvailable = false;
       try {
         const resp = await fetch(`/api/web-erp-db?schoolId=${encodeURIComponent(targetSchoolId)}`);
         const contentType = resp.headers.get('content-type') || '';
         if (resp.ok && contentType.includes('application/json')) {
           const json = (await resp.json()) as {
             ok?: boolean;
-            schoolId?: string;
             modules?: Record<string, unknown>;
+            moduleTimestamps?: Record<string, number>;
             media?: Record<string, MediaDoc>;
             authorizedEmails?: AuthorizedEmailDoc[];
             schoolsRegistry?: SchoolTenantDoc[];
           };
+          expressAvailable = true;
+          expressModules = json.modules || {};
+          expressTimestamps = json.moduleTimestamps || {};
 
           if (Array.isArray(json.schoolsRegistry) && json.schoolsRegistry.length > 0) {
             setSchoolsRegistry(json.schoolsRegistry);
           }
-
-          const srvModules = json.modules || {};
-          const hasServerStudents =
-            srvModules.students_data &&
-            typeof srvModules.students_data === 'object' &&
-            Array.isArray((srvModules.students_data as { students?: unknown[] }).students) &&
-            (srvModules.students_data as { students: unknown[] }).students.length > 0;
-
-          if (hasServerStudents || Object.keys(srvModules).length > 0) {
-            applyLoadedModulesToState(srvModules, targetSchoolId, isPrimarySchool, true);
-            if (json.media && typeof json.media === 'object') {
-              setMediaCache((prev) => {
-                const merged = { ...prev, ...json.media };
-                try {
-                  localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
-                } catch {
-                  // Ignore quota
-                }
-                return merged;
-              });
-              // Push any server media items to Cloud Firestore so standalone mmpsnagora.in also receives them
-              Object.entries(json.media).forEach(([mId, mDoc]) => {
-                if (mDoc && mDoc.dataUri) {
-                  setDoc(doc(db, 'schools', SCHOOL_ID, 'media', mId), mDoc, { merge: true }).catch(
-                    () => {}
-                  );
-                }
-              });
-            } else if (!isPrimarySchool) {
-              setMediaCache({});
-            }
-            if (Array.isArray(json.authorizedEmails)) {
-              setAuthorizedEmails(json.authorizedEmails);
-            } else if (!isPrimarySchool) {
-              setAuthorizedEmails([]);
-            }
-            loadedFromExpress = true;
-            setSyncStatus('connected');
-            setLastSyncedAt(
-              `Website DB Active · ${new Date().toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit',
-              })}`
-            );
+          if (json.media && typeof json.media === 'object') {
+            setMediaCache((prev) => {
+              const merged = { ...prev, ...json.media };
+              try {
+                localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
+              } catch {
+                // Ignore quota
+              }
+              return merged;
+            });
+          } else if (!isPrimarySchool) {
+            setMediaCache({});
+          }
+          if (Array.isArray(json.authorizedEmails)) {
+            setAuthorizedEmails(json.authorizedEmails);
+          } else if (!isPrimarySchool) {
+            setAuthorizedEmails([]);
           }
         }
       } catch {
-        // Running on standalone static domain (https://mmpsnagora.in)
+        // Expected on static hosting (https://mmpsnagora.in)
       }
 
-      // 2) Pull latest live modules from Cloud Firestore (web_* docs) so https://mmpsnagora.in & AI Studio stay identical
-      try {
-        const moduleIds: ModuleId[] = [
-          'core_directory',
-          'students_data',
-          'finance_data',
-          'academic_ops',
-          'access_control',
-        ];
-        const snaps = await Promise.all(
-          moduleIds.map((mId) =>
-            getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', getWebCloudDocId(targetSchoolId, mId)))
-          )
-        );
-        const cloudModules: Record<string, unknown> = {};
-        snaps.forEach((snap, idx) => {
-          if (snap.exists()) {
-            const raw = snap.data() as { payloadJson?: string };
-            if (raw.payloadJson) {
-              try {
-                cloudModules[moduleIds[idx]] = JSON.parse(raw.payloadJson);
-              } catch {
-                // Ignore malformed json
-              }
+      // Step 4: Read static embedded snapshot from index.html (ONLY read-only emergency fallback if both Cloud & Local are empty)
+      let embeddedModules: Record<string, unknown> = {};
+      let embeddedTimestamps: Record<string, number> = {};
+      if (typeof window !== 'undefined') {
+        const w = window as unknown as {
+          __MMPS_EMBEDDED_DB__?: {
+            modules?: Record<string, unknown>;
+            moduleTimestamps?: Record<string, number>;
+            media?: Record<string, MediaDoc>;
+            authorizedEmails?: AuthorizedEmailDoc[];
+            schoolsRegistry?: SchoolTenantDoc[];
+          };
+        };
+        if (w.__MMPS_EMBEDDED_DB__?.modules) {
+          embeddedModules = w.__MMPS_EMBEDDED_DB__.modules;
+          embeddedTimestamps = w.__MMPS_EMBEDDED_DB__.moduleTimestamps || {};
+          if (
+            !expressAvailable &&
+            Array.isArray(w.__MMPS_EMBEDDED_DB__.schoolsRegistry) &&
+            w.__MMPS_EMBEDDED_DB__.schoolsRegistry.length > 0
+          ) {
+            setSchoolsRegistry(w.__MMPS_EMBEDDED_DB__.schoolsRegistry);
+          }
+          if (!expressAvailable && w.__MMPS_EMBEDDED_DB__.media) {
+            setMediaCache((prev) => ({ ...w.__MMPS_EMBEDDED_DB__!.media, ...prev }));
+          }
+          if (!expressAvailable && Array.isArray(w.__MMPS_EMBEDDED_DB__.authorizedEmails)) {
+            setAuthorizedEmails(w.__MMPS_EMBEDDED_DB__.authorizedEmails);
+          }
+        }
+      }
+
+      // Step 5: Per-module authoritative conflict resolution (Monotonic updatedAtMs)
+      const expressBackfillModules: Record<string, unknown> = {};
+      const expressBackfillTimestamps: Record<string, number> = {};
+      const pendingPushes: Array<{ moduleId: ModuleId; data: Record<string, unknown>; updatedAtMs: number }> = [];
+
+      for (const mId of moduleIds) {
+        const hashKey = `${targetSchoolId}__${mId}`;
+        const localRec = localMap[mId];
+        const cloudRec = cloudResults[mId];
+        const expressData = expressModules[mId] as Record<string, unknown> | undefined;
+        // Legacy Express JSON files without moduleTimestamps get ts = 1 so they NEVER beat newer Cloud edits
+        const expressTs =
+          expressData && typeof expressTimestamps[mId] === 'number' && expressTimestamps[mId] > 0
+            ? expressTimestamps[mId]
+            : expressData
+            ? 1
+            : 0;
+        const embeddedData = embeddedModules[mId] as Record<string, unknown> | undefined;
+        const embeddedTs =
+          embeddedData && typeof embeddedTimestamps[mId] === 'number' && embeddedTimestamps[mId] > 0
+            ? embeddedTimestamps[mId]
+            : embeddedData
+            ? 1
+            : 0;
+
+        // RULE 1: NEVER overwrite an unsynced local edit (pendingCloudWrite === true) that is newer than Cloud!
+        if (
+          localRec?.pendingCloudWrite &&
+          localRec.data &&
+          localRec.updatedAtMs > (cloudRec?.updatedAtMs || 0)
+        ) {
+          applySingleModuleToState(mId, localRec.data, targetSchoolId, localRec.updatedAtMs, true);
+          dirtyLocalModulesRef.current.add(hashKey);
+          pendingPayloadsRef.current[hashKey] = {
+            moduleId: mId,
+            data: localRec.data,
+            schoolId: targetSchoolId,
+            updatedAtMs: localRec.updatedAtMs,
+          };
+          pendingPushes.push({
+            moduleId: mId,
+            data: localRec.data,
+            updatedAtMs: localRec.updatedAtMs,
+          });
+          continue;
+        }
+
+        // RULE 2: Cloud Firestore document EXISTS — Cloud is authoritative unless Express is strictly newer
+        if (cloudRec?.exists && cloudRec.data) {
+          if (expressData && expressTs > cloudRec.updatedAtMs && expressTs >= (localRec?.updatedAtMs || 0)) {
+            applySingleModuleToState(mId, expressData, targetSchoolId, expressTs, true);
+            pendingPushes.push({
+              moduleId: mId,
+              data: expressData,
+              updatedAtMs: expressTs,
+            });
+          } else {
+            const { normalized } = applySingleModuleToState(
+              mId,
+              cloudRec.data,
+              targetSchoolId,
+              cloudRec.updatedAtMs,
+              false
+            );
+            dirtyLocalModulesRef.current.delete(hashKey);
+            delete pendingPayloadsRef.current[hashKey];
+            // Keep Express JSON updated with latest Cloud data when running in AI Studio
+            if (expressAvailable && cloudRec.updatedAtMs >= expressTs) {
+              expressBackfillModules[mId] = normalized;
+              expressBackfillTimestamps[mId] = cloudRec.updatedAtMs;
             }
           }
-        });
+          continue;
+        }
 
-        // Also pull latest uploaded student/teacher photos from Firestore /schools/mmps_nagora/media
+        // RULE 3: Cloud Firestore is reachable, and this module doc genuinely does NOT exist yet in Cloud
+        if (cloudRec?.reachable && !cloudRec.exists) {
+          let seedData: Record<string, unknown> | undefined;
+          let seedTs = Date.now();
+
+          if (localRec?.data && localRec.updatedAtMs >= expressTs && localRec.updatedAtMs >= embeddedTs) {
+            seedData = localRec.data;
+            seedTs = Math.max(localRec.updatedAtMs, Date.now());
+          } else if (expressData && expressTs >= embeddedTs) {
+            seedData = expressData;
+            seedTs = Math.max(expressTs, Date.now());
+          } else if (embeddedData) {
+            seedData = embeddedData;
+            seedTs = Math.max(embeddedTs, Date.now());
+          } else if (isPrimarySchool && (mId === 'students_data' || mId === 'finance_data' || mId === 'academic_ops')) {
+            // One-time legacy collection migration check (non-web_ doc)
+            try {
+              const legacySnap = await getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', mId));
+              if (legacySnap.exists()) {
+                const defaults =
+                  mId === 'students_data'
+                    ? DEFAULT_STUDENTS_DATA
+                    : mId === 'finance_data'
+                    ? DEFAULT_FINANCE_DATA
+                    : DEFAULT_ACADEMIC_OPS;
+                const { data: legacyDecoded } = decodeModuleDoc(
+                  legacySnap.data() as Record<string, unknown>,
+                  defaults
+                );
+                seedData = legacyDecoded as unknown as Record<string, unknown>;
+              }
+            } catch {
+              // Ignore legacy fallback error
+            }
+          }
+
+          if (seedData) {
+            const { normalized } = applySingleModuleToState(mId, seedData, targetSchoolId, seedTs, true);
+            pendingPushes.push({
+              moduleId: mId,
+              data: normalized,
+              updatedAtMs: seedTs,
+            });
+          } else if (!isPrimarySchool) {
+            if (mId === 'students_data') setStudentsData(DEFAULT_STUDENTS_DATA);
+            if (mId === 'finance_data') setFinanceData(DEFAULT_FINANCE_DATA);
+            if (mId === 'academic_ops') setAcademicOps(DEFAULT_ACADEMIC_OPS);
+            if (mId === 'access_control') setAccessControl(DEFAULT_ACCESS_CONTROL);
+          }
+          continue;
+        }
+
+        // RULE 4: Cloud Firestore is UNREACHABLE (offline / error)
+        // NEVER push to Cloud and NEVER let older embedded HTML overwrite newer IndexedDB!
+        if (localRec?.data && localRec.updatedAtMs >= expressTs) {
+          applySingleModuleToState(
+            mId,
+            localRec.data,
+            targetSchoolId,
+            localRec.updatedAtMs,
+            Boolean(localRec.pendingCloudWrite)
+          );
+          if (localRec.pendingCloudWrite) {
+            dirtyLocalModulesRef.current.add(hashKey);
+            pendingPayloadsRef.current[hashKey] = {
+              moduleId: mId,
+              data: localRec.data,
+              schoolId: targetSchoolId,
+              updatedAtMs: localRec.updatedAtMs,
+            };
+          }
+        } else if (expressData) {
+          applySingleModuleToState(mId, expressData, targetSchoolId, expressTs, false);
+        } else if (embeddedData) {
+          // Only use embedded snapshot if BOTH local IndexedDB and Express had nothing!
+          applySingleModuleToState(mId, embeddedData, targetSchoolId, embeddedTs, false);
+        }
+      }
+
+      // Sync latest Cloud data back into local Express JSON file (when running inside AI Studio)
+      if (expressAvailable && Object.keys(expressBackfillModules).length > 0) {
+        fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolId: targetSchoolId,
+            modules: expressBackfillModules,
+            moduleTimestamps: expressBackfillTimestamps,
+          }),
+        }).catch(() => {});
+      }
+
+      // Pull latest uploaded student/teacher photos & school logo from Firestore media collection
+      if (anyCloudReachable) {
         try {
           const mediaSnap = await getDocs(collection(db, 'schools', SCHOOL_ID, 'media'));
           if (!mediaSnap.empty) {
@@ -1129,137 +1573,45 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch {
           // Ignore media fetch error if offline
         }
-
-        if (Object.keys(cloudModules).length > 0) {
-          applyLoadedModulesToState(cloudModules, targetSchoolId, isPrimarySchool, false);
-          if (loadedFromExpress) {
-            // Also persist cloud modules back to Express DB so both stay in sync
-            fetch('/api/web-erp-db', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ schoolId: targetSchoolId, modules: cloudModules }),
-            }).catch(() => {});
-          }
-          setSyncStatus('connected');
-          setLastSyncedAt(
-            `Live Cloud DB Active · ${new Date().toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            })}`
-          );
-          return;
-        }
-      } catch {
-        // Ignore if offline
       }
 
-      if (loadedFromExpress) {
-        return;
+      // Flush any unsynced local edits / first-time Cloud seeds now
+      for (const p of pendingPushes) {
+        await pushModuleUpdate(p.moduleId, p.data, targetSchoolId, p.updatedAtMs, true);
       }
 
-      // 3) Check embedded database snapshot baked into standalone index.html (window.__MMPS_EMBEDDED_DB__)
-      if (typeof window !== 'undefined') {
-        const w = window as unknown as {
-          __MMPS_EMBEDDED_DB__?: {
-            modules?: Record<string, unknown>;
-            media?: Record<string, MediaDoc>;
-            authorizedEmails?: AuthorizedEmailDoc[];
-            schoolsRegistry?: SchoolTenantDoc[];
-          };
-        };
-        if (w.__MMPS_EMBEDDED_DB__ && w.__MMPS_EMBEDDED_DB__.modules) {
-          if (
-            Array.isArray(w.__MMPS_EMBEDDED_DB__.schoolsRegistry) &&
-            w.__MMPS_EMBEDDED_DB__.schoolsRegistry.length > 0
-          ) {
-            setSchoolsRegistry(w.__MMPS_EMBEDDED_DB__.schoolsRegistry);
-          }
-          if (w.__MMPS_EMBEDDED_DB__.media) {
-            setMediaCache(w.__MMPS_EMBEDDED_DB__.media);
-          }
-          if (Array.isArray(w.__MMPS_EMBEDDED_DB__.authorizedEmails)) {
-            setAuthorizedEmails(w.__MMPS_EMBEDDED_DB__.authorizedEmails);
-          }
-          applyLoadedModulesToState(
-            w.__MMPS_EMBEDDED_DB__.modules,
-            targetSchoolId,
-            isPrimarySchool,
-            true
-          );
-          setSyncStatus('connected');
-          setLastSyncedAt('mmpsnagora.in Live DB Active');
-          return;
-        }
+      initialCloudHydratedRef.current = true;
+      updatePendingCounter();
+
+      if (!anyCloudReachable) {
+        setSyncStatus('error');
+        setSyncError(
+          anyCloudQuotaError
+            ? '⚠️ Firebase का दैनिक फ्री कोटा भर गया है। अभी आपके डिवाइस का सुरक्षित लोकल डेटा दिख रहा है।'
+            : '⚠️ अभी Cloud Database से संपर्क नहीं हो पाया (Offline / Network issue)। आपके डिवाइस में सेव लोकल डेटा दिख रहा है।'
+        );
+      } else if (dirtyLocalModulesRef.current.size === 0) {
+        setSyncStatus('connected');
+        setSyncError(null);
+        setLastSyncedAt(
+          `Cloud Synced ✓ · ${new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+            second: '2-digit',
+          })}`
+        );
       }
-
-      // 4) Fallback: One-time seed from existing Firestore sync_modules if brand new
-      try {
-        const [stuSnap, finSnap, acadSnap] = await Promise.all([
-          getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'students_data')),
-          getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'finance_data')),
-          getDoc(doc(db, 'schools', SCHOOL_ID, 'sync_modules', 'academic_ops')),
-        ]);
-
-        let seededStu = DEFAULT_STUDENTS_DATA;
-        let seededFin = DEFAULT_FINANCE_DATA;
-        let seededAcad = DEFAULT_ACADEMIC_OPS;
-
-        if (stuSnap.exists()) {
-          const { data } = decodeModuleDoc(
-            stuSnap.data() as Record<string, unknown>,
-            DEFAULT_STUDENTS_DATA
-          );
-          seededStu = normalizeStudentsData(
-            data as unknown as Partial<StudentsDataPayload> & Record<string, unknown>,
-            DEFAULT_STUDENTS_DATA
-          );
-        }
-        if (finSnap.exists()) {
-          const { data } = decodeModuleDoc(
-            finSnap.data() as Record<string, unknown>,
-            DEFAULT_FINANCE_DATA
-          );
-          seededFin = normalizeFinanceData(
-            data as unknown as Partial<FinanceDataPayload> & Record<string, unknown>
-          );
-        }
-        if (acadSnap.exists()) {
-          const { data } = decodeModuleDoc(
-            acadSnap.data() as Record<string, unknown>,
-            DEFAULT_ACADEMIC_OPS
-          );
-          seededAcad = normalizeAcademicOps(
-            data as unknown as Partial<AcademicOpsPayload> & Record<string, unknown>
-          );
-        }
-
-        const seededBundle: Record<string, unknown> = {
-          core_directory: latestStateRef.current.coreDirectory,
-          students_data: seededStu,
-          finance_data: seededFin,
-          academic_ops: seededAcad,
-          access_control: latestStateRef.current.accessControl,
-        };
-        applyLoadedModulesToState(seededBundle, targetSchoolId, isPrimarySchool, true);
-      } catch {
-        // Offline fallback
-      }
-
-      setSyncStatus('connected');
-      setLastSyncedAt('Website Standalone DB Ready');
     },
-    [applyLoadedModulesToState]
+    [applySingleModuleToState, pushModuleUpdate, refreshLedgerStats, updatePendingCounter]
   );
 
   useEffect(() => {
     void loadFromWebsiteServerDb(activeSchoolId);
   }, [loadFromWebsiteServerDb, activeSchoolId, syncGeneration]);
 
-  // Real-time Live Cloud Listener so edits in AI Studio appear on https://mmpsnagora.in (and vice-versa) in 1 second
+  // Real-time Live Cloud Listener — strictly guarded against stale cache, in-flight edits & older timestamps
   useEffect(() => {
     const targetSchoolId = (activeSchoolId || SCHOOL_ID).trim();
-    const isPrimarySchool = targetSchoolId === SCHOOL_ID;
     const moduleIds: ModuleId[] = [
       'core_directory',
       'students_data',
@@ -1270,34 +1622,54 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const unsubs = moduleIds.map((mId) => {
       const cloudDocId = getWebCloudDocId(targetSchoolId, mId);
+      const hashKey = `${targetSchoolId}__${mId}`;
       return onSnapshot(
         doc(db, 'schools', SCHOOL_ID, 'sync_modules', cloudDocId),
-        (snap) => {
+        async (snap) => {
           if (!snap.exists()) return;
-          const raw = snap.data() as { payloadJson?: string };
-          if (!raw.payloadJson) return;
-          const hashKey = `${targetSchoolId}__${mId}`;
-          if (lastPushedHashRef.current[hashKey] === raw.payloadJson) {
+          // Never let our own optimistic echo or stale SDK cache overwrite newer state
+          if (snap.metadata.hasPendingWrites) return;
+          if (dirtyLocalModulesRef.current.has(hashKey)) return;
+          if (snap.metadata.fromCache && (moduleTimestampsRef.current[hashKey] || 0) > 0) return;
+
+          const assembled = await reassembleModuleSnapshot(snap, targetSchoolId, mId, false);
+          if (!assembled) return;
+
+          // Re-check after async chunk reassembly so an edit made mid-fetch is never reverted
+          if (dirtyLocalModulesRef.current.has(hashKey)) return;
+
+          const currentTs = moduleTimestampsRef.current[hashKey] || 0;
+          // STRICT MONOTONIC GUARD: Reject any remote document older than what we already hold!
+          if (assembled.updatedAtMs < currentTs) {
             return;
           }
-          try {
-            const parsed = JSON.parse(raw.payloadJson);
-            lastPushedHashRef.current[hashKey] = raw.payloadJson;
-            applyLoadedModulesToState({ [mId]: parsed }, targetSchoolId, isPrimarySchool, false);
+          if (
+            assembled.updatedAtMs === currentTs &&
+            lastPushedHashRef.current[hashKey] === assembled.serializedJson
+          ) {
+            return;
+          }
+
+          applySingleModuleToState(mId, assembled.data, targetSchoolId, assembled.updatedAtMs, false);
+          if (dirtyLocalModulesRef.current.size === 0) {
             setSyncStatus('connected');
+            setSyncError(null);
             setLastSyncedAt(
-              `Live Synced · ${new Date().toLocaleTimeString([], {
+              `Live Synced ✓ · ${new Date().toLocaleTimeString([], {
                 hour: '2-digit',
                 minute: '2-digit',
                 second: '2-digit',
               })}`
             );
-          } catch {
-            // Ignore malformed JSON
           }
         },
-        () => {
-          // Ignore snapshot listener error if offline
+        (error) => {
+          handleFirestoreError(
+            error,
+            OperationType.GET,
+            `schools/${SCHOOL_ID}/sync_modules/${cloudDocId}`,
+            false
+          );
         }
       );
     });
@@ -1305,24 +1677,112 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [activeSchoolId, applyLoadedModulesToState]);
+  }, [activeSchoolId, applySingleModuleToState]);
 
   const scheduleModulePush = useCallback(
     <T extends object>(moduleId: ModuleId, nextData: T) => {
       const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
-      // Save immediately (0ms) to Unlimited IndexedDB + localStorage
-      saveLocalModuleBackup(moduleId, nextData, false, targetSchoolId);
-      const timerKey = `${targetSchoolId}__${moduleId}`;
-      if (debounceTimersRef.current[timerKey]) {
-        clearTimeout(debounceTimersRef.current[timerKey]);
+      const hashKey = `${targetSchoolId}__${moduleId}`;
+      const nextTs = Math.max(Date.now(), (moduleTimestampsRef.current[hashKey] || 0) + 1);
+      moduleTimestampsRef.current[hashKey] = nextTs;
+
+      // Mark pendingCloudWrite = true immediately so an incoming snapshot or page refresh NEVER wipes this edit!
+      const shouldQueueCloud = storageModeRef.current !== 'LOCAL_UNLIMITED';
+      if (shouldQueueCloud) {
+        dirtyLocalModulesRef.current.add(hashKey);
+        pendingPayloadsRef.current[hashKey] = {
+          moduleId,
+          data: nextData,
+          schoolId: targetSchoolId,
+          updatedAtMs: nextTs,
+        };
+        updatePendingCounter();
+      }
+
+      // Save immediately (0ms) to Unlimited IndexedDB + localStorage with pendingCloudWrite flag
+      saveLocalModuleBackup(moduleId, nextData, shouldQueueCloud, targetSchoolId, nextTs);
+
+      if (debounceTimersRef.current[hashKey]) {
+        clearTimeout(debounceTimersRef.current[hashKey]);
       }
       setSyncStatus('syncing');
-      debounceTimersRef.current[timerKey] = setTimeout(() => {
-        void pushModuleUpdate(moduleId, nextData, targetSchoolId);
-      }, 350);
+      debounceTimersRef.current[hashKey] = setTimeout(() => {
+        delete debounceTimersRef.current[hashKey];
+        void pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs);
+      }, 150);
     },
-    [pushModuleUpdate]
+    [pushModuleUpdate, updatePendingCounter]
   );
+
+  // Flush debounced saves immediately on tab hide/close, warn on beforeunload if unsaved, and auto-retry when online
+  useEffect(() => {
+    const flushAllDebouncedNow = () => {
+      Object.keys(debounceTimersRef.current).forEach((k) => {
+        clearTimeout(debounceTimersRef.current[k]);
+        delete debounceTimersRef.current[k];
+      });
+      const pending = Object.values(pendingPayloadsRef.current);
+      pending.forEach((item) => {
+        void pushModuleUpdate(
+          item.moduleId,
+          item.data as Record<string, unknown>,
+          item.schoolId,
+          item.updatedAtMs,
+          true
+        );
+      });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden' && dirtyLocalModulesRef.current.size > 0) {
+        flushAllDebouncedNow();
+      }
+    };
+
+    const handlePageHide = () => {
+      if (dirtyLocalModulesRef.current.size > 0) {
+        flushAllDebouncedNow();
+      }
+    };
+
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirtyLocalModulesRef.current.size > 0) {
+        flushAllDebouncedNow();
+        e.preventDefault();
+        e.returnValue =
+          'कुछ बदलाव अभी Cloud पर सेव हो रहे हैं। कृपया 2 सेकंड रुकें ताकि आपका डेटा सुरक्षित सेव हो सके।';
+      }
+    };
+
+    const handleOnline = () => {
+      if (dirtyLocalModulesRef.current.size > 0) {
+        void retryPendingCloudSync();
+      }
+    };
+
+    window.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    window.addEventListener('online', handleOnline);
+
+    const retryInterval = setInterval(() => {
+      if (
+        dirtyLocalModulesRef.current.size > 0 &&
+        !quotaWritePausedRef.current &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        void retryPendingCloudSync();
+      }
+    }, 20_000);
+
+    return () => {
+      window.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      window.removeEventListener('online', handleOnline);
+      clearInterval(retryInterval);
+    };
+  }, [pushModuleUpdate, retryPendingCloudSync]);
 
   const updateCoreDirectory = useCallback(
     (updater: (prev: CoreDirectoryPayload) => CoreDirectoryPayload) => {
@@ -1339,22 +1799,52 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (updater: (prev: StudentsDataPayload) => StudentsDataPayload) => {
       setStudentsData((prev) => {
         const next = updater(prev);
+        const nowMs = Date.now();
+        const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+        const { nextLedger, changed } = diffAndUpdateStudentLedger(
+          prev.students,
+          next.students,
+          studentLedgerRef.current,
+          nowMs
+        );
+        if (changed) {
+          studentLedgerRef.current = nextLedger;
+          refreshLedgerStats();
+          if (storageModeRef.current !== 'LOCAL_UNLIMITED') {
+            void saveAtomicLedgerToCloud(targetSchoolId, 'students', nextLedger, nowMs);
+          }
+        }
         scheduleModulePush('students_data', next);
         return next;
       });
     },
-    [scheduleModulePush]
+    [scheduleModulePush, refreshLedgerStats]
   );
 
   const updateFinanceData = useCallback(
     (updater: (prev: FinanceDataPayload) => FinanceDataPayload) => {
       setFinanceData((prev) => {
         const next = updater(prev);
+        const nowMs = Date.now();
+        const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+        const { nextLedger, changed } = diffAndUpdateFeeLedger(
+          prev.feeRecords,
+          next.feeRecords,
+          feeLedgerRef.current,
+          nowMs
+        );
+        if (changed) {
+          feeLedgerRef.current = nextLedger;
+          refreshLedgerStats();
+          if (storageModeRef.current !== 'LOCAL_UNLIMITED') {
+            void saveAtomicLedgerToCloud(targetSchoolId, 'finance', nextLedger, nowMs);
+          }
+        }
         scheduleModulePush('finance_data', next);
         return next;
       });
     },
-    [scheduleModulePush]
+    [scheduleModulePush, refreshLedgerStats]
   );
 
   const updateAcademicOps = useCallback(
@@ -1369,8 +1859,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   // Automatically populate holidays, 75%–90% working-day attendance (skipping Sundays & holidays),
-  // and 55–95 Half-Yearly & Annual Exam marks for all active students if not yet auto-populated
+  // and 55–95 Half-Yearly & Annual Exam marks ONLY after Cloud hydration finishes and only if empty
   useEffect(() => {
+    if (!initialCloudHydratedRef.current) return;
     const activeStudents = studentsData.students.filter((s) => s.status !== 'TC_ISSUED');
     if (activeStudents.length === 0) return;
 
@@ -1390,7 +1881,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const hasSufficientAttendance =
       academicOps.studentAttendance.length >= activeStudents.length * 10;
 
-    if (alreadySeeded === '1' && hasHalfYearly && hasAnnual && hasSufficientMarks && hasSufficientAttendance) {
+    if (alreadySeeded === '1' || (hasHalfYearly && hasAnnual && hasSufficientMarks && hasSufficientAttendance)) {
+      if (alreadySeeded !== '1') {
+        localStorage.setItem(seedFlagKey, '1');
+      }
       return;
     }
 
@@ -1813,19 +2307,148 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const reconnectAndPullSync = useCallback(async () => {
+    // Always push unsynced local edits FIRST so pulling fresh Cloud data never loses local changes!
+    if (dirtyLocalModulesRef.current.size > 0) {
+      await retryPendingCloudSync();
+    }
     await loadFromWebsiteServerDb();
-  }, [loadFromWebsiteServerDb]);
+  }, [loadFromWebsiteServerDb, retryPendingCloudSync]);
 
   const forceFullSync = useCallback(async () => {
     const s = latestStateRef.current;
+    const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+    const nowTs = Date.now();
     await Promise.all([
-      pushModuleUpdate('core_directory', s.coreDirectory),
-      pushModuleUpdate('students_data', s.studentsData),
-      pushModuleUpdate('finance_data', s.financeData),
-      pushModuleUpdate('academic_ops', s.academicOps),
-      pushModuleUpdate('access_control', s.accessControl),
+      pushModuleUpdate('core_directory', s.coreDirectory, targetSchoolId, nowTs, true),
+      pushModuleUpdate('students_data', s.studentsData, targetSchoolId, nowTs, true),
+      pushModuleUpdate('finance_data', s.financeData, targetSchoolId, nowTs, true),
+      pushModuleUpdate('academic_ops', s.academicOps, targetSchoolId, nowTs, true),
+      pushModuleUpdate('access_control', s.accessControl, targetSchoolId, nowTs, true),
+      saveAtomicLedgerToCloud(targetSchoolId, 'students', studentLedgerRef.current, nowTs),
+      saveAtomicLedgerToCloud(targetSchoolId, 'finance', feeLedgerRef.current, nowTs),
     ]);
   }, [pushModuleUpdate]);
+
+  const refreshCloudBackupsList = useCallback(async () => {
+    const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+    setCloudBackupLoading(true);
+    try {
+      const list = await listCloudDailyBackups(targetSchoolId);
+      setCloudBackups(list);
+    } finally {
+      setCloudBackupLoading(false);
+    }
+  }, []);
+
+  const createCloudDailyBackupNow = useCallback(async (note?: string): Promise<boolean> => {
+    const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+    const s = latestStateRef.current;
+    setCloudBackupLoading(true);
+    try {
+      const dateKey = todayIso();
+      const res = await saveCloudDailyBackupSnapshot(
+        targetSchoolId,
+        {
+          dateKey,
+          createdAtMs: Date.now(),
+          schoolId: targetSchoolId,
+          core_directory: s.coreDirectory,
+          students_data: s.studentsData,
+          finance_data: s.financeData,
+          access_control: s.accessControl,
+        },
+        note || 'Manual / Auto Daily Cloud Backup'
+      );
+      if (res.ok) {
+        const list = await listCloudDailyBackups(targetSchoolId);
+        setCloudBackups(list);
+      }
+      return res.ok;
+    } finally {
+      setCloudBackupLoading(false);
+    }
+  }, []);
+
+  const restoreCloudDailyBackup = useCallback(
+    async (dateKey: string): Promise<boolean> => {
+      const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+      setCloudBackupLoading(true);
+      try {
+        const bundle = await loadCloudDailyBackupSnapshot(targetSchoolId, dateKey);
+        if (!bundle) return false;
+        const nowMs = Date.now();
+        // Reset atomic ledgers to match the restored snapshot cleanly
+        const restoredStuLedger: StudentLedgerMap = {};
+        (bundle.students_data?.students || []).forEach((st) => {
+          if (st?.id) {
+            restoredStuLedger[st.id] = { updatedAtMs: nowMs, isDeleted: false, record: st };
+          }
+        });
+        const restoredFeeLedger: FeeLedgerMap = {};
+        (bundle.finance_data?.feeRecords || []).forEach((fr) => {
+          if (fr?.id) {
+            restoredFeeLedger[fr.id] = { updatedAtMs: nowMs, isDeleted: false, record: fr };
+          }
+        });
+        studentLedgerRef.current = restoredStuLedger;
+        feeLedgerRef.current = restoredFeeLedger;
+        refreshLedgerStats();
+
+        const { data: normCore } = normalizeCoreDirectory(
+          bundle.core_directory as Partial<CoreDirectoryPayload> & Record<string, unknown>,
+          DEFAULT_CORE_DIRECTORY
+        );
+        const normStu = normalizeStudentsData(
+          bundle.students_data as Partial<StudentsDataPayload> & Record<string, unknown>,
+          DEFAULT_STUDENTS_DATA
+        );
+        const normFin = normalizeFinanceData(
+          bundle.finance_data as Partial<FinanceDataPayload> & Record<string, unknown>
+        );
+        const normAcc = normalizeAccessControl(
+          bundle.access_control as Partial<AccessControlPayload> & Record<string, unknown>,
+          DEFAULT_ACCESS_CONTROL
+        );
+
+        setCoreDirectory(normCore);
+        setStudentsData(normStu);
+        setFinanceData(normFin);
+        setAccessControl(normAcc);
+
+        await Promise.all([
+          pushModuleUpdate('core_directory', normCore, targetSchoolId, nowMs, true),
+          pushModuleUpdate('students_data', normStu, targetSchoolId, nowMs, true),
+          pushModuleUpdate('finance_data', normFin, targetSchoolId, nowMs, true),
+          pushModuleUpdate('access_control', normAcc, targetSchoolId, nowMs, true),
+          saveAtomicLedgerToCloud(targetSchoolId, 'students', restoredStuLedger, nowMs, true),
+          saveAtomicLedgerToCloud(targetSchoolId, 'finance', restoredFeeLedger, nowMs, true),
+        ]);
+        return true;
+      } finally {
+        setCloudBackupLoading(false);
+      }
+    },
+    [pushModuleUpdate, refreshLedgerStats]
+  );
+
+  // Automatic 1-per-day Cloud Auto-Backup Vault (runs silently in background for Admin / Super Admin)
+  useEffect(() => {
+    if (!initialCloudHydratedRef.current) return;
+    if (!member || (member.role !== 'SUPER_ADMIN' && member.role !== 'ADMIN')) return;
+    if (storageModeRef.current === 'LOCAL_UNLIMITED') return;
+    if (studentsData.students.length === 0) return;
+
+    const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+    const todayKey = todayIso();
+    const autoFlagKey = `mmps_daily_cloud_backup_done_${targetSchoolId}_${todayKey}`;
+    if (localStorage.getItem(autoFlagKey) === '1') return;
+
+    const timer = setTimeout(() => {
+      localStorage.setItem(autoFlagKey, '1');
+      void createCloudDailyBackupNow('Automatic Daily Cloud Snapshot');
+    }, 4500);
+    return () => clearTimeout(timer);
+  }, [member, activeSchoolId, studentsData.students.length, createCloudDailyBackupNow]);
 
   const downloadFullPcBackup = useCallback(() => {
     const s = latestStateRef.current;
@@ -2619,6 +3242,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncStatus,
         lastSyncedAt,
         syncError,
+        pendingSyncCount,
+        cloudBackups,
+        cloudBackupLoading,
+        atomicLedgerStats,
+        createCloudDailyBackupNow,
+        restoreCloudDailyBackup,
+        refreshCloudBackupsList,
         storageMode,
         setStorageMode,
         downloadFullPcBackup,
@@ -2652,6 +3282,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateAuthorizedEmailRole,
         removeAuthorizedEmail,
         reconnectAndPullSync,
+        retryPendingCloudSync,
         forceFullSync,
       }}
     >

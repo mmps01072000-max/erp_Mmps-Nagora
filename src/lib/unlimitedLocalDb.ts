@@ -35,7 +35,8 @@ export async function saveModuleToIndexedDb<T>(
   moduleId: ModuleId,
   data: T,
   pendingCloudWrite: boolean,
-  schoolId: string = SCHOOL_ID
+  schoolId: string = SCHOOL_ID,
+  updatedAtMs: number = Date.now()
 ): Promise<void> {
   try {
     const targetSchoolId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
@@ -47,7 +48,7 @@ export async function saveModuleToIndexedDb<T>(
         key: `${targetSchoolId}_${moduleId}`,
         moduleId,
         schoolId: targetSchoolId,
-        updatedAtMs: Date.now(),
+        updatedAtMs,
         pendingCloudWrite,
         data,
       };
@@ -91,3 +92,4 @@ export async function loadModuleFromIndexedDb<T>(
     return null;
   }
 }
+

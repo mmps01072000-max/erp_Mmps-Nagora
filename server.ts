@@ -7,7 +7,9 @@ import { createServer as createViteServer } from 'vite';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_DIR = path.resolve(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR
+  ? path.resolve(process.env.DATA_DIR)
+  : path.resolve(__dirname, 'data');
 const DB_FILE_PATH = path.resolve(DATA_DIR, 'mmps_web_erp_database.json');
 
 interface SchoolTenantEntry {
@@ -61,6 +63,7 @@ interface WebsiteErpDatabase {
   updatedAt: string;
   androidSyncDisabled: boolean;
   modules: Record<string, unknown>;
+  moduleTimestamps?: Record<string, number>;
   media: Record<string, unknown>;
   authorizedEmails: unknown[];
   schoolsRegistry?: SchoolTenantEntry[];
@@ -71,8 +74,12 @@ function getDbFilePathForSchool(schoolId?: string): string {
   if (!cleanId || cleanId === 'mmps_nagora') {
     return DB_FILE_PATH;
   }
-  const safeId = cleanId.replace(/[^a-zA-Z0-9_-]/g, '_');
-  return path.resolve(DATA_DIR, `school_${safeId}_database.json`);
+  const safeId = cleanId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80);
+  const resolved = path.resolve(DATA_DIR, `school_${safeId}_database.json`);
+  if (!resolved.startsWith(DATA_DIR + path.sep)) {
+    return DB_FILE_PATH;
+  }
+  return resolved;
 }
 
 function normalizeSchoolsRegistry(list?: SchoolTenantEntry[]): SchoolTenantEntry[] {
@@ -98,6 +105,7 @@ function ensureDatabaseFile(schoolId?: string): WebsiteErpDatabase {
       updatedAt: new Date().toISOString(),
       androidSyncDisabled: true,
       modules: {},
+      moduleTimestamps: {},
       media: {},
       authorizedEmails: [],
       ...(isPrimary ? { schoolsRegistry: [DEFAULT_PRIMARY_SCHOOL] } : {}),
@@ -113,6 +121,7 @@ function ensureDatabaseFile(schoolId?: string): WebsiteErpDatabase {
       updatedAt: parsed.updatedAt || new Date().toISOString(),
       androidSyncDisabled: true,
       modules: parsed.modules || {},
+      moduleTimestamps: parsed.moduleTimestamps && typeof parsed.moduleTimestamps === 'object' ? parsed.moduleTimestamps : {},
       media: parsed.media || {},
       authorizedEmails: Array.isArray(parsed.authorizedEmails) ? parsed.authorizedEmails : [],
       ...(isPrimary
@@ -125,6 +134,7 @@ function ensureDatabaseFile(schoolId?: string): WebsiteErpDatabase {
       updatedAt: new Date().toISOString(),
       androidSyncDisabled: true,
       modules: {},
+      moduleTimestamps: {},
       media: {},
       authorizedEmails: [],
       ...(isPrimary ? { schoolsRegistry: [DEFAULT_PRIMARY_SCHOOL] } : {}),
@@ -150,6 +160,42 @@ async function startServer() {
 
   app.use(express.json({ limit: '50mb' }));
 
+  // Health check endpoint for Render / Railway / Cloud Run / VPS uptime monitoring
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'mmps-nagora-school-erp',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // One-click server JSON full backup export (can also be called by scheduled cron jobs)
+  app.get('/api/export-full-backup', (req, res) => {
+    const requestedSchoolId =
+      typeof req.query.schoolId === 'string' && req.query.schoolId.trim()
+        ? req.query.schoolId.trim()
+        : 'mmps_nagora';
+    const dbData = ensureDatabaseFile(requestedSchoolId);
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="MMPS_Server_Backup_${stamp}.json"`
+    );
+    res.send(
+      JSON.stringify(
+        {
+          schoolId: requestedSchoolId,
+          exportedAt: new Date().toISOString(),
+          version: 2,
+          modules: dbData.modules,
+        },
+        null,
+        2
+      )
+    );
+  });
+
   // 1) Read full Website ERP Database for the requested schoolId (defaults to primary school 'mmps_nagora')
   app.get('/api/web-erp-db', (req, res) => {
     const requestedSchoolId =
@@ -169,6 +215,7 @@ async function startServer() {
       androidSyncDisabled: true,
       updatedAt: dbData.updatedAt,
       modules: dbData.modules,
+      moduleTimestamps: dbData.moduleTimestamps || {},
       media: dbData.media,
       authorizedEmails: dbData.authorizedEmails,
       schoolsRegistry,
@@ -182,7 +229,10 @@ async function startServer() {
         schoolId?: string;
         moduleId?: string;
         data?: unknown;
+        updatedAtMs?: number;
         modules?: Record<string, unknown>;
+        moduleTimestamps?: Record<string, number>;
+        forceOverwrite?: boolean;
         mediaItem?: { mediaId: string; doc: unknown };
         authorizedEmails?: unknown[];
         schoolsRegistry?: SchoolTenantEntry[];
@@ -194,15 +244,34 @@ async function startServer() {
           : 'mmps_nagora';
 
       const dbData = ensureDatabaseFile(targetSchoolId);
+      if (!dbData.moduleTimestamps) {
+        dbData.moduleTimestamps = {};
+      }
 
       if (body.moduleId && body.data !== undefined) {
-        dbData.modules[body.moduleId] = body.data;
+        const incomingTs =
+          typeof body.updatedAtMs === 'number' && Number.isFinite(body.updatedAtMs)
+            ? body.updatedAtMs
+            : Date.now();
+        const existingTs = dbData.moduleTimestamps[body.moduleId] || 0;
+        if (body.forceOverwrite || incomingTs >= existingTs) {
+          dbData.modules[body.moduleId] = body.data;
+          dbData.moduleTimestamps[body.moduleId] = incomingTs;
+        }
       }
       if (body.modules && typeof body.modules === 'object') {
-        dbData.modules = {
-          ...dbData.modules,
-          ...body.modules,
-        };
+        const incomingMap = body.moduleTimestamps || {};
+        for (const [mId, mVal] of Object.entries(body.modules)) {
+          const incomingTs =
+            typeof incomingMap[mId] === 'number' && Number.isFinite(incomingMap[mId])
+              ? incomingMap[mId]
+              : Date.now();
+          const existingTs = dbData.moduleTimestamps[mId] || 0;
+          if (body.forceOverwrite || incomingTs >= existingTs) {
+            dbData.modules[mId] = mVal;
+            dbData.moduleTimestamps[mId] = incomingTs;
+          }
+        }
       }
       if (body.mediaItem && body.mediaItem.mediaId) {
         dbData.media[body.mediaItem.mediaId] = body.mediaItem.doc;
@@ -226,6 +295,7 @@ async function startServer() {
         schoolId: targetSchoolId,
         androidSyncDisabled: true,
         updatedAt: dbData.updatedAt,
+        moduleTimestamps: dbData.moduleTimestamps,
       });
     } catch (err) {
       res.status(500).json({
@@ -323,7 +393,9 @@ async function startServer() {
       const embeddedDbJson = JSON.stringify({
         schoolId: 'mmps_nagora',
         updatedAt: primaryDb.updatedAt,
+        embeddedAtMs: Date.now(),
         modules: primaryDb.modules,
+        moduleTimestamps: primaryDb.moduleTimestamps || {},
         media: primaryDb.media,
         authorizedEmails: primaryDb.authorizedEmails,
         schoolsRegistry: normalizeSchoolsRegistry(primaryDb.schoolsRegistry),

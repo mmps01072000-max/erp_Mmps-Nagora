@@ -50,6 +50,12 @@ export const AdminCenterView: React.FC = () => {
     authorizedEmails,
     mediaCache,
     lastSyncedAt,
+    cloudBackups,
+    cloudBackupLoading,
+    atomicLedgerStats,
+    createCloudDailyBackupNow,
+    restoreCloudDailyBackup,
+    refreshCloudBackupsList,
     updateCoreDirectory,
     updateStudentsData,
     updateFinanceData,
@@ -76,6 +82,8 @@ export const AdminCenterView: React.FC = () => {
   const [editEmailRole, setEditEmailRole] = useState<UserRole>('TEACHER');
   const [resetConfirmText, setResetConfirmText] = useState('');
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [confirmRestoreDate, setConfirmRestoreDate] = useState<string | null>(null);
+  const [cloudVaultNotice, setCloudVaultNotice] = useState<string | null>(null);
 
   const [settingsDraft, setSettingsDraft] = useState(coreDirectory.settings);
   const [permissionsDraft, setPermissionsDraft] = useState<Record<UserRole, string[]>>(
@@ -525,10 +533,167 @@ export const AdminCenterView: React.FC = () => {
               </button>
             </div>
             <p className="text-[11px] text-slate-600 leading-relaxed">
-              • इस <strong>index.html</strong> फ़ाइल को केवल <strong>एक बार</strong> अपने डोमेन (Cloudflare Pages Free / Netlify Drop Free / Hostinger) पर डाल दें।<br />
-              • इसके बाद आपको कभी दोबारा फ़ाइल अपलोड नहीं करनी पड़ेगी — आप यहाँ से जो भी बदलाव या अपडेट करेंगे, वह सीधा आपके <strong>{customDomainInput || 'https://domain.in'}</strong> पर अपने-आप दिखेगा!
+              • <strong>तुरंत अपडेट (Netlify):</strong> नई <strong>index.html</strong> डाउनलोड कर Netlify पर अपलोड करते ही नया Atomic Sync व Auto-Backup फ़िक्स <strong>{customDomainInput || 'https://mmpsnagora.in'}</strong> पर तुरंत लाइव हो जाएगा।<br />
+              • <strong>ऑटो-डिप्लॉय (GitHub + Vercel / Render / Netlify):</strong> इस प्रोजेक्ट में अब <code>render.yaml</code>, <code>vercel.json</code>, <code>netlify.toml</code> और <code>Dockerfile</code> पहले से तैयार हैं — GitHub से जोड़ते ही हर अपडेट अपने-आप 24×7 लाइव हो जाएगा (बार-बार फ़ाइल अपलोड करने की ज़रूरत नहीं!)।
             </p>
           </div>
+        </div>
+      </div>
+
+      {/* 0.5 🛡️ Atomic Per-Record Protection & 14-Day Cloud Auto-Backup Vault */}
+      <div className="bg-gradient-to-br from-blue-50 via-white to-emerald-50 border-2 border-emerald-400 rounded-2xl p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm sm:text-base font-black text-[#0B1D51] flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
+              <span>
+                🛡️ 100% डेटा सुरक्षा वॉल्ट — Atomic Record Ledger व 14-दिन का ऑटो Cloud बैकअप
+              </span>
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              अब हर छात्र का बदलाव (मोबाइल नंबर/डिलीट) और हर फीस रसीद अलग-अलग टाइमस्टैम्प के साथ सुरक्षित होती है — पुराना डेटा कभी नए डेटा को ओवरराइट नहीं कर सकता, और रोज़ाना 1 ऑटो Cloud बैकअप भी सेव होता है।
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              disabled={cloudBackupLoading}
+              onClick={async () => {
+                const ok = await createCloudDailyBackupNow('Super Admin Manual Snapshot');
+                setCloudVaultNotice(
+                  ok
+                    ? '✅ आज का पूरा Cloud Restore-Point बैकअप सफलतापूर्वक Google Cloud पर सेव हो गया है!'
+                    : '⚠️ Cloud बैकअप सेव नहीं हो पाया — कृपया इंटरनेट कनेक्शन जांचें या PC बैकअप लें।'
+                );
+                setTimeout(() => setCloudVaultNotice(null), 6000);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{cloudBackupLoading ? 'सेव हो रहा है...' : 'अभी नया Cloud Backup सेव करें'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={cloudBackupLoading}
+              onClick={() => void refreshCloudBackupsList()}
+              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-blue-200 bg-white hover:bg-blue-50 text-[#0B1D51] text-xs font-bold cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${cloudBackupLoading ? 'animate-spin' : ''}`} />
+              <span>लिस्ट रिफ्रेश करें</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Live Protection Status Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-white border border-emerald-200 rounded-xl p-3">
+            <p className="text-[11px] font-bold text-slate-500">सुरक्षित छात्र (Live)</p>
+            <p className="text-lg font-black text-emerald-700">{studentsData.students.length}</p>
+            <p className="text-[10px] text-slate-500">
+              Ledger ट्रैक: {atomicLedgerStats.studentEntries} अपडेट · {atomicLedgerStats.deletedStudents} डिलीट लॉक
+            </p>
+          </div>
+          <div className="bg-white border border-blue-200 rounded-xl p-3">
+            <p className="text-[11px] font-bold text-slate-500">सुरक्षित फीस रसीदें</p>
+            <p className="text-lg font-black text-[#0018A8]">{financeData.feeRecords.length}</p>
+            <p className="text-[10px] text-slate-500">
+              Ledger ट्रैक: {atomicLedgerStats.feeEntries} रसीद · {atomicLedgerStats.deletedFees} डिलीट लॉक
+            </p>
+          </div>
+          <div className="bg-white border border-amber-200 rounded-xl p-3">
+            <p className="text-[11px] font-bold text-slate-500">Cloud Restore Points</p>
+            <p className="text-lg font-black text-amber-700">{cloudBackups.length} / 14 दिन</p>
+            <p className="text-[10px] text-slate-500">रोज़ाना ऑटो Cloud स्नैपशॉट</p>
+          </div>
+          <div className="bg-white border border-indigo-200 rounded-xl p-3">
+            <p className="text-[11px] font-bold text-slate-500">प्रोफेशनल होस्टिंग फ़ाइलें</p>
+            <p className="text-sm font-black text-indigo-800 mt-0.5">GitHub + Render / Vercel</p>
+            <p className="text-[10px] text-slate-500">render.yaml · vercel.json · Dockerfile ✓</p>
+          </div>
+        </div>
+
+        {cloudVaultNotice && (
+          <div className="p-2.5 rounded-xl bg-emerald-100 border border-emerald-300 text-xs font-bold text-emerald-950">
+            {cloudVaultNotice}
+          </div>
+        )}
+
+        {/* Saved Cloud Daily Backups Table */}
+        <div className="bg-white border border-slate-200 rounded-xl overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
+                <th className="py-2 px-3">तारीख (Backup Date)</th>
+                <th className="py-2 px-3">छात्र</th>
+                <th className="py-2 px-3">फीस रसीदें</th>
+                <th className="py-2 px-3">कुल फीस जमा</th>
+                <th className="py-2 px-3">समय (Saved At)</th>
+                <th className="py-2 px-3 text-right">1-Click Restore</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {cloudBackups.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="py-4 px-3 text-center text-slate-500">
+                    अभी पहला ऑटो Cloud बैकअप तैयार हो रहा है — आप ऊपर &ldquo;अभी नया Cloud Backup सेव करें&rdquo; बटन दबाकर तुरंत आज का बैकअप सेव कर सकते हैं।
+                  </td>
+                </tr>
+              ) : (
+                cloudBackups.map((bk) => (
+                  <tr key={bk.dateKey} className="hover:bg-slate-50">
+                    <td className="py-2 px-3 font-mono font-extrabold text-[#0B1D51]">{bk.dateKey}</td>
+                    <td className="py-2 px-3 font-bold text-emerald-700">{bk.studentCount}</td>
+                    <td className="py-2 px-3 font-bold text-[#0018A8]">{bk.feeReceiptCount}</td>
+                    <td className="py-2 px-3 font-mono font-bold text-slate-800">
+                      ₹{(bk.totalFeeCollected || 0).toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-2 px-3 text-slate-500">
+                      {new Date(bk.createdAtMs).toLocaleString('en-IN')}
+                    </td>
+                    <td className="py-2 px-3 text-right">
+                      {confirmRestoreDate === bk.dateKey ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={cloudBackupLoading}
+                            onClick={async () => {
+                              setConfirmRestoreDate(null);
+                              const ok = await restoreCloudDailyBackup(bk.dateKey);
+                              setCloudVaultNotice(
+                                ok
+                                  ? `✅ तारीख ${bk.dateKey} का पूरा स्कूल डेटा सफलतापूर्वक रीस्टोर हो गया!`
+                                  : `⚠️ तारीख ${bk.dateKey} का बैकअप रीस्टोर नहीं हो पाया।`
+                              );
+                              setTimeout(() => setCloudVaultNotice(null), 6000);
+                            }}
+                            className="px-2.5 py-1 rounded bg-[#D90429] text-white font-extrabold text-[11px] cursor-pointer"
+                          >
+                            पक्का रीस्टोर करें ✓
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRestoreDate(null)}
+                            className="px-2 py-1 rounded bg-slate-200 text-slate-800 font-bold text-[11px] cursor-pointer"
+                          >
+                            रद्द करें
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRestoreDate(bk.dateKey)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold text-[11px] cursor-pointer"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                          <span>रीस्टोर करें</span>
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
         </div>
       </div>
 

@@ -271,6 +271,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     syncStatus,
     lastSyncedAt,
     syncError,
+    pendingSyncCount,
     storageMode,
     setStorageMode,
     downloadFullPcBackup,
@@ -279,6 +280,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     mediaCache,
     accessControl,
     reconnectAndPullSync,
+    retryPendingCloudSync,
     forceFullSync,
     signOut,
   } = useErp();
@@ -811,22 +813,28 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 </span>
               </button>
 
-              {/* Sync Status & Sync Now Button */}
+              {/* Honest Live Cloud Sync Status & Sync Now Button */}
               <div className="flex items-center gap-1.5 font-semibold text-slate-700">
                 {storageMode === 'LOCAL_UNLIMITED' ? (
-                  <span className="text-emerald-700 font-bold">
-                    💻 {lang === 'hi' ? 'लोकल DB सक्रिय' : 'Local DB Active'}
+                  <span className="text-amber-700 font-bold">
+                    💻 {lang === 'hi' ? 'केवल लोकल DB (Cloud बंद)' : 'Local DB Only (Cloud Off)'}
                   </span>
-                ) : syncStatus === 'error' ? (
-                  <span className="text-red-600 flex items-center gap-1">
+                ) : syncStatus === 'error' || (pendingSyncCount > 0 && syncStatus !== 'syncing') ? (
+                  <span className="text-red-600 font-extrabold flex items-center gap-1">
                     <AlertTriangle className="w-3 h-3" />
-                    {t(lang, 'offlineLabel')}
+                    {pendingSyncCount > 0
+                      ? lang === 'hi'
+                        ? `⚠️ Cloud सेव बाकी (${pendingSyncCount})`
+                        : `⚠️ Cloud Save Pending (${pendingSyncCount})`
+                      : t(lang, 'offlineLabel')}
                   </span>
                 ) : syncStatus === 'syncing' ? (
-                  <span className="text-amber-700">🟡 {t(lang, 'syncingLabel')}</span>
+                  <span className="text-amber-700 font-bold">
+                    🟡 {lang === 'hi' ? 'Cloud पर सेव हो रहा है...' : 'Saving to Cloud...'}
+                  </span>
                 ) : (
-                  <span className="text-emerald-700">
-                    🟢 {lang === 'hi' ? 'वेबसाइट DB सक्रिय' : 'Website DB Active'}
+                  <span className="text-emerald-700 font-bold" title={lastSyncedAt || ''}>
+                    🟢 {lastSyncedAt || (lang === 'hi' ? 'Cloud पर सेव ✓' : 'Cloud Saved ✓')}
                   </span>
                 )}
                 <button
@@ -834,6 +842,8 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   onClick={() => {
                     if (storageMode === 'LOCAL_UNLIMITED') {
                       void forceFullSync();
+                    } else if (pendingSyncCount > 0) {
+                      void retryPendingCloudSync();
                     } else {
                       void reconnectAndPullSync();
                     }
@@ -843,7 +853,15 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   <RefreshCw
                     className={`w-2.5 h-2.5 ${syncStatus === 'syncing' ? 'animate-spin' : ''}`}
                   />
-                  <span>{lang === 'hi' ? 'सिंक करें' : 'Sync'}</span>
+                  <span>
+                    {pendingSyncCount > 0
+                      ? lang === 'hi'
+                        ? 'Cloud सेव करें'
+                        : 'Save Pending'
+                      : lang === 'hi'
+                      ? 'सिंक करें'
+                      : 'Sync'}
+                  </span>
                 </button>
               </div>
             </div>
@@ -941,21 +959,49 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           </div>
         )}
 
-        {syncError && (
-          <div className="mx-4 mt-2 p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700 flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
-            <span>Firestore Sync Notice: {syncError}</span>
-            <button
-              type="button"
-              onClick={() => reconnectAndPullSync()}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-            >
-              <RefreshCw className="w-3.5 h-3.5" />
+        {(syncError || (pendingSyncCount > 0 && syncStatus !== 'syncing')) && (
+          <div className="mx-4 mt-2 p-2.5 rounded-lg bg-red-50 border-2 border-red-300 text-xs text-red-800 font-semibold flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
+            <span className="flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
               <span>
-                {lang === 'hi'
-                  ? 'अभी दोबारा सिंक करें (Reconnect Sync)'
-                  : 'Reconnect & Pull Data'}
+                {syncError ||
+                  (lang === 'hi'
+                    ? `⚠️ ${pendingSyncCount} मॉड्यूल के बदलाव अभी केवल इस डिवाइस में सेव हैं — Cloud पर सेव होना बाकी है। कृपया ब्राउज़र बंद करने से पहले नीचे वाला बटन दबाएँ।`
+                    : `⚠️ ${pendingSyncCount} module change(s) are saved locally and waiting to upload to Cloud.`)}
               </span>
-            </button>
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (pendingSyncCount > 0) {
+                    void retryPendingCloudSync();
+                  } else {
+                    void reconnectAndPullSync();
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>
+                  {pendingSyncCount > 0
+                    ? lang === 'hi'
+                      ? 'अभी Cloud पर सेव करें (Retry Save)'
+                      : 'Retry Cloud Save Now'
+                    : lang === 'hi'
+                    ? 'अभी दोबारा सिंक करें (Reconnect Sync)'
+                    : 'Reconnect & Pull Data'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => downloadFullPcBackup()}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'PC बैकअप' : 'PC Backup'}</span>
+              </button>
+            </div>
           </div>
         )}
 

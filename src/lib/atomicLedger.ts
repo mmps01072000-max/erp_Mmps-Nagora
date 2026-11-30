@@ -1,0 +1,464 @@
+import { doc, getDoc, getDocFromServer, setDoc } from 'firebase/firestore';
+import { db, handleFirestoreError, OperationType, SCHOOL_ID } from './firebase';
+import {
+  AccessControlPayload,
+  CoreDirectoryPayload,
+  FeeRecord,
+  FinanceDataPayload,
+  Student,
+  StudentsDataPayload,
+} from '../types/erp';
+import { splitJsonIntoByteChunks } from './cloudSyncUtils';
+import { stripUndefinedDeep } from './normalizePayload';
+
+export interface AtomicRecordEntry<T> {
+  updatedAtMs: number;
+  isDeleted: boolean;
+  record?: T;
+}
+
+export type StudentLedgerMap = Record<string, AtomicRecordEntry<Student>>;
+export type FeeLedgerMap = Record<string, AtomicRecordEntry<FeeRecord>>;
+
+export interface CloudDailyBackupMeta {
+  dateKey: string; // YYYY-MM-DD
+  createdAtMs: number;
+  createdAtIso: string;
+  studentCount: number;
+  feeReceiptCount: number;
+  totalFeeCollected: number;
+  note?: string;
+}
+
+export interface CloudDailyBackupBundle {
+  dateKey: string;
+  createdAtMs: number;
+  schoolId: string;
+  core_directory: CoreDirectoryPayload;
+  students_data: StudentsDataPayload;
+  finance_data: FinanceDataPayload;
+  access_control: AccessControlPayload;
+}
+
+function cleanSchoolPrefix(targetSchoolId: string): string {
+  const clean = (targetSchoolId || SCHOOL_ID).trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+  return clean === SCHOOL_ID ? 'web' : `web_${clean}`;
+}
+
+function getLedgerDocId(targetSchoolId: string, kind: 'students' | 'finance'): string {
+  return `${cleanSchoolPrefix(targetSchoolId)}_ledger_${kind}`;
+}
+
+function getBackupIndexDocId(targetSchoolId: string): string {
+  return `${cleanSchoolPrefix(targetSchoolId)}_backup_index`;
+}
+
+function getBackupSnapshotDocId(targetSchoolId: string, dateKey: string): string {
+  const safeDate = dateKey.replace(/[^0-9_-]/g, '_');
+  return `${cleanSchoolPrefix(targetSchoolId)}_backup_${safeDate}`;
+}
+
+function stableJson(val: unknown): string {
+  try {
+    return JSON.stringify(stripUndefinedDeep(val));
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Compares previous vs next student lists and records ONLY added, edited, or deleted student IDs
+ * into the atomic per-student ledger with monotonic timestamps.
+ */
+export function diffAndUpdateStudentLedger(
+  prevStudents: Student[],
+  nextStudents: Student[],
+  currentLedger: StudentLedgerMap,
+  nowMs: number
+): { nextLedger: StudentLedgerMap; changed: boolean } {
+  const prevMap = new Map<string, Student>();
+  prevStudents.forEach((s) => {
+    if (s?.id) prevMap.set(s.id, s);
+  });
+
+  const nextMap = new Map<string, Student>();
+  nextStudents.forEach((s) => {
+    if (s?.id) nextMap.set(s.id, s);
+  });
+
+  const nextLedger: StudentLedgerMap = { ...currentLedger };
+  let changed = false;
+
+  // Added or updated students
+  nextMap.forEach((stu, id) => {
+    const prevStu = prevMap.get(id);
+    if (!prevStu || stableJson(prevStu) !== stableJson(stu)) {
+      const prevTs = nextLedger[id]?.updatedAtMs || 0;
+      nextLedger[id] = {
+        updatedAtMs: Math.max(nowMs, prevTs + 1),
+        isDeleted: false,
+        record: stripUndefinedDeep(stu),
+      };
+      changed = true;
+    }
+  });
+
+  // Deleted students — record permanent tombstone so deleted students can NEVER come back
+  prevMap.forEach((_prevStu, id) => {
+    if (!nextMap.has(id)) {
+      const prevTs = nextLedger[id]?.updatedAtMs || 0;
+      nextLedger[id] = {
+        updatedAtMs: Math.max(nowMs, prevTs + 1),
+        isDeleted: true,
+      };
+      changed = true;
+    }
+  });
+
+  return { nextLedger, changed };
+}
+
+/**
+ * Compares previous vs next fee receipts and records ONLY added, edited, or deleted receipt IDs
+ * into the atomic per-receipt ledger with monotonic timestamps.
+ */
+export function diffAndUpdateFeeLedger(
+  prevFees: FeeRecord[],
+  nextFees: FeeRecord[],
+  currentLedger: FeeLedgerMap,
+  nowMs: number
+): { nextLedger: FeeLedgerMap; changed: boolean } {
+  const prevMap = new Map<string, FeeRecord>();
+  prevFees.forEach((f) => {
+    if (f?.id) prevMap.set(f.id, f);
+  });
+
+  const nextMap = new Map<string, FeeRecord>();
+  nextFees.forEach((f) => {
+    if (f?.id) nextMap.set(f.id, f);
+  });
+
+  const nextLedger: FeeLedgerMap = { ...currentLedger };
+  let changed = false;
+
+  // Added or updated receipts
+  nextMap.forEach((rec, id) => {
+    const prevRec = prevMap.get(id);
+    if (!prevRec || stableJson(prevRec) !== stableJson(rec)) {
+      const prevTs = nextLedger[id]?.updatedAtMs || 0;
+      nextLedger[id] = {
+        updatedAtMs: Math.max(nowMs, prevTs + 1),
+        isDeleted: false,
+        record: stripUndefinedDeep(rec),
+      };
+      changed = true;
+    }
+  });
+
+  // Deleted receipts — record permanent tombstone
+  prevMap.forEach((_prevRec, id) => {
+    if (!nextMap.has(id)) {
+      const prevTs = nextLedger[id]?.updatedAtMs || 0;
+      nextLedger[id] = {
+        updatedAtMs: Math.max(nowMs, prevTs + 1),
+        isDeleted: true,
+      };
+      changed = true;
+    }
+  });
+
+  return { nextLedger, changed };
+}
+
+/**
+ * Merges two ledgers taking the strictly newer entry per record ID.
+ */
+export function mergeLedgers<T>(
+  a: Record<string, AtomicRecordEntry<T>>,
+  b: Record<string, AtomicRecordEntry<T>>
+): Record<string, AtomicRecordEntry<T>> {
+  const merged: Record<string, AtomicRecordEntry<T>> = { ...a };
+  for (const [id, entry] of Object.entries(b)) {
+    if (!entry || typeof entry.updatedAtMs !== 'number') continue;
+    const existing = merged[id];
+    if (!existing || entry.updatedAtMs > existing.updatedAtMs) {
+      merged[id] = entry;
+    }
+  }
+  return merged;
+}
+
+/**
+ * Applies the authoritative per-record ledger onto a base array of students or fee receipts.
+ * Guarantees:
+ * - Newer per-record edits ALWAYS win over older module snapshots.
+ * - Newly created records (e.g. a fee receipt) NEVER disappear.
+ * - Deleted records (tombstone isDeleted: true) NEVER reappear from stale snapshots.
+ */
+export function mergeRecordsWithLedger<T extends { id: string }>(
+  baseRecords: T[],
+  baseTimestampMs: number,
+  ledger: Record<string, AtomicRecordEntry<T>>
+): T[] {
+  if (!ledger || Object.keys(ledger).length === 0) {
+    return baseRecords;
+  }
+
+  const byId = new Map<string, T>();
+  const order: string[] = [];
+
+  for (const rec of baseRecords) {
+    if (!rec?.id) continue;
+    byId.set(rec.id, rec);
+    order.push(rec.id);
+  }
+
+  for (const [id, entry] of Object.entries(ledger)) {
+    if (!entry || typeof entry.updatedAtMs !== 'number') continue;
+    // Apply ledger entry if it is newer than or equal to the module snapshot (or if missing from base)
+    const entryBeatsBase = entry.updatedAtMs >= baseTimestampMs || !byId.has(id);
+    if (!entryBeatsBase) continue;
+
+    if (entry.isDeleted) {
+      byId.delete(id);
+    } else if (entry.record) {
+      if (!byId.has(id)) {
+        order.push(id);
+      }
+      byId.set(id, entry.record);
+    }
+  }
+
+  const result: T[] = [];
+  for (const id of order) {
+    const rec = byId.get(id);
+    if (rec) {
+      result.push(rec);
+      byId.delete(id);
+    }
+  }
+  byId.forEach((rec) => result.push(rec));
+  return result;
+}
+
+/**
+ * Byte-safe chunked writer for arbitrary docId inside schools/{SCHOOL_ID}/sync_modules
+ */
+async function writeChunkedSyncDoc(
+  docId: string,
+  serializedJson: string,
+  updatedAtMs: number,
+  targetSchoolId: string
+): Promise<boolean> {
+  const path = `schools/${SCHOOL_ID}/sync_modules/${docId}`;
+  const chunks = splitJsonIntoByteChunks(serializedJson);
+  const revisionId = `${updatedAtMs}_${Math.random().toString(36).slice(2, 8)}`;
+
+  try {
+    if (chunks.length > 1) {
+      await Promise.all(
+        chunks.slice(1).map((chunkStr, idx) => {
+          const chunkIndex = idx + 1;
+          const chunkDocId = `${docId}__p${chunkIndex}`;
+          return setDoc(
+            doc(db, 'schools', SCHOOL_ID, 'sync_modules', chunkDocId),
+            {
+              schoolId: SCHOOL_ID,
+              moduleId: chunkDocId,
+              payloadJson: chunkStr,
+              chunkIndex,
+              chunkCount: chunks.length,
+              revisionId,
+              updatedAtMs,
+              updatedByUid: targetSchoolId,
+            },
+            { merge: true }
+          );
+        })
+      );
+    }
+
+    await setDoc(
+      doc(db, 'schools', SCHOOL_ID, 'sync_modules', docId),
+      {
+        schoolId: SCHOOL_ID,
+        moduleId: docId,
+        payloadJson: chunks[0],
+        chunkIndex: 0,
+        chunkCount: chunks.length,
+        revisionId,
+        updatedAtMs,
+        updatedByUid: targetSchoolId,
+      },
+      { merge: true }
+    );
+    return true;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path, false);
+    return false;
+  }
+}
+
+async function readChunkedSyncDoc<T>(docId: string, preferServer = true): Promise<T | null> {
+  const path = `schools/${SCHOOL_ID}/sync_modules/${docId}`;
+  const ref = doc(db, 'schools', SCHOOL_ID, 'sync_modules', docId);
+  try {
+    const snap = preferServer
+      ? await getDocFromServer(ref).catch(() => getDoc(ref))
+      : await getDoc(ref);
+    if (!snap.exists()) return null;
+
+    const raw = snap.data() as {
+      payloadJson?: string;
+      chunkCount?: number;
+      revisionId?: string;
+    };
+    if (typeof raw?.payloadJson !== 'string' || !raw.payloadJson) return null;
+
+    const chunkCount = typeof raw.chunkCount === 'number' && raw.chunkCount > 1 ? raw.chunkCount : 1;
+    let fullJson = raw.payloadJson;
+
+    if (chunkCount > 1) {
+      const parts: string[] = [raw.payloadJson];
+      const chunkSnaps = await Promise.all(
+        Array.from({ length: chunkCount - 1 }, (_, idx) => {
+          const cRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', `${docId}__p${idx + 1}`);
+          return preferServer ? getDocFromServer(cRef).catch(() => getDoc(cRef)) : getDoc(cRef);
+        })
+      );
+      for (const cSnap of chunkSnaps) {
+        if (!cSnap.exists()) return null;
+        const cRaw = cSnap.data() as { payloadJson?: string; revisionId?: string };
+        if (typeof cRaw?.payloadJson !== 'string') return null;
+        if (raw.revisionId && cRaw.revisionId && cRaw.revisionId !== raw.revisionId) return null;
+        parts.push(cRaw.payloadJson);
+      }
+      fullJson = parts.join('');
+    }
+
+    return JSON.parse(fullJson) as T;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path, false);
+    return null;
+  }
+}
+
+export async function saveAtomicLedgerToCloud<T>(
+  targetSchoolId: string,
+  kind: 'students' | 'finance',
+  ledger: Record<string, AtomicRecordEntry<T>>,
+  updatedAtMs: number,
+  forceReplace = false
+): Promise<boolean> {
+  const docId = getLedgerDocId(targetSchoolId, kind);
+  let finalLedger = ledger;
+
+  if (!forceReplace) {
+    // Always merge against the latest server ledger before writing so two devices
+    // (e.g. office PC + mobile) editing simultaneously NEVER overwrite each other.
+    const latestCloud = await readChunkedSyncDoc<Record<string, AtomicRecordEntry<T>>>(docId, true);
+    if (latestCloud && typeof latestCloud === 'object') {
+      finalLedger = mergeLedgers(latestCloud, ledger);
+    }
+  }
+
+  // Save merged local copy so offline refreshes preserve all tombstones & edits
+  try {
+    localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(finalLedger));
+  } catch {
+    // Ignore localStorage quota
+  }
+  return writeChunkedSyncDoc(docId, JSON.stringify(finalLedger), updatedAtMs, targetSchoolId);
+}
+
+export async function loadAtomicLedgerFromCloud<T>(
+  targetSchoolId: string,
+  kind: 'students' | 'finance'
+): Promise<Record<string, AtomicRecordEntry<T>>> {
+  let localLedger: Record<string, AtomicRecordEntry<T>> = {};
+  try {
+    const raw = localStorage.getItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        localLedger = parsed as Record<string, AtomicRecordEntry<T>>;
+      }
+    }
+  } catch {
+    // Ignore parse error
+  }
+
+  const docId = getLedgerDocId(targetSchoolId, kind);
+  const cloudLedger = await readChunkedSyncDoc<Record<string, AtomicRecordEntry<T>>>(docId, true);
+  if (!cloudLedger || typeof cloudLedger !== 'object') {
+    return localLedger;
+  }
+  const merged = mergeLedgers(localLedger, cloudLedger);
+  try {
+    localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(merged));
+  } catch {
+    // Ignore quota
+  }
+  return merged;
+}
+
+export async function listCloudDailyBackups(targetSchoolId: string): Promise<CloudDailyBackupMeta[]> {
+  const indexDocId = getBackupIndexDocId(targetSchoolId);
+  const list = await readChunkedSyncDoc<CloudDailyBackupMeta[]>(indexDocId, true);
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((item) => item && typeof item.dateKey === 'string')
+    .sort((a, b) => b.createdAtMs - a.createdAtMs);
+}
+
+export async function saveCloudDailyBackupSnapshot(
+  targetSchoolId: string,
+  bundle: CloudDailyBackupBundle,
+  note?: string
+): Promise<{ ok: boolean; meta?: CloudDailyBackupMeta }> {
+  const snapshotDocId = getBackupSnapshotDocId(targetSchoolId, bundle.dateKey);
+  const cleanedBundle = stripUndefinedDeep(bundle);
+  const ok = await writeChunkedSyncDoc(
+    snapshotDocId,
+    JSON.stringify(cleanedBundle),
+    bundle.createdAtMs,
+    targetSchoolId
+  );
+  if (!ok) return { ok: false };
+
+  const totalFeeCollected = (bundle.finance_data?.feeRecords || []).reduce(
+    (sum, r) => sum + (Number(r.amount) || 0),
+    0
+  );
+  const meta: CloudDailyBackupMeta = {
+    dateKey: bundle.dateKey,
+    createdAtMs: bundle.createdAtMs,
+    createdAtIso: new Date(bundle.createdAtMs).toISOString(),
+    studentCount: (bundle.students_data?.students || []).length,
+    feeReceiptCount: (bundle.finance_data?.feeRecords || []).length,
+    totalFeeCollected,
+    note,
+  };
+
+  const existing = await listCloudDailyBackups(targetSchoolId);
+  // Keep latest 14 distinct daily restore points
+  const nextIndex = [meta, ...existing.filter((x) => x.dateKey !== meta.dateKey)]
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, 14);
+
+  const indexOk = await writeChunkedSyncDoc(
+    getBackupIndexDocId(targetSchoolId),
+    JSON.stringify(nextIndex),
+    bundle.createdAtMs,
+    targetSchoolId
+  );
+  return { ok: indexOk, meta };
+}
+
+export async function loadCloudDailyBackupSnapshot(
+  targetSchoolId: string,
+  dateKey: string
+): Promise<CloudDailyBackupBundle | null> {
+  const snapshotDocId = getBackupSnapshotDocId(targetSchoolId, dateKey);
+  return readChunkedSyncDoc<CloudDailyBackupBundle>(snapshotDocId, true);
+}
