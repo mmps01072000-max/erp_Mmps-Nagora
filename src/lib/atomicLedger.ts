@@ -11,14 +11,18 @@ import {
 import { splitJsonIntoByteChunks } from './cloudSyncUtils';
 import { stripUndefinedDeep } from './normalizePayload';
 
+export type NoticeItem = CoreDirectoryPayload['notices'][number];
+
 export interface AtomicRecordEntry<T> {
   updatedAtMs: number;
   isDeleted: boolean;
   record?: T;
 }
 
+export type LedgerKind = 'students' | 'finance' | 'notices';
 export type StudentLedgerMap = Record<string, AtomicRecordEntry<Student>>;
 export type FeeLedgerMap = Record<string, AtomicRecordEntry<FeeRecord>>;
+export type NoticeLedgerMap = Record<string, AtomicRecordEntry<NoticeItem>>;
 
 export interface CloudDailyBackupMeta {
   dateKey: string; // YYYY-MM-DD
@@ -45,8 +49,41 @@ function cleanSchoolPrefix(targetSchoolId: string): string {
   return clean === SCHOOL_ID ? 'web' : `web_${clean}`;
 }
 
-function getLedgerDocId(targetSchoolId: string, kind: 'students' | 'finance'): string {
+function getLedgerDocId(targetSchoolId: string, kind: LedgerKind): string {
   return `${cleanSchoolPrefix(targetSchoolId)}_ledger_${kind}`;
+}
+
+export function loadLocalLedgerSync<T>(
+  targetSchoolId: string,
+  kind: LedgerKind
+): Record<string, AtomicRecordEntry<T>> {
+  try {
+    const raw = localStorage.getItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return parsed as Record<string, AtomicRecordEntry<T>>;
+      }
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return {};
+}
+
+export function saveLocalLedgerSync<T>(
+  targetSchoolId: string,
+  kind: LedgerKind,
+  ledger: Record<string, AtomicRecordEntry<T>>
+): Record<string, AtomicRecordEntry<T>> {
+  const existing = loadLocalLedgerSync<T>(targetSchoolId, kind);
+  const merged = mergeLedgers(existing, ledger);
+  try {
+    localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(merged));
+  } catch {
+    // Ignore localStorage quota
+  }
+  return merged;
 }
 
 function getBackupIndexDocId(targetSchoolId: string): string {
@@ -157,6 +194,56 @@ export function diffAndUpdateFeeLedger(
 
   // Deleted receipts — record permanent tombstone
   prevMap.forEach((_prevRec, id) => {
+    if (!nextMap.has(id)) {
+      const prevTs = nextLedger[id]?.updatedAtMs || 0;
+      nextLedger[id] = {
+        updatedAtMs: Math.max(nowMs, prevTs + 1),
+        isDeleted: true,
+      };
+      changed = true;
+    }
+  });
+
+  return { nextLedger, changed };
+}
+
+/**
+ * Compares previous vs next notices and records ONLY added, edited, or deleted notice IDs
+ * into the atomic per-notice ledger with monotonic timestamps so notices NEVER vanish.
+ */
+export function diffAndUpdateNoticeLedger(
+  prevNotices: NoticeItem[],
+  nextNotices: NoticeItem[],
+  currentLedger: NoticeLedgerMap,
+  nowMs: number
+): { nextLedger: NoticeLedgerMap; changed: boolean } {
+  const prevMap = new Map<string, NoticeItem>();
+  (prevNotices || []).forEach((n) => {
+    if (n?.id) prevMap.set(n.id, n);
+  });
+
+  const nextMap = new Map<string, NoticeItem>();
+  (nextNotices || []).forEach((n) => {
+    if (n?.id) nextMap.set(n.id, n);
+  });
+
+  const nextLedger: NoticeLedgerMap = { ...currentLedger };
+  let changed = false;
+
+  nextMap.forEach((notice, id) => {
+    const prevNotice = prevMap.get(id);
+    if (!prevNotice || stableJson(prevNotice) !== stableJson(notice)) {
+      const prevTs = nextLedger[id]?.updatedAtMs || 0;
+      nextLedger[id] = {
+        updatedAtMs: Math.max(nowMs, prevTs + 1),
+        isDeleted: false,
+        record: stripUndefinedDeep(notice),
+      };
+      changed = true;
+    }
+  });
+
+  prevMap.forEach((_prevNotice, id) => {
     if (!nextMap.has(id)) {
       const prevTs = nextLedger[id]?.updatedAtMs || 0;
       nextLedger[id] = {
@@ -343,45 +430,21 @@ async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promi
 
 export async function saveAtomicLedgerToCloud<T>(
   targetSchoolId: string,
-  kind: 'students' | 'finance',
+  kind: LedgerKind,
   ledger: Record<string, AtomicRecordEntry<T>>,
   updatedAtMs: number,
   _forceReplace = false
 ): Promise<boolean> {
   const docId = getLedgerDocId(targetSchoolId, kind);
-  let finalLedger = ledger;
-
-  try {
-    const rawLocal = localStorage.getItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`);
-    if (rawLocal) {
-      const parsedLocal = JSON.parse(rawLocal) as Record<string, AtomicRecordEntry<T>>;
-      if (parsedLocal && typeof parsedLocal === 'object') {
-        finalLedger = mergeLedgers(parsedLocal, ledger);
-      }
-    }
-    localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(finalLedger));
-  } catch {
-    // Ignore localStorage quota
-  }
+  const finalLedger = saveLocalLedgerSync<T>(targetSchoolId, kind, ledger);
   return writeChunkedSyncDoc(docId, JSON.stringify(finalLedger), updatedAtMs, targetSchoolId);
 }
 
 export async function loadAtomicLedgerFromCloud<T>(
   targetSchoolId: string,
-  kind: 'students' | 'finance'
+  kind: LedgerKind
 ): Promise<Record<string, AtomicRecordEntry<T>>> {
-  let localLedger: Record<string, AtomicRecordEntry<T>> = {};
-  try {
-    const raw = localStorage.getItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (parsed && typeof parsed === 'object') {
-        localLedger = parsed as Record<string, AtomicRecordEntry<T>>;
-      }
-    }
-  } catch {
-    // Ignore parse error
-  }
+  const localLedger = loadLocalLedgerSync<T>(targetSchoolId, kind);
 
   const docId = getLedgerDocId(targetSchoolId, kind);
   const cloudLedger = await readChunkedSyncDoc<Record<string, AtomicRecordEntry<T>>>(docId, true);

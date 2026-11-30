@@ -67,15 +67,19 @@ import {
 import {
   CloudDailyBackupMeta,
   diffAndUpdateFeeLedger,
+  diffAndUpdateNoticeLedger,
   diffAndUpdateStudentLedger,
   FeeLedgerMap,
   listCloudDailyBackups,
   loadAtomicLedgerFromCloud,
   loadCloudDailyBackupSnapshot,
+  loadLocalLedgerSync,
   mergeLedgers,
   mergeRecordsWithLedger,
+  NoticeLedgerMap,
   saveAtomicLedgerToCloud,
   saveCloudDailyBackupSnapshot,
+  saveLocalLedgerSync,
   StudentLedgerMap,
 } from '../lib/atomicLedger';
 import {
@@ -719,8 +723,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     Record<string, { moduleId: ModuleId; data: unknown; schoolId: string; updatedAtMs: number }>
   >({});
   const initialCloudHydratedRef = useRef<boolean>(false);
-  const studentLedgerRef = useRef<StudentLedgerMap>({});
-  const feeLedgerRef = useRef<FeeLedgerMap>({});
+  const studentLedgerRef = useRef<StudentLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'students'));
+  const feeLedgerRef = useRef<FeeLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'finance'));
+  const noticeLedgerRef = useRef<NoticeLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'notices'));
   const quotaWritePausedRef = useRef<boolean>(false);
   const storageModeRef = useRef<StorageQuotaMode>(storageMode);
   useEffect(() => {
@@ -984,6 +989,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (!normCore.routeFeeGroups || normCore.routeFeeGroups.length === 0) {
           normCore.routeFeeGroups = DEFAULT_CORE_DIRECTORY.routeFeeGroups;
         }
+        // Merge notices against atomic per-notice ledger so newly added notices NEVER disappear
+        normCore.notices = mergeRecordsWithLedger(
+          normCore.notices || [],
+          updatedAtMs,
+          noticeLedgerRef.current
+        );
         setCoreDirectory(normCore);
         if (normCore.settings?.activeAcademicYear) {
           setActiveSessionState(normCore.settings.activeAcademicYear);
@@ -1077,11 +1088,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return true;
       }
 
-      // If user selected 100% Local Unlimited mode, save locally + Express only (honest label)
+      // If user selected 100% Local Unlimited mode, save locally + Express only (keep pendingCloudWrite=true so switching back to Cloud never wipes local edits!)
       if (storageModeRef.current === 'LOCAL_UNLIMITED') {
-        saveLocalModuleBackup(moduleId, payload, false, targetSchoolId, updatedAtMs);
+        saveLocalModuleBackup(moduleId, payload, true, targetSchoolId, updatedAtMs);
+        pendingPayloadsRef.current[hashKey] = {
+          moduleId,
+          data: payload,
+          schoolId: targetSchoolId,
+          updatedAtMs,
+        };
         dirtyLocalModulesRef.current.delete(hashKey);
-        delete pendingPayloadsRef.current[hashKey];
         lastPushedHashRef.current[hashKey] = serializedHash;
         updatePendingCounter();
         fetch('/api/web-erp-db', {
@@ -1265,27 +1281,47 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Awaited<ReturnType<typeof readModuleFromFirestore>>
       > = {} as Record<ModuleId, Awaited<ReturnType<typeof readModuleFromFirestore>>>;
 
+      // Always load local atomic ledgers first so offline/local edits are protected immediately
+      studentLedgerRef.current = mergeLedgers(
+        studentLedgerRef.current,
+        loadLocalLedgerSync(targetSchoolId, 'students')
+      );
+      feeLedgerRef.current = mergeLedgers(
+        feeLedgerRef.current,
+        loadLocalLedgerSync(targetSchoolId, 'finance')
+      );
+      noticeLedgerRef.current = mergeLedgers(
+        noticeLedgerRef.current,
+        loadLocalLedgerSync(targetSchoolId, 'notices')
+      );
+
       const isLocalOnlyMode = storageModeRef.current === 'LOCAL_UNLIMITED';
       if (!isLocalOnlyMode && !quotaWritePausedRef.current) {
-        const [, loadedStuLedger, loadedFeeLedger, loadedBackupList] = await Promise.all([
-          Promise.all(
-            moduleIds.map(async (mId) => {
-              cloudResults[mId] = await readModuleFromFirestore(targetSchoolId, mId, true);
-            })
-          ),
-          loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
-            targetSchoolId,
-            'students'
-          ),
-          loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
-            targetSchoolId,
-            'finance'
-          ),
-          listCloudDailyBackups(targetSchoolId),
-        ]);
+        const [, loadedStuLedger, loadedFeeLedger, loadedNoticeLedger, loadedBackupList] =
+          await Promise.all([
+            Promise.all(
+              moduleIds.map(async (mId) => {
+                cloudResults[mId] = await readModuleFromFirestore(targetSchoolId, mId, true);
+              })
+            ),
+            loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
+              targetSchoolId,
+              'students'
+            ),
+            loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
+              targetSchoolId,
+              'finance'
+            ),
+            loadAtomicLedgerFromCloud<CoreDirectoryPayload['notices'][number]>(
+              targetSchoolId,
+              'notices'
+            ),
+            listCloudDailyBackups(targetSchoolId),
+          ]);
 
         studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, loadedStuLedger);
         feeLedgerRef.current = mergeLedgers(feeLedgerRef.current, loadedFeeLedger);
+        noticeLedgerRef.current = mergeLedgers(noticeLedgerRef.current, loadedNoticeLedger);
         refreshLedgerStats();
         if (loadedBackupList.length > 0) {
           setCloudBackups(loadedBackupList);
@@ -1401,11 +1437,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 1
             : 0;
 
-        // RULE 1: NEVER overwrite an unsynced local edit (pendingCloudWrite === true) that is newer than Cloud!
+        // RULE 1: NEVER overwrite a local edit that is strictly newer than Cloud (even if edited while in Local Unlimited mode)!
         if (
-          localRec?.pendingCloudWrite &&
-          localRec.data &&
-          localRec.updatedAtMs > (cloudRec?.updatedAtMs || 0)
+          localRec?.data &&
+          localRec.updatedAtMs > (cloudRec?.updatedAtMs || 0) &&
+          (localRec.pendingCloudWrite || localRec.updatedAtMs > expressTs)
         ) {
           applySingleModuleToState(mId, localRec.data, targetSchoolId, localRec.updatedAtMs, true);
           dirtyLocalModulesRef.current.add(hashKey);
@@ -1813,6 +1849,20 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (updater: (prev: CoreDirectoryPayload) => CoreDirectoryPayload) => {
       setCoreDirectory((prev) => {
         const next = updater(prev);
+        const nowMs = Date.now();
+        const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+        const { nextLedger, changed } = diffAndUpdateNoticeLedger(
+          prev.notices || [],
+          next.notices || [],
+          noticeLedgerRef.current,
+          nowMs
+        );
+        if (changed) {
+          noticeLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'notices', nextLedger);
+          if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
+            void saveAtomicLedgerToCloud(targetSchoolId, 'notices', noticeLedgerRef.current, nowMs);
+          }
+        }
         scheduleModulePush('core_directory', next);
         return next;
       });
@@ -1833,10 +1883,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         if (changed) {
-          studentLedgerRef.current = nextLedger;
+          studentLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'students', nextLedger);
           refreshLedgerStats();
-          if (storageModeRef.current !== 'LOCAL_UNLIMITED') {
-            void saveAtomicLedgerToCloud(targetSchoolId, 'students', nextLedger, nowMs);
+          if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
+            void saveAtomicLedgerToCloud(targetSchoolId, 'students', studentLedgerRef.current, nowMs);
           }
         }
         scheduleModulePush('students_data', next);
@@ -1859,10 +1909,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         if (changed) {
-          feeLedgerRef.current = nextLedger;
+          feeLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'finance', nextLedger);
           refreshLedgerStats();
-          if (storageModeRef.current !== 'LOCAL_UNLIMITED') {
-            void saveAtomicLedgerToCloud(targetSchoolId, 'finance', nextLedger, nowMs);
+          if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
+            void saveAtomicLedgerToCloud(targetSchoolId, 'finance', feeLedgerRef.current, nowMs);
           }
         }
         scheduleModulePush('finance_data', next);
@@ -2338,9 +2388,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       storageModeRef.current = 'HYBRID_SAVER';
     }
     // Always push unsynced local edits FIRST so pulling fresh Cloud data never loses local changes!
-    if (dirtyLocalModulesRef.current.size > 0) {
-      await retryPendingCloudSync();
-    }
+    await retryPendingCloudSync();
     await loadFromWebsiteServerDb();
   }, [loadFromWebsiteServerDb, retryPendingCloudSync, setStorageMode]);
 
@@ -2356,6 +2404,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       pushModuleUpdate('access_control', s.accessControl, targetSchoolId, nowTs, true),
       saveAtomicLedgerToCloud(targetSchoolId, 'students', studentLedgerRef.current, nowTs),
       saveAtomicLedgerToCloud(targetSchoolId, 'finance', feeLedgerRef.current, nowTs),
+      saveAtomicLedgerToCloud(targetSchoolId, 'notices', noticeLedgerRef.current, nowTs),
     ]);
   }, [pushModuleUpdate]);
 
