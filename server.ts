@@ -438,6 +438,11 @@ async function startServer() {
       window.__MMPS_STANDALONE_DOMAIN__ = "mmpsnagora.in";
       window.__MMPS_INLINE_LOGO__ = ${JSON.stringify(inlineLogoDataUri)};
       window.__MMPS_EMBEDDED_DB__ = ${embeddedDbJson};
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(regs) {
+          for (var i = 0; i < regs.length; i++) { regs[i].unregister(); }
+        }).catch(function(){});
+      }
     </script>
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-sky-100 selection:text-sky-900">
