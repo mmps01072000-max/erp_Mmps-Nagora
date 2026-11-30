@@ -779,14 +779,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [activeSchoolId]);
 
-  useEffect(() => {
-    testFirestoreConnection().then((res) => {
-      if (!res.ok && res.message) {
-        setSyncStatus('error');
-        setSyncError(res.message);
-      }
-    });
-  }, []);
 
   const verifyAndProvisionWorkspace = useCallback(async (firebaseUser: User) => {
     const email = (firebaseUser.email || '').trim().toLowerCase();
@@ -1267,39 +1259,44 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })
       );
 
-      // Step 2: Read Cloud Firestore FIRST (server-first read so stale SDK cache never wins)
-      // + load atomic per-record ledgers (student & fee tombstones/edits) and Cloud backup index
+      // Step 2: Read Cloud Firestore FIRST (unless in LOCAL_UNLIMITED mode or quota is paused)
       const cloudResults: Record<
         ModuleId,
         Awaited<ReturnType<typeof readModuleFromFirestore>>
       > = {} as Record<ModuleId, Awaited<ReturnType<typeof readModuleFromFirestore>>>;
 
-      const [, loadedStuLedger, loadedFeeLedger, loadedBackupList] = await Promise.all([
-        Promise.all(
-          moduleIds.map(async (mId) => {
-            cloudResults[mId] = await readModuleFromFirestore(targetSchoolId, mId, true);
-          })
-        ),
-        loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
-          targetSchoolId,
-          'students'
-        ),
-        loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
-          targetSchoolId,
-          'finance'
-        ),
-        listCloudDailyBackups(targetSchoolId),
-      ]);
+      const isLocalOnlyMode = storageModeRef.current === 'LOCAL_UNLIMITED';
+      if (!isLocalOnlyMode && !quotaWritePausedRef.current) {
+        const [, loadedStuLedger, loadedFeeLedger, loadedBackupList] = await Promise.all([
+          Promise.all(
+            moduleIds.map(async (mId) => {
+              cloudResults[mId] = await readModuleFromFirestore(targetSchoolId, mId, true);
+            })
+          ),
+          loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
+            targetSchoolId,
+            'students'
+          ),
+          loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
+            targetSchoolId,
+            'finance'
+          ),
+          listCloudDailyBackups(targetSchoolId),
+        ]);
 
-      studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, loadedStuLedger);
-      feeLedgerRef.current = mergeLedgers(feeLedgerRef.current, loadedFeeLedger);
-      refreshLedgerStats();
-      if (loadedBackupList.length > 0) {
-        setCloudBackups(loadedBackupList);
+        studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, loadedStuLedger);
+        feeLedgerRef.current = mergeLedgers(feeLedgerRef.current, loadedFeeLedger);
+        refreshLedgerStats();
+        if (loadedBackupList.length > 0) {
+          setCloudBackups(loadedBackupList);
+        }
       }
 
       const anyCloudReachable = moduleIds.some((mId) => cloudResults[mId]?.reachable);
       const anyCloudQuotaError = moduleIds.some((mId) => cloudResults[mId]?.isQuotaError);
+      if (anyCloudQuotaError) {
+        quotaWritePausedRef.current = true;
+      }
 
       // Step 3: Read Express Server DB (/api/web-erp-db) if running inside AI Studio / Node server
       let expressModules: Record<string, unknown> = {};
@@ -1546,8 +1543,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }).catch(() => {});
       }
 
-      // Pull latest uploaded student/teacher photos & school logo from Firestore media collection
-      if (anyCloudReachable) {
+      // Pull uploaded photos from Firestore media collection ONLY if local media cache is empty
+      const hasCachedMedia = Boolean(localStorage.getItem('mmps_media_cache_v1'));
+      if (anyCloudReachable && !hasCachedMedia) {
         try {
           const mediaSnap = await getDocs(collection(db, 'schools', SCHOOL_ID, 'media'));
           if (!mediaSnap.empty) {
@@ -1575,15 +1573,39 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      // Flush any unsynced local edits / first-time Cloud seeds now
-      for (const p of pendingPushes) {
-        await pushModuleUpdate(p.moduleId, p.data, targetSchoolId, p.updatedAtMs, true);
+      // Flush any unsynced local edits / first-time Cloud seeds now (only if Cloud is reachable)
+      if (anyCloudReachable && !isLocalOnlyMode) {
+        for (const p of pendingPushes) {
+          await pushModuleUpdate(p.moduleId, p.data, targetSchoolId, p.updatedAtMs, true);
+        }
       }
 
       initialCloudHydratedRef.current = true;
       updatePendingCounter();
 
-      if (!anyCloudReachable) {
+      const hasSafeLocalOrServerData =
+        expressAvailable ||
+        Object.keys(localMap).length > 0 ||
+        Object.keys(embeddedModules).length > 0;
+
+      if (isLocalOnlyMode) {
+        setSyncStatus('connected');
+        setSyncError(null);
+        setLastSyncedAt(
+          `Local Unlimited DB Active ✓ · ${new Date().toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          })}`
+        );
+      } else if (!anyCloudReachable && hasSafeLocalOrServerData) {
+        setSyncStatus('connected');
+        setSyncError(null);
+        setLastSyncedAt(
+          anyCloudQuotaError
+            ? 'Safe Local DB Active ✓ (Cloud Daily Quota Full)'
+            : 'Safe Local DB Active ✓ (Offline Mode)'
+        );
+      } else if (!anyCloudReachable) {
         setSyncStatus('error');
         setSyncError(
           anyCloudQuotaError
@@ -1611,6 +1633,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Real-time Live Cloud Listener — strictly guarded against stale cache, in-flight edits & older timestamps
   useEffect(() => {
+    if (storageMode === 'LOCAL_UNLIMITED' || quotaWritePausedRef.current) {
+      return;
+    }
     const targetSchoolId = (activeSchoolId || SCHOOL_ID).trim();
     const moduleIds: ModuleId[] = [
       'core_directory',
@@ -1677,7 +1702,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [activeSchoolId, applySingleModuleToState]);
+  }, [activeSchoolId, applySingleModuleToState, storageMode]);
 
   const scheduleModulePush = useCallback(
     <T extends object>(moduleId: ModuleId, nextData: T) => {
@@ -2307,12 +2332,17 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   const reconnectAndPullSync = useCallback(async () => {
+    quotaWritePausedRef.current = false;
+    if (storageModeRef.current === 'LOCAL_UNLIMITED') {
+      setStorageMode('HYBRID_SAVER');
+      storageModeRef.current = 'HYBRID_SAVER';
+    }
     // Always push unsynced local edits FIRST so pulling fresh Cloud data never loses local changes!
     if (dirtyLocalModulesRef.current.size > 0) {
       await retryPendingCloudSync();
     }
     await loadFromWebsiteServerDb();
-  }, [loadFromWebsiteServerDb, retryPendingCloudSync]);
+  }, [loadFromWebsiteServerDb, retryPendingCloudSync, setStorageMode]);
 
   const forceFullSync = useCallback(async () => {
     const s = latestStateRef.current;

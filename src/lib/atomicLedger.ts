@@ -299,13 +299,11 @@ async function writeChunkedSyncDoc(
   }
 }
 
-async function readChunkedSyncDoc<T>(docId: string, preferServer = true): Promise<T | null> {
+async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promise<T | null> {
   const path = `schools/${SCHOOL_ID}/sync_modules/${docId}`;
   const ref = doc(db, 'schools', SCHOOL_ID, 'sync_modules', docId);
   try {
-    const snap = preferServer
-      ? await getDocFromServer(ref).catch(() => getDoc(ref))
-      : await getDoc(ref);
+    const snap = preferServer ? await getDocFromServer(ref) : await getDoc(ref);
     if (!snap.exists()) return null;
 
     const raw = snap.data() as {
@@ -323,7 +321,7 @@ async function readChunkedSyncDoc<T>(docId: string, preferServer = true): Promis
       const chunkSnaps = await Promise.all(
         Array.from({ length: chunkCount - 1 }, (_, idx) => {
           const cRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', `${docId}__p${idx + 1}`);
-          return preferServer ? getDocFromServer(cRef).catch(() => getDoc(cRef)) : getDoc(cRef);
+          return preferServer ? getDocFromServer(cRef) : getDoc(cRef);
         })
       );
       for (const cSnap of chunkSnaps) {
@@ -348,22 +346,19 @@ export async function saveAtomicLedgerToCloud<T>(
   kind: 'students' | 'finance',
   ledger: Record<string, AtomicRecordEntry<T>>,
   updatedAtMs: number,
-  forceReplace = false
+  _forceReplace = false
 ): Promise<boolean> {
   const docId = getLedgerDocId(targetSchoolId, kind);
   let finalLedger = ledger;
 
-  if (!forceReplace) {
-    // Always merge against the latest server ledger before writing so two devices
-    // (e.g. office PC + mobile) editing simultaneously NEVER overwrite each other.
-    const latestCloud = await readChunkedSyncDoc<Record<string, AtomicRecordEntry<T>>>(docId, true);
-    if (latestCloud && typeof latestCloud === 'object') {
-      finalLedger = mergeLedgers(latestCloud, ledger);
-    }
-  }
-
-  // Save merged local copy so offline refreshes preserve all tombstones & edits
   try {
+    const rawLocal = localStorage.getItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`);
+    if (rawLocal) {
+      const parsedLocal = JSON.parse(rawLocal) as Record<string, AtomicRecordEntry<T>>;
+      if (parsedLocal && typeof parsedLocal === 'object') {
+        finalLedger = mergeLedgers(parsedLocal, ledger);
+      }
+    }
     localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(finalLedger));
   } catch {
     // Ignore localStorage quota

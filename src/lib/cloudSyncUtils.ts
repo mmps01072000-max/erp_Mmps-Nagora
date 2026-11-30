@@ -263,13 +263,13 @@ export async function readModuleFromFirestore(
       try {
         snap = await getDocFromServer(docRef);
       } catch (serverErr) {
-        // If server fetch fails because device is offline, report unreachable rather than silently returning stale cache
-        if (isNetworkOfflineError(serverErr)) {
+        if (isNetworkOfflineError(serverErr) || isFirestoreQuotaError(serverErr)) {
           return {
             reachable: false,
             exists: false,
             updatedAtMs: 0,
             errorMessage: serverErr instanceof Error ? serverErr.message : String(serverErr),
+            isQuotaError: isFirestoreQuotaError(serverErr),
           };
         }
         snap = await getDoc(docRef);
