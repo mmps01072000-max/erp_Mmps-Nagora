@@ -81,6 +81,7 @@ export interface FirestoreWriteResult {
 export interface FirestoreReadResult {
   reachable: boolean;
   exists: boolean;
+  unchanged?: boolean;
   data?: Record<string, unknown>;
   serializedJson?: string;
   updatedAtMs: number;
@@ -251,7 +252,8 @@ export async function reassembleModuleSnapshot(
 export async function readModuleFromFirestore(
   targetSchoolId: string,
   moduleId: ModuleId,
-  preferServer = true
+  preferServer = true,
+  knownUpdatedAtMs = 0
 ): Promise<FirestoreReadResult> {
   const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
   const path = `schools/${SCHOOL_ID}/sync_modules/${cloudDocId}`;
@@ -283,6 +285,27 @@ export async function readModuleFromFirestore(
         reachable: true,
         exists: false,
         updatedAtMs: 0,
+      };
+    }
+
+    // Quota-saver fast path: if multi-chunk manifest updatedAtMs already matches local IndexedDB,
+    // skip reading all tail chunks (__p1..__pN), saving up to 7 Firestore reads per page load!
+    const rawMeta = snap.data() as { chunkCount?: number; updatedAtMs?: number };
+    const remoteTs =
+      typeof rawMeta?.updatedAtMs === 'number' && Number.isFinite(rawMeta.updatedAtMs) && rawMeta.updatedAtMs > 0
+        ? rawMeta.updatedAtMs
+        : 1;
+    if (
+      knownUpdatedAtMs > 0 &&
+      remoteTs === knownUpdatedAtMs &&
+      typeof rawMeta?.chunkCount === 'number' &&
+      rawMeta.chunkCount > 1
+    ) {
+      return {
+        reachable: true,
+        exists: true,
+        unchanged: true,
+        updatedAtMs: remoteTs,
       };
     }
 

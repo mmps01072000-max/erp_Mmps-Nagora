@@ -839,15 +839,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 )}
                 <button
                   type="button"
-                  onClick={() => {
-                    if (storageMode === 'LOCAL_UNLIMITED') {
-                      void forceFullSync();
-                    } else if (pendingSyncCount > 0) {
-                      void retryPendingCloudSync();
-                    } else {
-                      void reconnectAndPullSync();
-                    }
-                  }}
+                  onClick={() => void reconnectAndPullSync()}
                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-[#0018A8] text-[10px] font-bold cursor-pointer"
                 >
                   <RefreshCw
@@ -959,6 +951,31 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           </div>
         )}
 
+        {storageMode === 'LOCAL_UNLIMITED' && (
+          <div className="mx-4 mt-2 p-2.5 rounded-lg bg-amber-50 border-2 border-amber-400 text-xs text-amber-950 font-semibold flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
+            <span className="flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>
+                {lang === 'hi'
+                  ? '⚠️ यह डिवाइस अभी "Local DB Only (Cloud Off)" मोड में है — इसलिए दूसरे मोबाइल/लैपटॉप का ताज़ा डेटा यहाँ नहीं दिख रहा है।'
+                  : '⚠️ This device is currently in "Local DB Only (Cloud Off)" mode — live data from other devices is paused.'}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => void reconnectAndPullSync()}
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#0018A8] hover:bg-blue-900 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>
+                {lang === 'hi'
+                  ? '☁️ Cloud Live Sync चालू करें'
+                  : '☁️ Turn On Cloud Live Sync'}
+              </span>
+            </button>
+          </div>
+        )}
+
         {(syncError || (pendingSyncCount > 0 && syncStatus !== 'syncing')) && (
           <div className="mx-4 mt-2 p-2.5 rounded-lg bg-red-50 border-2 border-red-300 text-xs text-red-800 font-semibold flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
             <span className="flex items-center gap-1.5">
@@ -973,21 +990,15 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
             <div className="flex items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => {
-                  if (pendingSyncCount > 0) {
-                    void retryPendingCloudSync();
-                  } else {
-                    void reconnectAndPullSync();
-                  }
-                }}
+                onClick={() => void reconnectAndPullSync()}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>
                   {pendingSyncCount > 0
                     ? lang === 'hi'
-                      ? 'अभी Cloud पर सेव करें (Retry Save)'
-                      : 'Retry Cloud Save Now'
+                      ? 'अभी Cloud पर सेव व सिंक करें'
+                      : 'Sync & Merge with Cloud Now'
                     : lang === 'hi'
                     ? 'अभी दोबारा सिंक करें (Reconnect Sync)'
                     : 'Reconnect & Pull Data'}

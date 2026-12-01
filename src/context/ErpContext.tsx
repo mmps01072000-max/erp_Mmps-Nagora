@@ -659,7 +659,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setStorageMode = useCallback((mode: StorageQuotaMode) => {
     setStorageModeState(mode);
+    storageModeRef.current = mode;
     localStorage.setItem('mmps_erp_storage_quota_mode', mode);
+    if (mode === 'HYBRID_SAVER') {
+      quotaWritePausedRef.current = false;
+      setSyncGeneration((g) => g + 1);
+    }
   }, []);
 
   const [coreDirectory, setCoreDirectory] = useState<CoreDirectoryPayload>(
@@ -1203,8 +1208,104 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [updatePendingCounter]
   );
 
+  // Safe record-level union merge between Cloud and Local payloads so an offline device
+  // with fewer cached records (e.g. 364 students) NEVER overwrites Cloud's full dataset (368 students)
+  const mergeCloudAndLocalPayload = useCallback(
+    (
+      moduleId: ModuleId,
+      cloudData: Record<string, unknown>,
+      localData: Record<string, unknown>,
+      cloudTs: number,
+      localTs: number
+    ): Record<string, unknown> => {
+      const unionById = <T extends { id?: string }>(cloudArr: T[] = [], localArr: T[] = []): T[] => {
+        const map = new Map<string, T>();
+        const order: string[] = [];
+        for (const item of cloudArr) {
+          if (!item?.id) continue;
+          map.set(item.id, item);
+          order.push(item.id);
+        }
+        for (const item of localArr) {
+          if (!item?.id) continue;
+          if (!map.has(item.id)) {
+            order.push(item.id);
+            map.set(item.id, item);
+          } else if (localTs >= cloudTs) {
+            map.set(item.id, item);
+          }
+        }
+        return order.map((id) => map.get(id)!).filter(Boolean);
+      };
+
+      if (moduleId === 'students_data') {
+        const c = cloudData as Partial<StudentsDataPayload>;
+        const l = localData as Partial<StudentsDataPayload>;
+        const combinedStudents = mergeRecordsWithLedger(
+          unionById(c.students || [], l.students || []),
+          Math.max(cloudTs, localTs),
+          studentLedgerRef.current
+        );
+        return {
+          ...cloudData,
+          ...localData,
+          students: combinedStudents,
+          studentRouteMap: { ...(c.studentRouteMap || {}), ...(l.studentRouteMap || {}) },
+          studentCustomFees: { ...(c.studentCustomFees || {}), ...(l.studentCustomFees || {}) },
+          studentPreviousDues: { ...(c.studentPreviousDues || {}), ...(l.studentPreviousDues || {}) },
+          studentDiscounts: { ...(c.studentDiscounts || {}), ...(l.studentDiscounts || {}) },
+          admissionRequests: unionById(c.admissionRequests || [], l.admissionRequests || []),
+        };
+      }
+
+      if (moduleId === 'finance_data') {
+        const c = cloudData as Partial<FinanceDataPayload>;
+        const l = localData as Partial<FinanceDataPayload>;
+        const combinedFees = mergeRecordsWithLedger(
+          unionById(c.feeRecords || [], l.feeRecords || []),
+          Math.max(cloudTs, localTs),
+          feeLedgerRef.current
+        );
+        return {
+          ...cloudData,
+          ...localData,
+          feeRecords: combinedFees,
+          feeStructures: unionById(c.feeStructures || [], l.feeStructures || []),
+          expenses: unionById(c.expenses || [], l.expenses || []),
+          salaries: unionById(c.salaries || [], l.salaries || []),
+        };
+      }
+
+      if (moduleId === 'core_directory') {
+        const c = cloudData as Partial<CoreDirectoryPayload>;
+        const l = localData as Partial<CoreDirectoryPayload>;
+        const combinedNotices = mergeRecordsWithLedger(
+          unionById(c.notices || [], l.notices || []),
+          Math.max(cloudTs, localTs),
+          noticeLedgerRef.current
+        );
+        return {
+          ...cloudData,
+          ...localData,
+          notices: combinedNotices,
+          teachers: unionById(c.teachers || [], l.teachers || []),
+          homework: unionById(c.homework || [], l.homework || []),
+        };
+      }
+
+      return localTs >= cloudTs ? localData : cloudData;
+    },
+    []
+  );
+
   // Retry all pending local changes that haven't yet been confirmed by Cloud Firestore
   const retryPendingCloudSync = useCallback(async () => {
+    quotaWritePausedRef.current = false;
+    if (storageModeRef.current === 'LOCAL_UNLIMITED') {
+      setStorageModeState('HYBRID_SAVER');
+      storageModeRef.current = 'HYBRID_SAVER';
+      localStorage.setItem('mmps_erp_storage_quota_mode', 'HYBRID_SAVER');
+    }
     const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
     const moduleIds: ModuleId[] = [
       'core_directory',
@@ -1214,7 +1315,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'access_control',
     ];
 
-    // Also inspect IndexedDB for any pending edits surviving a browser refresh
+    // Inspect IndexedDB for any pending edits surviving a browser refresh
     for (const mId of moduleIds) {
       const hashKey = `${targetSchoolId}__${mId}`;
       if (!pendingPayloadsRef.current[hashKey]) {
@@ -1237,15 +1338,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setSyncStatus('syncing');
     for (const item of pendingEntries) {
-      await pushModuleUpdate(
-        item.moduleId,
-        item.data as Record<string, unknown>,
-        item.schoolId,
-        item.updatedAtMs,
-        true
-      );
+      // Read latest Cloud doc first and safe-union merge before pushing so stale offline caches never lose Cloud records
+      let payloadToPush = item.data as Record<string, unknown>;
+      const cloudCheck = await readModuleFromFirestore(item.schoolId, item.moduleId, true);
+      if (cloudCheck.exists && cloudCheck.data) {
+        payloadToPush = mergeCloudAndLocalPayload(
+          item.moduleId,
+          cloudCheck.data,
+          payloadToPush,
+          cloudCheck.updatedAtMs,
+          item.updatedAtMs
+        );
+      }
+      const nextTs = Math.max(Date.now(), item.updatedAtMs, (cloudCheck.updatedAtMs || 0) + 1);
+      await pushModuleUpdate(item.moduleId, payloadToPush, item.schoolId, nextTs, true);
     }
-  }, [pushModuleUpdate, updatePendingCounter]);
+  }, [mergeCloudAndLocalPayload, pushModuleUpdate, updatePendingCounter]);
 
   // Authoritative Cloud-First Startup & Sync Loader with Strict Monotonic Timestamp Protection
   // GUARANTEES: Older Express JSON or static index.html snapshots can NEVER overwrite newer Cloud or Local edits!
@@ -1297,35 +1405,36 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const isLocalOnlyMode = storageModeRef.current === 'LOCAL_UNLIMITED';
       if (!isLocalOnlyMode && !quotaWritePausedRef.current) {
-        const [, loadedStuLedger, loadedFeeLedger, loadedNoticeLedger, loadedBackupList] =
-          await Promise.all([
-            Promise.all(
-              moduleIds.map(async (mId) => {
-                cloudResults[mId] = await readModuleFromFirestore(targetSchoolId, mId, true);
-              })
-            ),
-            loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
-              targetSchoolId,
-              'students'
-            ),
-            loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
-              targetSchoolId,
-              'finance'
-            ),
-            loadAtomicLedgerFromCloud<CoreDirectoryPayload['notices'][number]>(
-              targetSchoolId,
-              'notices'
-            ),
-            listCloudDailyBackups(targetSchoolId),
-          ]);
+        const [, loadedStuLedger, loadedFeeLedger, loadedNoticeLedger] = await Promise.all([
+          Promise.all(
+            moduleIds.map(async (mId) => {
+              const knownLocalTs = localMap[mId]?.updatedAtMs || 0;
+              cloudResults[mId] = await readModuleFromFirestore(
+                targetSchoolId,
+                mId,
+                true,
+                knownLocalTs
+              );
+            })
+          ),
+          loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
+            targetSchoolId,
+            'students'
+          ),
+          loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
+            targetSchoolId,
+            'finance'
+          ),
+          loadAtomicLedgerFromCloud<CoreDirectoryPayload['notices'][number]>(
+            targetSchoolId,
+            'notices'
+          ),
+        ]);
 
         studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, loadedStuLedger);
         feeLedgerRef.current = mergeLedgers(feeLedgerRef.current, loadedFeeLedger);
         noticeLedgerRef.current = mergeLedgers(noticeLedgerRef.current, loadedNoticeLedger);
         refreshLedgerStats();
-        if (loadedBackupList.length > 0) {
-          setCloudBackups(loadedBackupList);
-        }
       }
 
       const anyCloudReachable = moduleIds.some((mId) => cloudResults[mId]?.reachable);
@@ -1437,24 +1546,49 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 1
             : 0;
 
-        // RULE 1: NEVER overwrite a local edit that is strictly newer than Cloud (even if edited while in Local Unlimited mode)!
+        // RULE 0: Multi-chunk Cloud module unchanged — reuse local IndexedDB directly (0 extra reads!)
+        if (cloudRec?.exists && cloudRec.unchanged && localRec?.data) {
+          applySingleModuleToState(mId, localRec.data, targetSchoolId, cloudRec.updatedAtMs, false);
+          dirtyLocalModulesRef.current.delete(hashKey);
+          delete pendingPayloadsRef.current[hashKey];
+          continue;
+        }
+
+        // RULE 1: Unsynced local edit strictly newer than Cloud — SAFE UNION MERGE with Cloud first so zero Cloud records are ever lost!
         if (
           localRec?.data &&
           localRec.updatedAtMs > (cloudRec?.updatedAtMs || 0) &&
           (localRec.pendingCloudWrite || localRec.updatedAtMs > expressTs)
         ) {
-          applySingleModuleToState(mId, localRec.data, targetSchoolId, localRec.updatedAtMs, true);
+          const mergedPayload =
+            cloudRec?.exists && cloudRec.data
+              ? mergeCloudAndLocalPayload(
+                  mId,
+                  cloudRec.data,
+                  localRec.data,
+                  cloudRec.updatedAtMs,
+                  localRec.updatedAtMs
+                )
+              : localRec.data;
+          const mergedTs = Math.max(localRec.updatedAtMs, (cloudRec?.updatedAtMs || 0) + 1);
+          const { normalized } = applySingleModuleToState(
+            mId,
+            mergedPayload,
+            targetSchoolId,
+            mergedTs,
+            true
+          );
           dirtyLocalModulesRef.current.add(hashKey);
           pendingPayloadsRef.current[hashKey] = {
             moduleId: mId,
-            data: localRec.data,
+            data: normalized,
             schoolId: targetSchoolId,
-            updatedAtMs: localRec.updatedAtMs,
+            updatedAtMs: mergedTs,
           };
           pendingPushes.push({
             moduleId: mId,
-            data: localRec.data,
-            updatedAtMs: localRec.updatedAtMs,
+            data: normalized,
+            updatedAtMs: mergedTs,
           });
           continue;
         }
@@ -1660,7 +1794,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
       }
     },
-    [applySingleModuleToState, pushModuleUpdate, refreshLedgerStats, updatePendingCounter]
+    [
+      applySingleModuleToState,
+      mergeCloudAndLocalPayload,
+      pushModuleUpdate,
+      refreshLedgerStats,
+      updatePendingCounter,
+    ]
   );
 
   useEffect(() => {
