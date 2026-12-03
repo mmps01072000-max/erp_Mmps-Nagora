@@ -2996,7 +2996,10 @@ export const ExamsView: React.FC = () => {
                       <div className="pt-2 flex items-end justify-between text-xs font-bold">
                         <div className="border-t-2 border-slate-700 w-32 pt-1 text-center text-slate-800">Candidate Sign</div>
                         <div className="border-t-2 border-[#0018A8] w-36 pt-1 text-center text-[#0018A8]">Class Teacher / Clerk</div>
-                        <SchoolStampSvg schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'} city="NAGORA · BADNAWAR · DHAR" color="#0B1D51" />
+                        <SchoolStampSvg
+                          sealSrc={coreDirectory.settings.principalSealPath}
+                          signatureSrc={coreDirectory.settings.principalSignaturePath}
+                        />
                         <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">Principal Seal &amp; Sign</div>
                       </div>
                     </div>
@@ -3149,7 +3152,10 @@ export const ExamsView: React.FC = () => {
                         <div className="pt-3 flex items-end justify-between text-xs font-bold">
                           <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center text-[#0B1D51]">Class Teacher Sign</div>
                           <div className="border-t-2 border-slate-700 w-36 pt-1 text-center text-slate-700">Parent / Guardian Sign</div>
-                          <SchoolStampSvg schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'} city="NAGORA · BADNAWAR · DHAR" color="#0B1D51" />
+                          <SchoolStampSvg
+                            sealSrc={coreDirectory.settings.principalSealPath}
+                            signatureSrc={coreDirectory.settings.principalSignaturePath}
+                          />
                           <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">Principal Seal &amp; Sign</div>
                         </div>
                       </div>
@@ -3269,9 +3275,8 @@ export const ExamsView: React.FC = () => {
                     Exam Controller Sign
                   </div>
                   <SchoolStampSvg
-                    schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
-                    city="NAGORA · BADNAWAR · DHAR"
-                    color="#0B1D51"
+                    sealSrc={coreDirectory.settings.principalSealPath}
+                    signatureSrc={coreDirectory.settings.principalSignaturePath}
                   />
                   <div className="border-t-2 border-[#D90429] w-44 pt-1 text-center text-[#D90429]">
                     Principal Seal &amp; Signature
@@ -3386,9 +3391,8 @@ export const ExamsView: React.FC = () => {
                   Room Invigilator Sign (वीक्षक)
                 </div>
                 <SchoolStampSvg
-                  schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
-                  city="NAGORA · BADNAWAR · DHAR"
-                  color="#0B1D51"
+                  sealSrc={coreDirectory.settings.principalSealPath}
+                  signatureSrc={coreDirectory.settings.principalSignaturePath}
                 />
                 <div className="border-t-2 border-[#D90429] w-44 pt-1 text-center text-[#D90429]">
                   Center Superintendent / Principal
@@ -3856,9 +3860,8 @@ export const ExamsView: React.FC = () => {
                         Class Teacher / Clerk
                       </div>
                       <SchoolStampSvg
-                        schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
-                        city="NAGORA · BADNAWAR · DHAR"
-                        color="#0B1D51"
+                        sealSrc={coreDirectory.settings.principalSealPath}
+                        signatureSrc={coreDirectory.settings.principalSignaturePath}
                       />
                       <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
                         Principal Seal &amp; Sign
@@ -3982,9 +3985,8 @@ export const ExamsView: React.FC = () => {
                     <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center">Class Teacher / Clerk</div>
                   </div>
                   <SchoolStampSvg
-                    schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
-                    city="NAGORA · BADNAWAR · DHAR"
-                    color="#0B1D51"
+                    sealSrc={coreDirectory.settings.principalSealPath}
+                    signatureSrc={coreDirectory.settings.principalSignaturePath}
                   />
                   <div className="border-t-2 border-[#D90429] w-44 pt-1 text-center text-[#D90429]">
                     Principal Seal &amp; Signature
@@ -4264,9 +4266,8 @@ export const ExamsView: React.FC = () => {
                           Parent / Guardian Sign
                         </div>
                         <SchoolStampSvg
-                          schoolName={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
-                          city="NAGORA · BADNAWAR · DHAR"
-                          color="#0B1D51"
+                          sealSrc={coreDirectory.settings.principalSealPath}
+                          signatureSrc={coreDirectory.settings.principalSignaturePath}
                         />
                         <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
                           Principal Seal &amp; Sign

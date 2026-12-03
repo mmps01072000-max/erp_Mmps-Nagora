@@ -171,6 +171,28 @@ export const AdminCenterView: React.FC = () => {
     }
   };
 
+  const handlePrincipalSealUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'school_principal_seal', file);
+    setSettingsDraft((prev) => ({ ...prev, principalSealPath: uri }));
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, principalSealPath: uri },
+    }));
+  };
+
+  const handlePrincipalSignatureUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'school_principal_signature', file);
+    setSettingsDraft((prev) => ({ ...prev, principalSignaturePath: uri }));
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, principalSignaturePath: uri },
+    }));
+  };
+
   const handleSaveSettings = (e: React.FormEvent) => {
     e.preventDefault();
     updateCoreDirectory((prev) => ({
@@ -1338,6 +1360,95 @@ export const AdminCenterView: React.FC = () => {
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>डिफ़ॉल्ट गोल क्रेस्ट लोगो (Default Crest)</span>
                 </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 3. Manual Official Seal & Principal Signature Upload (Or leave blank for manual hand-stamp/sign) */}
+          <div className="p-3 rounded-xl bg-blue-50/70 border-2 border-blue-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-extrabold text-[#0B1D51]">
+                3. प्राचार्य सील एवं हस्ताक्षर (Manual Principal Seal &amp; Signature — अपलोड करें या हाथ से लगाने हेतु खाली रखें)
+              </span>
+              <span className="text-[10px] font-black px-2 py-0.5 rounded bg-blue-600 text-white">
+                MANUAL SEAL &amp; SIGN
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {coreDirectory.settings.principalSealPath ? (
+                    <img
+                      src={coreDirectory.settings.principalSealPath}
+                      alt="Principal Seal"
+                      className="h-12 w-auto max-w-[90px] object-contain border border-slate-200 rounded p-0.5"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="text-[11px] text-slate-500 font-semibold">
+                      कोई सील अपलोड नहीं (हाथ से सील लगाने हेतु खाली)
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <label className="px-2.5 py-1.5 rounded-lg bg-[#0B1D51] text-white text-[11px] font-bold cursor-pointer hover:bg-[#0018A8]">
+                    {coreDirectory.settings.principalSealPath ? 'सील बदलें' : '+ सील अपलोड करें'}
+                    <input type="file" accept="image/*" onChange={handlePrincipalSealUpload} className="hidden" />
+                  </label>
+                  {coreDirectory.settings.principalSealPath && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsDraft((prev) => ({ ...prev, principalSealPath: '' }));
+                        updateCoreDirectory((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, principalSealPath: '' },
+                        }));
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
+                    >
+                      हटाएँ
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-white border border-slate-200 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {coreDirectory.settings.principalSignaturePath ? (
+                    <img
+                      src={coreDirectory.settings.principalSignaturePath}
+                      alt="Principal Signature"
+                      className="h-12 w-auto max-w-[100px] object-contain border border-slate-200 rounded p-0.5"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="text-[11px] text-slate-500 font-semibold">
+                      कोई हस्ताक्षर अपलोड नहीं (हाथ से साइन हेतु खाली)
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <label className="px-2.5 py-1.5 rounded-lg bg-[#D90429] text-white text-[11px] font-bold cursor-pointer hover:bg-rose-700">
+                    {coreDirectory.settings.principalSignaturePath ? 'साइन बदलें' : '+ साइन अपलोड करें'}
+                    <input type="file" accept="image/*" onChange={handlePrincipalSignatureUpload} className="hidden" />
+                  </label>
+                  {coreDirectory.settings.principalSignaturePath && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSettingsDraft((prev) => ({ ...prev, principalSignaturePath: '' }));
+                        updateCoreDirectory((prev) => ({
+                          ...prev,
+                          settings: { ...prev.settings, principalSignaturePath: '' },
+                        }));
+                      }}
+                      className="px-2 py-1.5 rounded-lg bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
+                    >
+                      हटाएँ
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </div>

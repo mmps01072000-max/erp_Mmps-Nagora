@@ -303,6 +303,48 @@ export const DocumentsView: React.FC = () => {
     }));
   };
 
+  const handleUploadPrincipalSeal = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'school_principal_seal', file);
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, principalSealPath: uri },
+      }));
+    } catch {
+      // handled in context
+    }
+  };
+
+  const handleClearPrincipalSeal = () => {
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, principalSealPath: '' },
+    }));
+  };
+
+  const handleUploadPrincipalSignature = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const uri = await uploadMediaPhoto('SCHOOL_LOGO', 'school_principal_signature', file);
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, principalSignaturePath: uri },
+      }));
+    } catch {
+      // handled in context
+    }
+  };
+
+  const handleClearPrincipalSignature = () => {
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      settings: { ...prev.settings, principalSignaturePath: '' },
+    }));
+  };
+
   const savedStudioConfig = useMemo<PrintStudioConfig>(() => {
     const raw = coreDirectory.customTemplateConfigs?.printStudioConfig as
       | Partial<PrintStudioConfig>
@@ -3456,16 +3498,16 @@ export const DocumentsView: React.FC = () => {
               </div>
 
               {/* Official Stamp, QR Verification & Signatures */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
+              <div className="space-y-2.5 pt-2 border-t border-slate-100">
                 <label className="block text-[11px] font-bold text-slate-700">
-                  Stamp, QR & Signatures
+                  Seal, Signature &amp; QR Controls (सील एवं हस्ताक्षर)
                 </label>
                 <div className="space-y-1.5 text-xs">
                   {[
                     ['showQrVerify', 'QR Verification Code'],
-                    ['showSchoolStamp', 'Official Round School Stamp'],
+                    ['showSchoolStamp', 'Show Uploaded School Seal (अपलोड की गई सील दिखाएँ)'],
                     ['showStudentPhoto', 'Student Photo Box'],
-                    ['showSignatures', 'Signature Lines'],
+                    ['showSignatures', 'Signature Lines (हस्ताक्षर लाइन)'],
                   ].map(([field, lbl]) => (
                     <label
                       key={field}
@@ -3485,6 +3527,89 @@ export const DocumentsView: React.FC = () => {
                       />
                     </label>
                   ))}
+                </div>
+
+                {/* Manual Seal & Signature Image Uploaders (or keep blank to stamp/sign by hand) */}
+                <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200 space-y-2 text-[11px]">
+                  <p className="font-extrabold text-[#0B1D51]">
+                    ✒️ Manual Seal &amp; Signature (अपनी सील व साइन जोड़ें या खाली रखें):
+                  </p>
+
+                  {/* 1. School / Principal Seal Upload */}
+                  <div className="flex items-center justify-between gap-2 bg-white p-1.5 rounded-lg border border-slate-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {coreDirectory.settings.principalSealPath ? (
+                        <img
+                          src={coreDirectory.settings.principalSealPath}
+                          alt="Seal"
+                          className="h-8 w-auto max-w-[60px] object-contain border border-slate-200 rounded p-0.5 bg-white"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-slate-500 font-semibold">
+                          No Seal (हाथ से सील लगाने हेतु खाली)
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <label className="px-2 py-1 rounded bg-[#0B1D51] text-white text-[10px] font-bold cursor-pointer hover:bg-[#0018A8]">
+                        {coreDirectory.settings.principalSealPath ? 'Change Seal' : '+ Add Seal'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handleUploadPrincipalSeal}
+                        />
+                      </label>
+                      {coreDirectory.settings.principalSealPath && (
+                        <button
+                          type="button"
+                          onClick={handleClearPrincipalSeal}
+                          className="px-1.5 py-1 rounded bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer hover:bg-rose-200"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 2. Principal Signature Upload */}
+                  <div className="flex items-center justify-between gap-2 bg-white p-1.5 rounded-lg border border-slate-200">
+                    <div className="flex items-center gap-2 min-w-0">
+                      {coreDirectory.settings.principalSignaturePath ? (
+                        <img
+                          src={coreDirectory.settings.principalSignaturePath}
+                          alt="Sign"
+                          className="h-8 w-auto max-w-[70px] object-contain border border-slate-200 rounded p-0.5 bg-white"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <span className="text-[10px] text-slate-500 font-semibold">
+                          No Sign (हाथ से साइन करने हेतु खाली)
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <label className="px-2 py-1 rounded bg-[#D90429] text-white text-[10px] font-bold cursor-pointer hover:bg-rose-700">
+                        {coreDirectory.settings.principalSignaturePath ? 'Change Sign' : '+ Add Sign'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={handleUploadPrincipalSignature}
+                        />
+                      </label>
+                      {coreDirectory.settings.principalSignaturePath && (
+                        <button
+                          type="button"
+                          onClick={handleClearPrincipalSignature}
+                          className="px-1.5 py-1 rounded bg-rose-100 text-rose-700 text-[10px] font-bold cursor-pointer hover:bg-rose-200"
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 {config.showSignatures && (

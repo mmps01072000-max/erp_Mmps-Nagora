@@ -26,6 +26,10 @@ export interface SchoolSettings {
   logoPath: string;
   /** Circular crest logo compulsory on all school documents, receipts, ID cards, admit cards & certificates */
   documentLogoPath?: string;
+  /** Optional manually uploaded Official Principal/School Seal image (blank for manual hand-stamping if not uploaded) */
+  principalSealPath?: string;
+  /** Optional manually uploaded Principal Signature image (blank for manual hand-signing if not uploaded) */
+  principalSignaturePath?: string;
 }
 
 export interface AcademicSession {

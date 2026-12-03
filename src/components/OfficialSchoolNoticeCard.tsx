@@ -360,7 +360,27 @@ export const OfficialSchoolNoticeCard: React.FC<OfficialSchoolNoticeCardProps> =
             </span>
           </div>
 
-          <div className="text-right">
+          <div className="text-right flex flex-col items-end">
+            {(settings.principalSealPath || settings.principalSignaturePath) && (
+              <div className="inline-flex items-center justify-end gap-2.5 mb-1">
+                {settings.principalSealPath && (
+                  <img
+                    src={settings.principalSealPath}
+                    alt="Official Seal"
+                    referrerPolicy="no-referrer"
+                    className="h-12 w-auto max-w-[110px] object-contain"
+                  />
+                )}
+                {settings.principalSignaturePath && (
+                  <img
+                    src={settings.principalSignaturePath}
+                    alt="Principal Signature"
+                    referrerPolicy="no-referrer"
+                    className="h-10 w-auto max-w-[120px] object-contain"
+                  />
+                )}
+              </div>
+            )}
             <div className="inline-flex items-center gap-1 text-[11px] font-bold text-[#0018A8]">
               <Stamp className="w-3.5 h-3.5 text-[#D90429]" />
               <span>आज्ञा से (By Order of Principal)</span>

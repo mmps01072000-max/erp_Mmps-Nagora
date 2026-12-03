@@ -150,40 +150,42 @@ export const CornerOrnament: React.FC<CornerOrnamentProps> = ({ color, accentCol
 };
 
 interface SchoolStampSvgProps {
-  schoolName: string;
+  schoolName?: string;
   city?: string;
-  color: string;
+  color?: string;
+  sealSrc?: string;
+  signatureSrc?: string;
+  showManualPlaceholder?: boolean;
 }
 
-export const SchoolStampSvg: React.FC<SchoolStampSvgProps> = ({ schoolName, city, color }) => {
-  const shortName = (schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL').toUpperCase().slice(0, 32);
-  const shortCity = (city || 'NAGORA · BADNAWAR · DHAR').toUpperCase().slice(0, 26);
+export const SchoolStampSvg: React.FC<SchoolStampSvgProps> = ({
+  sealSrc,
+  signatureSrc,
+}) => {
+  const cleanSeal = (sealSrc || '').trim();
+  const cleanSign = (signatureSrc || '').trim();
+  if (!cleanSeal && !cleanSign) {
+    return null;
+  }
   return (
-    <svg width="96" height="96" viewBox="0 0 110 110" className="opacity-90 select-none">
-      <defs>
-        <path id="mmps-stamp-top" d="M 16,55 A 39,39 0 1,1 94,55" />
-        <path id="mmps-stamp-bottom" d="M 94,55 A 39,39 0 1,1 16,55" />
-      </defs>
-      <circle cx="55" cy="55" r="51" fill="none" stroke={color} strokeWidth="2.2" />
-      <circle cx="55" cy="55" r="46" fill="none" stroke={color} strokeWidth="1" strokeDasharray="3 2" />
-      <circle cx="55" cy="55" r="29" fill="none" stroke={color} strokeWidth="1.2" />
-      <text fill={color} fontSize="7.4" fontWeight="700" letterSpacing="0.8">
-        <textPath href="#mmps-stamp-top" startOffset="50%" textAnchor="middle">
-          {shortName}
-        </textPath>
-      </text>
-      <text fill={color} fontSize="6.6" fontWeight="700" letterSpacing="0.7">
-        <textPath href="#mmps-stamp-bottom" startOffset="50%" textAnchor="middle">
-          {shortCity}
-        </textPath>
-      </text>
-      <text x="55" y="52" textAnchor="middle" fill={color} fontSize="8" fontWeight="800">
-        OFFICIAL
-      </text>
-      <text x="55" y="63" textAnchor="middle" fill={color} fontSize="7" fontWeight="700">
-        PRINCIPAL SEAL
-      </text>
-    </svg>
+    <div className="inline-flex items-center justify-center gap-3 select-none">
+      {cleanSeal && (
+        <img
+          src={cleanSeal}
+          alt="School Seal"
+          referrerPolicy="no-referrer"
+          className="h-16 w-auto max-w-[130px] object-contain"
+        />
+      )}
+      {cleanSign && (
+        <img
+          src={cleanSign}
+          alt="Principal Signature"
+          referrerPolicy="no-referrer"
+          className="h-12 w-auto max-w-[140px] object-contain"
+        />
+      )}
+    </div>
   );
 };
 
@@ -579,16 +581,17 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                 )}
               </div>
 
-              {/* Center Official Stamp or Middle Sign */}
+              {/* Center Uploaded Seal or Middle Sign (No auto round computer stamp) */}
               <div className="flex flex-col items-center justify-end">
-                {config.showSchoolStamp ? (
-                  <SchoolStampSvg
-                    schoolName={schoolName}
-                    city={`${settings.address || 'NAGORA'} ${settings.district || 'DHAR'}`}
-                    color={palette.primary}
+                {config.showSchoolStamp && settings.principalSealPath ? (
+                  <img
+                    src={settings.principalSealPath}
+                    alt="Official School Seal"
+                    referrerPolicy="no-referrer"
+                    className="h-16 w-auto max-w-[140px] object-contain mb-1"
                   />
                 ) : config.showSignatures && config.centerSignLabel ? (
-                  <div className="text-center min-w-[125px] pt-8">
+                  <div className="text-center min-w-[125px] pt-10">
                     <div className="border-t-2 border-slate-600 pt-1 text-[11px] font-bold text-slate-800">
                       {config.centerSignLabel}
                     </div>
@@ -596,16 +599,26 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                 ) : null}
               </div>
 
-              {/* Right Principal Signature */}
+              {/* Right Principal Signature & Seal (Uploaded image or blank manual signing area) */}
               {config.showSignatures && config.rightSignLabel && (
-                <div className="text-center min-w-[165px] pt-8">
+                <div className="text-center min-w-[175px] flex flex-col items-center justify-end">
+                  {settings.principalSignaturePath ? (
+                    <img
+                      src={settings.principalSignaturePath}
+                      alt="Principal Signature"
+                      referrerPolicy="no-referrer"
+                      className="h-12 w-auto max-w-[150px] object-contain mb-1"
+                    />
+                  ) : (
+                    <div className="h-10" />
+                  )}
                   {settings.principalName && (
                     <p className="text-[11px] font-bold text-slate-700 mb-1">
                       {settings.principalName}
                     </p>
                   )}
                   <div
-                    className="border-t-2 pt-1 text-[11px] font-extrabold"
+                    className="w-full border-t-2 pt-1 text-[11px] font-extrabold"
                     style={{ borderColor: palette.secondary, color: palette.secondary }}
                   >
                     {config.rightSignLabel}

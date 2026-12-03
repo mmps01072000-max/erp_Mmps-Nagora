@@ -5383,7 +5383,10 @@ export const StudentsView: React.FC = () => {
                     Parent / Guardian Signature
                   </div>
                 </div>
-                <SchoolStampSvg schoolName={coreDirectory.settings.schoolName} color="#0018A8" />
+                <SchoolStampSvg
+                  sealSrc={coreDirectory.settings.principalSealPath}
+                  signatureSrc={coreDirectory.settings.principalSignaturePath}
+                />
                 <div className="text-center">
                   <div className="w-44 border-t-2 border-[#0B1D51] pt-1 font-extrabold text-[#0B1D51]">
                     Principal Signature &amp; Seal
@@ -5544,8 +5547,26 @@ export const StudentsView: React.FC = () => {
                       {printMode.student.bloodGroup || '—'}
                     </span>
                   </div>
-                  <div className="pt-1 text-[9px] font-extrabold text-[#0018A8] uppercase">
-                    Auth. Principal Sign &amp; Seal
+                  <div className="pt-1 flex items-center gap-1.5">
+                    {coreDirectory.settings.principalSealPath && (
+                      <img
+                        src={coreDirectory.settings.principalSealPath}
+                        alt="Seal"
+                        referrerPolicy="no-referrer"
+                        className="h-7 w-auto object-contain"
+                      />
+                    )}
+                    {coreDirectory.settings.principalSignaturePath && (
+                      <img
+                        src={coreDirectory.settings.principalSignaturePath}
+                        alt="Sign"
+                        referrerPolicy="no-referrer"
+                        className="h-6 w-auto object-contain"
+                      />
+                    )}
+                    <span className="text-[9px] font-extrabold text-[#0018A8] uppercase">
+                      Auth. Principal Sign &amp; Seal
+                    </span>
                   </div>
                 </div>
                 <div className="p-1.5 bg-white border-2 border-[#0018A8] rounded-xl shadow-xs">
@@ -5840,7 +5861,10 @@ export const StudentsView: React.FC = () => {
                     <div className="w-36 border-t-2 border-slate-700 pt-1 font-bold">Class Teacher / Clerk</div>
                   </div>
                 </div>
-                <SchoolStampSvg schoolName={coreDirectory.settings.schoolName} color="#D90429" />
+                <SchoolStampSvg
+                  sealSrc={coreDirectory.settings.principalSealPath}
+                  signatureSrc={coreDirectory.settings.principalSignaturePath}
+                />
                 <div className="text-center">
                   <div className="w-48 border-t-2 border-[#0B1D51] pt-1 font-extrabold text-[#0B1D51]">
                     Principal Signature &amp; Official Seal

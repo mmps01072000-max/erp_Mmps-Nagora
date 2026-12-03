@@ -28,6 +28,10 @@ create index if not exists idx_mmps_erp_media_school
 alter table public.mmps_erp_modules enable row level security;
 alter table public.mmps_erp_media enable row level security;
 
+grant usage on schema public to anon, authenticated;
+grant all on table public.mmps_erp_modules to anon, authenticated;
+grant all on table public.mmps_erp_media to anon, authenticated;
+
 drop policy if exists "mmps_modules_access" on public.mmps_erp_modules;
 create policy "mmps_modules_access"
   on public.mmps_erp_modules

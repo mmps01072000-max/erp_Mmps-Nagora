@@ -1763,10 +1763,14 @@ export const FinanceView: React.FC = () => {
 
         <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 20px; font-size: 11px; color: #1E293B;">
           <div><strong>Collected By:</strong> ${record.collectedBy}<br/><span style="color:#64748b;">Computer Generated Official School Fee Receipt</span></div>
-          <div style="border: 2px dashed #0018A8; border-radius: 999px; padding: 6px 14px; font-size: 9px; font-weight: 900; color: #0018A8; text-align: center;">
-            MMPS NAGORA<br/>OFFICIAL PAID SEAL
+          <div style="text-align: center;">
+            ${s.principalSealPath ? `<img src="${s.principalSealPath}" alt="Seal" style="height: 52px; width: auto; object-fit: contain;" />` : ''}
           </div>
-          <div style="text-align: right;"><div style="border-top: 2px solid #0B1D51; padding-top: 4px; font-weight: 900; color: #0B1D51;">Cashier / Principal Signature &amp; Seal</div><span>${s.schoolName}</span></div>
+          <div style="text-align: right;">
+            ${s.principalSignaturePath ? `<img src="${s.principalSignaturePath}" alt="Sign" style="height: 38px; width: auto; object-fit: contain; display: inline-block; margin-bottom: 2px;" />` : '<div style="height: 28px;"></div>'}
+            <div style="border-top: 2px solid #0B1D51; padding-top: 4px; font-weight: 900; color: #0B1D51;">Cashier / Principal Signature &amp; Seal</div>
+            <span>${s.schoolName}</span>
+          </div>
         </div>
         </div>
       </div>
@@ -1944,10 +1948,14 @@ export const FinanceView: React.FC = () => {
 
         <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 22px; font-size: 11px; color: #1E293B;">
           <div><strong>Collected By:</strong> ${record.collectedBy}</div>
-          <div style="border: 2px dashed #0018A8; border-radius: 999px; padding: 5px 14px; font-size: 9px; font-weight: 900; color: #0018A8; text-align: center;">
-            MMPS NAGORA · FAMILY PAID SEAL
+          <div style="text-align: center;">
+            ${s.principalSealPath ? `<img src="${s.principalSealPath}" alt="Seal" style="height: 52px; width: auto; object-fit: contain;" />` : ''}
           </div>
-          <div><div style="border-top: 2px solid #0B1D51; padding-top: 4px; font-weight: 900; color: #0B1D51;">Authorized Signatory / Principal</div>(${s.schoolName})</div>
+          <div style="text-align: right;">
+            ${s.principalSignaturePath ? `<img src="${s.principalSignaturePath}" alt="Sign" style="height: 38px; width: auto; object-fit: contain; display: inline-block; margin-bottom: 2px;" />` : '<div style="height: 28px;"></div>'}
+            <div style="border-top: 2px solid #0B1D51; padding-top: 4px; font-weight: 900; color: #0B1D51;">Authorized Signatory / Principal</div>
+            (${s.schoolName})
+          </div>
         </div>
         </div>
       </div>
