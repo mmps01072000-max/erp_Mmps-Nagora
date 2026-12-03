@@ -61,6 +61,12 @@ import {
   writeModuleToFirestore,
 } from '../lib/cloudSyncUtils';
 import {
+  isSupabaseEnabled,
+  loadMediaFromSupabase,
+  saveMediaToSupabase,
+  subscribeSupabaseModules,
+} from '../lib/supabaseClient';
+import {
   CloudDailyBackupMeta,
   diffAndUpdateFeeLedger,
   diffAndUpdateNoticeLedger,
@@ -1171,8 +1177,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (dirtyLocalModulesRef.current.size === 0) {
           setSyncStatus('connected');
           setSyncError(null);
+          const providerLabel = isSupabaseEnabled() ? 'Supabase 24×7 Saved ✓' : 'Cloud Saved ✓';
           setLastSyncedAt(
-            `Cloud Saved ✓ · ${new Date().toLocaleTimeString([], {
+            `${providerLabel} · ${new Date().toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
               second: '2-digit',
@@ -1709,30 +1716,34 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }).catch(() => {});
       }
 
-      // Pull uploaded photos from Firestore media collection ONLY if local media cache is empty
+      // Pull uploaded photos from Cloud media store ONLY if local media cache is empty
       const hasCachedMedia = Boolean(localStorage.getItem('mmps_media_cache_v1'));
       if (anyCloudReachable && !hasCachedMedia) {
         try {
-          const mediaSnap = await getDocs(collection(db, 'schools', SCHOOL_ID, 'media'));
-          if (!mediaSnap.empty) {
-            const cloudMedia: Record<string, MediaDoc> = {};
-            mediaSnap.forEach((mDoc) => {
-              const rawMedia = mDoc.data() as MediaDoc;
-              if (rawMedia && rawMedia.dataUri) {
-                cloudMedia[mDoc.id] = { ...rawMedia, mediaId: rawMedia.mediaId || mDoc.id };
-              }
-            });
-            if (Object.keys(cloudMedia).length > 0) {
-              setMediaCache((prev) => {
-                const merged = { ...prev, ...cloudMedia };
-                try {
-                  localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
-                } catch {
-                  // Ignore quota
+          let cloudMedia: Record<string, MediaDoc> = {};
+          if (isSupabaseEnabled()) {
+            cloudMedia = await loadMediaFromSupabase(targetSchoolId);
+          } else {
+            const mediaSnap = await getDocs(collection(db, 'schools', SCHOOL_ID, 'media'));
+            if (!mediaSnap.empty) {
+              mediaSnap.forEach((mDoc) => {
+                const rawMedia = mDoc.data() as MediaDoc;
+                if (rawMedia && rawMedia.dataUri) {
+                  cloudMedia[mDoc.id] = { ...rawMedia, mediaId: rawMedia.mediaId || mDoc.id };
                 }
-                return merged;
               });
             }
+          }
+          if (Object.keys(cloudMedia).length > 0) {
+            setMediaCache((prev) => {
+              const merged = { ...prev, ...cloudMedia };
+              try {
+                localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
+              } catch {
+                // Ignore quota
+              }
+              return merged;
+            });
           }
         } catch {
           // Ignore media fetch error if offline
@@ -1781,8 +1792,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else if (dirtyLocalModulesRef.current.size === 0) {
         setSyncStatus('connected');
         setSyncError(null);
+        const providerLabel = isSupabaseEnabled() ? 'Supabase 24×7 Synced ✓' : 'Cloud Synced ✓';
         setLastSyncedAt(
-          `Cloud Synced ✓ · ${new Date().toLocaleTimeString([], {
+          `${providerLabel} · ${new Date().toLocaleTimeString([], {
             hour: '2-digit',
             minute: '2-digit',
             second: '2-digit',
@@ -1803,12 +1815,41 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void loadFromWebsiteServerDb(activeSchoolId);
   }, [loadFromWebsiteServerDb, activeSchoolId, syncGeneration]);
 
-  // Real-time Live Cloud Listener — strictly guarded against stale cache, in-flight edits & older timestamps
+  // Real-time Live Cloud Listener — uses Supabase Realtime when configured, else Firestore onSnapshot
   useEffect(() => {
     if (storageMode === 'LOCAL_UNLIMITED' || quotaWritePausedRef.current) {
       return;
     }
     const targetSchoolId = (activeSchoolId || SCHOOL_ID).trim();
+
+    if (isSupabaseEnabled()) {
+      return subscribeSupabaseModules(targetSchoolId, ({ moduleId: mId, payload, updatedAtMs }) => {
+        const hashKey = `${targetSchoolId}__${mId}`;
+        if (dirtyLocalModulesRef.current.has(hashKey)) return;
+
+        const currentTs = moduleTimestampsRef.current[hashKey] || 0;
+        if (updatedAtMs < currentTs) return;
+
+        const serializedJson = JSON.stringify(payload);
+        if (updatedAtMs === currentTs && lastPushedHashRef.current[hashKey] === serializedJson) {
+          return;
+        }
+
+        applySingleModuleToState(mId, payload, targetSchoolId, updatedAtMs, false);
+        if (dirtyLocalModulesRef.current.size === 0) {
+          setSyncStatus('connected');
+          setSyncError(null);
+          setLastSyncedAt(
+            `Supabase Live 24×7 ✓ · ${new Date().toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            })}`
+          );
+        }
+      });
+    }
+
     const moduleIds: ModuleId[] = [
       'core_directory',
       'students_data',
@@ -2127,10 +2168,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
 
-      // 1) Save photo directly to Cloud Firestore /schools/mmps_nagora/media/{mediaId}
-      setDoc(doc(db, 'schools', SCHOOL_ID, 'media', mediaId), docData, { merge: true }).catch(
-        () => {}
-      );
+      // 1) Save photo directly to Supabase (if configured) or Cloud Firestore /schools/mmps_nagora/media/{mediaId}
+      if (isSupabaseEnabled()) {
+        void saveMediaToSupabase(docData);
+      } else {
+        setDoc(doc(db, 'schools', SCHOOL_ID, 'media', mediaId), docData, { merge: true }).catch(
+          () => {}
+        );
+      }
 
       // 2) Save to Express Server DB when running in AI Studio
       try {

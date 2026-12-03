@@ -10,6 +10,11 @@ import {
 } from '../types/erp';
 import { splitJsonIntoByteChunks } from './cloudSyncUtils';
 import { stripUndefinedDeep } from './normalizePayload';
+import {
+  isSupabaseEnabled,
+  readAuxiliaryDocFromSupabase,
+  writeAuxiliaryDocToSupabase,
+} from './supabaseClient';
 
 export type NoticeItem = CoreDirectoryPayload['notices'][number];
 
@@ -337,6 +342,14 @@ async function writeChunkedSyncDoc(
   updatedAtMs: number,
   targetSchoolId: string
 ): Promise<boolean> {
+  if (isSupabaseEnabled()) {
+    try {
+      const parsed = JSON.parse(serializedJson);
+      return await writeAuxiliaryDocToSupabase(docId, targetSchoolId, parsed, updatedAtMs);
+    } catch {
+      return false;
+    }
+  }
   const path = `schools/${SCHOOL_ID}/sync_modules/${docId}`;
   const chunks = splitJsonIntoByteChunks(serializedJson);
   const revisionId = `${updatedAtMs}_${Math.random().toString(36).slice(2, 8)}`;
@@ -387,6 +400,9 @@ async function writeChunkedSyncDoc(
 }
 
 async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promise<T | null> {
+  if (isSupabaseEnabled()) {
+    return await readAuxiliaryDocFromSupabase<T>(docId);
+  }
   const path = `schools/${SCHOOL_ID}/sync_modules/${docId}`;
   const ref = doc(db, 'schools', SCHOOL_ID, 'sync_modules', docId);
   try {

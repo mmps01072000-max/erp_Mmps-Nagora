@@ -7,6 +7,11 @@ import {
   SCHOOL_ID,
 } from './firebase';
 import { ModuleId } from '../types/erp';
+import {
+  isSupabaseEnabled,
+  readModuleFromSupabase,
+  writeModuleToSupabase,
+} from './supabaseClient';
 
 // Firestore hard limit is 1,048,576 bytes per document (including field names & overhead).
 // Keep each UTF-8 chunk <= 650,000 bytes so Hindi Devanagari (3 bytes/char) + metadata NEVER exceed 1 MiB.
@@ -129,6 +134,19 @@ export async function writeModuleToFirestore(
   serializedJson: string,
   updatedAtMs: number
 ): Promise<FirestoreWriteResult> {
+  // Primary 24x7 Unlimited Cloud Backend: Supabase PostgreSQL (zero daily write unit limits!)
+  if (isSupabaseEnabled()) {
+    const sbRes = await writeModuleToSupabase(targetSchoolId, moduleId, serializedJson, updatedAtMs);
+    return {
+      ok: sbRes.ok,
+      updatedAtMs: sbRes.updatedAtMs,
+      chunkCount: 1,
+      isQuotaError: false,
+      isOfflineError: sbRes.isOfflineError,
+      errorMessage: sbRes.errorMessage,
+    };
+  }
+
   const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
   const basePath = `schools/${SCHOOL_ID}/sync_modules/${cloudDocId}`;
   const chunks = splitJsonIntoByteChunks(serializedJson);
@@ -279,6 +297,63 @@ export async function readModuleFromFirestore(
   preferServer = true,
   knownUpdatedAtMs = 0
 ): Promise<FirestoreReadResult> {
+  // Primary 24x7 Unlimited Cloud Backend: Supabase PostgreSQL
+  if (isSupabaseEnabled()) {
+    const sbRes = await readModuleFromSupabase(targetSchoolId, moduleId, knownUpdatedAtMs);
+    if (sbRes.exists) {
+      return {
+        reachable: true,
+        exists: true,
+        unchanged: sbRes.unchanged,
+        data: sbRes.data,
+        serializedJson: sbRes.serializedJson,
+        updatedAtMs: sbRes.updatedAtMs,
+      };
+    }
+    if (!sbRes.reachable) {
+      return {
+        reachable: false,
+        exists: false,
+        updatedAtMs: 0,
+        errorMessage: sbRes.errorMessage,
+        isQuotaError: false,
+      };
+    }
+    // Supabase is reachable and table is empty for this module -> one-time automatic migration read from Firebase Firestore!
+    try {
+      const legacyDocId = getWebCloudDocId(targetSchoolId, moduleId);
+      const legacySnap = await getDocFromServer(
+        doc(db, 'schools', SCHOOL_ID, 'sync_modules', legacyDocId)
+      );
+      if (legacySnap.exists()) {
+        const migrated = await reassembleModuleSnapshot(legacySnap, targetSchoolId, moduleId, true);
+        if (migrated) {
+          // Immediately save migrated data into Supabase so all future loads come 100% from Supabase!
+          await writeModuleToSupabase(
+            targetSchoolId,
+            moduleId,
+            migrated.serializedJson,
+            migrated.updatedAtMs
+          );
+          return {
+            reachable: true,
+            exists: true,
+            data: migrated.data,
+            serializedJson: migrated.serializedJson,
+            updatedAtMs: migrated.updatedAtMs,
+          };
+        }
+      }
+    } catch {
+      // If Firebase is unavailable or quota-limited, continue cleanly with empty Supabase seed from local IndexedDB
+    }
+    return {
+      reachable: true,
+      exists: false,
+      updatedAtMs: 0,
+    };
+  }
+
   const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
   const path = `schools/${SCHOOL_ID}/sync_modules/${cloudDocId}`;
   const docRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', cloudDocId);
