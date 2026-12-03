@@ -350,6 +350,7 @@ async function writeChunkedSyncDoc(
       return false;
     }
   }
+
   const path = `schools/${SCHOOL_ID}/sync_modules/${docId}`;
   const chunks = splitJsonIntoByteChunks(serializedJson);
   const revisionId = `${updatedAtMs}_${Math.random().toString(36).slice(2, 8)}`;
@@ -401,8 +402,10 @@ async function writeChunkedSyncDoc(
 
 async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promise<T | null> {
   if (isSupabaseEnabled()) {
-    return await readAuxiliaryDocFromSupabase<T>(docId);
+    const supaDoc = await readAuxiliaryDocFromSupabase<T>(docId);
+    if (supaDoc !== null) return supaDoc;
   }
+
   const path = `schools/${SCHOOL_ID}/sync_modules/${docId}`;
   const ref = doc(db, 'schools', SCHOOL_ID, 'sync_modules', docId);
   try {

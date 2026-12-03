@@ -655,6 +655,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [syncGeneration, setSyncGeneration] = useState<number>(0);
   const [storageMode, setStorageModeState] = useState<StorageQuotaMode>(() => {
+    if (isSupabaseEnabled() && !localStorage.getItem('mmps_supabase_auto_enabled_v1')) {
+      localStorage.setItem('mmps_supabase_auto_enabled_v1', '1');
+      localStorage.setItem('mmps_erp_storage_quota_mode', 'HYBRID_SAVER');
+      return 'HYBRID_SAVER';
+    }
     const saved = localStorage.getItem('mmps_erp_storage_quota_mode');
     return saved === 'LOCAL_UNLIMITED' ? 'LOCAL_UNLIMITED' : 'HYBRID_SAVER';
   });
@@ -1815,7 +1820,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void loadFromWebsiteServerDb(activeSchoolId);
   }, [loadFromWebsiteServerDb, activeSchoolId, syncGeneration]);
 
-  // Real-time Live Cloud Listener — uses Supabase Realtime when configured, else Firestore onSnapshot
+  // Real-time Live Cloud Listener — Supabase 24x7 Realtime (preferred) or Firestore onSnapshot fallback
   useEffect(() => {
     if (storageMode === 'LOCAL_UNLIMITED' || quotaWritePausedRef.current) {
       return;
@@ -1840,7 +1845,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setSyncStatus('connected');
           setSyncError(null);
           setLastSyncedAt(
-            `Supabase Live 24×7 ✓ · ${new Date().toLocaleTimeString([], {
+            `Supabase 24×7 Live ✓ · ${new Date().toLocaleTimeString([], {
               hour: '2-digit',
               minute: '2-digit',
               second: '2-digit',
@@ -2168,7 +2173,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
 
-      // 1) Save photo directly to Supabase (if configured) or Cloud Firestore /schools/mmps_nagora/media/{mediaId}
+      // 1) Save photo directly to Cloud DB (Supabase 24x7 when enabled, else Firestore)
       if (isSupabaseEnabled()) {
         void saveMediaToSupabase(docData);
       } else {

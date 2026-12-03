@@ -134,16 +134,15 @@ export async function writeModuleToFirestore(
   serializedJson: string,
   updatedAtMs: number
 ): Promise<FirestoreWriteResult> {
-  // Primary 24x7 Unlimited Cloud Backend: Supabase PostgreSQL (zero daily write unit limits!)
   if (isSupabaseEnabled()) {
-    const sbRes = await writeModuleToSupabase(targetSchoolId, moduleId, serializedJson, updatedAtMs);
+    const supaRes = await writeModuleToSupabase(targetSchoolId, moduleId, serializedJson, updatedAtMs);
     return {
-      ok: sbRes.ok,
-      updatedAtMs: sbRes.updatedAtMs,
+      ok: supaRes.ok,
+      updatedAtMs: supaRes.updatedAtMs,
       chunkCount: 1,
       isQuotaError: false,
-      isOfflineError: sbRes.isOfflineError,
-      errorMessage: sbRes.errorMessage,
+      isOfflineError: supaRes.isOfflineError,
+      errorMessage: supaRes.errorMessage,
     };
   }
 
@@ -297,63 +296,53 @@ export async function readModuleFromFirestore(
   preferServer = true,
   knownUpdatedAtMs = 0
 ): Promise<FirestoreReadResult> {
-  // Primary 24x7 Unlimited Cloud Backend: Supabase PostgreSQL
   if (isSupabaseEnabled()) {
-    const sbRes = await readModuleFromSupabase(targetSchoolId, moduleId, knownUpdatedAtMs);
-    if (sbRes.exists) {
+    const supaRes = await readModuleFromSupabase(targetSchoolId, moduleId, knownUpdatedAtMs);
+    if (supaRes.reachable && supaRes.exists) {
       return {
         reachable: true,
         exists: true,
-        unchanged: sbRes.unchanged,
-        data: sbRes.data,
-        serializedJson: sbRes.serializedJson,
-        updatedAtMs: sbRes.updatedAtMs,
+        unchanged: supaRes.unchanged,
+        data: supaRes.data,
+        serializedJson: supaRes.serializedJson,
+        updatedAtMs: supaRes.updatedAtMs,
       };
     }
-    if (!sbRes.reachable) {
-      return {
-        reachable: false,
-        exists: false,
-        updatedAtMs: 0,
-        errorMessage: sbRes.errorMessage,
-        isQuotaError: false,
-      };
-    }
-    // Supabase is reachable and table is empty for this module -> one-time automatic migration read from Firebase Firestore!
-    try {
-      const legacyDocId = getWebCloudDocId(targetSchoolId, moduleId);
-      const legacySnap = await getDocFromServer(
-        doc(db, 'schools', SCHOOL_ID, 'sync_modules', legacyDocId)
+    // If Supabase is reachable and empty (first-time setup), automatically migrate existing data from Firebase Firestore once!
+    if (supaRes.reachable && !supaRes.exists) {
+      const fbFallback = await readModuleFromFirestoreInternal(
+        targetSchoolId,
+        moduleId,
+        preferServer,
+        0
       );
-      if (legacySnap.exists()) {
-        const migrated = await reassembleModuleSnapshot(legacySnap, targetSchoolId, moduleId, true);
-        if (migrated) {
-          // Immediately save migrated data into Supabase so all future loads come 100% from Supabase!
-          await writeModuleToSupabase(
-            targetSchoolId,
-            moduleId,
-            migrated.serializedJson,
-            migrated.updatedAtMs
-          );
-          return {
-            reachable: true,
-            exists: true,
-            data: migrated.data,
-            serializedJson: migrated.serializedJson,
-            updatedAtMs: migrated.updatedAtMs,
-          };
-        }
+      if (fbFallback.exists && fbFallback.serializedJson) {
+        const migrateTs = Math.max(fbFallback.updatedAtMs, Date.now());
+        await writeModuleToSupabase(targetSchoolId, moduleId, fbFallback.serializedJson, migrateTs);
+        return {
+          ...fbFallback,
+          updatedAtMs: migrateTs,
+        };
       }
-    } catch {
-      // If Firebase is unavailable or quota-limited, continue cleanly with empty Supabase seed from local IndexedDB
+      return supaRes;
     }
     return {
-      reachable: true,
+      reachable: false,
       exists: false,
       updatedAtMs: 0,
+      errorMessage: supaRes.errorMessage,
     };
   }
 
+  return readModuleFromFirestoreInternal(targetSchoolId, moduleId, preferServer, knownUpdatedAtMs);
+}
+
+async function readModuleFromFirestoreInternal(
+  targetSchoolId: string,
+  moduleId: ModuleId,
+  preferServer = true,
+  knownUpdatedAtMs = 0
+): Promise<FirestoreReadResult> {
   const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
   const path = `schools/${SCHOOL_ID}/sync_modules/${cloudDocId}`;
   const docRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', cloudDocId);
