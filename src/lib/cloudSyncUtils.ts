@@ -105,6 +105,24 @@ export function isNetworkOfflineError(error: unknown): boolean {
  * Awaited, byte-safe, multi-chunk Firestore write for a school module.
  * Never silently swallows errors; returns structured success/failure so UI stays 100% honest.
  */
+function withWriteTimeout<T>(promise: Promise<T>, ms = 12000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('WRITE_QUOTA_BACKOFF_TIMEOUT: Cloud write timed out (likely daily write quota reached).'));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export async function writeModuleToFirestore(
   targetSchoolId: string,
   moduleId: ModuleId,
@@ -119,42 +137,48 @@ export async function writeModuleToFirestore(
   try {
     // Write tail chunks FIRST so listeners on the main doc never observe a partial write
     if (chunks.length > 1) {
-      await Promise.all(
-        chunks.slice(1).map((chunkStr, idx) => {
-          const chunkIndex = idx + 1;
-          const chunkDocId = `${cloudDocId}__p${chunkIndex}`;
-          return setDoc(
-            doc(db, 'schools', SCHOOL_ID, 'sync_modules', chunkDocId),
-            {
-              schoolId: SCHOOL_ID,
-              moduleId: chunkDocId,
-              payloadJson: chunkStr,
-              chunkIndex,
-              chunkCount: chunks.length,
-              revisionId,
-              updatedAtMs,
-              updatedByUid: targetSchoolId,
-            },
-            { merge: true }
-          );
-        })
+      await withWriteTimeout(
+        Promise.all(
+          chunks.slice(1).map((chunkStr, idx) => {
+            const chunkIndex = idx + 1;
+            const chunkDocId = `${cloudDocId}__p${chunkIndex}`;
+            return setDoc(
+              doc(db, 'schools', SCHOOL_ID, 'sync_modules', chunkDocId),
+              {
+                schoolId: SCHOOL_ID,
+                moduleId: chunkDocId,
+                payloadJson: chunkStr,
+                chunkIndex,
+                chunkCount: chunks.length,
+                revisionId,
+                updatedAtMs,
+                updatedByUid: targetSchoolId,
+              },
+              { merge: true }
+            );
+          })
+        ),
+        15000
       );
     }
 
     // Write manifest + chunk 0 as the atomic commit point
-    await setDoc(
-      doc(db, 'schools', SCHOOL_ID, 'sync_modules', cloudDocId),
-      {
-        schoolId: SCHOOL_ID,
-        moduleId: cloudDocId,
-        payloadJson: chunks[0],
-        chunkIndex: 0,
-        chunkCount: chunks.length,
-        revisionId,
-        updatedAtMs,
-        updatedByUid: targetSchoolId,
-      },
-      { merge: true }
+    await withWriteTimeout(
+      setDoc(
+        doc(db, 'schools', SCHOOL_ID, 'sync_modules', cloudDocId),
+        {
+          schoolId: SCHOOL_ID,
+          moduleId: cloudDocId,
+          payloadJson: chunks[0],
+          chunkIndex: 0,
+          chunkCount: chunks.length,
+          revisionId,
+          updatedAtMs,
+          updatedByUid: targetSchoolId,
+        },
+        { merge: true }
+      ),
+      12000
     );
 
     return {
