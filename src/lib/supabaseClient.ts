@@ -2,7 +2,9 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { MediaDoc, ModuleId } from '../types/erp';
 import { SCHOOL_ID } from './firebase';
 
-const SUPABASE_URL = String(import.meta.env.VITE_SUPABASE_URL || '').trim();
+const SUPABASE_URL = String(
+  import.meta.env.VITE_SUPABASE_URL || 'https://cflamomnpkulhwjzzlix.supabase.co'
+).trim();
 const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
 
 let cachedClient: SupabaseClient | null = null;
