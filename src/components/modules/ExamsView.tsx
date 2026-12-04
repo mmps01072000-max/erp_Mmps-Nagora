@@ -2908,17 +2908,17 @@ export const ExamsView: React.FC = () => {
                       <div className="h-1 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
 
                       {/* Top School Header: Round Logo + Stretched Double-Color School Name & Address Banner */}
-                      <div className="flex items-center justify-center gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border border-blue-200 rounded-lg px-3 py-1">
+                      <div className="flex items-center justify-center gap-3.5 bg-gradient-to-r from-blue-50 via-white to-rose-50 border border-blue-200 rounded-lg px-3 py-1.5">
                         <img
                           src={schoolLogo}
                           alt="Madani Memorial Public School Round Logo"
-                          className="h-12 w-12 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                          className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                           referrerPolicy="no-referrer"
                         />
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School, Nagora, Badnawar, Dhar - MP"
-                          className="h-12 w-[78%] max-w-[620px] object-fill"
+                          className="h-20 sm:h-22 w-[84%] max-w-[680px] object-fill"
                           referrerPolicy="no-referrer"
                         />
                       </div>
@@ -3077,8 +3077,8 @@ export const ExamsView: React.FC = () => {
                       <div className="relative z-10 space-y-3.5">
                         <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
                         <div className="flex items-center justify-center gap-3.5 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl px-4 py-2.5 shadow-2xs">
-                          <img src={schoolLogo} alt="Madani Memorial Public School Crest" className="h-16 w-16 sm:h-18 sm:w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs" referrerPolicy="no-referrer" />
-                          <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-16 sm:h-18 w-[72%] max-w-[540px] object-fill" referrerPolicy="no-referrer" />
+                          <img src={schoolLogo} alt="Madani Memorial Public School Crest" className="h-18 w-18 sm:h-20 sm:w-20 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs" referrerPolicy="no-referrer" />
+                          <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill" referrerPolicy="no-referrer" />
                         </div>
                         <div className="text-center">
                           <div className="inline-block px-7 py-1.5 rounded-xl bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border-2 border-amber-400 shadow-sm">
@@ -3222,13 +3222,13 @@ export const ExamsView: React.FC = () => {
                   <img
                     src={schoolLogo}
                     alt="Madani Memorial Public School Crest"
-                    className="h-16 w-16 sm:h-18 sm:w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                    className="h-18 w-18 sm:h-20 sm:w-20 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                     referrerPolicy="no-referrer"
                   />
                   <img
                     src={DEFAULT_SCHOOL_CREST}
                     alt="Madani Memorial Public School"
-                    className="h-16 sm:h-18 w-[72%] max-w-[540px] object-fill"
+                    className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill"
                     referrerPolicy="no-referrer"
                   />
                 </div>
@@ -3329,13 +3329,13 @@ export const ExamsView: React.FC = () => {
                 <img
                   src={schoolLogo}
                   alt="Madani Memorial Public School Crest"
-                  className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                  className="h-18 w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                   referrerPolicy="no-referrer"
                 />
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-16 sm:h-18 w-[72%] max-w-[540px] object-fill"
+                  className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3432,13 +3432,13 @@ export const ExamsView: React.FC = () => {
                 <img
                   src={schoolLogo}
                   alt="Madani Memorial Public School Crest"
-                  className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                  className="h-18 w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                   referrerPolicy="no-referrer"
                 />
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-16 sm:h-18 w-[72%] max-w-[540px] object-fill"
+                  className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3509,13 +3509,13 @@ export const ExamsView: React.FC = () => {
                 <img
                   src={schoolLogo}
                   alt="Madani Memorial Public School Crest"
-                  className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                  className="h-18 w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                   referrerPolicy="no-referrer"
                 />
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-16 sm:h-18 w-[72%] max-w-[540px] object-fill"
+                  className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3587,13 +3587,13 @@ export const ExamsView: React.FC = () => {
                 <img
                   src={schoolLogo}
                   alt="Madani Memorial Public School Crest"
-                  className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                  className="h-18 w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                   referrerPolicy="no-referrer"
                 />
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-16 sm:h-18 w-[72%] max-w-[540px] object-fill"
+                  className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3681,17 +3681,17 @@ export const ExamsView: React.FC = () => {
                   <div className="h-1 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
 
                   {/* Top School Header: Round Logo + Stretched Double-Color School Name & Address Banner */}
-                  <div className="flex items-center justify-center gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border border-blue-200 rounded-lg px-3 py-1">
+                  <div className="flex items-center justify-center gap-3.5 bg-gradient-to-r from-blue-50 via-white to-rose-50 border border-blue-200 rounded-lg px-3 py-1.5">
                     <img
                       src={schoolLogo}
                       alt="Madani Memorial Public School Round Logo"
-                      className="h-12 w-12 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                      className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                       referrerPolicy="no-referrer"
                     />
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School, Nagora, Badnawar, Dhar - MP"
-                      className="h-12 w-[78%] max-w-[620px] object-fill"
+                      className="h-20 sm:h-22 w-[84%] max-w-[680px] object-fill"
                       referrerPolicy="no-referrer"
                     />
                   </div>
@@ -3871,13 +3871,13 @@ export const ExamsView: React.FC = () => {
                   <img
                     src={schoolLogo}
                     alt="Madani Memorial Public School Crest"
-                    className="h-16 w-16 sm:h-18 sm:w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                    className="h-18 w-18 sm:h-20 sm:w-20 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                     referrerPolicy="no-referrer"
                   />
                   <img
                     src={DEFAULT_SCHOOL_CREST}
                     alt="Madani Memorial Public School"
-                    className="h-16 sm:h-18 w-[72%] max-w-[540px] object-fill"
+                    className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill"
                     referrerPolicy="no-referrer"
                   />
                 </div>
@@ -3996,13 +3996,13 @@ export const ExamsView: React.FC = () => {
                       <img
                         src={schoolLogo}
                         alt="Madani Memorial Public School Crest"
-                        className="h-16 w-16 sm:h-18 sm:w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                        className="h-18 w-18 sm:h-20 sm:w-20 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                         referrerPolicy="no-referrer"
                       />
                       <img
                         src={DEFAULT_SCHOOL_CREST}
                         alt="Madani Memorial Public School"
-                        className="h-16 sm:h-18 w-[72%] max-w-[540px] object-fill"
+                        className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill"
                         referrerPolicy="no-referrer"
                       />
                     </div>

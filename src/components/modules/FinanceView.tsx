@@ -1676,8 +1676,8 @@ export const FinanceView: React.FC = () => {
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
         <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 10px 16px; margin-bottom: 10px;">
           <div style="display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;">
-            <img src="${docLogo}" alt="School Crest" style="width: 72px; height: 72px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
-            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 68px; width: 72%; max-width: 520px; object-fit: fill; display: block;" />
+            <img src="${docLogo}" alt="School Crest" style="width: 78px; height: 78px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 88px; width: 84%; max-width: 640px; object-fit: fill; display: block;" />
           </div>
           <div style="font-size: 11px; color: #1E293B; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
           <div style="display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 20px; border-radius: 8px; font-size: 11.5px; font-weight: 900; letter-spacing: 0.6px;">
@@ -1897,8 +1897,8 @@ export const FinanceView: React.FC = () => {
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
         <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 10px 16px; margin-bottom: 10px;">
           <div style="display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;">
-            <img src="${docLogo}" alt="School Crest" style="width: 72px; height: 72px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
-            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 68px; width: 72%; max-width: 540px; object-fit: fill; display: block;" />
+            <img src="${docLogo}" alt="School Crest" style="width: 78px; height: 78px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 88px; width: 84%; max-width: 660px; object-fit: fill; display: block;" />
           </div>
           <div style="font-size: 11px; color: #1E293B; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
           <div style="display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 20px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
@@ -1983,8 +1983,8 @@ export const FinanceView: React.FC = () => {
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
         <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 10px 16px; margin-bottom: 10px;">
           <div style="display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;">
-            <img src="${docLogo}" alt="School Crest" style="width: 70px; height: 70px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
-            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 66px; width: 72%; max-width: 500px; object-fit: fill; display: block;" />
+            <img src="${docLogo}" alt="School Crest" style="width: 76px; height: 76px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 86px; width: 84%; max-width: 620px; object-fit: fill; display: block;" />
           </div>
           <div style="font-size: 11px; color: #334155; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
           <div style="display: inline-block; background: linear-gradient(90deg, #D90429, #0018A8); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
@@ -2306,8 +2306,8 @@ export const FinanceView: React.FC = () => {
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
         <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: #fff; border: 2px solid #F59E0B; border-radius: 14px; padding: 10px 16px; margin-bottom: 12px;">
           <div style="display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;">
-            <img src="${docLogo}" alt="School Crest" style="width: 70px; height: 70px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
-            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 66px; width: 72%; max-width: 490px; object-fit: fill; display: block;" />
+            <img src="${docLogo}" alt="School Crest" style="width: 76px; height: 76px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 86px; width: 84%; max-width: 600px; object-fit: fill; display: block;" />
           </div>
           <div style="font-size: 11px; color: #334155; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
           <div style="display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">

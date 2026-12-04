@@ -4388,13 +4388,13 @@ export const StudentsView: React.FC = () => {
                     <img
                       src={schoolLogo}
                       alt="MMPS Crest Logo"
-                      className="h-14 w-14 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+                      className="h-18 w-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
                       referrerPolicy="no-referrer"
                     />
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School"
-                      className="h-14 w-[70%] max-w-[420px] object-fill"
+                      className="h-20 sm:h-22 w-[82%] max-w-[560px] object-fill"
                       referrerPolicy="no-referrer"
                     />
                   </div>
@@ -5309,7 +5309,7 @@ export const StudentsView: React.FC = () => {
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School"
-                      className="h-16 sm:h-18 w-full max-w-[480px] object-fill"
+                      className="h-22 sm:h-24 w-full max-w-[560px] object-fill"
                       referrerPolicy="no-referrer"
                     />
                     <p className="text-xs text-slate-700 font-mono font-bold">
@@ -5469,7 +5469,7 @@ export const StudentsView: React.FC = () => {
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-12 w-full max-w-[265px] object-fill"
+                  className="h-14 w-full max-w-[275px] object-fill"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -5648,7 +5648,7 @@ export const StudentsView: React.FC = () => {
                   <img
                     src={DEFAULT_SCHOOL_CREST}
                     alt="Madani Memorial Public School"
-                    className="h-10 w-[75%] max-w-[240px] object-fill"
+                    className="h-12 w-[82%] max-w-[255px] object-fill"
                     referrerPolicy="no-referrer"
                   />
                 </div>
@@ -5705,7 +5705,7 @@ export const StudentsView: React.FC = () => {
             <div className="relative z-10 h-2 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8] rounded" />
             <div className="relative z-10 flex items-center justify-center gap-4 bg-white/95 border-2 border-amber-300 rounded-xl p-3">
               <img src={schoolLogo} alt="MMPS Crest Logo" className="h-18 w-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0" referrerPolicy="no-referrer" />
-              <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-18 w-[75%] max-w-[460px] object-fill" referrerPolicy="no-referrer" />
+              <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-22 sm:h-24 w-[84%] max-w-[540px] object-fill" referrerPolicy="no-referrer" />
             </div>
             <div className="relative z-10 bg-gradient-to-r from-[#D90429] via-[#9B111E] to-[#0018A8] text-white py-2.5 px-4 rounded-xl font-black text-lg uppercase tracking-wide shadow-sm border border-amber-300">
               ADMISSIONS OPEN · प्रवेश प्रारंभ ({activeSession})
@@ -5763,7 +5763,7 @@ export const StudentsView: React.FC = () => {
                   <img
                     src={DEFAULT_SCHOOL_CREST}
                     alt="Madani Memorial Public School"
-                    className="h-16 sm:h-18 w-[72%] max-w-[490px] object-fill"
+                    className="h-22 sm:h-24 w-[84%] max-w-[580px] object-fill"
                     referrerPolicy="no-referrer"
                   />
                 </div>

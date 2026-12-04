@@ -1593,12 +1593,12 @@ export const AttendanceView: React.FC = () => {
                 <img
                   src={schoolLogo}
                   alt="School Crest"
-                  className="w-16 h-16 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+                  className="w-18 h-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
                 />
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-16 w-[72%] max-w-[500px] object-fill"
+                  className="h-22 sm:h-24 w-[84%] max-w-[640px] object-fill"
                 />
               </div>
               <p className="text-xs font-extrabold text-[#0018A8] text-center">
@@ -1658,7 +1658,7 @@ export const AttendanceView: React.FC = () => {
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-18 w-[72%] max-w-[520px] object-fill"
+                  className="h-22 sm:h-24 w-[84%] max-w-[640px] object-fill"
                 />
               </div>
               <p className="text-xs font-extrabold text-[#0018A8] text-center">

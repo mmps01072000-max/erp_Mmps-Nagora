@@ -13,18 +13,24 @@ import {
   FileText,
   Upload,
   ExternalLink,
+  ShieldCheck,
+  Package,
+  Printer,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
   compressImageToDataUri,
+  DEFAULT_SCHOOL_CREST,
+  formatDateDMY,
   generateId,
   formatCurrency,
+  resolveDocumentLogo,
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
 import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
-import { NoticeCategory } from '../../types/erp';
+import { InventoryAssetItem, NoticeCategory, VisitorGatePassItem } from '../../types/erp';
 import { getEmbedVideoUrl } from '../../lib/routeUtils';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 
@@ -40,13 +46,23 @@ export const OperationsView: React.FC = () => {
     updateAcademicOps,
   } = useErp();
 
-  const [subTab, setSubTab] = useState<'notices' | 'transport' | 'library' | 'leaves'>('notices');
+  const [subTab, setSubTab] = useState<
+    'notices' | 'transport' | 'library' | 'leaves' | 'visitors' | 'inventory'
+  >('notices');
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
       if (custom.detail?.tab === 'operations' && custom.detail?.subTab) {
-        setSubTab(custom.detail.subTab as 'notices' | 'transport' | 'library' | 'leaves');
+        setSubTab(
+          custom.detail.subTab as
+            | 'notices'
+            | 'transport'
+            | 'library'
+            | 'leaves'
+            | 'visitors'
+            | 'inventory'
+        );
       }
     };
     window.addEventListener('erp:select-subtab', handler);
@@ -99,6 +115,30 @@ export const OperationsView: React.FC = () => {
   const [leaveFrom, setLeaveFrom] = useState(todayIso());
   const [leaveTo, setLeaveTo] = useState(todayIso());
   const [leaveReason, setLeaveReason] = useState('');
+
+  // Visitor & Student Early-Leave Gate Pass state
+  const [editingPassId, setEditingPassId] = useState<string | null>(null);
+  const [passType, setPassType] =
+    useState<VisitorGatePassItem['passType']>('STUDENT_EARLY_LEAVE');
+  const [passStudentId, setPassStudentId] = useState('');
+  const [passPersonName, setPassPersonName] = useState('');
+  const [passPhone, setPassPhone] = useState('');
+  const [passRelation, setPassRelation] = useState('Father / Guardian');
+  const [passPurpose, setPassPurpose] = useState('');
+  const [passInTime, setPassInTime] = useState('11:30 AM');
+
+  // School Inventory & Asset Register state
+  const [editingAssetId, setEditingAssetId] = useState<string | null>(null);
+  const [assetCode, setAssetCode] = useState('');
+  const [assetName, setAssetName] = useState('');
+  const [assetCat, setAssetCat] = useState<InventoryAssetItem['category']>('FURNITURE');
+  const [assetQty, setAssetQty] = useState(10);
+  const [assetUnit, setAssetUnit] = useState('Nos');
+  const [assetRoom, setAssetRoom] = useState('Main Building');
+  const [assetCondition, setAssetCondition] = useState<InventoryAssetItem['condition']>('GOOD');
+  const [assetPrice, setAssetPrice] = useState(1500);
+
+  const roundDocLogo = resolveDocumentLogo(coreDirectory.settings, mediaCache);
 
   const handleNoticeFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -353,17 +393,19 @@ export const OperationsView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/95 border border-orange-200 rounded-xl shadow-xs">
           {(
             [
-              ['notices', '1. Bilingual Notices', 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100'],
-              ['transport', '2. Bus Routes', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
-              ['library', '3. Library Catalog', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
-              ['leaves', '4. Leave Requests', 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
+              ['notices', '1. सूचना व आदेश (Notices)', 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100'],
+              ['transport', '2. बस रूट (Transport)', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
+              ['library', '3. पुस्तकालय (Library)', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
+              ['leaves', '4. अवकाश (Leaves)', 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
+              ['visitors', '5. आगंतुक व गेट पास (Gate Pass)', 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'],
+              ['inventory', '6. स्टॉक व फर्नीचर (Inventory)', 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100'],
             ] as const
           ).map(([id, label, tone]) => (
             <button
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
-              className={`px-3.5 py-2 text-xs font-extrabold rounded-lg cursor-pointer whitespace-nowrap border transition-all ${
+              className={`px-3 py-2 text-xs font-extrabold rounded-lg cursor-pointer whitespace-nowrap border transition-all ${
                 subTab === id
                   ? 'bg-gradient-to-r from-[#D90429] via-[#9B111E] to-[#0B1D51] text-white border-transparent shadow-sm'
                   : tone
@@ -1129,6 +1171,511 @@ export const OperationsView: React.FC = () => {
                   </div>
                 </div>
               ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SubTab 5: Visitor Register & Student Early-Leave Gate Pass Desk */}
+      {subTab === 'visitors' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!passPersonName.trim()) return;
+              const pId = editingPassId || generateId('gp');
+              const matchedStu = studentsData.students.find((s) => s.id === passStudentId);
+              const existingCount = (academicOps.visitorGatePasses || []).length;
+              const passObj: VisitorGatePassItem = {
+                id: pId,
+                passNo: `MMPS/GP/${new Date().getFullYear()}/${101 + existingCount}`,
+                passType,
+                date: todayIso(),
+                inTime: passInTime.trim() || '11:30 AM',
+                personName: passPersonName.trim(),
+                phone: passPhone.trim(),
+                studentName: matchedStu
+                  ? `${matchedStu.firstName} ${matchedStu.lastName}`
+                  : undefined,
+                className: matchedStu
+                  ? `${matchedStu.className} (${matchedStu.section})`
+                  : undefined,
+                relationOrDesignation: passRelation.trim() || 'Guardian / Visitor',
+                purpose: passPurpose.trim() || 'Official / Guardian Visit',
+                approvedBy: coreDirectory.settings.principalName || 'Principal / Office',
+                status:
+                  passType === 'STUDENT_EARLY_LEAVE' ? 'GATE_PASS_ISSUED' : 'ACTIVE_INSIDE',
+              };
+              updateAcademicOps((prev) => {
+                const list = prev.visitorGatePasses || [];
+                const exists = list.some((x) => x.id === pId);
+                return {
+                  ...prev,
+                  visitorGatePasses: exists
+                    ? list.map((x) => (x.id === pId ? passObj : x))
+                    : [passObj, ...list],
+                };
+              });
+              setEditingPassId(null);
+              setPassPersonName('');
+              setPassPhone('');
+              setPassPurpose('');
+            }}
+            className="lg:col-span-4 bg-white border-2 border-blue-200 rounded-2xl p-5 space-y-3 shadow-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h2 className="text-sm font-extrabold text-[#0B1D51] flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#0018A8]" />
+                <span>
+                  {editingPassId
+                    ? 'गेट पास / आगंतुक अपडेट करें'
+                    : 'छात्र गेट पास / आगंतुक एंट्री (Visitor & Gate Pass)'}
+                </span>
+              </h2>
+              {editingPassId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPassId(null);
+                    setPassPersonName('');
+                    setPassPhone('');
+                    setPassPurpose('');
+                  }}
+                  className="text-xs text-red-600 font-bold hover:underline cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                एंट्री प्रकार (Pass / Entry Type)
+              </label>
+              <select
+                value={passType}
+                onChange={(e) =>
+                  setPassType(e.target.value as VisitorGatePassItem['passType'])
+                }
+                className="w-full h-9 px-2.5 text-xs font-extrabold border border-slate-300 rounded-lg bg-blue-50 text-[#0B1D51]"
+              >
+                <option value="STUDENT_EARLY_LEAVE">
+                  🎫 छात्र अर्ली-लीव गेट पास (Student Early-Leave Gate Pass)
+                </option>
+                <option value="PARENT_VISITOR">
+                  👨‍👩‍👧 अभिभावक भेंट रजिस्टर (Parent / Guardian Visit)
+                </option>
+                <option value="OFFICIAL_INSPECTION">
+                  🏛️ शासकीय निरीक्षण / अधिकारी (Official Inspection)
+                </option>
+                <option value="VENDOR_GUEST">
+                  Briefcase अतिथि / वेंडर (Guest / Vendor Entry)
+                </option>
+              </select>
+            </div>
+
+            {passType === 'STUDENT_EARLY_LEAVE' && (
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                  छात्र चुनें (Select Student)
+                </label>
+                <select
+                  value={passStudentId}
+                  onChange={(e) => {
+                    const id = e.target.value;
+                    setPassStudentId(id);
+                    const stu = studentsData.students.find((s) => s.id === id);
+                    if (stu) {
+                      setPassPersonName(stu.fatherName || '');
+                      setPassPhone(stu.guardianPhone || '');
+                      setPassRelation('Father / Guardian');
+                    }
+                  }}
+                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="">-- छात्र चुनें (Select Student) --</option>
+                  {studentsData.students.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.firstName} {s.lastName} ({s.className}) — पिता: {s.fatherName}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <input
+              required
+              value={passPersonName}
+              onChange={(e) => setPassPersonName(e.target.value)}
+              placeholder="आगंतुक / अभिभावक का नाम (Visitor / Parent Name) *"
+              className="w-full h-9 px-3 text-xs font-bold border border-slate-300 rounded-lg"
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={passPhone}
+                onChange={(e) => setPassPhone(e.target.value)}
+                placeholder="मोबाइल नंबर (Phone)"
+                className="h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+              <input
+                value={passInTime}
+                onChange={(e) => setPassInTime(e.target.value)}
+                placeholder="समय (e.g. 12:15 PM)"
+                className="h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <input
+              value={passRelation}
+              onChange={(e) => setPassRelation(e.target.value)}
+              placeholder="संबंध / पद (e.g. Father, Mother, BRC Officer)"
+              className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+            />
+
+            <textarea
+              rows={2}
+              value={passPurpose}
+              onChange={(e) => setPassPurpose(e.target.value)}
+              placeholder="कारण / उद्देश्य (Reason for Gate Pass or Visit)..."
+              className="w-full p-2.5 text-xs border border-slate-300 rounded-lg"
+            />
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              {editingPassId ? '✓ गेट पास अपडेट करें' : '🎫 गेट पास / आगंतुक एंट्री जारी करें'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-8 bg-white border-2 border-blue-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white flex items-center justify-between">
+              <span className="text-sm font-black">
+                जारी गेट पास एवं आगंतुक रजिस्टर ({(academicOps.visitorGatePasses || []).length})
+              </span>
+            </div>
+            {(academicOps.visitorGatePasses || []).length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                अभी कोई गेट पास या आगंतुक एंट्री दर्ज नहीं है। बाईं ओर से छात्र अर्ली-लीव गेट पास या विज़िटर एंट्री जारी करें।
+              </div>
+            ) : (
+              (academicOps.visitorGatePasses || []).map((gp) => (
+                <div
+                  key={gp.id}
+                  className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-xs flex-wrap">
+                      <span className="font-mono font-black text-[#D90429]">{gp.passNo}</span>
+                      <span>·</span>
+                      <span className="font-bold text-[#0018A8]">{gp.passType}</span>
+                      <span>·</span>
+                      <span className="font-mono text-slate-600">
+                        {formatDateDMY(gp.date)} ({gp.inTime})
+                      </span>
+                    </div>
+                    <p className="text-sm font-black text-slate-900">
+                      {gp.personName} ({gp.relationOrDesignation}) · 📞{' '}
+                      <span className="font-mono">{gp.phone || '—'}</span>
+                    </p>
+                    {gp.studentName && (
+                      <p className="text-xs font-extrabold text-[#0B1D51]">
+                        👨‍🎓 छात्र: {gp.studentName} — {gp.className}
+                      </p>
+                    )}
+                    <p className="text-xs text-slate-600">उद्देश्य: {gp.purpose}</p>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const html = `<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Gate Pass ${gp.passNo}</title><style>@page{size:A5 landscape;margin:6mm;}body{font-family:Arial,sans-serif;margin:0;padding:8px;color:#0f172a;}.card{border:3px double #0B1D51;border-radius:12px;padding:14px;}</style></head><body><div class="card"><div style="display:flex;align-items:center;justify-content:center;gap:14px;border-bottom:2px solid #0018A8;padding-bottom:10px;margin-bottom:10px;"><img src="${roundDocLogo}" style="width:64px;height:64px;border-radius:50%;object-fit:contain;border:2px solid #f59e0b;"/><img src="${DEFAULT_SCHOOL_CREST}" style="height:76px;width:82%;max-width:520px;object-fit:fill;"/></div><div style="text-align:center;margin-bottom:10px;"><span style="background:#D90429;color:#fff;padding:4px 16px;border-radius:6px;font-weight:900;font-size:14px;">विद्यालय गेट पास / OFFICIAL GATE PASS (${gp.passNo})</span></div><table style="width:100%;border-collapse:collapse;font-size:13px;"><tr><td style="padding:6px;border:1px solid #cbd5e1;"><strong>दिनांक व समय:</strong> ${formatDateDMY(gp.date)} · ${gp.inTime}</td><td style="padding:6px;border:1px solid #cbd5e1;"><strong>प्रकार:</strong> ${gp.passType}</td></tr>${gp.studentName ? `<tr><td style="padding:6px;border:1px solid #cbd5e1;"><strong>विद्यार्थी का नाम:</strong> ${gp.studentName}</td><td style="padding:6px;border:1px solid #cbd5e1;"><strong>कक्षा:</strong> ${gp.className}</td></tr>` : ''}<tr><td style="padding:6px;border:1px solid #cbd5e1;"><strong>अभिभावक / आगंतुक:</strong> ${gp.personName} (${gp.relationOrDesignation})</td><td style="padding:6px;border:1px solid #cbd5e1;"><strong>मोबाइल:</strong> ${gp.phone || '—'}</td></tr><tr><td colspan="2" style="padding:6px;border:1px solid #cbd5e1;"><strong>कारण / विवरण:</strong> ${gp.purpose}</td></tr></table><div style="display:flex;justify-content:space-between;margin-top:28px;font-size:12px;font-weight:bold;"><span>अभिभावक / आगंतुक हस्ताक्षर</span><span>सुरक्षा गार्ड (Gate Keeper)</span><span>प्राचार्य हस्ताक्षर एवं सील</span></div></div><script>window.onload=function(){window.print();}</script></body></html>`;
+                        const iframe = document.createElement('iframe');
+                        iframe.style.position = 'fixed';
+                        iframe.style.width = '0';
+                        iframe.style.height = '0';
+                        iframe.style.border = '0';
+                        document.body.appendChild(iframe);
+                        const doc = iframe.contentWindow?.document;
+                        if (doc) {
+                          doc.open();
+                          doc.write(html);
+                          doc.close();
+                        }
+                        setTimeout(() => iframe.remove(), 15000);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>प्रिंट गेट पास</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateAcademicOps((prev) => ({
+                          ...prev,
+                          visitorGatePasses: (prev.visitorGatePasses || []).filter(
+                            (x) => x.id !== gp.id
+                          ),
+                        }))
+                      }
+                      className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SubTab 6: School Inventory, Furniture & Asset Register */}
+      {subTab === 'inventory' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!assetName.trim()) return;
+              const aId = editingAssetId || generateId('ast');
+              const existingCount = (academicOps.inventoryAssets || []).length;
+              const item: InventoryAssetItem = {
+                id: aId,
+                itemCode: assetCode.trim() || `AST-${101 + existingCount}`,
+                itemName: assetName.trim(),
+                category: assetCat,
+                quantity: Number(assetQty) || 1,
+                unit: assetUnit.trim() || 'Nos',
+                roomOrLocation: assetRoom.trim() || 'School Campus',
+                condition: assetCondition,
+                unitPrice: Number(assetPrice) || 0,
+                lastUpdated: todayIso(),
+              };
+              updateAcademicOps((prev) => {
+                const list = prev.inventoryAssets || [];
+                const exists = list.some((x) => x.id === aId);
+                return {
+                  ...prev,
+                  inventoryAssets: exists
+                    ? list.map((x) => (x.id === aId ? item : x))
+                    : [item, ...list],
+                };
+              });
+              setEditingAssetId(null);
+              setAssetCode('');
+              setAssetName('');
+            }}
+            className="lg:col-span-4 bg-white border-2 border-purple-200 rounded-2xl p-5 space-y-3 shadow-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h2 className="text-sm font-extrabold text-[#0B1D51] flex items-center gap-2">
+                <Package className="w-4 h-4 text-purple-700" />
+                <span>
+                  {editingAssetId
+                    ? 'स्टॉक / संपत्ति अपडेट करें'
+                    : 'स्टॉक व संपत्ति जोड़ें (Add School Asset)'}
+                </span>
+              </h2>
+              {editingAssetId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAssetId(null);
+                    setAssetCode('');
+                    setAssetName('');
+                  }}
+                  className="text-xs text-red-600 font-bold hover:underline cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={assetCat}
+                onChange={(e) =>
+                  setAssetCat(e.target.value as InventoryAssetItem['category'])
+                }
+                className="h-9 px-2.5 text-xs font-extrabold border border-slate-300 rounded-lg bg-purple-50 text-[#0B1D51]"
+              >
+                <option value="FURNITURE">🪑 फर्नीचर व डेस्क (Furniture)</option>
+                <option value="COMPUTER_IT">💻 कंप्यूटर व IT (Computers)</option>
+                <option value="LAB_EQUIPMENT">🔬 लैब उपकरण (Science Lab)</option>
+                <option value="SPORTS">🏏 खेल सामग्री (Sports Kit)</option>
+                <option value="STATIONERY">📚 स्टेशनरी व रजिस्टर</option>
+                <option value="ELECTRICAL">💡 पंखे, कूलर व CCTV</option>
+              </select>
+              <input
+                value={assetCode}
+                onChange={(e) => setAssetCode(e.target.value)}
+                placeholder="Code (Auto AST-101)"
+                className="h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <input
+              required
+              value={assetName}
+              onChange={(e) => setAssetName(e.target.value)}
+              placeholder="सामग्री का नाम (e.g. Dual Iron Desk Bench / Smart TV) *"
+              className="w-full h-9 px-3 text-xs font-bold border border-slate-300 rounded-lg"
+            />
+
+            <div className="grid grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">संख्या (Qty)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={assetQty}
+                  onChange={(e) => setAssetQty(Number(e.target.value))}
+                  className="w-full h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">इकाई (Unit)</label>
+                <input
+                  value={assetUnit}
+                  onChange={(e) => setAssetUnit(e.target.value)}
+                  placeholder="Nos / Sets"
+                  className="w-full h-9 px-2 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">दर ₹ (Unit ₹)</label>
+                <input
+                  type="number"
+                  min={0}
+                  value={assetPrice}
+                  onChange={(e) => setAssetPrice(Number(e.target.value))}
+                  className="w-full h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={assetRoom}
+                onChange={(e) => setAssetRoom(e.target.value)}
+                placeholder="कक्ष / स्थान (Room No)"
+                className="h-9 px-2.5 text-xs border border-slate-300 rounded-lg"
+              />
+              <select
+                value={assetCondition}
+                onChange={(e) =>
+                  setAssetCondition(e.target.value as InventoryAssetItem['condition'])
+                }
+                className="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="GOOD">✅ उत्तम स्थिति (Good)</option>
+                <option value="NEEDS_REPAIR">🛠️ मरम्मत आवश्यक (Needs Repair)</option>
+                <option value="LOW_STOCK">⚠️ कम स्टॉक (Low Stock)</option>
+                <option value="DAMAGED">❌ खराब (Damaged)</option>
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-purple-800 via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              {editingAssetId ? '✓ स्टॉक आइटम अपडेट करें' : '+ स्टॉक रजिस्टर में जोड़ें'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-8 bg-white border-2 border-purple-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="px-5 py-3.5 bg-gradient-to-r from-[#0B1D51] to-purple-900 text-white flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm font-black">
+                विद्यालय स्टॉक एवं संपत्ति रजिस्टर ({(academicOps.inventoryAssets || []).length} Items)
+              </span>
+              <span className="font-mono text-xs font-extrabold text-amber-300">
+                कुल अनुमानित मूल्य:{' '}
+                {formatCurrency(
+                  (academicOps.inventoryAssets || []).reduce(
+                    (sum, a) => sum + (Number(a.quantity) || 0) * (Number(a.unitPrice) || 0),
+                    0
+                  )
+                )}
+              </span>
+            </div>
+
+            {(academicOps.inventoryAssets || []).length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                अभी स्टॉक रजिस्टर खाली है। बाईं ओर से स्कूल के फर्नीचर, डेस्क, कंप्यूटर व अन्य संपत्ति का विवरण दर्ज करें।
+              </div>
+            ) : (
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                    <th className="py-2.5 px-4">कोड व नाम</th>
+                    <th className="py-2.5 px-3">कक्ष / श्रेणी</th>
+                    <th className="py-2.5 px-3 text-right">संख्या (Qty)</th>
+                    <th className="py-2.5 px-3 text-right">कुल मूल्य</th>
+                    <th className="py-2.5 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {(academicOps.inventoryAssets || []).map((ast) => (
+                    <tr key={ast.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-4">
+                        <span className="font-mono text-[11px] text-purple-700 font-bold">
+                          {ast.itemCode}
+                        </span>{' '}
+                        · <strong className="text-slate-900">{ast.itemName}</strong>
+                        <div className="text-[11px] text-slate-500">स्थिति: {ast.condition}</div>
+                      </td>
+                      <td className="py-2.5 px-3">
+                        <div>{ast.roomOrLocation}</div>
+                        <div className="text-[11px] text-slate-500">{ast.category}</div>
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold">
+                        {ast.quantity} {ast.unit}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">
+                        {formatCurrency((Number(ast.quantity) || 0) * (Number(ast.unitPrice) || 0))}
+                      </td>
+                      <td className="py-2.5 px-4 text-right">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingAssetId(ast.id);
+                              setAssetCode(ast.itemCode);
+                              setAssetName(ast.itemName);
+                              setAssetCat(ast.category);
+                              setAssetQty(ast.quantity);
+                              setAssetUnit(ast.unit);
+                              setAssetRoom(ast.roomOrLocation);
+                              setAssetCondition(ast.condition);
+                              setAssetPrice(ast.unitPrice || 0);
+                            }}
+                            className="p-1 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateAcademicOps((prev) => ({
+                                ...prev,
+                                inventoryAssets: (prev.inventoryAssets || []).filter(
+                                  (x) => x.id !== ast.id
+                                ),
+                              }))
+                            }
+                            className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             )}
           </div>
         </div>

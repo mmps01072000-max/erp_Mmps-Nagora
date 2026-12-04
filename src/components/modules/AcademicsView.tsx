@@ -1,9 +1,24 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, Trash2, BookOpen, Edit2, Save, X } from 'lucide-react';
+import {
+  Plus,
+  Trash2,
+  BookOpen,
+  Edit2,
+  Save,
+  X,
+  Calendar,
+  CheckCircle2,
+  GraduationCap,
+  RefreshCw,
+  MessageCircle,
+  ClipboardCheck,
+  Users,
+} from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
-import { TimetableEntry } from '../../types/erp';
-import { generateId, todayIso } from '../../lib/mediaUtils';
+import { PtmEventItem, SyllabusItem, TimetableEntry } from '../../types/erp';
+import { formatDateDMY, generateId, todayIso } from '../../lib/mediaUtils';
 import { t } from '../../lib/i18n';
+import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 
 const DAYS: TimetableEntry['day'][] = [
   'Monday',
@@ -14,22 +29,59 @@ const DAYS: TimetableEntry['day'][] = [
   'Saturday',
 ];
 
-export const AcademicsView: React.FC = () => {
-  const { lang, coreDirectory, academicOps, updateCoreDirectory, updateAcademicOps, user } = useErp();
+type AcademicsSubTab = 'sessions' | 'classes' | 'timetable' | 'homework' | 'syllabus' | 'ptm';
 
-  const [subTab, setSubTab] = useState<'classes' | 'timetable' | 'homework'>('classes');
+export const AcademicsView: React.FC = () => {
+  const {
+    lang,
+    activeSession,
+    setActiveSession,
+    coreDirectory,
+    studentsData,
+    financeData,
+    academicOps,
+    updateCoreDirectory,
+    updateStudentsData,
+    updateFinanceData,
+    updateAcademicOps,
+    user,
+  } = useErp();
+
+  const [subTab, setSubTab] = useState<AcademicsSubTab>('sessions');
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
       if (custom.detail?.tab === 'academics' && custom.detail?.subTab) {
-        setSubTab(custom.detail.subTab as 'classes' | 'timetable' | 'homework');
+        setSubTab(custom.detail.subTab as AcademicsSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
   }, []);
 
+  // 1. Academic Sessions Master State
+  const [newSessName, setNewSessName] = useState('');
+  const [newSessStart, setNewSessStart] = useState('2027-04-01');
+  const [newSessEnd, setNewSessEnd] = useState('2028-03-31');
+  const [editingSessId, setEditingSessId] = useState<string | null>(null);
+  const [editSessName, setEditSessName] = useState('');
+  const [editSessStart, setEditSessStart] = useState('');
+  const [editSessEnd, setEditSessEnd] = useState('');
+  const [sessionActionMsg, setSessionActionMsg] = useState<string | null>(null);
+
+  const sessionsList = useMemo(() => {
+    return coreDirectory.sessions?.length
+      ? coreDirectory.sessions
+      : [
+          { id: 'sess_2024_25', name: '2024-25', startDate: '2024-04-01', endDate: '2025-03-31', isActive: false },
+          { id: 'sess_2025_26', name: '2025-26', startDate: '2025-04-01', endDate: '2026-03-31', isActive: false },
+          { id: 'sess_2026_27', name: '2026-27', startDate: '2026-04-01', endDate: '2027-03-31', isActive: true },
+          { id: 'sess_2027_28', name: '2027-28', startDate: '2027-04-01', endDate: '2028-03-31', isActive: false },
+        ];
+  }, [coreDirectory.sessions]);
+
+  // 2. Classes, Sections & Subjects State
   const [newClassName, setNewClassName] = useState('');
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [editClassName, setEditClassName] = useState('');
@@ -45,7 +97,7 @@ export const AcademicsView: React.FC = () => {
   const [editSubjectCode, setEditSubjectCode] = useState('');
   const [editSubjectMaxMarks, setEditSubjectMaxMarks] = useState(100);
 
-  // Timetable state (Supports Add & Edit/Update)
+  // 3. Timetable State
   const [editingTtId, setEditingTtId] = useState<string | null>(null);
   const [ttClass, setTtClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
   const [ttSection, setTtSection] = useState('A');
@@ -56,7 +108,7 @@ export const AcademicsView: React.FC = () => {
   const [ttSubject, setTtSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
   const [ttTeacher, setTtTeacher] = useState('');
 
-  // Homework state (Supports Add & Edit/Update)
+  // 4. Homework State
   const [editingHwId, setEditingHwId] = useState<string | null>(null);
   const [hwClass, setHwClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
   const [hwSection, setHwSection] = useState('A');
@@ -65,11 +117,132 @@ export const AcademicsView: React.FC = () => {
   const [hwDesc, setHwDesc] = useState('');
   const [hwDueDate, setHwDueDate] = useState(todayIso());
 
+  // 5. Syllabus & Lesson Planner State
+  const [editingSylId, setEditingSylId] = useState<string | null>(null);
+  const [sylFilterClass, setSylFilterClass] = useState<string>('ALL');
+  const [sylClass, setSylClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
+  const [sylSubject, setSylSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
+  const [sylTerm, setSylTerm] = useState<SyllabusItem['term']>('HALF_YEARLY');
+  const [sylChapterNo, setSylChapterNo] = useState('Ch-1');
+  const [sylTitle, setSylTitle] = useState('');
+  const [sylTeacher, setSylTeacher] = useState('');
+  const [sylTargetDate, setSylTargetDate] = useState(todayIso());
+  const [sylPercent, setSylPercent] = useState<number>(0);
+
+  // 6. PTM & Academic Event Calendar State
+  const [editingPtmId, setEditingPtmId] = useState<string | null>(null);
+  const [ptmTitleHi, setPtmTitleHi] = useState('');
+  const [ptmTitleEn, setPtmTitleEn] = useState('');
+  const [ptmType, setPtmType] = useState<PtmEventItem['eventType']>('PTM');
+  const [ptmDate, setPtmDate] = useState(todayIso());
+  const [ptmTime, setPtmTime] = useState('10:00 AM - 01:30 PM');
+  const [ptmClasses, setPtmClasses] = useState('सभी कक्षाएं (All Classes)');
+  const [ptmVenue, setPtmVenue] = useState('विद्यालय मुख्य सभागार (MMPS Main Campus)');
+  const [ptmAgenda, setPtmAgenda] = useState('');
+
   const classTimetable = useMemo(() => {
     return academicOps.timetableEntries
       .filter((e) => e.className === ttClass && e.section === ttSection)
       .sort((a, b) => a.periodNo - b.periodNo);
   }, [academicOps.timetableEntries, ttClass, ttSection]);
+
+  const syllabusList = useMemo(() => {
+    const all = academicOps.syllabusItems || [];
+    if (sylFilterClass === 'ALL') return all;
+    return all.filter((item) => item.className === sylFilterClass);
+  }, [academicOps.syllabusItems, sylFilterClass]);
+
+  const overallSyllabusAverage = useMemo(() => {
+    if (syllabusList.length === 0) return 0;
+    const sum = syllabusList.reduce((acc, item) => acc + (Number(item.completionPercent) || 0), 0);
+    return Math.round(sum / syllabusList.length);
+  }, [syllabusList]);
+
+  const handleAddSession = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = newSessName.trim();
+    if (!clean) return;
+    updateCoreDirectory((prev) => {
+      const exists = (prev.sessions || []).some(
+        (s) => s.name.trim().toLowerCase() === clean.toLowerCase()
+      );
+      const nextSessions = exists
+        ? (prev.sessions || []).map((s) =>
+            s.name.trim().toLowerCase() === clean.toLowerCase()
+              ? { ...s, name: clean, startDate: newSessStart, endDate: newSessEnd, isActive: true }
+              : { ...s, isActive: false }
+          )
+        : [
+            ...(prev.sessions || []).map((s) => ({ ...s, isActive: false })),
+            {
+              id: generateId('sess'),
+              name: clean,
+              startDate: newSessStart,
+              endDate: newSessEnd,
+              isActive: true,
+            },
+          ];
+      return {
+        ...prev,
+        settings: { ...prev.settings, activeAcademicYear: clean },
+        sessions: nextSessions,
+      };
+    });
+    setActiveSession(clean);
+    setNewSessName('');
+    setSessionActionMsg(`✅ नया शैक्षणिक सत्र "${clean}" जोड़ा गया और सक्रिय (Active) कर दिया गया है!`);
+    setTimeout(() => setSessionActionMsg(null), 5000);
+  };
+
+  const handleSyncStudentsToActiveSession = () => {
+    updateStudentsData((prev) => ({
+      ...prev,
+      students: prev.students.map((stu) =>
+        (stu.status || 'ACTIVE') === 'ACTIVE'
+          ? { ...stu, academicYear: activeSession }
+          : stu
+      ),
+    }));
+    setSessionActionMsg(
+      `✅ सभी सक्रिय छात्रों (${studentsData.students.filter((s) => (s.status || 'ACTIVE') === 'ACTIVE').length}) का शैक्षणिक सत्र "${activeSession}" पर अपडेट कर दिया गया है!`
+    );
+    setTimeout(() => setSessionActionMsg(null), 5000);
+  };
+
+  const handleCopyFeeStructureToActiveSession = () => {
+    const currentSessionFees = financeData.feeStructures.filter(
+      (f) => f.academicYear === activeSession
+    );
+    if (currentSessionFees.length > 0) {
+      setSessionActionMsg(`ℹ️ सत्र "${activeSession}" में पहले से ${currentSessionFees.length} कक्षाओं की फीस संरचना मौजूद है।`);
+      setTimeout(() => setSessionActionMsg(null), 5000);
+      return;
+    }
+    const templateFees = financeData.feeStructures;
+    if (templateFees.length === 0) {
+      setSessionActionMsg('⚠️ कॉपी करने के लिए कोई पिछली फीस संरचना नहीं मिली।');
+      setTimeout(() => setSessionActionMsg(null), 5000);
+      return;
+    }
+    const seenClasses = new Set<string>();
+    const copied = templateFees
+      .filter((f) => {
+        if (seenClasses.has(f.className)) return false;
+        seenClasses.add(f.className);
+        return true;
+      })
+      .map((f) => ({
+        ...f,
+        id: generateId('fst'),
+        academicYear: activeSession,
+      }));
+    updateFinanceData((prev) => ({
+      ...prev,
+      feeStructures: [...prev.feeStructures, ...copied],
+    }));
+    setSessionActionMsg(`✅ ${copied.length} कक्षाओं की फीस संरचना नए सत्र "${activeSession}" में कॉपी कर दी गई है!`);
+    setTimeout(() => setSessionActionMsg(null), 5000);
+  };
 
   const handleAddClass = (e: React.FormEvent) => {
     e.preventDefault();
@@ -165,32 +338,116 @@ export const AcademicsView: React.FC = () => {
     setHwDesc('');
   };
 
+  const handleSaveSyllabus = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!sylTitle.trim()) return;
+    const sylId = editingSylId || generateId('syl');
+    const pct = Math.min(100, Math.max(0, Number(sylPercent) || 0));
+    const status: SyllabusItem['status'] =
+      pct >= 100 ? 'COMPLETED' : pct > 0 ? 'IN_PROGRESS' : 'PENDING';
+    const item: SyllabusItem = {
+      id: sylId,
+      academicYear: activeSession,
+      className: sylClass,
+      subject: sylSubject,
+      term: sylTerm,
+      chapterNo: sylChapterNo.trim() || 'Ch-1',
+      chapterTitle: sylTitle.trim(),
+      teacherName: sylTeacher.trim() || user?.displayName || 'Subject Teacher',
+      targetDate: sylTargetDate,
+      completionPercent: pct,
+      status,
+    };
+    updateAcademicOps((prev) => {
+      const list = prev.syllabusItems || [];
+      const exists = list.some((x) => x.id === sylId);
+      return {
+        ...prev,
+        syllabusItems: exists ? list.map((x) => (x.id === sylId ? item : x)) : [item, ...list],
+      };
+    });
+    setEditingSylId(null);
+    setSylTitle('');
+    setSylPercent(0);
+  };
+
+  const handleUpdateSyllabusPercent = (id: string, pct: number) => {
+    updateAcademicOps((prev) => ({
+      ...prev,
+      syllabusItems: (prev.syllabusItems || []).map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              completionPercent: pct,
+              status: pct >= 100 ? 'COMPLETED' : pct > 0 ? 'IN_PROGRESS' : 'PENDING',
+            }
+          : item
+      ),
+    }));
+  };
+
+  const handleSavePtm = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ptmTitleHi.trim() && !ptmTitleEn.trim()) return;
+    const pId = editingPtmId || generateId('ptm');
+    const item: PtmEventItem = {
+      id: pId,
+      academicYear: activeSession,
+      title: ptmTitleEn.trim() || ptmTitleHi.trim(),
+      titleHi: ptmTitleHi.trim() || ptmTitleEn.trim(),
+      eventType: ptmType,
+      date: ptmDate,
+      timeSlot: ptmTime.trim() || '10:00 AM - 01:00 PM',
+      targetClasses: ptmClasses.trim() || 'All Classes',
+      venue: ptmVenue.trim() || 'School Campus',
+      agenda: ptmAgenda.trim(),
+      status: 'UPCOMING',
+    };
+    updateAcademicOps((prev) => {
+      const list = prev.ptmEvents || [];
+      const exists = list.some((x) => x.id === pId);
+      return {
+        ...prev,
+        ptmEvents: exists ? list.map((x) => (x.id === pId ? item : x)) : [item, ...list],
+      };
+    });
+    setEditingPtmId(null);
+    setPtmTitleHi('');
+    setPtmTitleEn('');
+    setPtmAgenda('');
+  };
+
   return (
     <div className="space-y-5 max-w-7xl mx-auto">
       <div className="bg-gradient-to-r from-[#0C4A6E] via-[#0284C7] to-[#2563EB] text-white rounded-2xl p-5 shadow-md border border-cyan-900/20 flex flex-wrap items-center justify-between gap-4">
         <div>
           <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/25 text-cyan-100 text-[10px] font-black uppercase tracking-wider mb-1">
-            Classes &amp; Subjects · Period Timetable · Daily Homework
+            Academic Sessions · Classes &amp; Subjects · Timetable · Homework · Syllabus · PTM
           </span>
-          <h1 className="text-xl font-extrabold text-white">{t(lang, 'navAcademics')}</h1>
+          <h1 className="text-xl font-extrabold text-white">
+            {t(lang, 'navAcademics')} — {lang === 'hi' ? `सक्रिय सत्र ${activeSession}` : `Active Session ${activeSession}`}
+          </h1>
           <p className="text-xs text-cyan-100 mt-0.5">
-            Classes, sections, subjects, weekly period timetable &amp; class homework (Full Edit &amp; Update enabled)
+            शैक्षणिक सत्र प्रबंधन (Academic Session Master), कक्षाएं व विषय, साप्ताहिक समय-सारणी, गृहकार्य, पाठ्यक्रम ट्रैकर एवं PTM कैलेंडर
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/95 border border-cyan-200 rounded-xl shadow-xs">
           {(
             [
-              ['classes', '1. Classes & Subjects', 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'],
-              ['timetable', '2. Weekly Timetable', 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'],
-              ['homework', '3. Class Homework', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
+              ['sessions', '1. शैक्षणिक सत्र (Sessions)', 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'],
+              ['classes', '2. कक्षाएं व विषय (Classes)', 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'],
+              ['timetable', '3. समय-सारणी (Timetable)', 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'],
+              ['homework', '4. गृहकार्य (Homework)', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
+              ['syllabus', '5. पाठ्यक्रम (Syllabus)', 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'],
+              ['ptm', '6. PTM व कैलेंडर', 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100'],
             ] as const
           ).map(([id, label, tone]) => (
             <button
               key={id}
               type="button"
               onClick={() => setSubTab(id)}
-              className={`px-3.5 py-2 text-xs font-extrabold rounded-lg cursor-pointer whitespace-nowrap border transition-all ${
+              className={`px-3 py-2 text-xs font-extrabold rounded-lg cursor-pointer whitespace-nowrap border transition-all ${
                 subTab === id
                   ? 'bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white border-transparent shadow-sm'
                   : tone
@@ -202,7 +459,373 @@ export const AcademicsView: React.FC = () => {
         </div>
       </div>
 
-      {/* SubTab 1: Classes, Sections & Subjects */}
+      {/* SubTab 1: Academic Sessions Master & New Session Roll-Over Studio */}
+      {subTab === 'sessions' && (
+        <div className="space-y-5">
+          {sessionActionMsg && (
+            <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-xs font-extrabold text-emerald-950 flex items-center justify-between">
+              <span>{sessionActionMsg}</span>
+              <button
+                type="button"
+                onClick={() => setSessionActionMsg(null)}
+                className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Left: Add New Academic Session + Quick Presets + Roll-Over Utilities */}
+            <div className="lg:col-span-5 space-y-4">
+              <form
+                onSubmit={handleAddSession}
+                className="bg-white border-2 border-blue-200 rounded-2xl p-5 space-y-4 shadow-xs"
+              >
+                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="w-5 h-5 text-[#D90429]" />
+                    <h2 className="text-sm font-black text-[#0B1D51]">
+                      नया शैक्षणिक सत्र जोड़ें (Add Academic Session)
+                    </h2>
+                  </div>
+                  <span className="px-2 py-0.5 rounded bg-blue-50 text-[#0018A8] font-mono text-[11px] font-black">
+                    सक्रिय: {activeSession}
+                  </span>
+                </div>
+
+                {/* 1-Click Quick Year Presets */}
+                <div>
+                  <label className="block text-[11px] font-extrabold text-slate-600 mb-1.5">
+                    ⚡ 1-क्लिक में सत्र जोड़ें व सक्रिय करें (Quick Add &amp; Switch):
+                  </label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['2023-24', '2024-25', '2025-26', '2026-27', '2027-28', '2028-29', '2029-30', '2030-31'].map(
+                      (preset) => {
+                        const isCurrent = activeSession === preset;
+                        const exists = sessionsList.some((s) => s.name === preset);
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() => {
+                              const startYear = Number(preset.split('-')[0]) || 2026;
+                              if (!exists) {
+                                updateCoreDirectory((prev) => ({
+                                  ...prev,
+                                  settings: { ...prev.settings, activeAcademicYear: preset },
+                                  sessions: [
+                                    ...(prev.sessions || []).map((s) => ({ ...s, isActive: false })),
+                                    {
+                                      id: `sess_${preset.replace('-', '_')}`,
+                                      name: preset,
+                                      startDate: `${startYear}-04-01`,
+                                      endDate: `${startYear + 1}-03-31`,
+                                      isActive: true,
+                                    },
+                                  ],
+                                }));
+                              }
+                              setActiveSession(preset);
+                              setSessionActionMsg(`✅ शैक्षणिक सत्र "${preset}" सक्रिय (Active) कर दिया गया है!`);
+                              setTimeout(() => setSessionActionMsg(null), 4000);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-lg text-xs font-mono font-extrabold border cursor-pointer transition-all ${
+                              isCurrent
+                                ? 'bg-[#D90429] text-white border-[#D90429] shadow-xs'
+                                : exists
+                                ? 'bg-blue-50 text-[#0018A8] border-blue-200 hover:bg-blue-100'
+                                : 'bg-slate-50 text-slate-700 border-dashed border-slate-300 hover:border-blue-400 hover:text-[#0018A8]'
+                            }`}
+                          >
+                            {preset} {isCurrent ? '✓' : exists ? '' : '+'}
+                          </button>
+                        );
+                      }
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      सत्र का नाम (Session) *
+                    </label>
+                    <input
+                      required
+                      value={newSessName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewSessName(val);
+                        const match = val.match(/^(\d{4})/);
+                        if (match) {
+                          const y = Number(match[1]);
+                          setNewSessStart(`${y}-04-01`);
+                          setNewSessEnd(`${y + 1}-03-31`);
+                        }
+                      }}
+                      placeholder="e.g. 2027-28"
+                      className="w-full h-9 px-3 text-xs font-mono font-bold border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      प्रारंभ तिथि (Start Date)
+                    </label>
+                    <input
+                      type="date"
+                      value={newSessStart}
+                      onChange={(e) => setNewSessStart(e.target.value)}
+                      className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      समाप्ति तिथि (End Date)
+                    </label>
+                    <input
+                      type="date"
+                      value={newSessEnd}
+                      onChange={(e) => setNewSessEnd(e.target.value)}
+                      className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>नया शैक्षणिक सत्र जोड़ें और सक्रिय करें (Add &amp; Activate Session)</span>
+                </button>
+              </form>
+
+              {/* Session Roll-Over & Bulk Sync Tools */}
+              <div className="bg-gradient-to-br from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-2xl p-5 space-y-3 shadow-xs">
+                <div className="flex items-center gap-2">
+                  <GraduationCap className="w-5 h-5 text-[#0018A8]" />
+                  <h3 className="text-sm font-black text-[#0B1D51]">
+                    नया सत्र रोल-ओवर एवं ऑटो-सिंक टूल्स (Session Roll-Over Tools)
+                  </h3>
+                </div>
+                <p className="text-xs text-slate-600">
+                  नया सत्र ({activeSession}) चुनने के बाद एक क्लिक में सभी सक्रिय छात्रों और फीस संरचना को वर्तमान सत्र के साथ सिंक करें:
+                </p>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleSyncStudentsToActiveSession}
+                    className="w-full py-2.5 px-3 rounded-xl bg-[#0018A8] hover:bg-blue-900 text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-2 shadow-xs"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>
+                      सभी सक्रिय छात्रों का सत्र &ldquo;{activeSession}&rdquo; पर सेट करें
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCopyFeeStructureToActiveSession}
+                    className="w-full py-2.5 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-2 shadow-xs"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>
+                      पिछली कक्षा फीस संरचना को सत्र &ldquo;{activeSession}&rdquo; में कॉपी करें
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Registered Academic Sessions Table with Live Stats */}
+            <div className="lg:col-span-7 bg-white border-2 border-cyan-200 rounded-2xl overflow-hidden shadow-xs">
+              <div className="px-5 py-3.5 bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black">
+                    पंजीकृत शैक्षणिक सत्र सूची (Configured Academic Sessions — {sessionsList.length})
+                  </h3>
+                  <p className="text-[11px] text-blue-100">
+                    किसी भी सत्र को संपादित (Edit) करें, सक्रिय (Active) करें या सत्र-वार रिकॉर्ड देखें
+                  </p>
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-100">
+                {sessionsList.map((sess) => {
+                  const isCurrent = sess.name === activeSession;
+                  const studentCount = studentsData.students.filter(
+                    (s) => (s.academicYear || activeSession) === sess.name
+                  ).length;
+                  const feeReceiptsCount = financeData.feeRecords.filter(
+                    (f) => f.academicYear === sess.name
+                  ).length;
+                  const examsCount = academicOps.exams.filter(
+                    (ex) => ex.academicYear === sess.name
+                  ).length;
+
+                  return (
+                    <div
+                      key={sess.id || sess.name}
+                      className={`p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        isCurrent ? 'bg-blue-50/70' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      {editingSessId === sess.id ? (
+                        <div className="flex-1 grid grid-cols-1 sm:grid-cols-4 gap-2 items-center">
+                          <input
+                            value={editSessName}
+                            onChange={(e) => setEditSessName(e.target.value)}
+                            placeholder="Session e.g. 2027-28"
+                            className="h-8 px-2.5 text-xs font-mono font-bold border border-blue-300 rounded-lg bg-white"
+                          />
+                          <input
+                            type="date"
+                            value={editSessStart}
+                            onChange={(e) => setEditSessStart(e.target.value)}
+                            className="h-8 px-2 text-xs font-mono border border-blue-300 rounded-lg bg-white"
+                          />
+                          <input
+                            type="date"
+                            value={editSessEnd}
+                            onChange={(e) => setEditSessEnd(e.target.value)}
+                            className="h-8 px-2 text-xs font-mono border border-blue-300 rounded-lg bg-white"
+                          />
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const clean = editSessName.trim();
+                                if (!clean) return;
+                                updateCoreDirectory((prev) => ({
+                                  ...prev,
+                                  settings: isCurrent
+                                    ? { ...prev.settings, activeAcademicYear: clean }
+                                    : prev.settings,
+                                  sessions: (prev.sessions || []).map((x) =>
+                                    x.id === sess.id
+                                      ? {
+                                          ...x,
+                                          name: clean,
+                                          startDate: editSessStart,
+                                          endDate: editSessEnd,
+                                        }
+                                      : x
+                                  ),
+                                }));
+                                if (isCurrent) setActiveSession(clean);
+                                setEditingSessId(null);
+                              }}
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold cursor-pointer inline-flex items-center gap-1"
+                            >
+                              <Save className="w-3.5 h-3.5" />
+                              <span>Save</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingSessId(null)}
+                              className="p-1.5 rounded-lg border border-slate-300 text-slate-600 cursor-pointer"
+                            >
+                              <X className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-mono font-black text-base text-[#0B1D51]">
+                                सत्र {sess.name}
+                              </span>
+                              {isCurrent && (
+                                <span className="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-black uppercase">
+                                  सक्रिय सत्र (ACTIVE SESSION) ✓
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-slate-600 font-mono">
+                              अवधि:{' '}
+                              <strong>
+                                {sess.startDate ? formatDateDMY(sess.startDate) : '01/04/' + sess.name.slice(0, 4)}
+                              </strong>{' '}
+                              से{' '}
+                              <strong>
+                                {sess.endDate
+                                  ? formatDateDMY(sess.endDate)
+                                  : '31/03/' + (Number(sess.name.slice(0, 4)) + 1 || '2027')}
+                              </strong>
+                            </p>
+                            <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600 pt-0.5">
+                              <span>
+                                👨‍🎓 छात्र: <strong className="text-[#0018A8]">{studentCount}</strong>
+                              </span>
+                              <span>·</span>
+                              <span>
+                                🧾 फीस रसीदें: <strong className="text-emerald-700">{feeReceiptsCount}</strong>
+                              </span>
+                              <span>·</span>
+                              <span>
+                                📝 परीक्षाएं: <strong className="text-[#D90429]">{examsCount}</strong>
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {!isCurrent && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveSession(sess.name);
+                                  setSessionActionMsg(`✅ सत्र "${sess.name}" को सक्रिय (Active) कर दिया गया है!`);
+                                  setTimeout(() => setSessionActionMsg(null), 4000);
+                                }}
+                                className="px-3 py-1.5 rounded-lg bg-[#0018A8] hover:bg-blue-900 text-white text-xs font-extrabold cursor-pointer shadow-2xs"
+                              >
+                                सक्रिय करें (Set Active)
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              title="Edit Session"
+                              onClick={() => {
+                                setEditingSessId(sess.id);
+                                setEditSessName(sess.name);
+                                setEditSessStart(sess.startDate || `${sess.name.slice(0, 4)}-04-01`);
+                                setEditSessEnd(
+                                  sess.endDate || `${Number(sess.name.slice(0, 4)) + 1 || 2027}-03-31`
+                                );
+                              }}
+                              className="p-1.5 text-[#0018A8] hover:bg-blue-100 rounded-lg cursor-pointer"
+                            >
+                              <Edit2 className="w-4 h-4" />
+                            </button>
+                            {sessionsList.length > 1 && !isCurrent && (
+                              <button
+                                type="button"
+                                title="Delete Session"
+                                onClick={() =>
+                                  updateCoreDirectory((prev) => ({
+                                    ...prev,
+                                    sessions: (prev.sessions || []).filter((x) => x.name !== sess.name),
+                                  }))
+                                }
+                                className="p-1.5 text-red-600 hover:bg-red-50 rounded-lg cursor-pointer"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SubTab 2: Classes, Sections & Subjects */}
       {subTab === 'classes' && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Classes */}
@@ -492,7 +1115,7 @@ export const AcademicsView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 2: Weekly Timetable */}
+      {/* SubTab 3: Weekly Timetable */}
       {subTab === 'timetable' && (
         <div className="space-y-4">
           <form onSubmit={handleSaveTimetable} className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 items-end">
@@ -613,7 +1236,7 @@ export const AcademicsView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 3: Homework */}
+      {/* SubTab 4: Homework */}
       {subTab === 'homework' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form onSubmit={handleSaveHomework} className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
@@ -680,7 +1303,7 @@ export const AcademicsView: React.FC = () => {
                     <p className="text-sm font-bold text-slate-900">{hw.title}</p>
                     <p className="text-xs text-slate-600 mt-1">{hw.description}</p>
                     <p className="text-[11px] text-slate-500 font-mono mt-1.5">
-                      {hw.className}-{hw.section} · {hw.subject} · Due: {hw.dueDate}
+                      {hw.className}-{hw.section} · {hw.subject} · Due: {formatDateDMY(hw.dueDate)}
                     </p>
                   </div>
                   <div className="inline-flex items-center gap-1">
@@ -716,6 +1339,456 @@ export const AcademicsView: React.FC = () => {
                   </div>
                 </div>
               ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* SubTab 5: Syllabus & Lesson Tracker */}
+      {subTab === 'syllabus' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleSaveSyllabus}
+            className="lg:col-span-4 bg-white border-2 border-emerald-200 rounded-2xl p-5 space-y-3 shadow-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h2 className="text-sm font-extrabold text-[#0B1D51] flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 text-emerald-700" />
+                <span>
+                  {editingSylId ? 'पाठ्यक्रम इकाई अपडेट करें' : 'पाठ्यक्रम / अध्याय जोड़ें (Add Syllabus Unit)'}
+                </span>
+              </h2>
+              {editingSylId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingSylId(null);
+                    setSylTitle('');
+                  }}
+                  className="text-xs text-red-600 font-bold hover:underline cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">कक्षा (Class)</label>
+                <select
+                  value={sylClass}
+                  onChange={(e) => setSylClass(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+                >
+                  {coreDirectory.classes.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">विषय (Subject)</label>
+                <select
+                  value={sylSubject}
+                  onChange={(e) => setSylSubject(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+                >
+                  {coreDirectory.subjects.map((sub) => (
+                    <option key={sub.id} value={sub.name}>
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">परीक्षा टर्म (Term)</label>
+                <select
+                  value={sylTerm}
+                  onChange={(e) => setSylTerm(e.target.value as SyllabusItem['term'])}
+                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="QUARTERLY">त्रैमासिक (Quarterly)</option>
+                  <option value="HALF_YEARLY">अर्द्धवार्षिक (Half Yearly)</option>
+                  <option value="ANNUAL">वार्षिक (Annual)</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">अध्याय क्र. (Chapter #)</label>
+                <input
+                  value={sylChapterNo}
+                  onChange={(e) => setSylChapterNo(e.target.value)}
+                  placeholder="e.g. Ch-1"
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                अध्याय / पाठ का नाम (Chapter / Topic Title) *
+              </label>
+              <input
+                required
+                value={sylTitle}
+                onChange={(e) => setSylTitle(e.target.value)}
+                placeholder="e.g. वास्तविक संख्याएं (Real Numbers)"
+                className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">विषय शिक्षक (Teacher)</label>
+                <input
+                  value={sylTeacher}
+                  onChange={(e) => setSylTeacher(e.target.value)}
+                  placeholder="Teacher Name"
+                  className="w-full h-9 px-2.5 text-xs border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">लक्ष्य तिथि (Target Date)</label>
+                <input
+                  type="date"
+                  value={sylTargetDate}
+                  onChange={(e) => setSylTargetDate(e.target.value)}
+                  className="w-full h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                पूर्णता प्रतिशत (Completion Progress: {sylPercent}%)
+              </label>
+              <div className="flex gap-1.5">
+                {[0, 25, 50, 75, 100].map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    onClick={() => setSylPercent(pct)}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-mono font-extrabold border cursor-pointer ${
+                      sylPercent === pct
+                        ? 'bg-emerald-700 text-white border-emerald-700'
+                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-700 to-[#0B1D51] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              {editingSylId ? '✓ पाठ्यक्रम अपडेट करें' : '+ पाठ्यक्रम इकाई जोड़ें'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-8 space-y-4">
+            <div className="bg-white border-2 border-emerald-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-xs">
+              <div className="flex items-center gap-3">
+                <select
+                  value={sylFilterClass}
+                  onChange={(e) => setSylFilterClass(e.target.value)}
+                  className="h-9 px-3 text-xs font-extrabold border border-emerald-300 rounded-lg bg-emerald-50 text-[#0B1D51]"
+                >
+                  <option value="ALL">सभी कक्षाएं (All Classes — {academicOps.syllabusItems?.length || 0})</option>
+                  {coreDirectory.classes.map((c) => (
+                    <option key={c.id} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+                <div>
+                  <p className="text-xs font-extrabold text-[#0B1D51]">
+                    औसत पाठ्यक्रम पूर्णता (Overall Syllabus Completion):{' '}
+                    <span className="font-mono text-emerald-700 text-sm">{overallSyllabusAverage}%</span>
+                  </p>
+                  <div className="w-48 h-2 bg-slate-200 rounded-full overflow-hidden mt-1">
+                    <div
+                      className="h-full bg-gradient-to-r from-[#0018A8] to-emerald-600 rounded-full transition-all"
+                      style={{ width: `${overallSyllabusAverage}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white border border-slate-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
+              {syllabusList.length === 0 ? (
+                <div className="p-8 text-center text-xs text-slate-500">
+                  अभी कोई पाठ्यक्रम अध्याय दर्ज नहीं है। बाईं ओर से अध्याय जोड़ें और 1-क्लिक में प्रगति ट्रैक करें।
+                </div>
+              ) : (
+                syllabusList.map((item) => (
+                  <div key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-extrabold text-xs text-[#0018A8]">
+                          {item.className} · {item.subject}
+                        </span>
+                        <span className="text-slate-400">·</span>
+                        <span className="font-mono text-xs font-bold text-[#D90429]">{item.chapterNo}</span>
+                        <span className="text-slate-400">·</span>
+                        <span className="text-[11px] font-semibold text-slate-500">{item.term}</span>
+                      </div>
+                      <p className="text-sm font-black text-slate-900">{item.chapterTitle}</p>
+                      <p className="text-[11px] text-slate-500">
+                        शिक्षक: <strong>{item.teacherName}</strong> · लक्ष्य तिथि:{' '}
+                        <span className="font-mono">{formatDateDMY(item.targetDate)}</span>
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                      {[0, 25, 50, 75, 100].map((pct) => (
+                        <button
+                          key={pct}
+                          type="button"
+                          onClick={() => handleUpdateSyllabusPercent(item.id, pct)}
+                          className={`px-2 py-1 rounded text-[11px] font-mono font-extrabold border cursor-pointer ${
+                            item.completionPercent === pct
+                              ? pct === 100
+                                ? 'bg-emerald-700 text-white border-emerald-700'
+                                : 'bg-[#0018A8] text-white border-[#0018A8]'
+                              : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                          }`}
+                        >
+                          {pct}%
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingSylId(item.id);
+                          setSylClass(item.className);
+                          setSylSubject(item.subject);
+                          setSylTerm(item.term);
+                          setSylChapterNo(item.chapterNo);
+                          setSylTitle(item.chapterTitle);
+                          setSylTeacher(item.teacherName);
+                          setSylTargetDate(item.targetDate);
+                          setSylPercent(item.completionPercent);
+                        }}
+                        className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateAcademicOps((prev) => ({
+                            ...prev,
+                            syllabusItems: (prev.syllabusItems || []).filter((x) => x.id !== item.id),
+                          }))
+                        }
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* SubTab 6: PTM & Academic Events Calendar */}
+      {subTab === 'ptm' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={handleSavePtm}
+            className="lg:col-span-4 bg-white border-2 border-purple-200 rounded-2xl p-5 space-y-3 shadow-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+              <h2 className="text-sm font-extrabold text-[#0B1D51] flex items-center gap-2">
+                <Users className="w-4 h-4 text-purple-700" />
+                <span>{editingPtmId ? 'PTM / कार्यक्रम संशोधित करें' : 'नया PTM / शैक्षणिक कार्यक्रम जोड़ें'}</span>
+              </h2>
+              {editingPtmId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingPtmId(null);
+                    setPtmTitleHi('');
+                    setPtmTitleEn('');
+                    setPtmAgenda('');
+                  }}
+                  className="text-xs text-red-600 font-bold hover:underline cursor-pointer"
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-slate-600 mb-0.5">कार्यक्रम का प्रकार (Event Type)</label>
+              <select
+                value={ptmType}
+                onChange={(e) => setPtmType(e.target.value as PtmEventItem['eventType'])}
+                className="w-full h-9 px-2.5 text-xs font-extrabold border border-slate-300 rounded-lg bg-purple-50 text-[#0B1D51]"
+              >
+                <option value="PTM">👨‍👩‍👧 अभिभावक-शिक्षक बैठक (Parent-Teacher Meeting)</option>
+                <option value="EXAM_ORIENTATION">📝 परीक्षा मार्गदर्शन बैठक (Exam Orientation)</option>
+                <option value="ANNUAL_FUNCTION">🎭 वार्षिक उत्सव / सांस्कृतिक कार्यक्रम</option>
+                <option value="SPORTS_DAY">🏆 वार्षिक खेलकूद प्रतियोगिता (Sports Day)</option>
+                <option value="SCIENCE_FAIR">🔬 विज्ञान एवं कला प्रदर्शनी (Science Fair)</option>
+                <option value="STAFF_MEETING">👩‍🏫 शिक्षक समीक्षा बैठक (Staff Academic Review)</option>
+              </select>
+            </div>
+
+            <input
+              required
+              value={ptmTitleHi}
+              onChange={(e) => setPtmTitleHi(e.target.value)}
+              placeholder="बैठक / कार्यक्रम का शीर्षक (हिन्दी में) *"
+              className="w-full h-9 px-3 text-xs font-bold border border-slate-300 rounded-lg"
+            />
+            <input
+              value={ptmTitleEn}
+              onChange={(e) => setPtmTitleEn(e.target.value)}
+              placeholder="Event Title in English (Optional)"
+              className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+            />
+
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">दिनांक (Date)</label>
+                <input
+                  type="date"
+                  value={ptmDate}
+                  onChange={(e) => setPtmDate(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-0.5">समय (Time Slot)</label>
+                <input
+                  value={ptmTime}
+                  onChange={(e) => setPtmTime(e.target.value)}
+                  placeholder="10:00 AM - 01:30 PM"
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                value={ptmClasses}
+                onChange={(e) => setPtmClasses(e.target.value)}
+                placeholder="Target Classes"
+                className="h-9 px-2.5 text-xs border border-slate-300 rounded-lg"
+              />
+              <input
+                value={ptmVenue}
+                onChange={(e) => setPtmVenue(e.target.value)}
+                placeholder="Venue / Room"
+                className="h-9 px-2.5 text-xs border border-slate-300 rounded-lg"
+              />
+            </div>
+
+            <textarea
+              rows={3}
+              value={ptmAgenda}
+              onChange={(e) => setPtmAgenda(e.target.value)}
+              placeholder="बैठक का मुख्य एजेंडा व अभिभावकों के लिए संदेश..."
+              className="w-full p-2.5 text-xs border border-slate-300 rounded-lg"
+            />
+
+            <button
+              type="submit"
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-purple-800 via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+            >
+              {editingPtmId ? '✓ कार्यक्रम अपडेट करें' : '📅 PTM / कार्यक्रम शेड्यूल करें'}
+            </button>
+          </form>
+
+          <div className="lg:col-span-8 bg-white border-2 border-purple-200 rounded-2xl divide-y divide-slate-100 overflow-hidden shadow-xs">
+            {(academicOps.ptmEvents || []).length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                अभी कोई PTM या शैक्षणिक कार्यक्रम शेड्यूल नहीं है। बाईं ओर से नया PTM शेड्यूल करें और WhatsApp पर अभिभावकों को आमंत्रण भेजें।
+              </div>
+            ) : (
+              (academicOps.ptmEvents || []).map((ev) => {
+                const waInviteMsg =
+                  `🙏 *अभिभावक-शिक्षक बैठक आमंत्रण (OFFICIAL PTM INVITATION)*\n` +
+                  `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                  `विषय: *${ev.titleHi || ev.title}*\n` +
+                  `📅 दिनांक: *${formatDateDMY(ev.date)}*\n` +
+                  `⏰ समय: *${ev.timeSlot}*\n` +
+                  `🎓 कक्षाएं: *${ev.targetClasses}*\n` +
+                  `📍 स्थान: *${ev.venue}*\n\n` +
+                  (ev.agenda ? `📋 मुख्य बिंदु: ${ev.agenda}\n\n` : '') +
+                  `आपकी गरिमामयी उपस्थिति प्रार्थनीय है।\nआज्ञा से — प्राचार्य, ${coreDirectory.settings.schoolName || 'मदनी मेमोरियल पब्लिक स्कूल, नागोरा'}`;
+
+                return (
+                  <div key={ev.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2 text-xs">
+                        <span className="font-extrabold text-purple-800">{ev.eventType}</span>
+                        <span>·</span>
+                        <span className="font-mono font-bold text-[#D90429]">{formatDateDMY(ev.date)}</span>
+                        <span>·</span>
+                        <span className="font-mono text-slate-600">{ev.timeSlot}</span>
+                      </div>
+                      <p className="text-sm font-black text-[#0B1D51]">{ev.titleHi || ev.title}</p>
+                      <p className="text-xs text-slate-600">
+                        कक्षाएं: <strong>{ev.targetClasses}</strong> · स्थान: <strong>{ev.venue}</strong>
+                      </p>
+                      {ev.agenda && <p className="text-xs text-slate-500">{ev.agenda}</p>}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <a
+                        href={buildWhatsAppUrl('', waInviteMsg)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1 shadow-2xs"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>WA आमंत्रण</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingPtmId(ev.id);
+                          setPtmType(ev.eventType);
+                          setPtmTitleHi(ev.titleHi || ev.title);
+                          setPtmTitleEn(ev.title);
+                          setPtmDate(ev.date);
+                          setPtmTime(ev.timeSlot);
+                          setPtmClasses(ev.targetClasses);
+                          setPtmVenue(ev.venue);
+                          setPtmAgenda(ev.agenda);
+                        }}
+                        className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateAcademicOps((prev) => ({
+                            ...prev,
+                            ptmEvents: (prev.ptmEvents || []).filter((x) => x.id !== ev.id),
+                          }))
+                        }
+                        className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
             )}
           </div>
         </div>

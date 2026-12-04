@@ -113,8 +113,10 @@ export const DEFAULT_CORE_DIRECTORY: CoreDirectoryPayload = {
     logoPath: '',
   },
   sessions: [
-    { id: 'sess_2025_26', name: '2025-26', isActive: false },
-    { id: 'sess_2026_27', name: '2026-27', isActive: true },
+    { id: 'sess_2024_25', name: '2024-25', startDate: '2024-04-01', endDate: '2025-03-31', isActive: false },
+    { id: 'sess_2025_26', name: '2025-26', startDate: '2025-04-01', endDate: '2026-03-31', isActive: false },
+    { id: 'sess_2026_27', name: '2026-27', startDate: '2026-04-01', endDate: '2027-03-31', isActive: true },
+    { id: 'sess_2027_28', name: '2027-28', startDate: '2027-04-01', endDate: '2028-03-31', isActive: false },
   ],
   classes: [
     { id: 'cls_nur', name: 'Nursery', order: 1, sections: ['A'] },
@@ -2131,12 +2133,32 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setActiveSession = useCallback(
     (session: string) => {
-      setActiveSessionState(session);
-      updateCoreDirectory((prev) => ({
-        ...prev,
-        settings: { ...prev.settings, activeAcademicYear: session },
-        sessions: prev.sessions.map((s) => ({ ...s, isActive: s.name === session })),
-      }));
+      const clean = session.trim();
+      if (!clean) return;
+      setActiveSessionState(clean);
+      updateCoreDirectory((prev) => {
+        const exists = (prev.sessions || []).some(
+          (s) => s.name.trim().toLowerCase() === clean.toLowerCase()
+        );
+        const baseList = exists
+          ? prev.sessions
+          : [
+              ...(prev.sessions || []),
+              {
+                id: `sess_${clean.replace(/[^a-zA-Z0-9]/g, '_')}`,
+                name: clean,
+                isActive: true,
+              },
+            ];
+        return {
+          ...prev,
+          settings: { ...prev.settings, activeAcademicYear: clean },
+          sessions: baseList.map((s) => ({
+            ...s,
+            isActive: s.name.trim().toLowerCase() === clean.toLowerCase(),
+          })),
+        };
+      });
     },
     [updateCoreDirectory]
   );

@@ -2021,12 +2021,9 @@ export const StudentPortalView: React.FC = () => {
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt="Madani Memorial Public School"
-                            className="h-11 w-full max-w-[250px] object-contain object-left"
+                            className="h-14 w-full max-w-[270px] object-fill"
                             referrerPolicy="no-referrer"
                           />
-                          <p className="text-[10px] font-bold text-[#0B1D51] truncate mt-0.5">
-                            मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.district} (M.P.)
-                          </p>
                         </div>
                       </div>
                       <span className="inline-block px-3 py-0.5 rounded bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white text-[10px] font-black uppercase tracking-wider">
@@ -2507,13 +2504,9 @@ export const StudentPortalView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School"
-                          className="h-20 w-auto max-w-[490px] object-contain"
+                          className="h-24 w-[86%] max-w-[640px] object-fill"
                           referrerPolicy="no-referrer"
                         />
-                        <p className="text-xs font-extrabold text-[#0018A8] mt-1">
-                          मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address}, {coreDirectory.settings.district} (
-                          {coreDirectory.settings.state}) - {coreDirectory.settings.pinCode}
-                        </p>
                         <div className="inline-block mt-1.5 px-4 py-1 rounded-md bg-[#0B1D51] text-white text-xs font-black uppercase tracking-wider">
                           परीक्षा प्रवेश पत्र / EXAMINATION ADMIT CARD ·{' '}
                           {activeExam?.name || `Annual Exam ${activeSession}`}
@@ -2759,13 +2752,9 @@ export const StudentPortalView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School"
-                          className="h-20 w-auto max-w-[490px] object-contain"
+                          className="h-24 w-[86%] max-w-[640px] object-fill"
                           referrerPolicy="no-referrer"
                         />
-                        <p className="text-xs font-extrabold text-[#0018A8] mt-1">
-                          मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address}, {coreDirectory.settings.district} (
-                          {coreDirectory.settings.state}) - {coreDirectory.settings.pinCode}
-                        </p>
                         <p className="text-[11px] text-slate-600 font-semibold">
                           UDISE: {coreDirectory.settings.uDiseCode || '—'} · Affiliation:{' '}
                           {coreDirectory.settings.affiliationNo || 'MPBSE'}

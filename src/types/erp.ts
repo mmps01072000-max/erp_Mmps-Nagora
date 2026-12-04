@@ -495,6 +495,66 @@ export interface SchoolHoliday {
   academicYear?: string;
 }
 
+export interface SyllabusItem {
+  id: string;
+  academicYear: string;
+  className: string;
+  subject: string;
+  term: 'QUARTERLY' | 'HALF_YEARLY' | 'ANNUAL';
+  chapterNo: string;
+  chapterTitle: string;
+  teacherName: string;
+  targetDate: string;
+  completionPercent: number; // 0, 25, 50, 75, 100
+  status: 'PENDING' | 'IN_PROGRESS' | 'COMPLETED' | 'REVISION_DONE';
+  remarks?: string;
+}
+
+export interface PtmEventItem {
+  id: string;
+  academicYear: string;
+  title: string;
+  titleHi?: string;
+  eventType: 'PTM' | 'EXAM_ORIENTATION' | 'ANNUAL_FUNCTION' | 'SPORTS_DAY' | 'SCIENCE_FAIR' | 'STAFF_MEETING';
+  date: string;
+  timeSlot: string;
+  targetClasses: string; // e.g. 'ALL' or 'Class 1 to Class 8'
+  venue: string;
+  agenda: string;
+  status: 'UPCOMING' | 'COMPLETED';
+}
+
+export interface VisitorGatePassItem {
+  id: string;
+  passNo: string;
+  passType: 'STUDENT_EARLY_LEAVE' | 'PARENT_VISITOR' | 'OFFICIAL_INSPECTION' | 'VENDOR_GUEST';
+  date: string;
+  inTime: string;
+  outTime?: string;
+  personName: string;
+  phone: string;
+  studentName?: string;
+  className?: string;
+  relationOrDesignation: string;
+  purpose: string;
+  approvedBy: string;
+  status: 'ACTIVE_INSIDE' | 'CHECKED_OUT' | 'GATE_PASS_ISSUED';
+}
+
+export interface InventoryAssetItem {
+  id: string;
+  itemCode: string;
+  itemName: string;
+  category: 'FURNITURE' | 'COMPUTER_IT' | 'LAB_EQUIPMENT' | 'SPORTS' | 'STATIONERY' | 'ELECTRICAL';
+  quantity: number;
+  unit: string;
+  roomOrLocation: string;
+  condition: 'GOOD' | 'NEEDS_REPAIR' | 'LOW_STOCK' | 'DAMAGED';
+  unitPrice?: number;
+  lastUpdated: string;
+  remarks?: string;
+}
+
 export interface AcademicOpsPayload {
   exams: Exam[];
   examSchedules?: ExamScheduleItem[];
@@ -507,6 +567,10 @@ export interface AcademicOpsPayload {
   libraryBooks: LibraryBook[];
   libraryIssues: LibraryIssue[];
   holidays?: SchoolHoliday[];
+  syllabusItems?: SyllabusItem[];
+  ptmEvents?: PtmEventItem[];
+  visitorGatePasses?: VisitorGatePassItem[];
+  inventoryAssets?: InventoryAssetItem[];
 }
 
 export interface RoleDefinition {

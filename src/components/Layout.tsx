@@ -23,6 +23,9 @@ import {
   Upload,
   HardDrive,
   Building2,
+  Plus,
+  Trash2,
+  Calendar,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab } from '../types/erp';
@@ -104,15 +107,20 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'tc', labelHi: '7. TC एवं चरित्र प्रमाणपत्र', labelEn: '7. TC & Certificates' },
   ],
   academics: [
-    { id: 'classes', labelHi: '1. कक्षाएं, वर्ग एवं विषय', labelEn: '1. Classes, Sections & Subjects' },
-    { id: 'timetable', labelHi: '2. साप्ताहिक समय-सारणी (Timetable)', labelEn: '2. Weekly Class Timetable' },
-    { id: 'homework', labelHi: '3. दैनिक गृहकार्य (Homework)', labelEn: '3. Daily Homework Diary' },
+    { id: 'sessions', labelHi: '1. शैक्षणिक सत्र मास्टर (Academic Sessions)', labelEn: '1. Academic Sessions & Roll-Over' },
+    { id: 'classes', labelHi: '2. कक्षाएं, वर्ग एवं विषय', labelEn: '2. Classes, Sections & Subjects' },
+    { id: 'timetable', labelHi: '3. साप्ताहिक समय-सारणी (Timetable)', labelEn: '3. Weekly Class Timetable' },
+    { id: 'homework', labelHi: '4. दैनिक गृहकार्य (Homework)', labelEn: '4. Daily Homework Diary' },
+    { id: 'syllabus', labelHi: '5. पाठ्यक्रम ट्रैकर (Syllabus Tracker)', labelEn: '5. Syllabus & Lesson Planner' },
+    { id: 'ptm', labelHi: '6. PTM एवं शैक्षणिक कैलेंडर', labelEn: '6. PTM & Academic Events' },
   ],
   operations: [
     { id: 'notices', labelHi: '1. द्विभाषी सूचना पटल (Notices)', labelEn: '1. Bilingual Notice Board' },
     { id: 'transport', labelHi: '2. बस रूट एवं वाहन (Transport)', labelEn: '2. Bus Routes & Vehicles' },
     { id: 'library', labelHi: '3. पुस्तकालय प्रबंधन (Library)', labelEn: '3. Library Books & Issue' },
     { id: 'leaves', labelHi: '4. अवकाश आवेदन (Leave Requests)', labelEn: '4. Leave Applications' },
+    { id: 'visitors', labelHi: '5. आगंतुक एवं गेट पास (Visitor & Gate Pass)', labelEn: '5. Visitor & Student Gate Pass' },
+    { id: 'inventory', labelHi: '6. स्टॉक एवं फर्नीचर रजिस्टर (Inventory)', labelEn: '6. School Inventory & Assets' },
   ],
   documents: [
     { id: 'studio', labelHi: '1. रॉयल डॉक्यूमेंट स्टूडियो', labelEn: '1. Royal Document Studio' },
@@ -277,6 +285,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     downloadFullPcBackup,
     restoreFullPcBackup,
     coreDirectory,
+    updateCoreDirectory,
     mediaCache,
     accessControl,
     reconnectAndPullSync,
@@ -288,6 +297,10 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   const [canvasTint, setCanvasTint] = useState<CanvasTintMode>('AUTO_MODULE');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [desktopNavOpen, setDesktopNavOpen] = useState(true);
+  const [sessionModalOpen, setSessionModalOpen] = useState(false);
+  const [newSessionName, setNewSessionName] = useState('');
+  const [newSessionStart, setNewSessionStart] = useState('2027-04-01');
+  const [newSessionEnd, setNewSessionEnd] = useState('2028-03-31');
   const [mobileWidePanMode, setMobileWidePanMode] = useState<boolean>(() => {
     return localStorage.getItem('mmps_mobile_wide_pan_mode') === 'true';
   });
@@ -696,7 +709,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
             {/* Right (Always Visible on Main Screen): Academic Session + Language + User Profile & Logout */}
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end ml-auto">
-              {/* Academic Session Switcher */}
+              {/* Academic Session Switcher + Quick Add Session Button */}
               <div className="flex items-center gap-1 bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1 shrink-0">
                 <label
                   htmlFor="session-select"
@@ -716,6 +729,15 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  onClick={() => setSessionModalOpen(true)}
+                  title={lang === 'hi' ? 'नया शैक्षणिक सत्र जोड़ें या प्रबंधित करें' : 'Add or Manage Academic Sessions'}
+                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#0018A8] hover:bg-[#D90429] text-white text-[10px] font-extrabold cursor-pointer transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>{lang === 'hi' ? 'नया सत्र' : 'Add'}</span>
+                </button>
               </div>
 
               {/* Bilingual Language Toggle */}
@@ -1023,6 +1045,282 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           </div>
         </main>
       </div>
+
+      {/* Quick Academic Session Manager Modal (Accessible from Top Bar on Any Screen) */}
+      {sessionModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+          <div className="bg-white border-2 border-blue-300 rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden">
+            <div className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Calendar className="w-5 h-5 text-amber-300" />
+                <div>
+                  <h3 className="text-sm font-black">
+                    {lang === 'hi'
+                      ? 'शैक्षणिक सत्र प्रबंधन (Academic Session Manager)'
+                      : 'Academic Session Manager'}
+                  </h3>
+                  <p className="text-[11px] text-blue-100">
+                    {lang === 'hi'
+                      ? 'नया सत्र जोड़ें, सक्रिय सत्र बदलें या सत्र सूची अपडेट करें'
+                      : 'Add new academic sessions, switch active session or manage years'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSessionModalOpen(false)}
+                className="p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {/* 1-Click Preset Academic Years */}
+              <div>
+                <p className="text-[11px] font-extrabold text-slate-600 mb-1.5">
+                  {lang === 'hi'
+                    ? '⚡ 1-क्लिक में सत्र चुनें या जोड़ें (Quick Session Presets):'
+                    : '⚡ 1-Click Quick Session Presets:'}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {['2023-24', '2024-25', '2025-26', '2026-27', '2027-28', '2028-29', '2029-30'].map(
+                    (preset) => {
+                      const isCurrent = activeSession === preset;
+                      const exists = sessions.some((s) => s.name === preset);
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            const startYear = Number(preset.split('-')[0]) || 2026;
+                            if (!exists) {
+                              updateCoreDirectory((prev) => ({
+                                ...prev,
+                                settings: { ...prev.settings, activeAcademicYear: preset },
+                                sessions: [
+                                  ...(prev.sessions || []).map((s) => ({ ...s, isActive: false })),
+                                  {
+                                    id: `sess_${preset.replace('-', '_')}`,
+                                    name: preset,
+                                    startDate: `${startYear}-04-01`,
+                                    endDate: `${startYear + 1}-03-31`,
+                                    isActive: true,
+                                  },
+                                ],
+                              }));
+                            }
+                            setActiveSession(preset);
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-xs font-mono font-extrabold border cursor-pointer transition-all ${
+                            isCurrent
+                              ? 'bg-[#D90429] text-white border-[#D90429] shadow-xs'
+                              : exists
+                              ? 'bg-blue-50 text-[#0018A8] border-blue-200 hover:bg-blue-100'
+                              : 'bg-slate-50 text-slate-700 border-dashed border-slate-300 hover:border-blue-400 hover:text-[#0018A8]'
+                          }`}
+                        >
+                          {preset} {isCurrent ? '✓' : exists ? '' : '+'}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+
+              {/* Custom Session Add Form */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const clean = newSessionName.trim();
+                  if (!clean) return;
+                  updateCoreDirectory((prev) => {
+                    const exists = (prev.sessions || []).some(
+                      (s) => s.name.trim().toLowerCase() === clean.toLowerCase()
+                    );
+                    const updatedList = exists
+                      ? (prev.sessions || []).map((s) =>
+                          s.name.trim().toLowerCase() === clean.toLowerCase()
+                            ? {
+                                ...s,
+                                name: clean,
+                                startDate: newSessionStart,
+                                endDate: newSessionEnd,
+                                isActive: true,
+                              }
+                            : { ...s, isActive: false }
+                        )
+                      : [
+                          ...(prev.sessions || []).map((s) => ({ ...s, isActive: false })),
+                          {
+                            id: `sess_${clean.replace(/[^a-zA-Z0-9]/g, '_')}_${Date.now().toString().slice(-3)}`,
+                            name: clean,
+                            startDate: newSessionStart,
+                            endDate: newSessionEnd,
+                            isActive: true,
+                          },
+                        ];
+                    return {
+                      ...prev,
+                      settings: { ...prev.settings, activeAcademicYear: clean },
+                      sessions: updatedList,
+                    };
+                  });
+                  setActiveSession(clean);
+                  setNewSessionName('');
+                }}
+                className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 space-y-2.5"
+              >
+                <p className="text-xs font-extrabold text-[#0B1D51]">
+                  {lang === 'hi'
+                    ? '➕ नया कस्टम सत्र जोड़ें (Add New Academic Session)'
+                    : '➕ Add Custom Academic Session'}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                      {lang === 'hi' ? 'सत्र का नाम (e.g. 2027-28)' : 'Session Name'}
+                    </label>
+                    <input
+                      required
+                      value={newSessionName}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewSessionName(val);
+                        const match = val.match(/^(\d{4})/);
+                        if (match) {
+                          const y = Number(match[1]);
+                          setNewSessionStart(`${y}-04-01`);
+                          setNewSessionEnd(`${y + 1}-03-31`);
+                        }
+                      }}
+                      placeholder="e.g. 2027-28"
+                      className="w-full h-9 px-2.5 text-xs font-mono font-bold border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                      {lang === 'hi' ? 'प्रारंभ तिथि (Start)' : 'Start Date'}
+                    </label>
+                    <input
+                      type="date"
+                      value={newSessionStart}
+                      onChange={(e) => setNewSessionStart(e.target.value)}
+                      className="w-full h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                      {lang === 'hi' ? 'समाप्ति तिथि (End)' : 'End Date'}
+                    </label>
+                    <input
+                      type="date"
+                      value={newSessionEnd}
+                      onChange={(e) => setNewSessionEnd(e.target.value)}
+                      className="w-full h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+                </div>
+                <button
+                  type="submit"
+                  className="w-full py-2 rounded-lg bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'hi'
+                      ? 'सत्र जोड़ें और सक्रिय (Active) करें'
+                      : 'Add & Set as Active Session'}
+                  </span>
+                </button>
+              </form>
+
+              {/* Existing Sessions List */}
+              <div className="space-y-1.5 max-h-52 overflow-y-auto pr-1">
+                <p className="text-[11px] font-extrabold text-slate-600">
+                  {lang === 'hi' ? 'पंजीकृत शैक्षणिक सत्र:' : 'Configured Academic Sessions:'}
+                </p>
+                {sessions.map((s) => {
+                  const isCurrent = s.name === activeSession;
+                  return (
+                    <div
+                      key={s.id || s.name}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs ${
+                        isCurrent
+                          ? 'bg-blue-50/90 border-blue-400 font-extrabold text-[#0B1D51]'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <div>
+                        <span className="font-mono font-black text-sm text-[#0018A8]">{s.name}</span>
+                        {s.startDate && s.endDate && (
+                          <span className="ml-2 text-[11px] font-mono text-slate-500">
+                            ({s.startDate} → {s.endDate})
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {isCurrent ? (
+                          <span className="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px] font-extrabold">
+                            {lang === 'hi' ? 'सक्रिय सत्र ✓' : 'Active ✓'}
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setActiveSession(s.name)}
+                            className="px-2.5 py-1 rounded-lg bg-[#0018A8] hover:bg-blue-900 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            {lang === 'hi' ? 'सक्रिय करें' : 'Set Active'}
+                          </button>
+                        )}
+                        {sessions.length > 1 && !isCurrent && (
+                          <button
+                            type="button"
+                            title="Delete Session"
+                            onClick={() =>
+                              updateCoreDirectory((prev) => ({
+                                ...prev,
+                                sessions: (prev.sessions || []).filter((x) => x.name !== s.name),
+                              }))
+                            }
+                            className="p-1 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSessionModalOpen(false);
+                    setActiveTab('academics');
+                    setActiveSubTabs((prev) => ({ ...prev, academics: 'sessions' }));
+                    dispatchModuleSubTab('academics', 'sessions');
+                    setTimeout(() => dispatchModuleSubTab('academics', 'sessions'), 40);
+                  }}
+                  className="text-xs font-extrabold text-[#0018A8] hover:underline cursor-pointer"
+                >
+                  {lang === 'hi'
+                    ? '🎓 पूर्ण सत्र एवं नया सत्र रोल-ओवर स्टूडियो खोलें →'
+                    : '🎓 Open Full Academic Session & Roll-Over Studio →'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSessionModalOpen(false)}
+                  className="px-4 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                >
+                  {lang === 'hi' ? 'बंद करें' : 'Close'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

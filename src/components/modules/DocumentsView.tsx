@@ -1951,7 +1951,7 @@ export const DocumentsView: React.FC = () => {
                             <img
                               src={DEFAULT_SCHOOL_CREST}
                               alt={schoolName}
-                              className="h-10 w-[75%] max-w-[240px] object-fill"
+                              className="h-12 w-[82%] max-w-[260px] object-fill"
                               referrerPolicy="no-referrer"
                             />
                           </div>
@@ -2174,7 +2174,7 @@ export const DocumentsView: React.FC = () => {
                             <img
                               src={DEFAULT_SCHOOL_CREST}
                               alt={schoolName}
-                              className="h-10 w-[75%] max-w-[240px] object-fill"
+                              className="h-12 w-[82%] max-w-[260px] object-fill"
                               referrerPolicy="no-referrer"
                             />
                           </div>
@@ -2270,7 +2270,7 @@ export const DocumentsView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt={schoolName}
-                          className="h-10 w-[72%] max-w-[230px] object-fill"
+                          className="h-12 w-[82%] max-w-[255px] object-fill"
                           referrerPolicy="no-referrer"
                         />
                       </div>
@@ -4240,7 +4240,7 @@ export const DocumentsView: React.FC = () => {
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                            className="h-11 w-[75%] max-w-[260px] object-fill"
+                            className="h-13 w-[82%] max-w-[275px] object-fill"
                             referrerPolicy="no-referrer"
                           />
                         </div>
@@ -4320,7 +4320,7 @@ export const DocumentsView: React.FC = () => {
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                            className="h-10 w-[75%] max-w-[250px] object-fill"
+                            className="h-12 w-[82%] max-w-[265px] object-fill"
                             referrerPolicy="no-referrer"
                           />
                         </div>
@@ -4374,7 +4374,7 @@ export const DocumentsView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                          className="h-10 w-[72%] max-w-[240px] object-fill"
+                          className="h-12 w-[82%] max-w-[260px] object-fill"
                           referrerPolicy="no-referrer"
                         />
                       </div>

@@ -398,13 +398,13 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       src={logoSrc}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-18 w-18 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                      className="h-20 w-20 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
                     />
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-18 sm:h-20 w-[72%] max-w-[540px] object-fill bg-white px-3 py-1 rounded-lg border border-slate-200 shadow-2xs"
+                      className="h-24 sm:h-28 w-[86%] max-w-[680px] object-fill bg-white px-3 py-1 rounded-lg border border-slate-200 shadow-2xs"
                     />
                   </div>
                   {contactParts.length > 0 && (
@@ -420,13 +420,13 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       src={logoSrc}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-18 w-18 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                      className="h-20 w-20 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
                     />
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-18 sm:h-20 w-[72%] max-w-[540px] object-fill bg-white px-2.5 py-1 rounded-lg border border-slate-200"
+                      className="h-24 sm:h-28 w-[86%] max-w-[680px] object-fill bg-white px-2.5 py-1 rounded-lg border border-slate-200"
                     />
                   </div>
                   {contactParts.length > 0 && (
@@ -444,7 +444,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       src={logoSrc}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-18 w-18 rounded-full object-contain bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                      className="h-20 w-20 rounded-full object-contain bg-white p-1 border-2 border-amber-400 shadow-2xs"
                     />
                   </div>
                   <div className="text-center flex-1 min-w-0 flex flex-col items-center">
@@ -452,7 +452,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-18 sm:h-20 w-[85%] max-w-[520px] object-fill bg-white px-2.5 py-1 rounded-lg border border-slate-200"
+                      className="h-24 sm:h-28 w-[92%] max-w-[660px] object-fill bg-white px-2.5 py-1 rounded-lg border border-slate-200"
                     />
                     {contactParts.length > 0 && (
                       <p className="text-[10px] font-bold text-slate-700 mt-1">{contactParts.join(' · ')}</p>
@@ -480,13 +480,13 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       src={logoSrc}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-14 w-14 rounded-full object-contain shrink-0 bg-white p-0.5 border-2 border-amber-400"
+                      className="h-16 w-16 rounded-full object-contain shrink-0 bg-white p-0.5 border-2 border-amber-400"
                     />
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-14 sm:h-16 w-[72%] max-w-[460px] object-fill bg-white px-2 py-0.5 rounded border border-slate-200"
+                      className="h-20 sm:h-24 w-[84%] max-w-[580px] object-fill bg-white px-2 py-0.5 rounded border border-slate-200"
                     />
                   </div>
                   <div className="text-right text-[10px] font-mono text-slate-700 shrink-0 bg-white/80 px-2.5 py-1 rounded border border-slate-200">
