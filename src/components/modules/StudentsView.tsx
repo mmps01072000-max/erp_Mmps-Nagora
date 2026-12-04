@@ -35,6 +35,7 @@ import {
 } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
+  formatDateDMY,
   generateId,
   resolveDocumentLogo,
   resolveMediaUri,
@@ -4417,7 +4418,7 @@ export const StudentsView: React.FC = () => {
                   Smt. <strong>{selectedCertStudent.motherName || '—'}</strong> (Admission No:{' '}
                   <strong className="font-mono">{selectedCertStudent.admissionNo}</strong>, SSSM ID:{' '}
                   <strong className="font-mono">{selectedCertStudent.sssmId || '—'}</strong>), Date of Birth{' '}
-                  <strong className="font-mono">{selectedCertStudent.dob || '—'}</strong>, resident of{' '}
+                  <strong className="font-mono">{formatDateDMY(selectedCertStudent.dob)}</strong>, resident of{' '}
                   <strong>{selectedCertStudent.address || getStudentVillage(selectedCertStudent)}</strong>,
                   has been a bonafide student of <strong>{selectedCertStudent.className}</strong> at{' '}
                   <strong>{coreDirectory.settings.schoolName}</strong>.
@@ -5347,13 +5348,13 @@ export const StudentsView: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs bg-white/90 border-2 border-[#0018A8]/20 rounded-xl p-5">
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Admission No (प्रवेश क्र.):</span> <span className="font-mono font-black text-[#D90429] text-sm">{printMode.student.admissionNo}</span></div>
-                <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Admission Date:</span> <span className="font-mono font-bold">{printMode.student.admissionDate || '—'}</span></div>
+                <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Admission Date:</span> <span className="font-mono font-bold">{formatDateDMY(printMode.student.admissionDate)}</span></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Student Name (छात्र का नाम):</span> <strong className="text-[#0B1D51] text-sm">{printMode.student.firstName} {printMode.student.lastName}</strong></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Class &amp; Section (कक्षा):</span> <strong className="text-[#0018A8]">{printMode.student.className} - {printMode.student.section}</strong></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Village Category (गाँव):</span> <strong>{getStudentVillage(printMode.student)}</strong></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Father&apos;s Name (पिता का नाम):</span> <strong>{printMode.student.fatherName}</strong></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Mother&apos;s Name (माता का नाम):</span> <strong>{printMode.student.motherName}</strong></div>
-                <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Date of Birth (जन्म तिथि):</span> <span className="font-mono font-bold">{printMode.student.dob || '—'}</span></div>
+                <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Date of Birth (जन्म तिथि):</span> <span className="font-mono font-bold">{formatDateDMY(printMode.student.dob)}</span></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Gender / Blood Group:</span> <strong>{printMode.student.gender} / {printMode.student.bloodGroup || '—'}</strong></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Guardian Mobile:</span> <span className="font-mono font-bold text-[#0018A8]">{printMode.student.guardianPhone}</span></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Caste / Category:</span> <strong>{printMode.student.caste || '—'}</strong></div>
@@ -5526,7 +5527,7 @@ export const StudentsView: React.FC = () => {
                     Village: <strong className="text-[#0B1D51]">{getStudentVillage(printMode.student)}</strong>
                   </div>
                   <div>
-                    DOB: <span className="font-mono font-bold">{printMode.student.dob || '—'}</span>
+                    DOB: <span className="font-mono font-bold">{formatDateDMY(printMode.student.dob)}</span>
                   </div>
                   <div>
                     Blood Group:{' '}
@@ -5671,7 +5672,7 @@ export const StudentsView: React.FC = () => {
                   <p className="text-slate-700 font-semibold truncate">F: {st.fatherName}</p>
                   <p className="font-mono font-bold text-slate-800">{st.admissionNo} · {st.guardianPhone}</p>
                   <p className="text-[9px] text-slate-600">
-                    DOB: {st.dob || '—'} · Blood: <strong className="text-[#D90429]">{st.bloodGroup || '—'}</strong>
+                    DOB: {formatDateDMY(st.dob)} · Blood: <strong className="text-[#D90429]">{st.bloodGroup || '—'}</strong>
                   </p>
                 </div>
                 <div className="p-1 bg-white border border-[#0018A8] rounded-lg shrink-0">
@@ -5769,7 +5770,7 @@ export const StudentsView: React.FC = () => {
                 <div className="text-right text-xs font-mono font-bold text-slate-700 space-y-0.5 shrink-0">
                   <div className="text-[#0018A8]">UDISE: {coreDirectory.settings.uDiseCode || '—'}</div>
                   <div>Affiliation: {coreDirectory.settings.affiliationNo || '—'}</div>
-                  <div>Issue Date: {todayIso()}</div>
+                  <div>Issue Date: {formatDateDMY(todayIso())}</div>
                 </div>
               </div>
 

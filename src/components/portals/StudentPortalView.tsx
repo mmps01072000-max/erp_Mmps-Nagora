@@ -35,6 +35,7 @@ import { useErp } from '../../context/ErpContext';
 import {
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
+  formatDateDMY,
   generateId,
   resolveDocumentLogo,
   resolveMediaUri,
@@ -834,7 +835,7 @@ export const StudentPortalView: React.FC = () => {
           <div style="text-align:right;">
             <div style="background:#0B1D51; color:#fff; padding:4px 12px; border-radius:6px; font-size:12px; font-weight:800;">आधिकारिक शुल्क रसीद / FEE RECEIPT</div>
             <p style="margin:4px 0 0; font-size:12px; font-family:monospace; font-weight:800; color:#D90429;">Receipt No: ${rec.receiptNo}</p>
-            <p style="margin:2px 0 0; font-size:11px; color:#334155;">Date: ${rec.paymentDate}</p>
+            <p style="margin:2px 0 0; font-size:11px; color:#334155;">Date: ${formatDateDMY(rec.paymentDate)}</p>
           </div>
         </div>
 
@@ -1501,7 +1502,7 @@ export const StudentPortalView: React.FC = () => {
                         {lang === 'hi' ? 'जन्म तिथि (DOB)' : 'Date of Birth'}
                       </span>
                       <strong className="font-mono font-bold text-amber-300 truncate block">
-                        {currentStudent.dob || '—'}
+                        {formatDateDMY(currentStudent.dob)}
                       </strong>
                     </div>
                     <div className="bg-white/10 rounded-xl p-2.5 border border-white/10">
@@ -1900,7 +1901,7 @@ export const StudentPortalView: React.FC = () => {
                         {lang === 'hi' ? 'जन्म तिथि एवं लिंग' : 'Date of Birth & Gender'}
                       </span>
                       <strong className="text-sm text-slate-900">
-                        {currentStudent.dob || '—'} · {currentStudent.gender || '—'}{' '}
+                        {formatDateDMY(currentStudent.dob)} · {currentStudent.gender || '—'}{' '}
                         {currentStudent.bloodGroup ? `(${currentStudent.bloodGroup})` : ''}
                       </strong>
                     </div>
@@ -2079,7 +2080,7 @@ export const StudentPortalView: React.FC = () => {
                         </div>
                         <div>
                           <span className="text-slate-500">DOB:</span>{' '}
-                          <strong>{currentStudent.dob || '—'}</strong>
+                          <strong>{formatDateDMY(currentStudent.dob)}</strong>
                         </div>
                         <div>
                           <span className="text-slate-500">Phone:</span>{' '}
@@ -2375,7 +2376,7 @@ export const StudentPortalView: React.FC = () => {
                             <td className="py-2.5 px-3 font-mono font-bold text-[#0018A8]">
                               {record.receiptNo}
                             </td>
-                            <td className="py-2.5 px-3 font-mono">{record.paymentDate}</td>
+                            <td className="py-2.5 px-3 font-mono">{formatDateDMY(record.paymentDate)}</td>
                             <td className="py-2.5 px-3 font-semibold">
                               {record.feeType}
                               {record.isSiblingCombined && (
@@ -2568,7 +2569,7 @@ export const StudentPortalView: React.FC = () => {
                         <div>
                           <span className="text-slate-500">जन्म तिथि (Date of Birth):</span>{' '}
                           <strong className="font-mono text-slate-900">
-                            {currentStudent.dob || '—'}
+                            {formatDateDMY(currentStudent.dob)}
                           </strong>
                         </div>
                         <div>
@@ -2624,7 +2625,7 @@ export const StudentPortalView: React.FC = () => {
                                   {sch.subject}
                                 </td>
                                 <td className="py-2 px-3 border border-slate-300 font-mono font-bold text-[#0018A8]">
-                                  {sch.examDate || '—'}
+                                  {formatDateDMY(sch.examDate)}
                                 </td>
                                 <td className="py-2 px-3 border border-slate-300">
                                   {sch.dayName || '—'}
@@ -2647,7 +2648,7 @@ export const StudentPortalView: React.FC = () => {
                                   {sub.name}
                                 </td>
                                 <td className="py-2 px-3 border border-slate-300 font-mono">
-                                  {activeExam?.startDate || 'As per notice'}
+                                  {formatDateDMY(activeExam?.startDate, 'As per notice')}
                                 </td>
                                 <td className="py-2 px-3 border border-slate-300">—</td>
                                 <td className="py-2 px-3 border border-slate-300 font-mono">
@@ -2663,16 +2664,10 @@ export const StudentPortalView: React.FC = () => {
                       </table>
                     </div>
 
-                    {/* Footer Signatures */}
-                    <div className="pt-8 flex items-end justify-between text-xs font-bold text-[#0B1D51]">
-                      <div className="text-center border-t border-slate-400 pt-1 px-4">
-                        छात्र/अभिभावक हस्ताक्षर (Student Sign)
-                      </div>
-                      <div className="text-center border-t border-slate-400 pt-1 px-4">
-                        परीक्षा प्रभारी (Exam Controller)
-                      </div>
-                      <div className="text-center border-t border-[#0B1D51] pt-1 px-4">
-                        प्राचार्य हस्ताक्षर एवं सील (Principal)
+                    {/* Footer Signature: Principal Signature & Seal Only */}
+                    <div className="pt-8 flex items-end justify-end text-xs font-bold text-[#0B1D51]">
+                      <div className="text-center border-t-2 border-[#D90429] pt-1 px-6 text-[#D90429]">
+                        प्राचार्य हस्ताक्षर एवं सील (Principal Signature &amp; Seal)
                       </div>
                     </div>
                   </div>
@@ -2824,7 +2819,7 @@ export const StudentPortalView: React.FC = () => {
                       </div>
                       <div>
                         <span className="text-slate-500">जन्म तिथि (DOB):</span>{' '}
-                        <strong className="font-mono">{currentStudent.dob || '—'}</strong>
+                        <strong className="font-mono">{formatDateDMY(currentStudent.dob)}</strong>
                       </div>
                       <div>
                         <span className="text-slate-500">समग्र आईडी (SSSM ID):</span>{' '}

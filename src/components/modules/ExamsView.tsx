@@ -24,6 +24,7 @@ import { useErp } from '../../context/ErpContext';
 import { Exam, ExamAttendanceRecord, ExamScheduleItem, Student } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
+  formatDateDMY,
   generateId,
   resolveDocumentLogo,
   resolveMediaUri,
@@ -2972,7 +2973,7 @@ export const ExamsView: React.FC = () => {
                           </div>
                           <div className="truncate">
                             <span className="text-slate-600 font-bold">DOB (जन्म तिथि):</span>{' '}
-                            <strong className="font-mono font-black">{stu.dob || '—'}</strong>
+                            <strong className="font-mono font-black">{formatDateDMY(stu.dob)}</strong>
                           </div>
                           <div className="truncate">
                             <span className="text-slate-600 font-bold">Session (सत्र):</span>{' '}
@@ -3020,7 +3021,7 @@ export const ExamsView: React.FC = () => {
                                 <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-extrabold whitespace-nowrap">{idx + 1}</td>
                                   <td className="border border-slate-300 px-2 py-0.5 font-black text-[#0B1D51]">{sch.subject}</td>
-                                  <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-black text-[#D90429] whitespace-nowrap">{sch.examDate}</td>
+                                  <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-black text-[#D90429] whitespace-nowrap">{formatDateDMY(sch.examDate)}</td>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-bold whitespace-nowrap">{sch.dayName}</td>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-extrabold text-slate-950 whitespace-nowrap">{sch.startTime} - {sch.endTime}</td>
                                   <td className="border border-slate-300 px-1.5 py-0.5" />
@@ -3030,17 +3031,19 @@ export const ExamsView: React.FC = () => {
                           </table>
                         </div>
                       )}
-                      <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-2.5 py-0.5 text-[11px] font-semibold text-slate-800">
-                        <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। परीक्षा समय से 15 मिनट पूर्व उपस्थित हों।</span>
-                      </div>
-                      <div className="pt-1 flex items-end justify-between text-xs font-extrabold">
-                        <div className="border-t-2 border-slate-700 w-32 pt-0.5 text-center text-slate-800">Candidate Sign</div>
-                        <div className="border-t-2 border-[#0018A8] w-36 pt-0.5 text-center text-[#0018A8]">Class Teacher / Clerk</div>
-                        <SchoolStampSvg
-                          sealSrc={coreDirectory.settings.principalSealPath}
-                          signatureSrc={coreDirectory.settings.principalSignaturePath}
-                        />
-                        <div className="border-t-2 border-[#D90429] w-40 pt-0.5 text-center text-[#D90429]">Principal Seal &amp; Sign</div>
+                      <div className="flex items-end justify-between gap-3 pt-1">
+                        <div className="flex-1 bg-amber-50/90 border border-amber-300 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-800">
+                          <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। परीक्षा समय से 15 मिनट पूर्व उपस्थित हों।</span>
+                        </div>
+                        <div className="flex items-end gap-2 shrink-0 text-xs font-extrabold">
+                          <SchoolStampSvg
+                            sealSrc={coreDirectory.settings.principalSealPath}
+                            signatureSrc={coreDirectory.settings.principalSignaturePath}
+                          />
+                          <div className="border-t-2 border-[#D90429] w-44 pt-0.5 text-center text-[#D90429]">
+                            Principal Signature &amp; Seal
+                          </div>
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -3099,7 +3102,7 @@ export const ExamsView: React.FC = () => {
                             </div>
                             <div><span className="text-slate-500 font-semibold">Class &amp; Sec:</span> <strong className="text-[#0018A8]">{stu.className} - {stu.section}</strong></div>
                             <div><span className="text-slate-500 font-semibold">Scholar / Adm No:</span> <strong className="font-mono text-slate-900">{stu.admissionNo}</strong></div>
-                            <div><span className="text-slate-500 font-semibold">Date of Birth:</span> <strong className="font-mono">{stu.dob || '—'}</strong></div>
+                            <div><span className="text-slate-500 font-semibold">Date of Birth:</span> <strong className="font-mono">{formatDateDMY(stu.dob)}</strong></div>
                             <div><span className="text-slate-500 font-semibold">Father&apos;s Name:</span> <strong className="text-slate-900">{stu.fatherName || '—'}</strong></div>
                             <div><span className="text-slate-500 font-semibold">Mother&apos;s Name:</span> <strong className="text-slate-900">{stu.motherName || '—'}</strong></div>
                             <div><span className="text-slate-500 font-semibold">Samagra SSSM ID:</span> <strong className="font-mono">{stu.sssmId || '—'}</strong></div>
@@ -3258,7 +3261,7 @@ export const ExamsView: React.FC = () => {
                       <tr key={sch.id} className={i % 2 === 0 ? 'bg-white' : 'bg-blue-50/60'}>
                         <td className="border border-slate-300 p-2 font-mono font-bold">{i + 1}</td>
                         <td className="border border-slate-300 p-2 font-mono font-extrabold text-[#D90429]">
-                          {sch.examDate}
+                          {formatDateDMY(sch.examDate)}
                         </td>
                         <td className="border border-slate-300 p-2 font-medium">{sch.dayName}</td>
                         <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">
@@ -3338,7 +3341,7 @@ export const ExamsView: React.FC = () => {
               </div>
               <div className="relative z-10 text-center">
                 <span className="inline-block px-5 py-1 rounded-lg bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white text-xs font-black uppercase tracking-wider border border-amber-300">
-                  EXAM HALL ATTENDANCE &amp; ANSWER COPY REGISTER · {activeExam.name} ({activeExam.className}) · Subject: {attSubject} ({activeAttSchedule?.examDate || activeExam.startDate})
+                  EXAM HALL ATTENDANCE &amp; ANSWER COPY REGISTER · {activeExam.name} ({activeExam.className}) · Subject: {attSubject} ({formatDateDMY(activeAttSchedule?.examDate || activeExam.startDate)})
                 </span>
               </div>
 
@@ -3536,7 +3539,7 @@ export const ExamsView: React.FC = () => {
                   {activeExamSchedules.map((sch, idx) => (
                     <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
                       <td className="border border-slate-300 p-2 font-mono">
-                        <strong className="text-[#D90429]">{sch.examDate}</strong> ({sch.dayName})
+                        <strong className="text-[#D90429]">{formatDateDMY(sch.examDate)}</strong> ({sch.dayName})
                       </td>
                       <td className="border border-slate-300 p-2 font-mono">
                         {sch.startTime} - {sch.endTime}
@@ -3743,7 +3746,7 @@ export const ExamsView: React.FC = () => {
                       </div>
                       <div className="truncate">
                         <span className="text-slate-600 font-bold">DOB (जन्म तिथि):</span>{' '}
-                        <strong className="font-mono font-black">{stu.dob || '—'}</strong>
+                        <strong className="font-mono font-black">{formatDateDMY(stu.dob)}</strong>
                       </div>
                       <div className="truncate">
                         <span className="text-slate-600 font-bold">Session (सत्र):</span>{' '}
@@ -3804,7 +3807,7 @@ export const ExamsView: React.FC = () => {
                                 {sch.subject}
                               </td>
                               <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-black text-[#D90429] whitespace-nowrap">
-                                {sch.examDate}
+                                {formatDateDMY(sch.examDate)}
                               </td>
                               <td className="border border-slate-300 px-1.5 py-0.5 text-center font-bold whitespace-nowrap">{sch.dayName}</td>
                               <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-extrabold text-slate-950 whitespace-nowrap">
@@ -3818,25 +3821,19 @@ export const ExamsView: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Instructions Strip */}
-                  <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-2.5 py-0.5 text-[11px] font-semibold text-slate-800">
-                    <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। परीक्षा समय से 15 मिनट पूर्व उपस्थित हों।</span>
-                  </div>
-
-                  {/* Footer Signatures + Principal Manual Seal/Sign */}
-                  <div className="pt-1 flex items-end justify-between text-xs font-extrabold">
-                    <div className="border-t-2 border-slate-700 w-32 pt-0.5 text-center text-slate-800">
-                      Candidate Sign
+                  {/* Instructions Strip + Principal Signature & Seal Only */}
+                  <div className="flex items-end justify-between gap-3 pt-1">
+                    <div className="flex-1 bg-amber-50/90 border border-amber-300 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-800">
+                      <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। परीक्षा समय से 15 मिनट पूर्व उपस्थित हों।</span>
                     </div>
-                    <div className="border-t-2 border-[#0018A8] w-36 pt-0.5 text-center text-[#0018A8]">
-                      Class Teacher / Clerk
-                    </div>
-                    <SchoolStampSvg
-                      sealSrc={coreDirectory.settings.principalSealPath}
-                      signatureSrc={coreDirectory.settings.principalSignaturePath}
-                    />
-                    <div className="border-t-2 border-[#D90429] w-40 pt-0.5 text-center text-[#D90429]">
-                      Principal Seal &amp; Sign
+                    <div className="flex items-end gap-2 shrink-0 text-xs font-extrabold">
+                      <SchoolStampSvg
+                        sealSrc={coreDirectory.settings.principalSealPath}
+                        signatureSrc={coreDirectory.settings.principalSignaturePath}
+                      />
+                      <div className="border-t-2 border-[#D90429] w-44 pt-0.5 text-center text-[#D90429]">
+                        Principal Signature &amp; Seal
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -3899,7 +3896,7 @@ export const ExamsView: React.FC = () => {
                     Scholar / Admission No: <strong className="text-[#0018A8]">{printReport.student.admissionNo}</strong>
                   </span>
                   <span>
-                    Issue Date: <strong>{todayIso()}</strong>
+                    Issue Date: <strong>{formatDateDMY(todayIso())}</strong>
                   </span>
                 </div>
 
@@ -3909,7 +3906,7 @@ export const ExamsView: React.FC = () => {
                       ['1. Name of Student (विद्यार्थी का नाम)', `${printReport.student.firstName} ${printReport.student.lastName}`],
                       ["2. Father's Name (पिता का नाम)", printReport.student.fatherName || '—'],
                       ["3. Mother's Name (माता का नाम)", printReport.student.motherName || '—'],
-                      ['4. Date of Birth (जन्म तिथि)', printReport.student.dob || '—'],
+                      ['4. Date of Birth (जन्म तिथि)', formatDateDMY(printReport.student.dob)],
                       ['5. Samagra SSSM ID & Aadhar No.', `SSSM: ${printReport.student.sssmId || '—'} · Aadhar: ${printReport.student.aadharNo || '—'}`],
                       ['6. Caste / Category & Nationality', `${printReport.student.caste || 'General'} · Indian (भारतीय)`],
                       ['7. Class Last Studied (अंतिम अध्ययनरत कक्षा)', `${printReport.student.className} (Section ${printReport.student.section})`],
@@ -4045,7 +4042,7 @@ export const ExamsView: React.FC = () => {
                         </div>
                         <div>
                           <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
-                          <strong className="font-mono">{stu.dob || '—'}</strong>
+                          <strong className="font-mono">{formatDateDMY(stu.dob)}</strong>
                         </div>
                         <div>
                           <span className="text-slate-500 font-semibold">Father&apos;s Name:</span>{' '}

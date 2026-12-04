@@ -202,6 +202,30 @@ export function todayIso(): string {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * Formats any YYYY-MM-DD, YYYY/MM/DD, DD-MM-YYYY, or ISO date string into Indian DD/MM/YYYY format.
+ */
+export function formatDateDMY(dateStr?: string | null, fallback = '—'): string {
+  if (!dateStr) return fallback;
+  const raw = String(dateStr).trim();
+  if (!raw || raw === '—' || raw === '-') return fallback;
+  // Already DD/MM/YYYY
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(raw)) return raw;
+  // DD-MM-YYYY -> DD/MM/YYYY
+  const dmyDash = raw.match(/^(\d{2})-(\d{2})-(\d{4})$/);
+  if (dmyDash) return `${dmyDash[1]}/${dmyDash[2]}/${dmyDash[3]}`;
+  // YYYY-MM-DD or YYYY/MM/DD (with optional T...)
+  const ymd = raw.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
+  if (ymd) {
+    const y = ymd[1];
+    const m = ymd[2].padStart(2, '0');
+    const d = ymd[3].padStart(2, '0');
+    return `${d}/${m}/${y}`;
+  }
+  return raw;
+}
+
 export function generateId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
+

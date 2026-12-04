@@ -5,7 +5,7 @@ import {
   PrintStudioConfig,
   SchoolSettings,
 } from '../types/erp';
-import { DEFAULT_SCHOOL_CREST } from '../lib/mediaUtils';
+import { DEFAULT_SCHOOL_CREST, formatDateDMY } from '../lib/mediaUtils';
 
 export const DEFAULT_PRINT_STUDIO_CONFIG: PrintStudioConfig = {
   borderStyle: 'ROYAL_DOUBLE',
@@ -491,7 +491,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                   </div>
                   <div className="text-right text-[10px] font-mono text-slate-700 shrink-0 bg-white/80 px-2.5 py-1 rounded border border-slate-200">
                     <div className="font-bold text-[#D90429]">Ref: {refNo}</div>
-                    <div>Date: {issueDate}</div>
+                    <div>Date: {formatDateDMY(issueDate)}</div>
                   </div>
                 </div>
               )}
@@ -507,7 +507,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
               </span>
               <span>
                 <strong style={{ color: palette.primary }}>Date / दिनांक:</strong>{' '}
-                <span className="font-bold">{issueDate}</span>
+                <span className="font-bold">{formatDateDMY(issueDate)}</span>
               </span>
             </div>
           )}

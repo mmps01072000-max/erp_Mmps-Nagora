@@ -37,6 +37,7 @@ import {
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
+  formatDateDMY,
   generateId,
   resolveDocumentLogo,
   resolveMediaUri,
@@ -1037,14 +1038,14 @@ export const DocumentsView: React.FC = () => {
                   ["2. Father's / Guardian's Name (पिता का नाम)", s?.fatherName || '—'],
                   ["3. Mother's Name (माता का नाम)", s?.motherName || '—'],
                   ['4. Nationality & Caste / Category (राष्ट्रीयता व जाति)', `Indian / ${s?.caste || 'General'}`],
-                  ['5. Date of Birth (According to Scholar Register)', `${s?.dob || '—'} (${dobToWords(s?.dob || '')})`],
+                  ['5. Date of Birth (According to Scholar Register)', `${formatDateDMY(s?.dob)} (${dobToWords(s?.dob || '')})`],
                   ['6. Class in which student last studied (अंतिम अध्ययनरत कक्षा)', `${s?.className || '—'} (Section ${s?.section || 'A'})`],
                   ['7. School / Board Annual Examination last taken & Result', tcLastResult],
                   ['8. Whether qualified for promotion to higher class', 'Yes — Promoted (अगली कक्षा हेतु पात्र)'],
-                  ['9. Date of Admission in School (प्रवेश दिनांक)', s?.admissionDate || 'As per Scholar Register'],
+                  ['9. Date of Admission in School (प्रवेश दिनांक)', formatDateDMY(s?.admissionDate, 'As per Scholar Register')],
                   ['10. Total Working Days & Attendance Present', tcAttendanceDays],
                   ['11. Month up to which school fee dues have been paid', feeStats.pendingFee === 0 ? 'All Dues Cleared (पूर्ण शुल्क जमा)' : `Pending Balance: ${formatCurrency(feeStats.pendingFee)}`],
-                  ['12. Date of leaving the school (विद्यालय छोड़ने की तिथि)', tcLeavingDate],
+                  ['12. Date of leaving the school (विद्यालय छोड़ने की तिथि)', formatDateDMY(tcLeavingDate)],
                   ['13. Reason for leaving the school (छोड़ने का कारण)', tcReason],
                   ['14. General Conduct & Moral Character (सामान्य आचरण)', tcConduct],
                 ].map(([label, val], idx) => (
@@ -1166,7 +1167,7 @@ export const DocumentsView: React.FC = () => {
                     className="border border-slate-300 px-3 py-2 font-extrabold text-sm"
                     style={{ color: palette.primary }}
                   >
-                    {s?.dob || '—'}
+                    {formatDateDMY(s?.dob)}
                   </td>
                 </tr>
                 <tr>
@@ -1249,7 +1250,7 @@ export const DocumentsView: React.FC = () => {
                   studentReceipts.map((r) => (
                     <tr key={r.id}>
                       <td className="border border-slate-300 px-2 py-1.5 font-mono">{r.receiptNo}</td>
-                      <td className="border border-slate-300 px-2 py-1.5">{r.paymentDate}</td>
+                      <td className="border border-slate-300 px-2 py-1.5">{formatDateDMY(r.paymentDate)}</td>
                       <td className="border border-slate-300 px-2 py-1.5">
                         {r.feeType} ({r.paymentMode})
                       </td>
@@ -2177,7 +2178,7 @@ export const DocumentsView: React.FC = () => {
                               referrerPolicy="no-referrer"
                             />
                           </div>
-                          <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">{issueDate}</span>
+                          <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">{formatDateDMY(issueDate)}</span>
                         </div>
                         <div className="font-black text-xs text-[#0B1D51] pt-0.5">
                           {s.firstName} {s.lastName} <span className="text-[#D90429]">({s.className}-{s.section})</span>
@@ -2273,7 +2274,7 @@ export const DocumentsView: React.FC = () => {
                           referrerPolicy="no-referrer"
                         />
                       </div>
-                      <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">GATE PASS · {issueDate}</span>
+                      <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">GATE PASS · {formatDateDMY(issueDate)}</span>
                     </div>
                     <div>
                       Student: <strong className="text-[#0B1D51]">{s.firstName} {s.lastName}</strong> · Class:{' '}
@@ -4324,7 +4325,7 @@ export const DocumentsView: React.FC = () => {
                           />
                         </div>
                         <span className="font-mono text-[10px] text-[#D90429] font-bold shrink-0">
-                          {issueDate}
+                          {formatDateDMY(issueDate)}
                         </span>
                       </div>
                       <div className="font-black text-sm text-[#0B1D51]">
@@ -4378,7 +4379,7 @@ export const DocumentsView: React.FC = () => {
                         />
                       </div>
                       <span className="font-mono text-[10px] text-[#D90429] font-bold shrink-0">
-                        GATE PASS · {issueDate}
+                        GATE PASS · {formatDateDMY(issueDate)}
                       </span>
                     </div>
                     <div>

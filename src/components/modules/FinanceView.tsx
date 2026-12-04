@@ -47,6 +47,7 @@ import {
   compressImageToDataUri,
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
+  formatDateDMY,
 } from '../../lib/mediaUtils';
 
 type SubTab = 'collect' | 'siblings' | 'dues' | 'structures' | 'expenses' | 'salaries';
@@ -1638,7 +1639,7 @@ export const FinanceView: React.FC = () => {
             <div style="font-size: 9.5px;">Ph: ${s.phone} | U-DISE: ${s.uDiseCode}</div>
             <div style="font-weight: bold; margin-top: 4px; background: #0B1D51; color: #fff; padding: 2px;">FEE RECEIPT (${record.academicYear})</div>
           </div>
-          <div style="display:flex; justify-content:space-between;"><span>Rcpt: <b>${record.receiptNo}</b></span><span>${record.paymentDate}</span></div>
+          <div style="display:flex; justify-content:space-between;"><span>Rcpt: <b>${record.receiptNo}</b></span><span>${formatDateDMY(record.paymentDate)}</span></div>
           <div>Student: <b>${record.studentName}</b></div>
           <div>Father: ${student?.fatherName || '-'}</div>
           <div style="display:flex; justify-content:space-between;"><span>Class: <b>${record.className}</b></span><span>Adm: ${record.admissionNo}</span></div>
@@ -1687,7 +1688,7 @@ export const FinanceView: React.FC = () => {
         <table style="width: 100%; font-size: 12px; margin-bottom: 14px; border-collapse: collapse; background: rgba(255,255,255,0.92);">
           <tr>
             <td style="padding: 6px 10px; border: 1px solid #93C5FD;"><strong>Receipt No (रसीद क्र.):</strong> <span style="color:#D90429; font-weight:900;">${record.receiptNo}</span></td>
-            <td style="padding: 6px 10px; border: 1px solid #93C5FD;"><strong>Date / दिनांक:</strong> <b>${record.paymentDate}</b></td>
+            <td style="padding: 6px 10px; border: 1px solid #93C5FD;"><strong>Date / दिनांक:</strong> <b>${formatDateDMY(record.paymentDate)}</b></td>
             <td style="padding: 6px 10px; border: 1px solid #93C5FD;"><strong>Payment Mode:</strong> <b style="color:#0018A8;">${record.paymentMode}</b></td>
           </tr>
           <tr>
@@ -1841,7 +1842,7 @@ export const FinanceView: React.FC = () => {
             </div>
             <div style="font-weight: bold; margin-top: 3px; background: #0B1D51; color: #fff; padding: 2px;">SIBLING COMBINED RECEIPT</div>
           </div>
-          <div style="display:flex; justify-content:space-between;"><span>Rcpt: <b>${record.receiptNo}</b></span><span>${record.paymentDate}</span></div>
+          <div style="display:flex; justify-content:space-between;"><span>Rcpt: <b>${record.receiptNo}</b></span><span>${formatDateDMY(record.paymentDate)}</span></div>
           <div>Father: <b>${firstStudent?.fatherName || 'Parent'}</b> (${firstStudent?.guardianPhone || ''})</div>
           <div style="border-top: 1px dashed #000; margin-top: 5px; padding-top: 4px;">
             ${rowsHtml}
@@ -1908,7 +1909,7 @@ export const FinanceView: React.FC = () => {
         <div style="display: flex; justify-content: space-between; background: #fff; border: 1.5px solid #93C5FD; padding: 10px 14px; border-radius: 10px; font-size: 12px; margin-bottom: 14px;">
           <div><strong>Combined Receipt No:</strong> <span style="color:#D90429; font-weight:900;">${record.receiptNo}</span></div>
           <div><strong>Parent / Father's Name:</strong> <b>${firstStudent?.fatherName || 'Parent'}</b> (${firstStudent?.guardianPhone || '-'})</div>
-          <div><strong>Date:</strong> ${record.paymentDate} | <strong>Mode:</strong> <b style="color:#0018A8;">${record.paymentMode}</b></div>
+          <div><strong>Date:</strong> ${formatDateDMY(record.paymentDate)} | <strong>Mode:</strong> <b style="color:#0018A8;">${record.paymentMode}</b></div>
         </div>
 
         <table style="width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 14px; background: rgba(255,255,255,0.95);">
@@ -2022,7 +2023,7 @@ export const FinanceView: React.FC = () => {
         </table>
         <p style="font-size: 11px; color: #334155; font-weight: 600;">कृपया उपरोक्त बकाया शुल्क विद्यालय कार्यालय में शीघ्र जमा कराकर आधिकारिक रसीद प्राप्त करें।</p>
         <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 24px; font-size: 11px;">
-          <div><strong>Issue Date:</strong> ${new Date().toISOString().slice(0, 10)}</div>
+          <div><strong>Issue Date:</strong> ${formatDateDMY(new Date().toISOString().slice(0, 10))}</div>
           <div style="border-top: 2px solid #0B1D51; padding-top: 4px; font-weight: 900; color: #0B1D51;">Principal / Accountant (${s.schoolName})</div>
         </div>
         </div>
@@ -2315,7 +2316,7 @@ export const FinanceView: React.FC = () => {
         </div>
         <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px; background:#fff; padding:10px; border-radius:10px; border:1px solid #93C5FD;">
           <div><strong>Voucher No:</strong> <b style="color:#D90429;">${sal.voucherNo}</b><br/><strong>Staff Name:</strong> <b style="color:#0B1D51;">${sal.teacherName}</b></div>
-          <div style="text-align:right;"><strong>Date:</strong> ${sal.paymentDate}<br/><strong>Mode:</strong> <b style="color:#0018A8;">${sal.paymentMode}</b></div>
+          <div style="text-align:right;"><strong>Date:</strong> ${formatDateDMY(sal.paymentDate)}<br/><strong>Mode:</strong> <b style="color:#0018A8;">${sal.paymentMode}</b></div>
         </div>
         <table style="width:100%; border-collapse:collapse; font-size:12px; background:#fff;">
           <tr><td style="padding:8px; border:1px solid #cbd5e1;">Basic Salary</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">₹${sal.basicSalary.toLocaleString('en-IN')}</td></tr>
@@ -3481,7 +3482,7 @@ export const FinanceView: React.FC = () => {
                             {r.receiptNo}
                           </span>
                           <span className="text-[10px] text-slate-400">
-                            {r.paymentDate} • {r.paymentMode}
+                            {formatDateDMY(r.paymentDate)} • {r.paymentMode}
                           </span>
                           {r.isSiblingCombined && (
                             <span className="mt-0.5 inline-block px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[9px] font-bold">
@@ -3550,7 +3551,7 @@ export const FinanceView: React.FC = () => {
                                 `✅ *आधिकारिक फीस रसीद (OFFICIAL FEE RECEIPT)*\n` +
                                 `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
                                 `• रसीद क्र. (Receipt No): *${r.receiptNo}*\n` +
-                                `• दिनांक (Date): *${r.paymentDate}*\n` +
+                                `• दिनांक (Date): *${formatDateDMY(r.paymentDate)}*\n` +
                                 `• विद्यार्थी (Student): *${r.studentName}* (${r.className})\n` +
                                 `• पिता का नाम (Father): *${stObj?.fatherName || '—'}*\n` +
                                 `• ग्राम कैटेगरी (Village): *${r.routeName || 'Nagora'}*\n` +
