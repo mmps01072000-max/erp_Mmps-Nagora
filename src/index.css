@@ -84,6 +84,67 @@
   min-height: 0 !important;
 }
 
+/* Boost font sizes and tighten dead padding inside printable cards so text is large, bold, and easy to read even when printing 3 or 4 cards per A4 page */
+.mmps-multi-up-cell .text-\[8px\],
+.mmps-print-card-boost .text-\[8px\] {
+  font-size: 11px !important;
+  line-height: 1.3 !important;
+}
+
+.mmps-multi-up-cell .text-\[9px\],
+.mmps-multi-up-cell .text-\[9\.5px\],
+.mmps-print-card-boost .text-\[9px\],
+.mmps-print-card-boost .text-\[9\.5px\] {
+  font-size: 12px !important;
+  line-height: 1.32 !important;
+}
+
+.mmps-multi-up-cell .text-\[10px\],
+.mmps-multi-up-cell .text-\[10\.5px\],
+.mmps-print-card-boost .text-\[10px\],
+.mmps-print-card-boost .text-\[10\.5px\] {
+  font-size: 13px !important;
+  line-height: 1.35 !important;
+}
+
+.mmps-multi-up-cell .text-\[11px\],
+.mmps-print-card-boost .text-\[11px\] {
+  font-size: 14px !important;
+  line-height: 1.35 !important;
+}
+
+.mmps-multi-up-cell .text-xs,
+.mmps-print-card-boost .text-xs {
+  font-size: 14.5px !important;
+  line-height: 1.38 !important;
+}
+
+.mmps-multi-up-cell .text-\[13px\],
+.mmps-print-card-boost .text-\[13px\] {
+  font-size: 15.5px !important;
+  line-height: 1.42 !important;
+}
+
+.mmps-multi-up-cell .text-sm,
+.mmps-print-card-boost .text-sm {
+  font-size: 16.5px !important;
+  line-height: 1.38 !important;
+}
+
+.mmps-multi-up-cell .text-base,
+.mmps-print-card-boost .text-base {
+  font-size: 18px !important;
+  line-height: 1.35 !important;
+}
+
+.mmps-multi-up-cell table th,
+.mmps-multi-up-cell table td,
+.mmps-print-card-boost table th,
+.mmps-print-card-boost table td {
+  font-size: 13.5px !important;
+  line-height: 1.3 !important;
+}
+
 .mmps-page-break {
   page-break-after: always;
   break-after: page;

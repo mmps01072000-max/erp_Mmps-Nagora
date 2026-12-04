@@ -416,7 +416,6 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                           key={`cell_${pageIdx}_${cellIdx}`}
                           className="mmps-multi-up-cell"
                           style={{
-                            zoom: meta.zoom,
                             width: '100%',
                             boxSizing: 'border-box',
                             breakInside: 'avoid',
@@ -424,7 +423,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                             ...(isThirdInLandscape3Up
                               ? {
                                   gridColumn: 'span 2',
-                                  maxWidth: '68%',
+                                  maxWidth: '54%',
                                   margin: '0 auto',
                                 }
                               : {}),

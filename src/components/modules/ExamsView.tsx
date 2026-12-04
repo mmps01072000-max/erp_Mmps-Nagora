@@ -2886,7 +2886,7 @@ export const ExamsView: React.FC = () => {
               ? examStudents.map((stu) => (
                   <div
                     key={stu.id}
-                    className="relative doc-guilloche-blue p-4 sm:p-5 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
+                    className="relative doc-guilloche-blue p-3.5 sm:p-4 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
                     style={{
                       border: '4px solid #0B1D51',
                       boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5.5px #D90429',
@@ -2897,103 +2897,103 @@ export const ExamsView: React.FC = () => {
                     <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
                     <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
                     <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
-                      <img src={schoolLogo} alt="" className="w-64 h-64 rounded-full object-contain opacity-[0.08]" referrerPolicy="no-referrer" />
+                      <img src={schoolLogo} alt="" className="w-56 h-56 rounded-full object-contain opacity-[0.08]" referrerPolicy="no-referrer" />
                     </div>
-                    <div className="relative z-10 space-y-3.5">
-                      <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
-                      <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img src={schoolLogo} alt="Madani Memorial Public School Crest" className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs" referrerPolicy="no-referrer" />
+                    <div className="relative z-10 space-y-2.5">
+                      <div className="h-1.5 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                      <div className="flex items-center justify-between gap-2.5 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-2.5">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <img src={schoolLogo} alt="Madani Memorial Public School Crest" className="h-14 w-14 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs" referrerPolicy="no-referrer" />
                           <div className="min-w-0">
-                            <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-16 sm:h-18 w-auto max-w-[440px] object-contain object-left" referrerPolicy="no-referrer" />
-                            <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                              मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
+                            <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-14 w-auto max-w-[380px] object-contain object-left" referrerPolicy="no-referrer" />
+                            <p className="text-sm font-black text-[#0018A8] leading-tight mt-0.5">
+                              मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Badnawar, Dhar (M.P.)'}
                             </p>
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                            <p className="text-xs font-extrabold uppercase tracking-wide text-[#D90429]">
                               UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Recognised by M.P. Board
                             </p>
                           </div>
                         </div>
                         <div className="text-right shrink-0">
-                          <span className="inline-block px-3.5 py-1 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold uppercase tracking-wider border border-amber-300 shadow-2xs">
+                          <span className="inline-block px-3 py-1 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-sm font-black uppercase tracking-wider border border-amber-300 shadow-2xs">
                             प्रवेश-पत्र / ADMIT CARD
                           </span>
-                          <p className="text-[11px] font-mono font-bold text-[#0B1D51] mt-1">
+                          <p className="text-xs font-mono font-extrabold text-[#0B1D51] mt-1">
                             {activeExam?.name || 'Annual Examination'} · {activeSession}
                           </p>
                         </div>
                       </div>
-                      <div className="flex items-stretch justify-between gap-3 bg-white/95 border-2 border-blue-200 rounded-xl p-3.5 shadow-2xs">
-                        <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                          <div className="bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-100">
-                            <span className="text-[10px] font-bold uppercase text-slate-500 block">Candidate Name (विद्यार्थी का नाम)</span>
-                            <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
+                      <div className="flex items-stretch justify-between gap-2.5 bg-white/95 border-2 border-blue-200 rounded-xl p-2.5 shadow-2xs">
+                        <div className="flex-1 grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+                          <div className="bg-blue-50/80 px-2.5 py-1 rounded-lg border border-blue-200">
+                            <span className="text-xs font-extrabold uppercase text-slate-600 block">Candidate Name (विद्यार्थी का नाम)</span>
+                            <span className="font-black text-base text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
                           </div>
-                          <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
-                            <span className="text-[10px] font-bold uppercase text-rose-700 block">Exam Roll No. (अनुक्रमांक)</span>
-                            <span className="font-mono font-black text-base text-[#D90429]">{stu.rollNo || '—'}</span>
+                          <div className="bg-rose-50/90 px-2.5 py-1 rounded-lg border border-rose-200">
+                            <span className="text-xs font-extrabold uppercase text-rose-800 block">Exam Roll No. (अनुक्रमांक)</span>
+                            <span className="font-mono font-black text-lg text-[#D90429]">{stu.rollNo || '—'}</span>
                           </div>
-                          <div><span className="text-slate-500 font-semibold">Father&apos;s Name (पिता):</span> <strong className="text-slate-900">{stu.fatherName || '—'}</strong></div>
-                          <div><span className="text-slate-500 font-semibold">Mother&apos;s Name (माता):</span> <strong className="text-slate-900">{stu.motherName || '—'}</strong></div>
-                          <div><span className="text-slate-500 font-semibold">Class &amp; Sec (कक्षा):</span> <strong className="text-[#0018A8]">{stu.className} ({stu.section})</strong></div>
-                          <div><span className="text-slate-500 font-semibold">Scholar / Adm No.:</span> <strong className="font-mono text-slate-900">{stu.admissionNo}</strong></div>
-                          <div><span className="text-slate-500 font-semibold">Date of Birth:</span> <strong className="font-mono">{stu.dob || '—'}</strong></div>
-                          <div><span className="text-slate-500 font-semibold">Exam Center / Hall:</span> <strong className="font-mono text-[#D90429]">{activeExam?.roomNo || 'MMPS Main Exam Hall'}</strong></div>
+                          <div><span className="text-slate-600 font-bold">Father (पिता):</span> <strong className="text-slate-950 font-black">{stu.fatherName || '—'}</strong></div>
+                          <div><span className="text-slate-600 font-bold">Mother (माता):</span> <strong className="text-slate-950 font-black">{stu.motherName || '—'}</strong></div>
+                          <div><span className="text-slate-600 font-bold">Class (कक्षा):</span> <strong className="text-[#0018A8] font-black">{stu.className} ({stu.section})</strong></div>
+                          <div><span className="text-slate-600 font-bold">Adm No.:</span> <strong className="font-mono text-slate-950 font-black">{stu.admissionNo}</strong></div>
+                          <div><span className="text-slate-600 font-bold">DOB (जन्म तिथि):</span> <strong className="font-mono font-black">{stu.dob || '—'}</strong></div>
+                          <div><span className="text-slate-600 font-bold">Exam Hall:</span> <strong className="font-mono text-[#D90429] font-black">{activeExam?.roomNo || 'MMPS Main Hall'}</strong></div>
                         </div>
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          <div className="w-21 h-26 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="w-20 h-24 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
                             {resolveMediaUri(stu.photoUrl, mediaCache) ? (
                               <img src={resolveMediaUri(stu.photoUrl, mediaCache)} alt="Student" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                             ) : (
-                              <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
+                              <span className="text-xs font-bold text-slate-400 text-center px-1">Photo</span>
                             )}
                           </div>
-                          <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
-                            <QRCodeSVG value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`} size={56} />
-                            <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">VERIFIED</span>
+                          <div className="flex flex-col items-center justify-center p-1 bg-white border border-slate-300 rounded-lg">
+                            <QRCodeSVG value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`} size={52} />
+                            <span className="text-[9px] font-mono font-extrabold text-[#0018A8] mt-0.5">VERIFIED</span>
                           </div>
                         </div>
                       </div>
                       {activeExamSchedules.length > 0 && (
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <p className="text-[11px] font-extrabold text-[#0B1D51] uppercase tracking-wide">
+                            <p className="text-xs font-black text-[#0B1D51] uppercase tracking-wide">
                               📅 Subject-Wise Examination Schedule (विषयवार परीक्षा समय-सारणी):
                             </p>
-                            <span className="text-[10px] font-mono font-bold text-[#D90429]">Reporting Time: 15 Mins Before Shift</span>
+                            <span className="text-xs font-mono font-extrabold text-[#D90429]">Reporting: 15 Mins Before Shift</span>
                           </div>
-                          <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-white">
+                          <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
                             <thead>
                               <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
-                                <th className="border border-slate-400 p-1.5 text-left">S.No</th>
-                                <th className="border border-slate-400 p-1.5 text-left">Subject (विषय)</th>
-                                <th className="border border-slate-400 p-1.5 text-left">Exam Date (दिनांक)</th>
-                                <th className="border border-slate-400 p-1.5 text-left">Day (वार)</th>
-                                <th className="border border-slate-400 p-1.5 text-left">Timing (समय)</th>
-                                <th className="border border-slate-400 p-1.5 text-left">Hall</th>
-                                <th className="border border-slate-400 p-1.5 text-center">Invigilator Sign</th>
+                                <th className="border border-slate-400 px-2 py-1 text-left">S.No</th>
+                                <th className="border border-slate-400 px-2 py-1 text-left">Subject (विषय)</th>
+                                <th className="border border-slate-400 px-2 py-1 text-left">Exam Date (दिनांक)</th>
+                                <th className="border border-slate-400 px-2 py-1 text-left">Day (वार)</th>
+                                <th className="border border-slate-400 px-2 py-1 text-left">Timing (समय)</th>
+                                <th className="border border-slate-400 px-2 py-1 text-left">Hall</th>
+                                <th className="border border-slate-400 px-2 py-1 text-center">Invigilator Sign</th>
                               </tr>
                             </thead>
                             <tbody>
                               {activeExamSchedules.map((sch, idx) => (
                                 <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
-                                  <td className="border border-slate-300 p-1.5 font-mono font-bold">{idx + 1}</td>
-                                  <td className="border border-slate-300 p-1.5 font-extrabold text-[#0B1D51]">{sch.subject}</td>
-                                  <td className="border border-slate-300 p-1.5 font-mono font-extrabold text-[#D90429]">{sch.examDate}</td>
-                                  <td className="border border-slate-300 p-1.5">{sch.dayName}</td>
-                                  <td className="border border-slate-300 p-1.5 font-mono">{sch.startTime} - {sch.endTime}</td>
-                                  <td className="border border-slate-300 p-1.5 font-semibold">{sch.roomNo}</td>
-                                  <td className="border border-slate-300 p-1.5" />
+                                  <td className="border border-slate-300 px-2 py-1 font-mono font-extrabold">{idx + 1}</td>
+                                  <td className="border border-slate-300 px-2 py-1 font-black text-[#0B1D51]">{sch.subject}</td>
+                                  <td className="border border-slate-300 px-2 py-1 font-mono font-black text-[#D90429]">{sch.examDate}</td>
+                                  <td className="border border-slate-300 px-2 py-1 font-bold">{sch.dayName}</td>
+                                  <td className="border border-slate-300 px-2 py-1 font-mono font-bold">{sch.startTime} - {sch.endTime}</td>
+                                  <td className="border border-slate-300 px-2 py-1 font-bold">{sch.roomNo}</td>
+                                  <td className="border border-slate-300 px-2 py-1" />
                                 </tr>
                               ))}
                             </tbody>
                           </table>
                         </div>
                       )}
-                      <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-3 py-1.5 text-[10px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                      <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 flex flex-wrap items-center justify-between gap-2">
                         <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। बिना प्रवेश पत्र परीक्षा में बैठने की अनुमति नहीं होगी।</span>
                       </div>
-                      <div className="pt-2 flex items-end justify-between text-xs font-bold">
+                      <div className="pt-1.5 flex items-end justify-between text-xs font-extrabold">
                         <div className="border-t-2 border-slate-700 w-32 pt-1 text-center text-slate-800">Candidate Sign</div>
                         <div className="border-t-2 border-[#0018A8] w-36 pt-1 text-center text-[#0018A8]">Class Teacher / Clerk</div>
                         <SchoolStampSvg
@@ -3675,7 +3675,7 @@ export const ExamsView: React.FC = () => {
             return (
               <div
                 key={stu.id}
-                className="relative doc-guilloche-blue p-4 sm:p-5 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
+                className="relative doc-guilloche-blue p-3.5 sm:p-4 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
                 style={{
                   border: '4px solid #0B1D51',
                   boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5.5px #D90429',
@@ -3691,88 +3691,88 @@ export const ExamsView: React.FC = () => {
                   <img
                     src={schoolLogo}
                     alt=""
-                    className="w-64 h-64 rounded-full object-contain opacity-[0.08]"
+                    className="w-56 h-56 rounded-full object-contain opacity-[0.08]"
                     referrerPolicy="no-referrer"
                   />
                 </div>
 
-                <div className="relative z-10 space-y-3">
+                <div className="relative z-10 space-y-2.5">
                   {/* Top Gradient Ribbon */}
-                  <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                  <div className="h-1.5 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
 
                   {/* Header Banner */}
-                  <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-2.5">
-                    <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center justify-between gap-2.5 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
                       <img
                         src={schoolLogo}
                         alt="Madani Memorial Public School Crest"
-                        className="h-15 w-15 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                        className="h-14 w-14 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                         referrerPolicy="no-referrer"
                       />
                       <div className="min-w-0">
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School"
-                          className="h-15 sm:h-16 w-auto max-w-[420px] object-contain object-left"
+                          className="h-14 w-auto max-w-[380px] object-contain object-left"
                           referrerPolicy="no-referrer"
                         />
-                        <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                          मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
+                        <p className="text-sm font-black text-[#0018A8] leading-tight mt-0.5">
+                          मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Badnawar, Dhar (M.P.)'}
                         </p>
-                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                        <p className="text-xs font-extrabold uppercase tracking-wide text-[#D90429]">
                           UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Recognised by M.P. Board
                         </p>
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <span className="inline-block px-3.5 py-1 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold uppercase tracking-wider border border-amber-300 shadow-2xs">
+                      <span className="inline-block px-3 py-1 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-sm font-black uppercase tracking-wider border border-amber-300 shadow-2xs">
                         प्रवेश-पत्र / ADMIT CARD
                       </span>
-                      <p className="text-[11px] font-mono font-bold text-[#0B1D51] mt-1">
+                      <p className="text-xs font-mono font-extrabold text-[#0B1D51] mt-1">
                         {activeExam?.name || 'Annual Examination'} · {activeSession}
                       </p>
                     </div>
                   </div>
 
                   {/* Candidate Profile Card + Photo + QR Code */}
-                  <div className="flex items-stretch justify-between gap-3 bg-white/95 border-2 border-blue-200 rounded-xl p-3 shadow-2xs">
-                    <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
-                      <div className="bg-blue-50/70 px-2.5 py-1 rounded-lg border border-blue-100">
-                        <span className="text-[10px] font-bold uppercase text-slate-500 block">Candidate Name (विद्यार्थी का नाम)</span>
-                        <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
+                  <div className="flex items-stretch justify-between gap-2.5 bg-white/95 border-2 border-blue-200 rounded-xl p-2.5 shadow-2xs">
+                    <div className="flex-1 grid grid-cols-2 gap-x-3 gap-y-1.5 text-sm">
+                      <div className="bg-blue-50/80 px-2.5 py-1 rounded-lg border border-blue-200">
+                        <span className="text-xs font-extrabold uppercase text-slate-600 block">Candidate Name (विद्यार्थी का नाम)</span>
+                        <span className="font-black text-base text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
                       </div>
-                      <div className="bg-rose-50/80 px-2.5 py-1 rounded-lg border border-rose-200">
-                        <span className="text-[10px] font-bold uppercase text-rose-700 block">Exam Roll No. (अनुक्रमांक)</span>
-                        <span className="font-mono font-black text-base text-[#D90429]">{stu.rollNo || '—'}</span>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 font-semibold">Father&apos;s Name (पिता):</span>{' '}
-                        <strong className="text-slate-900">{stu.fatherName || '—'}</strong>
+                      <div className="bg-rose-50/90 px-2.5 py-1 rounded-lg border border-rose-200">
+                        <span className="text-xs font-extrabold uppercase text-rose-800 block">Exam Roll No. (अनुक्रमांक)</span>
+                        <span className="font-mono font-black text-lg text-[#D90429]">{stu.rollNo || '—'}</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-semibold">Mother&apos;s Name (माता):</span>{' '}
-                        <strong className="text-slate-900">{stu.motherName || '—'}</strong>
+                        <span className="text-slate-600 font-bold">Father (पिता):</span>{' '}
+                        <strong className="text-slate-950 font-black">{stu.fatherName || '—'}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-semibold">Class &amp; Sec (कक्षा):</span>{' '}
-                        <strong className="text-[#0018A8]">{stu.className} ({stu.section})</strong>
+                        <span className="text-slate-600 font-bold">Mother (माता):</span>{' '}
+                        <strong className="text-slate-950 font-black">{stu.motherName || '—'}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-semibold">Scholar / Adm No.:</span>{' '}
-                        <strong className="font-mono text-slate-900">{stu.admissionNo}</strong>
+                        <span className="text-slate-600 font-bold">Class (कक्षा):</span>{' '}
+                        <strong className="text-[#0018A8] font-black">{stu.className} ({stu.section})</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
-                        <strong className="font-mono">{stu.dob || '—'}</strong>
+                        <span className="text-slate-600 font-bold">Adm No.:</span>{' '}
+                        <strong className="font-mono text-slate-950 font-black">{stu.admissionNo}</strong>
                       </div>
                       <div>
-                        <span className="text-slate-500 font-semibold">Exam Center / Hall:</span>{' '}
-                        <strong className="font-mono text-[#D90429]">{activeExam?.roomNo || 'MMPS Main Exam Hall'}</strong>
+                        <span className="text-slate-600 font-bold">DOB (जन्म तिथि):</span>{' '}
+                        <strong className="font-mono font-black">{stu.dob || '—'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-600 font-bold">Exam Hall:</span>{' '}
+                        <strong className="font-mono text-[#D90429] font-black">{activeExam?.roomNo || 'MMPS Main Hall'}</strong>
                       </div>
                     </div>
 
                     {/* Photo + QR Verification */}
-                    <div className="flex items-center gap-2.5 shrink-0">
+                    <div className="flex items-center gap-2 shrink-0">
                       <div className="w-20 h-24 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
                         {resolveMediaUri(stu.photoUrl, mediaCache) ? (
                           <img
@@ -3782,15 +3782,15 @@ export const ExamsView: React.FC = () => {
                             referrerPolicy="no-referrer"
                           />
                         ) : (
-                          <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
+                          <span className="text-xs font-bold text-slate-400 text-center px-1">Photo</span>
                         )}
                       </div>
-                      <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
+                      <div className="flex flex-col items-center justify-center p-1 bg-white border border-slate-300 rounded-lg">
                         <QRCodeSVG
                           value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`}
-                          size={54}
+                          size={52}
                         />
-                        <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">VERIFIED</span>
+                        <span className="text-[9px] font-mono font-extrabold text-[#0018A8] mt-0.5">VERIFIED</span>
                       </div>
                     </div>
                   </div>
@@ -3799,41 +3799,41 @@ export const ExamsView: React.FC = () => {
                   {activeExamSchedules.length > 0 && (
                     <div>
                       <div className="flex items-center justify-between mb-1">
-                        <p className="text-[11px] font-extrabold text-[#0B1D51] uppercase tracking-wide">
+                        <p className="text-xs font-black text-[#0B1D51] uppercase tracking-wide">
                           📅 Subject-Wise Examination Schedule (विषयवार परीक्षा समय-सारणी):
                         </p>
-                        <span className="text-[10px] font-mono font-bold text-[#D90429]">
-                          Reporting Time: 15 Mins Before Shift
+                        <span className="text-xs font-mono font-extrabold text-[#D90429]">
+                          Reporting: 15 Mins Before Shift
                         </span>
                       </div>
-                      <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-white">
+                      <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
                         <thead>
                           <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
-                            <th className="border border-slate-400 p-1 text-left">S.No</th>
-                            <th className="border border-slate-400 p-1 text-left">Subject (विषय)</th>
-                            <th className="border border-slate-400 p-1 text-left">Exam Date (दिनांक)</th>
-                            <th className="border border-slate-400 p-1 text-left">Day (वार)</th>
-                            <th className="border border-slate-400 p-1 text-left">Timing (समय)</th>
-                            <th className="border border-slate-400 p-1 text-left">Hall</th>
-                            <th className="border border-slate-400 p-1 text-center">Invigilator Sign</th>
+                            <th className="border border-slate-400 px-2 py-1 text-left">S.No</th>
+                            <th className="border border-slate-400 px-2 py-1 text-left">Subject (विषय)</th>
+                            <th className="border border-slate-400 px-2 py-1 text-left">Exam Date (दिनांक)</th>
+                            <th className="border border-slate-400 px-2 py-1 text-left">Day (वार)</th>
+                            <th className="border border-slate-400 px-2 py-1 text-left">Timing (समय)</th>
+                            <th className="border border-slate-400 px-2 py-1 text-left">Hall</th>
+                            <th className="border border-slate-400 px-2 py-1 text-center">Invigilator Sign</th>
                           </tr>
                         </thead>
                         <tbody>
                           {activeExamSchedules.map((sch, idx) => (
                             <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
-                              <td className="border border-slate-300 p-1 font-mono font-bold">{idx + 1}</td>
-                              <td className="border border-slate-300 p-1 font-extrabold text-[#0B1D51]">
+                              <td className="border border-slate-300 px-2 py-1 font-mono font-extrabold">{idx + 1}</td>
+                              <td className="border border-slate-300 px-2 py-1 font-black text-[#0B1D51]">
                                 {sch.subject}
                               </td>
-                              <td className="border border-slate-300 p-1 font-mono font-extrabold text-[#D90429]">
+                              <td className="border border-slate-300 px-2 py-1 font-mono font-black text-[#D90429]">
                                 {sch.examDate}
                               </td>
-                              <td className="border border-slate-300 p-1">{sch.dayName}</td>
-                              <td className="border border-slate-300 p-1 font-mono">
+                              <td className="border border-slate-300 px-2 py-1 font-bold">{sch.dayName}</td>
+                              <td className="border border-slate-300 px-2 py-1 font-mono font-bold">
                                 {sch.startTime} - {sch.endTime}
                               </td>
-                              <td className="border border-slate-300 p-1 font-semibold">{sch.roomNo}</td>
-                              <td className="border border-slate-300 p-1" />
+                              <td className="border border-slate-300 px-2 py-1 font-bold">{sch.roomNo}</td>
+                              <td className="border border-slate-300 px-2 py-1" />
                             </tr>
                           ))}
                         </tbody>
@@ -3842,12 +3842,12 @@ export const ExamsView: React.FC = () => {
                   )}
 
                   {/* Instructions Strip */}
-                  <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-3 py-1 text-[10px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                  <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 flex flex-wrap items-center justify-between gap-2">
                     <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। बिना प्रवेश पत्र परीक्षा में बैठने की अनुमति नहीं होगी।</span>
                   </div>
 
                   {/* Footer Signatures + Principal Manual Seal/Sign */}
-                  <div className="pt-1.5 flex items-end justify-between text-xs font-bold">
+                  <div className="pt-1.5 flex items-end justify-between text-xs font-extrabold">
                     <div className="border-t-2 border-slate-700 w-32 pt-1 text-center text-slate-800">
                       Candidate Sign
                     </div>

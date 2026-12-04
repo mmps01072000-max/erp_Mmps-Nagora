@@ -3235,11 +3235,11 @@ export const DocumentsView: React.FC = () => {
                             key={copyIdx}
                             className="mmps-multi-up-cell"
                             style={{
-                              ...(gridMeta.zoom < 1 ? { zoom: gridMeta.zoom } : {}),
+                              width: '100%',
                               ...(isThirdInLandscape3Up
                                 ? {
                                     gridColumn: 'span 2',
-                                    maxWidth: '68%',
+                                    maxWidth: '54%',
                                     margin: '0 auto',
                                   }
                                 : {}),
