@@ -99,17 +99,25 @@ export function getPageSizeCss(paperSize: PrintStudioConfig['paperSize']): strin
   }
 }
 
-export function getPaperWidthClass(paperSize: PrintStudioConfig['paperSize']): string {
+export function getPaperWidthClass(
+  paperSize: PrintStudioConfig['paperSize'],
+  compactMode?: boolean
+): string {
+  if (compactMode) {
+    return paperSize === 'A4_LANDSCAPE'
+      ? 'max-w-[1060px] w-full'
+      : 'max-w-[820px] w-full';
+  }
   switch (paperSize) {
     case 'A4_LANDSCAPE':
-      return 'max-w-[1060px] min-h-[720px]';
+      return 'max-w-[1060px] min-h-[680px]';
     case 'A5_PORTRAIT':
-      return 'max-w-[560px] min-h-[740px]';
+      return 'max-w-[560px] min-h-[680px]';
     case 'LEGAL_PORTRAIT':
-      return 'max-w-[820px] min-h-[1240px]';
+      return 'max-w-[820px] min-h-[1120px]';
     case 'A4_PORTRAIT':
     default:
-      return 'max-w-[820px] min-h-[1080px]';
+      return 'max-w-[820px] min-h-[960px]';
   }
 }
 
@@ -219,7 +227,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
   children,
 }) => {
   const palette = getDocumentThemePalette(config.colorTheme);
-  const paperWidthClass = getPaperWidthClass(config.paperSize);
+  const paperWidthClass = getPaperWidthClass(config.paperSize, compactMode);
   const fontFamilyClass =
     config.fontStyle === 'SERIF_FORMAL' ? 'font-serif' : 'font-sans';
 

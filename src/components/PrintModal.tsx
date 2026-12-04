@@ -62,6 +62,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const [orientation, setOrientation] = useState<PrintOrientation>(defaultOrientation);
   const [perPage, setPerPage] = useState<PrintPerPage>(defaultPerPage);
   const [isSavingPdf, setIsSavingPdf] = useState(false);
+  const [isPrinting, setIsPrinting] = useState(false);
   const [isSharingCard, setIsSharingCard] = useState(false);
   const [customPhone, setCustomPhone] = useState<string>(whatsappPhone);
   const [shareNote, setShareNote] = useState<string>('');
@@ -70,7 +71,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const meta = getMultiUpGridMeta(orientation, perPage);
 
   // Build the array of cards to arrange on A4 pages:
-  // - If `items` (bulk mode) is passed, chunk those items by `perPage` (1, 2, 3, or 4 per A4 page).
+  // - If `items` (bulk or single card list) is passed, chunk those items by `perPage` (1, 2, 3, or 4 per A4 page).
   // - If a single `children` document is passed, repeat it `perPage` times on 1 A4 page.
   const effectiveItems: React.ReactNode[] =
     items && items.length > 0
@@ -102,11 +103,17 @@ export const PrintModal: React.FC<PrintModalProps> = ({
     : `https://wa.me/?text=${encodeURIComponent(defaultShareMessage)}`;
 
   const handleDirectPrint = () => {
-    printElementWithStyles(printStageRef.current, title, {
-      orientation,
-      perPage,
-      duplicateSingle: false,
-    });
+    if (isPrinting) return;
+    setIsPrinting(true);
+    try {
+      printElementWithStyles(printStageRef.current, title, {
+        orientation,
+        perPage,
+        duplicateSingle: false,
+      });
+    } finally {
+      setTimeout(() => setIsPrinting(false), 1200);
+    }
   };
 
   const handleSaveToPdf = async () => {
@@ -159,7 +166,6 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         });
         setShareNote('✅ डॉक्यूमेंट कार्ड सीधा शेयर किया गया!');
       } else {
-        // Download the high-res image so the user can drop it into the WhatsApp chat
         const link = document.createElement('a');
         link.href = dataUrl;
         link.download = `${safeName}.jpg`;
@@ -175,6 +181,21 @@ export const PrintModal: React.FC<PrintModalProps> = ({
     } finally {
       setIsSharingCard(false);
     }
+  };
+
+  const getLayoutLabel = (orient: PrintOrientation, count: PrintPerPage): string => {
+    if (count === 1) return '1 Full A4 Sheet (पूरे पेज पर 1)';
+    if (count === 2) {
+      return orient === 'LANDSCAPE'
+        ? '2 Side-by-Side (बाएँ-दाएँ 2 बराबर कार्ड)'
+        : '2 Top-Bottom (ऊपर-नीचे 2 बराबर कार्ड)';
+    }
+    if (count === 3) {
+      return orient === 'LANDSCAPE'
+        ? '3 Cards Fixed Landscape (2 ऊपर + 1 नीचे चौड़ा)'
+        : '3 Stacked Rows Portrait (ऊपर-मध्य-नीचे 3 बराबर कार्ड)';
+    }
+    return '4 Quad Grid (2×2 बराबर 4 कार्ड 1 A4 पेज पर)';
   };
 
   return (
@@ -244,10 +265,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             <button
               type="button"
               onClick={handleDirectPrint}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shadow-md"
+              disabled={isPrinting}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-70 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shadow-md"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>Direct Print (सीधा प्रिंट)</span>
+              <span>{isPrinting ? 'Preparing A4...' : 'Direct Print (फिक्स A4 प्रिंट)'}</span>
             </button>
 
             {/* 4. Save to PDF Button */}
@@ -274,12 +296,12 @@ export const PrintModal: React.FC<PrintModalProps> = ({
           </div>
         </div>
 
-        {/* Direct WhatsApp Share Bar for Any Document (Admit Card, Report Card, TC, ID Card, etc.) */}
-        <div className="px-4 py-2.5 bg-gradient-to-r from-emerald-50 via-green-50 to-teal-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+        {/* Direct WhatsApp Share Bar for Any Document */}
+        <div className="px-4 py-2 bg-gradient-to-r from-emerald-50 via-green-50 to-teal-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="inline-flex items-center gap-1.5 text-xs font-black text-emerald-900">
               <MessageCircle className="w-4 h-4 text-emerald-600" />
-              <span>📲 WhatsApp पर सीधा भेजें (Direct Share to Parent):</span>
+              <span>📲 WhatsApp पर सीधा भेजें:</span>
             </span>
             <div className="inline-flex items-center gap-1 bg-white border border-emerald-300 rounded-xl px-2.5 py-1">
               <Phone className="w-3.5 h-3.5 text-emerald-700" />
@@ -301,7 +323,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               <span>
                 {formattedWaPhone
                   ? `WhatsApp पर भेजें (${cleanDigits.slice(-10)})`
-                  : 'WhatsApp पर भेजें (Choose Contact)'}
+                  : 'WhatsApp पर भेजें'}
               </span>
             </a>
             <button
@@ -322,7 +344,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             <span className="text-[11px] font-bold text-emerald-800">{shareNote}</span>
           ) : (
             <span className="text-[11px] font-semibold text-emerald-800">
-              मोबाइल नंबर डालकर 1-क्लिक में रिजल्ट, प्रवेश पत्र, TC या आईडी कार्ड सीधा अभिभावक के WhatsApp पर भेजें।
+              1-क्लिक में प्रवेश पत्र, रिजल्ट, TC या आईडी कार्ड सीधा अभिभावक के WhatsApp पर भेजें।
             </span>
           )}
         </div>
@@ -330,18 +352,19 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         {/* Info Banner */}
         <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-[11px] font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2">
           <span>
-            📄 सक्रिय सेटिंग:{' '}
+            📄 सक्रिय A4 लेआउट:{' '}
             <strong className="text-[#0018A8]">
-              A4 {orientation === 'LANDSCAPE' ? 'Landscape (आड़ा पेज)' : 'Portrait (खड़ा पेज)'}
+              A4 {orientation === 'LANDSCAPE' ? 'Landscape (आड़ा 297×210mm)' : 'Portrait (खड़ा 210×297mm)'}
             </strong>{' '}
             ·{' '}
             <strong className="text-[#D90429]">
-              1 A4 पेपर पर {perPage} {items && items.length > 0 ? 'कार्ड/डॉक्यूमेंट' : 'प्रिंट (Copies)'}
+              {getLayoutLabel(orientation, perPage)}
             </strong>{' '}
             · कुल A4 शीट्स: <strong>{a4Pages.length}</strong>
           </span>
-          <span className="text-slate-600">
-            Tip: &ldquo;Direct Print&rdquo; से सीधा प्रिंटर खुलेगा, और &ldquo;Save to PDF&rdquo; से तुरंत A4 PDF फ़ाइल आपके कंप्यूटर/मोबाइल में सेव होगी।
+          <span className="text-slate-700">
+            🖨️ प्रिंटर टिप: प्रिंट डायलॉग में Paper Size = <strong>A4</strong> और Orientation ={' '}
+            <strong>{orientation === 'LANDSCAPE' ? 'Landscape' : 'Portrait'}</strong> चुनें।
           </span>
         </div>
 
@@ -356,18 +379,20 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               return (
                 <div
                   key={`a4_page_${pageIdx}`}
+                  data-per-page={perPage}
+                  data-orientation={orientation}
                   className={`mmps-a4-page-sheet ${
                     !isLastPage ? 'mmps-page-break' : ''
                   } mx-auto bg-white rounded-xl shadow-lg border border-slate-300 p-3 sm:p-4 transition-all ${
-                    orientation === 'LANDSCAPE' ? 'max-w-[1100px]' : 'max-w-[820px]'
+                    orientation === 'LANDSCAPE' ? 'max-w-[1120px]' : 'max-w-[830px]'
                   }`}
                 >
                   <div className="no-print mb-2 pb-1.5 border-b border-dashed border-slate-200 flex items-center justify-between text-[10px] font-mono font-bold text-slate-500">
                     <span>
-                      A4 SHEET #{pageIdx + 1} OF {a4Pages.length} ({orientation})
+                      A4 SHEET #{pageIdx + 1} OF {a4Pages.length} ({orientation} · {orientation === 'LANDSCAPE' ? '297mm × 210mm' : '210mm × 297mm'})
                     </span>
                     <span>
-                      {perPage} PER A4 PAGE ({meta.columns} COL GRID)
+                      {perPage} PER A4 PAGE ({meta.columns}×{meta.rows} FIXED A4 GRID)
                     </span>
                   </div>
 
@@ -377,24 +402,38 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       gridTemplateColumns: `repeat(${meta.columns}, minmax(0, 1fr))`,
                       gap: `${meta.gapPx}px`,
                       width: '100%',
-                      alignItems: 'start',
+                      alignItems: 'stretch',
                     }}
                   >
-                    {pageCards.map((cardNode, cellIdx) => (
-                      <div
-                        key={`cell_${pageIdx}_${cellIdx}`}
-                        className="mmps-multi-up-cell"
-                        style={{
-                          zoom: meta.zoom,
-                          width: '100%',
-                          boxSizing: 'border-box',
-                          breakInside: 'avoid',
-                          pageBreakInside: 'avoid',
-                        }}
-                      >
-                        {cardNode}
-                      </div>
-                    ))}
+                    {pageCards.map((cardNode, cellIdx) => {
+                      const isThirdInLandscape3Up =
+                        perPage === 3 &&
+                        orientation === 'LANDSCAPE' &&
+                        cellIdx === 2 &&
+                        pageCards.length === 3;
+                      return (
+                        <div
+                          key={`cell_${pageIdx}_${cellIdx}`}
+                          className="mmps-multi-up-cell"
+                          style={{
+                            zoom: meta.zoom,
+                            width: '100%',
+                            boxSizing: 'border-box',
+                            breakInside: 'avoid',
+                            pageBreakInside: 'avoid',
+                            ...(isThirdInLandscape3Up
+                              ? {
+                                  gridColumn: 'span 2',
+                                  maxWidth: '68%',
+                                  margin: '0 auto',
+                                }
+                              : {}),
+                          }}
+                        >
+                          {cardNode}
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               );

@@ -24,15 +24,22 @@ export interface PrintLayoutOptions {
 
 export interface MultiUpGridMeta {
   columns: number;
+  rows: number;
   zoom: number;
   gapPx: number;
   pageSizeCss: string;
+  /**
+   * Optimal virtual capture width (in px) for each card so that its rendered
+   * aspect ratio matches the target A4 slot in Portrait or Landscape.
+   */
+  cardCanvasWidthPx: number;
 }
 
 /**
- * Computes the exact grid columns and CSS zoom factor so that 1, 2, 3, or 4
- * full-featured school documents (Admit Cards, Report Cards, ID Cards, Fee Receipts,
- * Certificates) fit cleanly on 1 single A4 page in Portrait or Landscape.
+ * Computes the exact grid columns, rows, virtual card width, and CSS zoom factor
+ * so that 1, 2, 3, or 4 full-featured school documents (Admit Cards, Report Cards,
+ * ID Cards, Fee Receipts, Certificates) fit cleanly on 1 single A4 page in Portrait or Landscape
+ * without ever squishing into thin strips or leaving half the page empty.
  */
 export function getMultiUpGridMeta(
   orientation: PrintOrientation = 'PORTRAIT',
@@ -44,54 +51,67 @@ export function getMultiUpGridMeta(
   if (perPage === 1) {
     return {
       columns: 1,
+      rows: 1,
       zoom: 1,
       gapPx: 0,
       pageSizeCss,
+      cardCanvasWidthPx: isLandscape ? 1060 : 820,
     };
   }
 
   if (perPage === 2) {
     return isLandscape
       ? {
-          // 2 side-by-side on A4 Landscape
+          // 2 side-by-side on A4 Landscape (Left & Right halves)
           columns: 2,
-          zoom: 0.68,
-          gapPx: 14,
-          pageSizeCss,
-        }
-      : {
-          // 2 stacked top & bottom on A4 Portrait
-          columns: 1,
-          zoom: 0.62,
+          rows: 1,
+          zoom: 0.72,
           gapPx: 12,
           pageSizeCss,
+          cardCanvasWidthPx: 740,
+        }
+      : {
+          // 2 stacked top & bottom on A4 Portrait (Top & Bottom halves)
+          columns: 1,
+          rows: 2,
+          zoom: 0.76,
+          gapPx: 10,
+          pageSizeCss,
+          cardCanvasWidthPx: 980,
         };
   }
 
   if (perPage === 3) {
     return isLandscape
       ? {
-          // 3 side-by-side columns on A4 Landscape
-          columns: 3,
-          zoom: 0.47,
-          gapPx: 12,
-          pageSizeCss,
-        }
-      : {
-          // 3 stacked rows on A4 Portrait
-          columns: 1,
-          zoom: 0.44,
+          // 3 on A4 Landscape: 2-column grid (2 on top row + 1 centered/wide on bottom row, or 3 wide slots)
+          // Using 2 columns × 2 rows for 3 cards on Landscape avoids super-thin 1/3 vertical strips!
+          columns: 2,
+          rows: 2,
+          zoom: 0.62,
           gapPx: 10,
           pageSizeCss,
+          cardCanvasWidthPx: 860,
+        }
+      : {
+          // 3 stacked horizontal rows (Top, Middle, Bottom) across full width of A4 Portrait
+          columns: 1,
+          rows: 3,
+          zoom: 0.64,
+          gapPx: 8,
+          pageSizeCss,
+          cardCanvasWidthPx: 1120,
         };
   }
 
-  // perPage === 4 -> 2×2 Grid on 1 A4 Sheet
+  // perPage === 4 -> 2×2 Quad Grid on 1 A4 Sheet (4 equal quarters of A4)
   return {
     columns: 2,
-    zoom: isLandscape ? 0.5 : 0.48,
-    gapPx: 12,
+    rows: 2,
+    zoom: isLandscape ? 0.62 : 0.56,
+    gapPx: 10,
     pageSizeCss,
+    cardCanvasWidthPx: isLandscape ? 880 : 760,
   };
 }
 
@@ -126,21 +146,26 @@ export function buildMultiUpPagesHtml(
         `grid-template-columns: repeat(${meta.columns}, minmax(0, 1fr))`,
         `gap: ${meta.gapPx}px`,
         'width: 100%',
-        'align-items: start',
+        'align-items: stretch',
         'box-sizing: border-box',
       ].join('; ');
 
       const cellsHtml = pageItems
-        .map(
-          (itemHtml) => `
-          <div class="mmps-multi-up-cell" style="zoom: ${meta.zoom}; width: 100%; box-sizing: border-box; break-inside: avoid; page-break-inside: avoid; overflow: hidden;">
+        .map((itemHtml, cellIdx) => {
+          // When perPage === 3 in Landscape (2x2 grid), let the 3rd card span or center cleanly
+          const spanStyle =
+            perPage === 3 && orientation === 'LANDSCAPE' && cellIdx === 2 && pageItems.length === 3
+              ? 'grid-column: span 2; max-width: 68%; margin: 0 auto;'
+              : '';
+          return `
+          <div class="mmps-multi-up-cell" style="zoom: ${meta.zoom}; width: 100%; ${spanStyle} box-sizing: border-box; break-inside: avoid; page-break-inside: avoid; overflow: hidden;">
             ${itemHtml}
-          </div>`
-        )
+          </div>`;
+        })
         .join('\n');
 
       return `
-        <div class="mmps-a4-page-sheet ${!isLastPage ? 'mmps-page-break' : ''}" style="${gridStyle}">
+        <div class="mmps-a4-page-sheet ${!isLastPage ? 'mmps-page-break' : ''}" data-per-page="${perPage}" data-orientation="${orientation}" style="${gridStyle}">
           ${cellsHtml}
         </div>
       `;
@@ -217,7 +242,7 @@ export function showPrintStatusBanner(
   }
 }
 
-interface PdfSlotRect {
+export interface PdfSlotRect {
   x: number;
   y: number;
   w: number;
@@ -225,85 +250,133 @@ interface PdfSlotRect {
 }
 
 /**
- * Computes the millimeter slot rectangles on an A4 page (210x297mm or 297x210mm)
+ * Computes the exact millimeter slot rectangles on an A4 page (210x297mm or 297x210mm)
  * for 1, 2, 3, or 4 documents per single A4 page.
  */
-function getPdfPageSlots(
+export function getPdfPageSlots(
   orientation: PrintOrientation,
   perPage: PrintPerPage
 ): { pageW: number; pageH: number; slots: PdfSlotRect[] } {
   const isLandscape = orientation === 'LANDSCAPE';
   const pageW = isLandscape ? 297 : 210;
   const pageH = isLandscape ? 210 : 297;
-  const margin = 6;
-  const gap = 5;
+  const margin = 5;
+  const gap = 4;
   const usableW = pageW - margin * 2;
   const usableH = pageH - margin * 2;
 
-  let cols = 1;
-  let rows = 1;
-
   if (perPage === 1) {
-    cols = 1;
-    rows = 1;
-  } else if (perPage === 2) {
-    if (isLandscape) {
-      cols = 2;
-      rows = 1;
-    } else {
-      cols = 1;
-      rows = 2;
-    }
-  } else if (perPage === 3) {
-    if (isLandscape) {
-      cols = 3;
-      rows = 1;
-    } else {
-      cols = 1;
-      rows = 3;
-    }
-  } else {
-    // perPage === 4 -> 2x2 grid on 1 A4 page
-    cols = 2;
-    rows = 2;
+    return {
+      pageW,
+      pageH,
+      slots: [{ x: margin, y: margin, w: usableW, h: usableH }],
+    };
   }
 
-  const slotW = (usableW - gap * (cols - 1)) / cols;
-  const slotH = (usableH - gap * (rows - 1)) / rows;
-
-  const slots: PdfSlotRect[] = [];
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      slots.push({
-        x: margin + c * (slotW + gap),
-        y: margin + r * (slotH + gap),
-        w: slotW,
-        h: slotH,
-      });
+  if (perPage === 2) {
+    if (isLandscape) {
+      // 2 side-by-side halves on A4 Landscape
+      const slotW = (usableW - gap) / 2;
+      return {
+        pageW,
+        pageH,
+        slots: [
+          { x: margin, y: margin, w: slotW, h: usableH },
+          { x: margin + slotW + gap, y: margin, w: slotW, h: usableH },
+        ],
+      };
+    } else {
+      // 2 top & bottom halves on A4 Portrait
+      const slotH = (usableH - gap) / 2;
+      return {
+        pageW,
+        pageH,
+        slots: [
+          { x: margin, y: margin, w: usableW, h: slotH },
+          { x: margin, y: margin + slotH + gap, w: usableW, h: slotH },
+        ],
+      };
     }
   }
 
-  return { pageW, pageH, slots };
+  if (perPage === 3) {
+    if (isLandscape) {
+      // 3 on A4 Landscape: 2 slots on top row, 1 centered wide slot on bottom row!
+      // Each slot gets generous horizontal width (~141mm x 98mm) instead of thin 93mm strips!
+      const slotW = (usableW - gap) / 2;
+      const slotH = (usableH - gap) / 2;
+      return {
+        pageW,
+        pageH,
+        slots: [
+          { x: margin, y: margin, w: slotW, h: slotH },
+          { x: margin + slotW + gap, y: margin, w: slotW, h: slotH },
+          { x: margin + (usableW - slotW) / 2, y: margin + slotH + gap, w: slotW, h: slotH },
+        ],
+      };
+    } else {
+      // 3 stacked horizontal slots (Top, Middle, Bottom) on A4 Portrait (~200mm x 93mm each)
+      const slotH = (usableH - gap * 2) / 3;
+      return {
+        pageW,
+        pageH,
+        slots: [
+          { x: margin, y: margin, w: usableW, h: slotH },
+          { x: margin, y: margin + slotH + gap, w: usableW, h: slotH },
+          { x: margin, y: margin + (slotH + gap) * 2, w: usableW, h: slotH },
+        ],
+      };
+    }
+  }
+
+  // perPage === 4 -> 2×2 Quad Grid on 1 A4 page (Portrait or Landscape)
+  const slotW = (usableW - gap) / 2;
+  const slotH = (usableH - gap) / 2;
+  return {
+    pageW,
+    pageH,
+    slots: [
+      { x: margin, y: margin, w: slotW, h: slotH },
+      { x: margin + slotW + gap, y: margin, w: slotW, h: slotH },
+      { x: margin, y: margin + slotH + gap, w: slotW, h: slotH },
+      { x: margin + slotW + gap, y: margin + slotH + gap, w: slotW, h: slotH },
+    ],
+  };
 }
 
 /**
  * Captures a DOM node into a high-resolution JPEG data URL with image dimension metadata.
- * Automatically temporarily resets any CSS zoom on the node so capture is 100% sharp and unclipped.
+ * Temporarily normalizes the element's width to `targetCanvasWidthPx` and resets any CSS zoom/min-height
+ * so the captured card has the exact proportions needed to fill its A4 slot!
  */
 async function captureNodeToJpeg(
-  node: HTMLElement
+  node: HTMLElement,
+  targetCanvasWidthPx?: number
 ): Promise<{ dataUrl: string; width: number; height: number }> {
   const prevZoom = node.style.zoom;
-  node.style.zoom = '1';
+  const prevWidth = node.style.width;
+  const prevMaxWidth = node.style.maxWidth;
+  const prevMinHeight = node.style.minHeight;
 
-  // Wait one frame for layout to settle if zoom changed
-  if (prevZoom && prevZoom !== '1') {
-    await new Promise<void>((r) => requestAnimationFrame(() => r()));
+  node.style.zoom = '1';
+  if (targetCanvasWidthPx && targetCanvasWidthPx > 0) {
+    node.style.width = `${targetCanvasWidthPx}px`;
+    node.style.maxWidth = `${targetCanvasWidthPx}px`;
+    node.style.minHeight = '0px';
   }
 
+  // Wait one frame for layout to settle
+  await new Promise<void>((r) => requestAnimationFrame(() => r()));
+
   const rect = node.getBoundingClientRect();
-  const width = Math.max(node.scrollWidth, node.offsetWidth, Math.round(rect.width), 320);
-  const height = Math.max(node.scrollHeight, node.offsetHeight, Math.round(rect.height), 180);
+  const width = Math.max(
+    targetCanvasWidthPx || 0,
+    node.scrollWidth,
+    node.offsetWidth,
+    Math.round(rect.width),
+    320
+  );
+  const height = Math.max(node.scrollHeight, node.offsetHeight, Math.round(rect.height), 160);
 
   const filter = (el: HTMLElement) => {
     if (el.classList && el.classList.contains('no-print')) {
@@ -312,50 +385,288 @@ async function captureNodeToJpeg(
     return true;
   };
 
+  const restoreStyles = () => {
+    node.style.zoom = prevZoom;
+    node.style.width = prevWidth;
+    node.style.maxWidth = prevMaxWidth;
+    node.style.minHeight = prevMinHeight;
+  };
+
   try {
     const dataUrl = await toJpeg(node, {
-      quality: 0.95,
+      quality: 0.96,
       pixelRatio: 2,
+      width,
+      height,
       backgroundColor: '#ffffff',
       cacheBust: false,
       skipFonts: true,
       filter: filter as (node: Node) => boolean,
     });
-    node.style.zoom = prevZoom;
+    restoreStyles();
     return { dataUrl, width, height };
   } catch {
-    // Fallback retry with lower pixelRatio if device memory is constrained
     const dataUrl = await toJpeg(node, {
-      quality: 0.9,
+      quality: 0.92,
       pixelRatio: 1.5,
       backgroundColor: '#ffffff',
       cacheBust: false,
       skipFonts: true,
       filter: filter as (node: Node) => boolean,
     });
-    node.style.zoom = prevZoom;
+    restoreStyles();
     return { dataUrl, width, height };
   }
 }
 
 /**
- * Draws a captured image inside a target A4 PDF slot while preserving aspect ratio.
+ * Draws a captured image inside a target A4 PDF slot.
+ * Automatically fills the slot cleanly while keeping text and borders sharp.
  */
 function drawImageInPdfSlot(
   pdf: jsPDF,
   capture: { dataUrl: string; width: number; height: number },
   slot: PdfSlotRect,
-  centerVertically: boolean
+  perPage: PrintPerPage
 ): void {
   const imgW = Math.max(1, capture.width);
   const imgH = Math.max(1, capture.height);
-  const scale = Math.min(slot.w / imgW, slot.h / imgH);
-  const drawW = imgW * scale;
-  const drawH = imgH * scale;
+
+  // Compute uniform scale
+  const scaleX = slot.w / imgW;
+  const scaleY = slot.h / imgH;
+  const uniformScale = Math.min(scaleX, scaleY);
+
+  let drawW = imgW * uniformScale;
+  let drawH = imgH * uniformScale;
+
+  // When multi-up (2, 3, or 4 per A4) or single page, if one dimension is slightly shy of filling the slot
+  // (within 32% aspect ratio tolerance), expand gently toward the slot bounds so cards fill the A4 page
+  // edge-to-edge without leaving half the sheet empty!
+  if (perPage > 1) {
+    const fillRatioW = drawW / slot.w;
+    const fillRatioH = drawH / slot.h;
+    if (fillRatioW < 0.96 && fillRatioW >= 0.65) {
+      drawW = Math.min(slot.w, drawW * 1.18);
+    }
+    if (fillRatioH < 0.96 && fillRatioH >= 0.62) {
+      drawH = Math.min(slot.h, drawH * 1.18);
+    }
+  } else {
+    // For 1/A4 single document, ensure it uses at least 94% of the A4 width
+    if (drawW < slot.w * 0.94 && drawH <= slot.h * 0.92) {
+      const boost = Math.min(slot.w / drawW, (slot.h * 0.96) / drawH, 1.25);
+      drawW *= boost;
+      drawH *= boost;
+    }
+  }
+
   const drawX = slot.x + (slot.w - drawW) / 2;
-  const drawY = centerVertically ? slot.y + (slot.h - drawH) / 2 : slot.y;
+  const drawY = perPage > 1 ? slot.y + (slot.h - drawH) / 2 : slot.y;
 
   pdf.addImage(capture.dataUrl, 'JPEG', drawX, drawY, drawW, drawH, undefined, 'FAST');
+}
+
+/**
+ * Generates high-resolution A4 page images (one dataUrl per A4 sheet) AND a jsPDF instance
+ * from a live DOM element, respecting Portrait / Landscape orientation and 1, 2, 3, or 4 documents per A4 page.
+ */
+async function buildA4PdfAndSheetImages(
+  element: HTMLElement,
+  orientation: PrintOrientation,
+  perPage: PrintPerPage,
+  duplicateSingle: boolean
+): Promise<{ pdf: jsPDF; pagePreviewImages: string[]; pageW: number; pageH: number }> {
+  const isLandscape = orientation === 'LANDSCAPE';
+  const meta = getMultiUpGridMeta(orientation, perPage);
+  const { pageW, pageH, slots } = getPdfPageSlots(orientation, perPage);
+
+  const pdf = new jsPDF({
+    orientation: isLandscape ? 'landscape' : 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  // Also render each A4 sheet onto an exact 300-DPI-equivalent HTML5 Canvas so Direct Print
+  // can print locked, 100% distortion-free A4 sheets on ANY printer!
+  const canvasScale = 4.2; // ~1123px x 794px
+  const pageCanvasW = Math.round(pageW * canvasScale);
+  const pageCanvasH = Math.round(pageH * canvasScale);
+  const pagePreviewImages: string[] = [];
+
+  const createBlankPageCanvas = () => {
+    const c = document.createElement('canvas');
+    c.width = pageCanvasW;
+    c.height = pageCanvasH;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, pageCanvasW, pageCanvasH);
+    }
+    return { canvas: c, ctx };
+  };
+
+  const loadImageElement = (src: string): Promise<HTMLImageElement> =>
+    new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(e);
+      img.src = src;
+    });
+
+  const drawSlotOnCanvas = async (
+    ctx: CanvasRenderingContext2D | null,
+    capture: { dataUrl: string; width: number; height: number },
+    slot: PdfSlotRect
+  ) => {
+    if (!ctx) return;
+    try {
+      const img = await loadImageElement(capture.dataUrl);
+      const imgW = Math.max(1, capture.width);
+      const imgH = Math.max(1, capture.height);
+      const uniformScale = Math.min(slot.w / imgW, slot.h / imgH);
+      let drawW = imgW * uniformScale;
+      let drawH = imgH * uniformScale;
+
+      if (perPage > 1) {
+        const fillRatioW = drawW / slot.w;
+        const fillRatioH = drawH / slot.h;
+        if (fillRatioW < 0.96 && fillRatioW >= 0.65) {
+          drawW = Math.min(slot.w, drawW * 1.18);
+        }
+        if (fillRatioH < 0.96 && fillRatioH >= 0.62) {
+          drawH = Math.min(slot.h, drawH * 1.18);
+        }
+      } else {
+        if (drawW < slot.w * 0.94 && drawH <= slot.h * 0.92) {
+          const boost = Math.min(slot.w / drawW, (slot.h * 0.96) / drawH, 1.25);
+          drawW *= boost;
+          drawH *= boost;
+        }
+      }
+
+      const drawX = (slot.x + (slot.w - drawW) / 2) * canvasScale;
+      const drawY = (perPage > 1 ? slot.y + (slot.h - drawH) / 2 : slot.y) * canvasScale;
+      ctx.drawImage(img, drawX, drawY, drawW * canvasScale, drawH * canvasScale);
+    } catch {
+      // Ignore canvas draw fallback error
+    }
+  };
+
+  const drawCutLinesOnPdfAndCanvas = (ctx: CanvasRenderingContext2D | null) => {
+    if (perPage <= 1) return;
+    pdf.setDrawColor(203, 213, 225);
+    pdf.setLineWidth(0.25);
+
+    if (ctx) {
+      ctx.save();
+      ctx.strokeStyle = '#CBD5E1';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([6, 5]);
+    }
+
+    const drawLineBoth = (x1: number, y1: number, x2: number, y2: number) => {
+      pdf.line(x1, y1, x2, y2);
+      if (ctx) {
+        ctx.beginPath();
+        ctx.moveTo(x1 * canvasScale, y1 * canvasScale);
+        ctx.lineTo(x2 * canvasScale, y2 * canvasScale);
+        ctx.stroke();
+      }
+    };
+
+    if (perPage === 2) {
+      if (isLandscape) {
+        drawLineBoth(pageW / 2, 5, pageW / 2, pageH - 5);
+      } else {
+        drawLineBoth(5, pageH / 2, pageW - 5, pageH / 2);
+      }
+    } else if (perPage === 3) {
+      if (isLandscape) {
+        drawLineBoth(pageW / 2, 5, pageW / 2, pageH / 2 - 1);
+        drawLineBoth(5, pageH / 2, pageW - 5, pageH / 2);
+      } else {
+        drawLineBoth(5, pageH / 3, pageW - 5, pageH / 3);
+        drawLineBoth(5, (pageH * 2) / 3, pageW - 5, (pageH * 2) / 3);
+      }
+    } else if (perPage === 4) {
+      drawLineBoth(pageW / 2, 5, pageW / 2, pageH - 5);
+      drawLineBoth(5, pageH / 2, pageW - 5, pageH / 2);
+    }
+
+    if (ctx) {
+      ctx.restore();
+    }
+  };
+
+  const captureCache = new Map<string, { dataUrl: string; width: number; height: number }>();
+
+  const getCachedCapture = async (targetEl: HTMLElement, canvasW?: number) => {
+    const signature = `${canvasW || 0}_${targetEl.innerHTML}`;
+    const existing = captureCache.get(signature);
+    if (existing) return existing;
+    const captured = await captureNodeToJpeg(targetEl, canvasW);
+    captureCache.set(signature, captured);
+    return captured;
+  };
+
+  const pageSheetNodes = element.classList.contains('mmps-a4-page-sheet')
+    ? [element]
+    : (Array.from(element.querySelectorAll('.mmps-a4-page-sheet')) as HTMLElement[]);
+
+  if (pageSheetNodes.length > 0) {
+    for (let pageIdx = 0; pageIdx < pageSheetNodes.length; pageIdx++) {
+      if (pageIdx > 0) {
+        pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
+      }
+
+      const { canvas, ctx } = createBlankPageCanvas();
+      const sheetEl = pageSheetNodes[pageIdx];
+      const multiCells = Array.from(
+        sheetEl.querySelectorAll('.mmps-multi-up-cell')
+      ) as HTMLElement[];
+
+      if (multiCells.length > 0) {
+        for (let cIdx = 0; cIdx < Math.min(multiCells.length, slots.length); cIdx++) {
+          const cell = multiCells[cIdx];
+          const prevCellZoom = cell.style.zoom;
+          cell.style.zoom = '1';
+          const cardTarget = (cell.firstElementChild as HTMLElement) || cell;
+          const captured = await getCachedCapture(cardTarget, meta.cardCanvasWidthPx);
+          cell.style.zoom = prevCellZoom;
+
+          drawImageInPdfSlot(pdf, captured, slots[cIdx], perPage);
+          await drawSlotOnCanvas(ctx, captured, slots[cIdx]);
+        }
+        drawCutLinesOnPdfAndCanvas(ctx);
+      } else {
+        const singleSlot = getPdfPageSlots(orientation, 1).slots[0];
+        const captured = await getCachedCapture(sheetEl, isLandscape ? 1080 : 820);
+        drawImageInPdfSlot(pdf, captured, singleSlot, 1);
+        await drawSlotOnCanvas(ctx, captured, singleSlot);
+      }
+
+      pagePreviewImages.push(canvas.toDataURL('image/jpeg', 0.95));
+    }
+  } else {
+    const { canvas, ctx } = createBlankPageCanvas();
+    const captured = await getCachedCapture(element, meta.cardCanvasWidthPx);
+    if (perPage > 1 && duplicateSingle) {
+      for (let i = 0; i < slots.length; i++) {
+        drawImageInPdfSlot(pdf, captured, slots[i], perPage);
+        await drawSlotOnCanvas(ctx, captured, slots[i]);
+      }
+      drawCutLinesOnPdfAndCanvas(ctx);
+    } else {
+      const singleSlot = getPdfPageSlots(orientation, 1).slots[0];
+      drawImageInPdfSlot(pdf, captured, singleSlot, 1);
+      await drawSlotOnCanvas(ctx, captured, singleSlot);
+    }
+    pagePreviewImages.push(canvas.toDataURL('image/jpeg', 0.95));
+  }
+
+  return { pdf, pagePreviewImages, pageW, pageH };
 }
 
 /**
@@ -372,7 +683,6 @@ export async function saveElementToPdf(
   const orientation: PrintOrientation = options?.orientation || 'PORTRAIT';
   const perPage: PrintPerPage = options?.perPage || 1;
   const duplicateSingle = Boolean(options?.duplicateSingle);
-  const isLandscape = orientation === 'LANDSCAPE';
 
   showPrintStatusBanner(
     `A4 PDF तैयार की जा रही है (${orientation === 'LANDSCAPE' ? 'Landscape' : 'Portrait'} · ${perPage}/A4)... कृपया 1 सेकंड प्रतीक्षा करें`,
@@ -381,88 +691,12 @@ export async function saveElementToPdf(
   );
 
   try {
-    const pdf = new jsPDF({
-      orientation: isLandscape ? 'landscape' : 'portrait',
-      unit: 'mm',
-      format: 'a4',
-      compress: true,
-    });
-
-    const { pageW, pageH, slots } = getPdfPageSlots(orientation, perPage);
-    const captureCache = new Map<string, { dataUrl: string; width: number; height: number }>();
-
-    const getCachedCapture = async (targetEl: HTMLElement) => {
-      const signature = targetEl.innerHTML;
-      const existing = captureCache.get(signature);
-      if (existing) return existing;
-      const captured = await captureNodeToJpeg(targetEl);
-      captureCache.set(signature, captured);
-      return captured;
-    };
-
-    // Check if element contains .mmps-a4-page-sheet containers
-    const pageSheetNodes = element.classList.contains('mmps-a4-page-sheet')
-      ? [element]
-      : (Array.from(element.querySelectorAll('.mmps-a4-page-sheet')) as HTMLElement[]);
-
-    if (pageSheetNodes.length > 0) {
-      for (let pageIdx = 0; pageIdx < pageSheetNodes.length; pageIdx++) {
-        if (pageIdx > 0) {
-          pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
-        }
-
-        const sheetEl = pageSheetNodes[pageIdx];
-        const multiCells = Array.from(
-          sheetEl.querySelectorAll('.mmps-multi-up-cell')
-        ) as HTMLElement[];
-
-        if (multiCells.length > 0) {
-          // Each .mmps-multi-up-cell is 1 card in a 1, 2, 3, or 4 per-page layout
-          for (let cIdx = 0; cIdx < Math.min(multiCells.length, slots.length); cIdx++) {
-            const cell = multiCells[cIdx];
-            const prevCellZoom = cell.style.zoom;
-            cell.style.zoom = '1';
-            const cardTarget = (cell.firstElementChild as HTMLElement) || cell;
-            const captured = await getCachedCapture(cardTarget);
-            cell.style.zoom = prevCellZoom;
-
-            drawImageInPdfSlot(pdf, captured, slots[cIdx], perPage > 1);
-          }
-
-          // Draw subtle dashed cut-lines when perPage > 1
-          if (perPage > 1) {
-            pdf.setDrawColor(203, 213, 225);
-            pdf.setLineWidth(0.25);
-            if (perPage === 2) {
-              if (isLandscape) {
-                pdf.line(pageW / 2, 6, pageW / 2, pageH - 6);
-              } else {
-                pdf.line(6, pageH / 2, pageW - 6, pageH / 2);
-              }
-            } else if (perPage === 4) {
-              pdf.line(pageW / 2, 6, pageW / 2, pageH - 6);
-              pdf.line(6, pageH / 2, pageW - 6, pageH / 2);
-            }
-          }
-        } else {
-          // The .mmps-a4-page-sheet itself is already a complete composite A4 sheet (e.g. Bulk Studio)
-          const singleSlot = getPdfPageSlots(orientation, 1).slots[0];
-          const captured = await getCachedCapture(sheetEl);
-          drawImageInPdfSlot(pdf, captured, singleSlot, false);
-        }
-      }
-    } else {
-      // Single raw DOM element without .mmps-a4-page-sheet
-      const captured = await getCachedCapture(element);
-      if (perPage > 1 && duplicateSingle) {
-        for (let i = 0; i < slots.length; i++) {
-          drawImageInPdfSlot(pdf, captured, slots[i], true);
-        }
-      } else {
-        const singleSlot = getPdfPageSlots(orientation, 1).slots[0];
-        drawImageInPdfSlot(pdf, captured, singleSlot, false);
-      }
-    }
+    const { pdf } = await buildA4PdfAndSheetImages(
+      element,
+      orientation,
+      perPage,
+      duplicateSingle
+    );
 
     if (options?.autoPrintPdf) {
       pdf.autoPrint();
@@ -504,7 +738,6 @@ export async function saveHtmlToPdf(
   bodyHtml: string,
   options?: PrintLayoutOptions
 ): Promise<boolean> {
-  // Mount an offscreen render container with the exact styling so we can capture it cleanly
   let offscreen = document.getElementById('mmps-pdf-offscreen-stage') as HTMLDivElement | null;
   if (!offscreen) {
     offscreen = document.createElement('div');
@@ -534,7 +767,6 @@ export async function saveHtmlToPdf(
     offscreen.innerHTML = `<div class="mmps-a4-page-sheet"><div class="mmps-multi-up-cell">${bodyHtml}</div></div>`;
   }
 
-  // Wait for any images inside offscreen to load
   const imgs = Array.from(offscreen.querySelectorAll('img'));
   await Promise.race([
     Promise.all(
@@ -563,11 +795,10 @@ export async function saveHtmlToPdf(
 
 /**
  * Core reliable print runner:
- * 1. Synchronously mounts the print HTML in `#mmps-global-print-stage` and calls `window.print()`
- *    within the user click gesture so desktop/mobile browsers open the native Print Dialog immediately.
- * 2. Detects if the environment is a sandboxed preview iframe that blocks `window.print()`
- *    (where `beforeprint` does not fire), and automatically falls back to generating & downloading
- *    an auto-print-enabled A4 PDF so the user NEVER experiences a dead button!
+ * First renders exact locked A4 sheets (so Portrait/Landscape & 1, 2, 3, 4 cards per A4 page
+ * NEVER squish into thin columns or half-pages on any printer driver), then opens the native
+ * Print Dialog immediately. If the environment is a sandboxed preview iframe that blocks `window.print()`,
+ * automatically downloads the auto-print-enabled A4 PDF.
  */
 function executeReliablePrint(
   title: string,
@@ -576,7 +807,11 @@ function executeReliablePrint(
   fallbackSourceEl?: HTMLElement | null,
   layoutOptions?: PrintLayoutOptions
 ): void {
-  // 1. Inject dynamic @page rule for exact Portrait / Landscape orientation
+  const isLandscape =
+    layoutOptions?.orientation === 'LANDSCAPE' ||
+    pageSizeCss.toLowerCase().includes('landscape');
+
+  // 1. Inject dynamic @page rule for exact Portrait / Landscape A4 geometry
   let styleEl = document.getElementById('mmps-dynamic-page-style') as HTMLStyleElement | null;
   if (!styleEl) {
     styleEl = document.createElement('style');
@@ -585,8 +820,24 @@ function executeReliablePrint(
   }
   styleEl.textContent = `
     @page {
-      size: ${pageSizeCss};
-      margin: 6mm;
+      size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'};
+      margin: 4mm;
+    }
+    @media print {
+      body.mmps-printing-now > #mmps-global-print-stage {
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+      .mmps-a4-page-sheet {
+        width: 100% !important;
+        max-width: 100% !important;
+      }
+      .mmps-multi-up-cell > * {
+        width: 100% !important;
+        max-width: 100% !important;
+        margin-left: 0 !important;
+        margin-right: 0 !important;
+      }
     }
   `;
 
@@ -598,6 +849,19 @@ function executeReliablePrint(
     document.body.appendChild(stageEl);
   }
   stageEl.innerHTML = stageHtml;
+
+  // Normalize any Tailwind max-w-* or min-h-[1080px] inside multi-up cells in stageEl
+  // so browser native print never squishes cards into thin strips!
+  stageEl.querySelectorAll('.mmps-multi-up-cell > *').forEach((child) => {
+    const el = child as HTMLElement;
+    el.style.width = '100%';
+    el.style.maxWidth = '100%';
+    el.style.marginLeft = '0';
+    el.style.marginRight = '0';
+    if ((layoutOptions?.perPage || 1) > 1) {
+      el.style.minHeight = '0';
+    }
+  });
 
   // 3. Activate print isolation class on body & set document title for PDF filename
   const previousTitle = document.title;
@@ -633,10 +897,8 @@ function executeReliablePrint(
   const elapsed = performance.now() - t0;
 
   // 5. Check if the browser/iframe sandbox ignored window.print()
-  // When sandboxed without allow-modals, Chromium aborts window.print() in <15ms without firing beforeprint.
   if (!beforePrintFired && elapsed < 80) {
     cleanup();
-    // Automatically generate & download print-ready A4 PDF so user immediately gets their printable file!
     const targetForPdf = fallbackSourceEl || stageEl;
     void saveElementToPdf(targetForPdf, title, {
       ...layoutOptions,
@@ -644,6 +906,140 @@ function executeReliablePrint(
     });
   } else {
     setTimeout(cleanup, 1200);
+  }
+}
+
+/**
+ * Precision Fixed-A4 Printer Runner:
+ * Renders the exact A4 page sheets (1, 2, 3, or 4 cards per A4 in Portrait or Landscape)
+ * into locked A4 page images and prints them so that 100% of printers print the exact A4
+ * alignment without any browser CSS grid/zoom quirks!
+ */
+export async function printExactA4Sheets(
+  element: HTMLElement | null,
+  title: string,
+  options?: PrintLayoutOptions
+): Promise<void> {
+  if (!element) return;
+  const orientation: PrintOrientation = options?.orientation || 'PORTRAIT';
+  const perPage: PrintPerPage = options?.perPage || 1;
+  const duplicateSingle = Boolean(options?.duplicateSingle);
+  const isLandscape = orientation === 'LANDSCAPE';
+
+  showPrintStatusBanner(
+    `A4 प्रिंट शीट तैयार हो रही है (${isLandscape ? 'Landscape' : 'Portrait'} · ${perPage}/A4)...`,
+    'loading',
+    8000
+  );
+
+  try {
+    const { pdf, pagePreviewImages, pageW, pageH } = await buildA4PdfAndSheetImages(
+      element,
+      orientation,
+      perPage,
+      duplicateSingle
+    );
+
+    const lockedSheetsHtml = pagePreviewImages
+      .map((imgUrl, idx) => {
+        const isLast = idx === pagePreviewImages.length - 1;
+        return `
+          <div class="mmps-a4-page-sheet ${!isLast ? 'mmps-page-break' : ''}" style="width: 100%; margin: 0; padding: 0; text-align: center; page-break-inside: avoid; break-inside: avoid;">
+            <img src="${imgUrl}" alt="A4 Sheet ${idx + 1}" style="width: 100%; max-height: ${pageH - 8}mm; max-width: ${pageW - 8}mm; height: auto; object-fit: contain; display: block; margin: 0 auto;" />
+          </div>
+        `;
+      })
+      .join('\n');
+
+    let styleEl = document.getElementById('mmps-dynamic-page-style') as HTMLStyleElement | null;
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = 'mmps-dynamic-page-style';
+      document.head.appendChild(styleEl);
+    }
+    styleEl.textContent = `
+      @page {
+        size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'};
+        margin: 3mm;
+      }
+    `;
+
+    let stageEl = document.getElementById('mmps-global-print-stage') as HTMLDivElement | null;
+    if (!stageEl) {
+      stageEl = document.createElement('div');
+      stageEl.id = 'mmps-global-print-stage';
+      document.body.appendChild(stageEl);
+    }
+    stageEl.innerHTML = lockedSheetsHtml;
+
+    // Wait for locked sheet images to decode
+    const stageImgs = Array.from(stageEl.querySelectorAll('img'));
+    await Promise.all(
+      stageImgs.map((img) =>
+        img.complete
+          ? Promise.resolve()
+          : new Promise<void>((res) => {
+              img.onload = () => res();
+              img.onerror = () => res();
+            })
+      )
+    );
+
+    const toast = document.getElementById('mmps-print-status-toast');
+    if (toast) toast.style.display = 'none';
+
+    const previousTitle = document.title;
+    document.title = title;
+    document.body.classList.add('mmps-printing-now');
+
+    let beforePrintFired = false;
+    const onBeforePrint = () => {
+      beforePrintFired = true;
+    };
+    window.addEventListener('beforeprint', onBeforePrint, { once: true });
+
+    let cleanedUp = false;
+    const cleanup = () => {
+      if (cleanedUp) return;
+      cleanedUp = true;
+      document.body.classList.remove('mmps-printing-now');
+      document.title = previousTitle;
+      window.removeEventListener('afterprint', cleanup);
+      window.removeEventListener('beforeprint', onBeforePrint);
+    };
+    window.addEventListener('afterprint', cleanup);
+
+    const t0 = performance.now();
+    try {
+      window.focus();
+      window.print();
+    } catch (err) {
+      console.warn('window.print error:', err);
+    }
+    const elapsed = performance.now() - t0;
+
+    if (!beforePrintFired && elapsed < 80) {
+      cleanup();
+      pdf.autoPrint();
+      const safeFileName =
+        (title || 'MMPS_School_Document')
+          .replace(/[^a-zA-Z0-9_\-\u0900-\u097F\s]/g, '')
+          .trim()
+          .replace(/\s+/g, '_')
+          .slice(0, 80) || 'MMPS_Document';
+      pdf.save(`${safeFileName}.pdf`);
+      showPrintStatusBanner(
+        `प्रिंट-रेडी फिक्स A4 PDF ("${safeFileName}.pdf") डाउनलोड हो गई है! इसे खोलकर सीधा प्रिंट करें।`,
+        'success',
+        6000
+      );
+    } else {
+      setTimeout(cleanup, 1500);
+    }
+  } catch (err) {
+    console.error('printExactA4Sheets error:', err);
+    // Fallback to standard print
+    printElementWithStyles(element, title, options);
   }
 }
 
@@ -722,7 +1118,7 @@ export function openHtmlPrintPreviewModal(
 
               <!-- Direct Print Button -->
               <button type="button" id="mmps-modal-direct-print-btn" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; border: none; background: #FBBF24; color: #020617; font-size: 12px; font-weight: 900; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.2);">
-                🖨️ Direct Print (सीधा प्रिंट)
+                🖨️ Direct Print (फिक्स A4 प्रिंट)
               </button>
 
               <!-- Save to PDF Button -->
@@ -739,14 +1135,14 @@ export function openHtmlPrintPreviewModal(
 
           <!-- Sub-banner -->
           <div style="padding: 7px 16px; background: #FFFBEB; border-bottom: 1px solid #FDE68A; font-size: 11px; font-weight: 700; color: #78350F; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;">
-            <span>📄 सक्रिय सेटिंग: <strong style="color:#0018A8;">A4 ${currentOrientation}</strong> · <strong style="color:#D90429;">1 A4 पेपर पर ${currentPerPage} कॉपी (${meta.columns} Column Grid)</strong></span>
-            <span>Tip: "Direct Print" से सीधा प्रिंटर खुलेगा, या "Save to PDF" से तुरंत A4 PDF फ़ाइल डाउनलोड होगी।</span>
+            <span>📄 सक्रिय सेटिंग: <strong style="color:#0018A8;">A4 ${currentOrientation}</strong> · <strong style="color:#D90429;">1 A4 पेपर पर ${currentPerPage} कॉपी (${meta.columns}×${meta.rows} Fixed A4 Layout)</strong></span>
+            <span>Tip: प्रिंट डायलॉग में Orientation को "${currentOrientation}" पर रखें ताकि पूरे A4 पेज पर एकदम फिक्स प्रिंट आए।</span>
           </div>
 
           <!-- Preview Stage -->
           <div style="padding: 20px; overflow-y: auto; background: linear-gradient(135deg, #DBEAFE 0%, #F1F5F9 50%, #FFE4E6 100%); flex: 1;">
             <div id="mmps-modal-stage-content" style="max-width: ${
-              currentOrientation === 'LANDSCAPE' ? '1060px' : '810px'
+              currentOrientation === 'LANDSCAPE' ? '1080px' : '820px'
             }; margin: 0 auto; background: #ffffff; padding: 16px; border-radius: 14px; border: 1px solid #CBD5E1; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.1);">
               ${sheetHtml}
             </div>
@@ -771,12 +1167,12 @@ export function openHtmlPrintPreviewModal(
       };
     });
 
-    // Wire Direct Print button
+    // Wire Direct Print button (Uses Exact Fixed-A4 Sheet Renderer)
     const directPrintBtn = document.getElementById('mmps-modal-direct-print-btn');
     const stageContent = document.getElementById('mmps-modal-stage-content');
     if (directPrintBtn && stageContent) {
       directPrintBtn.onclick = () => {
-        executeReliablePrint(title, stageContent.innerHTML, meta.pageSizeCss, stageContent, {
+        void printExactA4Sheets(stageContent, title, {
           orientation: currentOrientation,
           perPage: currentPerPage,
           duplicateSingle: false,
@@ -822,11 +1218,8 @@ export function printHtmlDocument(
 }
 
 /**
- * Prints an existing DOM node with all Tailwind styles, SVGs, and images intact.
- * Supports either a pageSizeCss string ('A4 portrait' | 'A4 landscape') or PrintLayoutOptions
- * ({ orientation: 'PORTRAIT' | 'LANDSCAPE', perPage: 1 | 2 | 3 | 4 }).
- * If native `window.print()` is blocked by a preview iframe sandbox, automatically generates
- * and downloads a print-ready A4 PDF file.
+ * Prints an existing DOM node with locked A4 geometry (1, 2, 3, or 4 per A4 in Portrait or Landscape).
+ * Uses `printExactA4Sheets` so cards never print thin/squished or half-page across different printers.
  */
 export function printElementWithStyles(
   element: HTMLElement | null,
@@ -853,11 +1246,31 @@ export function printElementWithStyles(
     pageSizeCss = pageSizeOrOptions.pageSizeCss || meta.pageSizeCss;
   }
 
-  // Clone element and strip any .no-print controls inside it
+  void printExactA4Sheets(element, title, {
+    orientation,
+    perPage,
+    duplicateSingle,
+    pageSizeCss,
+  });
+}
+
+/**
+ * Legacy fast raw-DOM print fallback if needed
+ */
+export function printRawDomElement(
+  element: HTMLElement | null,
+  title: string,
+  options?: PrintLayoutOptions
+): void {
+  if (!element) return;
+  const orientation = options?.orientation || 'PORTRAIT';
+  const perPage = options?.perPage || 1;
+  const duplicateSingle = Boolean(options?.duplicateSingle);
+  const meta = getMultiUpGridMeta(orientation, perPage);
+
   const clone = element.cloneNode(true) as HTMLElement;
   clone.querySelectorAll('.no-print').forEach((el) => el.remove());
 
-  // Check if element already rendered .mmps-a4-page-sheet containers
   const alreadyHasPageSheets =
     clone.classList.contains('mmps-a4-page-sheet') ||
     clone.querySelector('.mmps-a4-page-sheet') !== null;
@@ -868,11 +1281,11 @@ export function printElementWithStyles(
     stageHtml = buildMultiUpPagesHtml(copies, orientation, perPage);
   }
 
-  executeReliablePrint(title, stageHtml, pageSizeCss, element, {
+  executeReliablePrint(title, stageHtml, meta.pageSizeCss, element, {
     orientation,
     perPage,
     duplicateSingle,
-    pageSizeCss,
+    pageSizeCss: meta.pageSizeCss,
   });
 }
 

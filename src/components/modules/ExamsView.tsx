@@ -2880,13 +2880,13 @@ export const ExamsView: React.FC = () => {
               ? 'LANDSCAPE'
               : 'PORTRAIT'
           }
-          defaultPerPage={printReport.mode === 'BULK_ADMIT_CARDS' ? 2 : 1}
+          defaultPerPage={printReport.mode === 'BULK_ADMIT_CARDS' ? 3 : 1}
           items={
             printReport.mode === 'BULK_ADMIT_CARDS'
               ? examStudents.map((stu) => (
                   <div
                     key={stu.id}
-                    className="relative doc-guilloche-blue p-6 max-w-3xl mx-auto text-slate-900 break-inside-avoid overflow-hidden shadow-md"
+                    className="relative doc-guilloche-blue p-4 sm:p-5 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
                     style={{
                       border: '4px solid #0B1D51',
                       boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5.5px #D90429',
@@ -3018,7 +3018,7 @@ export const ExamsView: React.FC = () => {
                   return (
                     <div
                       key={stu.id}
-                      className="relative doc-guilloche-gold p-7 max-w-3xl mx-auto text-slate-900 break-inside-avoid overflow-hidden shadow-lg"
+                      className="relative doc-guilloche-gold p-5 sm:p-6 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-lg"
                       style={{
                         border: '4.5px solid #0B1D51',
                         boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 6px #D97706',
@@ -3669,209 +3669,203 @@ export const ExamsView: React.FC = () => {
             </div>
           )}
 
-          {/* 6. DESIGNER SINGLE OR BULK ADMIT CARDS (ROYAL ORNAMENTAL FRAME + WATERMARK + QR + DATE SHEET + ROUND SEAL) */}
-          {(printReport.mode === 'ADMIT_CARD' || printReport.mode === 'BULK_ADMIT_CARDS') && (
-            <div className="space-y-8">
-              {(printReport.mode === 'BULK_ADMIT_CARDS'
-                ? examStudents
-                : printReport.student
-                ? [printReport.student]
-                : []
-              ).map((stu) => (
-                <div
-                  key={stu.id}
-                  className="relative doc-guilloche-blue p-6 max-w-3xl mx-auto text-slate-900 break-inside-avoid overflow-hidden shadow-md"
-                  style={{
-                    border: '4px solid #0B1D51',
-                    boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5.5px #D90429',
-                  }}
-                >
-                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
-                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
-                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
-                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+          {/* 6. DESIGNER SINGLE ADMIT CARD (ROYAL ORNAMENTAL FRAME + WATERMARK + QR + DATE SHEET) */}
+          {printReport.mode === 'ADMIT_CARD' && printReport.student && (() => {
+            const stu = printReport.student;
+            return (
+              <div
+                key={stu.id}
+                className="relative doc-guilloche-blue p-4 sm:p-5 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
+                style={{
+                  border: '4px solid #0B1D51',
+                  boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 5.5px #D90429',
+                }}
+              >
+                <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+                <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+                <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+                <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
 
-                  {/* Watermark Logo */}
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
-                    <img
-                      src={schoolLogo}
-                      alt=""
-                      className="w-64 h-64 rounded-full object-contain opacity-[0.08]"
-                      referrerPolicy="no-referrer"
-                    />
-                  </div>
+                {/* Watermark Logo */}
+                <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                  <img
+                    src={schoolLogo}
+                    alt=""
+                    className="w-64 h-64 rounded-full object-contain opacity-[0.08]"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
 
-                  <div className="relative z-10 space-y-3.5">
-                    {/* Top Gradient Ribbon */}
-                    <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                <div className="relative z-10 space-y-3">
+                  {/* Top Gradient Ribbon */}
+                  <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
 
-                    {/* Header Banner */}
-                    <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-3">
-                      <div className="flex items-center gap-3 min-w-0">
+                  {/* Header Banner */}
+                  <div className="flex items-center justify-between gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl p-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <img
+                        src={schoolLogo}
+                        alt="Madani Memorial Public School Crest"
+                        className="h-15 w-15 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="min-w-0">
                         <img
-                          src={schoolLogo}
-                          alt="Madani Memorial Public School Crest"
-                          className="h-16 w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                          src={DEFAULT_SCHOOL_CREST}
+                          alt="Madani Memorial Public School"
+                          className="h-15 sm:h-16 w-auto max-w-[420px] object-contain object-left"
                           referrerPolicy="no-referrer"
                         />
-                        <div className="min-w-0">
-                          <img
-                            src={DEFAULT_SCHOOL_CREST}
-                            alt="Madani Memorial Public School"
-                            className="h-16 sm:h-18 w-auto max-w-[440px] object-contain object-left"
-                            referrerPolicy="no-referrer"
-                          />
-                          <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                            मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
-                          </p>
-                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
-                            UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Recognised by M.P. Board
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <span className="inline-block px-3.5 py-1 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold uppercase tracking-wider border border-amber-300 shadow-2xs">
-                          प्रवेश-पत्र / ADMIT CARD
-                        </span>
-                        <p className="text-[11px] font-mono font-bold text-[#0B1D51] mt-1">
-                          {activeExam?.name || 'Annual Examination'} · {activeSession}
+                        <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
+                          मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
+                        </p>
+                        <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                          UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Recognised by M.P. Board
                         </p>
                       </div>
                     </div>
-
-                    {/* Candidate Profile Card + Photo + QR Code */}
-                    <div className="flex items-stretch justify-between gap-3 bg-white/95 border-2 border-blue-200 rounded-xl p-3.5 shadow-2xs">
-                      <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-2 text-xs">
-                        <div className="bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-100">
-                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Candidate Name (विद्यार्थी का नाम)</span>
-                          <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
-                        </div>
-                        <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
-                          <span className="text-[10px] font-bold uppercase text-rose-700 block">Exam Roll No. (अनुक्रमांक)</span>
-                          <span className="font-mono font-black text-base text-[#D90429]">{stu.rollNo || '—'}</span>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 font-semibold">Father&apos;s Name (पिता):</span>{' '}
-                          <strong className="text-slate-900">{stu.fatherName || '—'}</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 font-semibold">Mother&apos;s Name (माता):</span>{' '}
-                          <strong className="text-slate-900">{stu.motherName || '—'}</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 font-semibold">Class &amp; Sec (कक्षा):</span>{' '}
-                          <strong className="text-[#0018A8]">{stu.className} ({stu.section})</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 font-semibold">Scholar / Adm No.:</span>{' '}
-                          <strong className="font-mono text-slate-900">{stu.admissionNo}</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
-                          <strong className="font-mono">{stu.dob || '—'}</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 font-semibold">Exam Center / Hall:</span>{' '}
-                          <strong className="font-mono text-[#D90429]">{activeExam?.roomNo || 'MMPS Main Exam Hall'}</strong>
-                        </div>
-                      </div>
-
-                      {/* Photo + QR Verification */}
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <div className="w-21 h-26 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
-                          {resolveMediaUri(stu.photoUrl, mediaCache) ? (
-                            <img
-                              src={resolveMediaUri(stu.photoUrl, mediaCache)}
-                              alt="Student"
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
-                          )}
-                        </div>
-                        <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
-                          <QRCodeSVG
-                            value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`}
-                            size={56}
-                          />
-                          <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">VERIFIED</span>
-                        </div>
-                      </div>
+                    <div className="text-right shrink-0">
+                      <span className="inline-block px-3.5 py-1 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold uppercase tracking-wider border border-amber-300 shadow-2xs">
+                        प्रवेश-पत्र / ADMIT CARD
+                      </span>
+                      <p className="text-[11px] font-mono font-bold text-[#0B1D51] mt-1">
+                        {activeExam?.name || 'Annual Examination'} · {activeSession}
+                      </p>
                     </div>
+                  </div>
 
-                    {/* Subject-Wise Date Sheet Table inside Admit Card */}
-                    {activeExamSchedules.length > 0 && (
+                  {/* Candidate Profile Card + Photo + QR Code */}
+                  <div className="flex items-stretch justify-between gap-3 bg-white/95 border-2 border-blue-200 rounded-xl p-3 shadow-2xs">
+                    <div className="flex-1 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                      <div className="bg-blue-50/70 px-2.5 py-1 rounded-lg border border-blue-100">
+                        <span className="text-[10px] font-bold uppercase text-slate-500 block">Candidate Name (विद्यार्थी का नाम)</span>
+                        <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
+                      </div>
+                      <div className="bg-rose-50/80 px-2.5 py-1 rounded-lg border border-rose-200">
+                        <span className="text-[10px] font-bold uppercase text-rose-700 block">Exam Roll No. (अनुक्रमांक)</span>
+                        <span className="font-mono font-black text-base text-[#D90429]">{stu.rollNo || '—'}</span>
+                      </div>
                       <div>
-                        <div className="flex items-center justify-between mb-1">
-                          <p className="text-[11px] font-extrabold text-[#0B1D51] uppercase tracking-wide">
-                            📅 Subject-Wise Examination Schedule (विषयवार परीक्षा समय-सारणी):
-                          </p>
-                          <span className="text-[10px] font-mono font-bold text-[#D90429]">
-                            Reporting Time: 15 Mins Before Shift
-                          </span>
-                        </div>
-                        <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-white">
-                          <thead>
-                            <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
-                              <th className="border border-slate-400 p-1.5 text-left">S.No</th>
-                              <th className="border border-slate-400 p-1.5 text-left">Subject (विषय)</th>
-                              <th className="border border-slate-400 p-1.5 text-left">Exam Date (दिनांक)</th>
-                              <th className="border border-slate-400 p-1.5 text-left">Day (वार)</th>
-                              <th className="border border-slate-400 p-1.5 text-left">Timing (समय)</th>
-                              <th className="border border-slate-400 p-1.5 text-left">Hall</th>
-                              <th className="border border-slate-400 p-1.5 text-center">Invigilator Sign</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {activeExamSchedules.map((sch, idx) => (
-                              <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
-                                <td className="border border-slate-300 p-1.5 font-mono font-bold">{idx + 1}</td>
-                                <td className="border border-slate-300 p-1.5 font-extrabold text-[#0B1D51]">
-                                  {sch.subject}
-                                </td>
-                                <td className="border border-slate-300 p-1.5 font-mono font-extrabold text-[#D90429]">
-                                  {sch.examDate}
-                                </td>
-                                <td className="border border-slate-300 p-1.5">{sch.dayName}</td>
-                                <td className="border border-slate-300 p-1.5 font-mono">
-                                  {sch.startTime} - {sch.endTime}
-                                </td>
-                                <td className="border border-slate-300 p-1.5 font-semibold">{sch.roomNo}</td>
-                                <td className="border border-slate-300 p-1.5" />
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                        <span className="text-slate-500 font-semibold">Father&apos;s Name (पिता):</span>{' '}
+                        <strong className="text-slate-900">{stu.fatherName || '—'}</strong>
                       </div>
-                    )}
-
-                    {/* Instructions Strip */}
-                    <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-3 py-1.5 text-[10px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
-                      <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। बिना प्रवेश पत्र परीक्षा में बैठने की अनुमति नहीं होगी।</span>
+                      <div>
+                        <span className="text-slate-500 font-semibold">Mother&apos;s Name (माता):</span>{' '}
+                        <strong className="text-slate-900">{stu.motherName || '—'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-semibold">Class &amp; Sec (कक्षा):</span>{' '}
+                        <strong className="text-[#0018A8]">{stu.className} ({stu.section})</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-semibold">Scholar / Adm No.:</span>{' '}
+                        <strong className="font-mono text-slate-900">{stu.admissionNo}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
+                        <strong className="font-mono">{stu.dob || '—'}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 font-semibold">Exam Center / Hall:</span>{' '}
+                        <strong className="font-mono text-[#D90429]">{activeExam?.roomNo || 'MMPS Main Exam Hall'}</strong>
+                      </div>
                     </div>
 
-                    {/* Footer Signatures + Principal Round Stamp */}
-                    <div className="pt-2 flex items-end justify-between text-xs font-bold">
-                      <div className="border-t-2 border-slate-700 w-32 pt-1 text-center text-slate-800">
-                        Candidate Sign
+                    {/* Photo + QR Verification */}
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <div className="w-20 h-24 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
+                        {resolveMediaUri(stu.photoUrl, mediaCache) ? (
+                          <img
+                            src={resolveMediaUri(stu.photoUrl, mediaCache)}
+                            alt="Student"
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
+                        )}
                       </div>
-                      <div className="border-t-2 border-[#0018A8] w-36 pt-1 text-center text-[#0018A8]">
-                        Class Teacher / Clerk
-                      </div>
-                      <SchoolStampSvg
-                        sealSrc={coreDirectory.settings.principalSealPath}
-                        signatureSrc={coreDirectory.settings.principalSignaturePath}
-                      />
-                      <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
-                        Principal Seal &amp; Sign
+                      <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
+                        <QRCodeSVG
+                          value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`}
+                          size={54}
+                        />
+                        <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">VERIFIED</span>
                       </div>
                     </div>
                   </div>
+
+                  {/* Subject-Wise Date Sheet Table inside Admit Card */}
+                  {activeExamSchedules.length > 0 && (
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <p className="text-[11px] font-extrabold text-[#0B1D51] uppercase tracking-wide">
+                          📅 Subject-Wise Examination Schedule (विषयवार परीक्षा समय-सारणी):
+                        </p>
+                        <span className="text-[10px] font-mono font-bold text-[#D90429]">
+                          Reporting Time: 15 Mins Before Shift
+                        </span>
+                      </div>
+                      <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-white">
+                        <thead>
+                          <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
+                            <th className="border border-slate-400 p-1 text-left">S.No</th>
+                            <th className="border border-slate-400 p-1 text-left">Subject (विषय)</th>
+                            <th className="border border-slate-400 p-1 text-left">Exam Date (दिनांक)</th>
+                            <th className="border border-slate-400 p-1 text-left">Day (वार)</th>
+                            <th className="border border-slate-400 p-1 text-left">Timing (समय)</th>
+                            <th className="border border-slate-400 p-1 text-left">Hall</th>
+                            <th className="border border-slate-400 p-1 text-center">Invigilator Sign</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {activeExamSchedules.map((sch, idx) => (
+                            <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
+                              <td className="border border-slate-300 p-1 font-mono font-bold">{idx + 1}</td>
+                              <td className="border border-slate-300 p-1 font-extrabold text-[#0B1D51]">
+                                {sch.subject}
+                              </td>
+                              <td className="border border-slate-300 p-1 font-mono font-extrabold text-[#D90429]">
+                                {sch.examDate}
+                              </td>
+                              <td className="border border-slate-300 p-1">{sch.dayName}</td>
+                              <td className="border border-slate-300 p-1 font-mono">
+                                {sch.startTime} - {sch.endTime}
+                              </td>
+                              <td className="border border-slate-300 p-1 font-semibold">{sch.roomNo}</td>
+                              <td className="border border-slate-300 p-1" />
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {/* Instructions Strip */}
+                  <div className="bg-amber-50/90 border border-amber-300 rounded-lg px-3 py-1 text-[10px] text-slate-700 flex flex-wrap items-center justify-between gap-2">
+                    <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। बिना प्रवेश पत्र परीक्षा में बैठने की अनुमति नहीं होगी।</span>
+                  </div>
+
+                  {/* Footer Signatures + Principal Manual Seal/Sign */}
+                  <div className="pt-1.5 flex items-end justify-between text-xs font-bold">
+                    <div className="border-t-2 border-slate-700 w-32 pt-1 text-center text-slate-800">
+                      Candidate Sign
+                    </div>
+                    <div className="border-t-2 border-[#0018A8] w-36 pt-1 text-center text-[#0018A8]">
+                      Class Teacher / Clerk
+                    </div>
+                    <SchoolStampSvg
+                      sealSrc={coreDirectory.settings.principalSealPath}
+                      signatureSrc={coreDirectory.settings.principalSignaturePath}
+                    />
+                    <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
+                      Principal Seal &amp; Sign
+                    </div>
+                  </div>
                 </div>
-              ))}
-            </div>
-          )}
+              </div>
+            );
+          })()}
 
           {/* 7. DESIGNER TRANSFER CERTIFICATE (TC) */}
           {printReport.mode === 'TC' && printReport.student && (
@@ -3996,289 +3990,281 @@ export const ExamsView: React.FC = () => {
             </div>
           )}
 
-          {/* 8. DESIGNER MP PRAGATI PATRA / CBSE PROGRESS REPORT CARD (SINGLE & BULK CLASS PRINT) */}
-          {(printReport.mode === 'PRAGATI_PATRA' ||
-            printReport.mode === 'CBSE_CARD' ||
-            printReport.mode === 'BULK_REPORT_CARDS') && (
-            <div className="space-y-8">
-              {(printReport.mode === 'BULK_REPORT_CARDS'
-                ? examStudents
-                : printReport.student
-                ? [printReport.student]
-                : []
-              ).map((stu) => {
-                const bRow = studentBroadsheetRows.find((r) => r.student.id === stu.id);
-                const stuMarks = academicOps.examMarks.filter(
-                  (m) => m.studentId === stu.id && (!activeExam || m.examId === activeExam.id)
-                );
-                const totalObt = bRow ? bRow.totalObt : stuMarks.reduce((s, m) => s + m.obtainedMarks, 0);
-                const totalMax = bRow ? bRow.totalMax : stuMarks.reduce((s, m) => s + m.maxMarks, 0);
-                const pct = totalMax > 0 ? ((totalObt / totalMax) * 100).toFixed(1) : '0.0';
-                const overallGrade = computeGrade(Number(pct));
-                const isCbse = printReport.mode === 'CBSE_CARD';
+          {/* 8. DESIGNER MP PRAGATI PATRA / CBSE PROGRESS REPORT CARD (SINGLE PRINT) */}
+          {(printReport.mode === 'PRAGATI_PATRA' || printReport.mode === 'CBSE_CARD') &&
+            printReport.student &&
+            (() => {
+              const stu = printReport.student;
+              const bRow = studentBroadsheetRows.find((r) => r.student.id === stu.id);
+              const stuMarks = academicOps.examMarks.filter(
+                (m) => m.studentId === stu.id && (!activeExam || m.examId === activeExam.id)
+              );
+              const totalObt = bRow ? bRow.totalObt : stuMarks.reduce((s, m) => s + m.obtainedMarks, 0);
+              const totalMax = bRow ? bRow.totalMax : stuMarks.reduce((s, m) => s + m.maxMarks, 0);
+              const pct = totalMax > 0 ? ((totalObt / totalMax) * 100).toFixed(1) : '0.0';
+              const overallGrade = computeGrade(Number(pct));
+              const isCbse = printReport.mode === 'CBSE_CARD';
 
-                return (
-                  <div
-                    key={stu.id}
-                    className="relative doc-guilloche-gold p-7 max-w-3xl mx-auto text-slate-900 break-inside-avoid overflow-hidden shadow-lg"
-                    style={{
-                      border: '4.5px solid #0B1D51',
-                      boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 6px #D97706',
-                    }}
-                  >
-                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
-                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
-                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
-                    <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
+              return (
+                <div
+                  key={stu.id}
+                  className="relative doc-guilloche-gold p-5 sm:p-6 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-lg"
+                  style={{
+                    border: '4.5px solid #0B1D51',
+                    boxShadow: 'inset 0 0 0 3px #ffffff, inset 0 0 0 6px #D97706',
+                  }}
+                >
+                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
+                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
+                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
+                  <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
 
-                    {/* Center Watermark */}
-                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
-                      <img
-                        src={schoolLogo}
-                        alt=""
-                        className="w-76 h-76 rounded-full object-contain opacity-[0.08]"
-                        referrerPolicy="no-referrer"
-                      />
-                    </div>
+                  {/* Center Watermark */}
+                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                    <img
+                      src={schoolLogo}
+                      alt=""
+                      className="w-76 h-76 rounded-full object-contain opacity-[0.08]"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
 
-                    <div className="relative z-10 space-y-4">
-                      {/* Top Royal Tricolor / Gold Ribbon */}
-                      <div className="h-2.5 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                  <div className="relative z-10 space-y-4">
+                    {/* Top Royal Tricolor / Gold Ribbon */}
+                    <div className="h-2.5 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
 
-                      {/* School Header Banner */}
-                      <div className="flex items-center justify-between gap-4 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
-                        <div className="flex items-center gap-3 min-w-0">
+                    {/* School Header Banner */}
+                    <div className="flex items-center justify-between gap-4 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <img
+                          src={schoolLogo}
+                          alt="Madani Memorial Public School Crest"
+                          className="h-18 w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                          referrerPolicy="no-referrer"
+                        />
+                        <div className="min-w-0">
                           <img
-                            src={schoolLogo}
-                            alt="Madani Memorial Public School Crest"
-                            className="h-18 w-18 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                            src={DEFAULT_SCHOOL_CREST}
+                            alt="Madani Memorial Public School"
+                            className="h-18 sm:h-20 w-auto max-w-[460px] object-contain object-left"
                             referrerPolicy="no-referrer"
                           />
-                          <div className="min-w-0">
+                          <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
+                            मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
+                          </p>
+                          <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
+                            UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Reg. No: {coreDirectory.settings.affiliationNo || 'MP-DHAR'} · Phone: {coreDirectory.settings.phone || '+91 98260-00000'}
+                          </p>
+                        </div>
+                      </div>
+
+                      {/* Class Rank Badge */}
+                      <div className="text-right shrink-0">
+                        <div className="inline-block px-3 py-1 rounded-lg bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-amber-300 font-mono text-xs font-extrabold border border-amber-400">
+                          {bRow && bRow.rank > 0 ? `🏆 CLASS RANK #${bRow.rank}` : `GRADE: ${overallGrade}`}
+                        </div>
+                        <p className="text-[10px] font-mono font-bold text-slate-600 mt-1">
+                          Issued: {todayIso()}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Report Card Title Ribbon */}
+                    <div className="text-center">
+                      <div className="inline-block px-7 py-1.5 rounded-xl bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border-2 border-amber-400 shadow-sm">
+                        <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
+                          {isCbse
+                            ? 'SCHOLASTIC PROGRESS REPORT CARD · प्रगति पत्रक'
+                            : 'वार्षिक प्रगति-पत्रक / ANNUAL ACADEMIC REPORT CARD'}
+                        </h2>
+                        <p className="text-[10.5px] font-bold text-amber-200">
+                          {activeExam?.name || 'Annual Examination'} · Academic Session {activeSession}
+                        </p>
+                      </div>
+                    </div>
+
+                    {/* Student Profile Details + Photo + QR */}
+                    <div className="flex items-stretch justify-between gap-3.5 bg-white/95 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
+                      <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
+                        <div className="sm:col-span-2 bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-200">
+                          <span className="text-[10px] font-bold uppercase text-slate-500 block">Student Name (विद्यार्थी का नाम)</span>
+                          <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
+                        </div>
+                        <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                          <span className="text-[10px] font-bold uppercase text-rose-700 block">Roll No. (रोल नं.)</span>
+                          <span className="font-mono font-black text-sm text-[#D90429]">{stu.rollNo || '—'}</span>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Class &amp; Sec:</span>{' '}
+                          <strong className="text-[#0018A8]">{stu.className} - {stu.section}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Scholar / Adm No:</span>{' '}
+                          <strong className="font-mono text-slate-900">{stu.admissionNo}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
+                          <strong className="font-mono">{stu.dob || '—'}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Father&apos;s Name:</span>{' '}
+                          <strong className="text-slate-900">{stu.fatherName || '—'}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Mother&apos;s Name:</span>{' '}
+                          <strong className="text-slate-900">{stu.motherName || '—'}</strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-semibold">Samagra SSSM ID:</span>{' '}
+                          <strong className="font-mono">{stu.sssmId || '—'}</strong>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <div className="w-21 h-26 border-2 border-[#0B1D51] ring-2 ring-amber-400 rounded-lg overflow-hidden bg-slate-50 flex items-center justify-center">
+                          {resolveMediaUri(stu.photoUrl, mediaCache) ? (
                             <img
-                              src={DEFAULT_SCHOOL_CREST}
-                              alt="Madani Memorial Public School"
-                              className="h-18 sm:h-20 w-auto max-w-[460px] object-contain object-left"
+                              src={resolveMediaUri(stu.photoUrl, mediaCache)}
+                              alt="Student"
+                              className="w-full h-full object-cover"
                               referrerPolicy="no-referrer"
                             />
-                            <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                              मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)'}
-                            </p>
-                            <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#D90429]">
-                              UDISE: {coreDirectory.settings.uDiseCode || '23240905204'} · Reg. No: {coreDirectory.settings.affiliationNo || 'MP-DHAR'} · Phone: {coreDirectory.settings.phone || '+91 98260-00000'}
-                            </p>
-                          </div>
+                          ) : (
+                            <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
+                          )}
                         </div>
-
-                        {/* Class Rank Badge */}
-                        <div className="text-right shrink-0">
-                          <div className="inline-block px-3 py-1 rounded-lg bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-amber-300 font-mono text-xs font-extrabold border border-amber-400">
-                            {bRow && bRow.rank > 0 ? `🏆 CLASS RANK #${bRow.rank}` : `GRADE: ${overallGrade}`}
-                          </div>
-                          <p className="text-[10px] font-mono font-bold text-slate-600 mt-1">
-                            Issued: {todayIso()}
-                          </p>
+                        <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
+                          <QRCodeSVG
+                            value={`MMPS-RESULT|ADM:${stu.admissionNo}|NAME:${stu.firstName}|CLS:${stu.className}|PCT:${pct}%|RES:${bRow?.resultStatus || 'PASS'}`}
+                            size={56}
+                          />
+                          <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">SCAN RESULT</span>
                         </div>
                       </div>
+                    </div>
 
-                      {/* Report Card Title Ribbon */}
-                      <div className="text-center">
-                        <div className="inline-block px-7 py-1.5 rounded-xl bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border-2 border-amber-400 shadow-sm">
-                          <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
-                            {isCbse
-                              ? 'SCHOLASTIC PROGRESS REPORT CARD · प्रगति पत्रक'
-                              : 'वार्षिक प्रगति-पत्रक / ANNUAL ACADEMIC REPORT CARD'}
-                          </h2>
-                          <p className="text-[10.5px] font-bold text-amber-200">
-                            {activeExam?.name || 'Annual Examination'} · Academic Session {activeSession}
-                          </p>
-                        </div>
-                      </div>
-
-                      {/* Student Profile Details + Photo + QR */}
-                      <div className="flex items-stretch justify-between gap-3.5 bg-white/95 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
-                        <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
-                          <div className="sm:col-span-2 bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-200">
-                            <span className="text-[10px] font-bold uppercase text-slate-500 block">Student Name (विद्यार्थी का नाम)</span>
-                            <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
-                          </div>
-                          <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
-                            <span className="text-[10px] font-bold uppercase text-rose-700 block">Roll No. (रोल नं.)</span>
-                            <span className="font-mono font-black text-sm text-[#D90429]">{stu.rollNo || '—'}</span>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Class &amp; Sec:</span>{' '}
-                            <strong className="text-[#0018A8]">{stu.className} - {stu.section}</strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Scholar / Adm No:</span>{' '}
-                            <strong className="font-mono text-slate-900">{stu.admissionNo}</strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
-                            <strong className="font-mono">{stu.dob || '—'}</strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Father&apos;s Name:</span>{' '}
-                            <strong className="text-slate-900">{stu.fatherName || '—'}</strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Mother&apos;s Name:</span>{' '}
-                            <strong className="text-slate-900">{stu.motherName || '—'}</strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Samagra SSSM ID:</span>{' '}
-                            <strong className="font-mono">{stu.sssmId || '—'}</strong>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          <div className="w-21 h-26 border-2 border-[#0B1D51] ring-2 ring-amber-400 rounded-lg overflow-hidden bg-slate-50 flex items-center justify-center">
-                            {resolveMediaUri(stu.photoUrl, mediaCache) ? (
-                              <img
-                                src={resolveMediaUri(stu.photoUrl, mediaCache)}
-                                alt="Student"
-                                className="w-full h-full object-cover"
-                                referrerPolicy="no-referrer"
-                              />
-                            ) : (
-                              <span className="text-[10px] text-slate-400 text-center px-1">Student Photo</span>
-                            )}
-                          </div>
-                          <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
-                            <QRCodeSVG
-                              value={`MMPS-RESULT|ADM:${stu.admissionNo}|NAME:${stu.firstName}|CLS:${stu.className}|PCT:${pct}%|RES:${bRow?.resultStatus || 'PASS'}`}
-                              size={56}
-                            />
-                            <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">SCAN RESULT</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Scholastic Marks Table */}
-                      <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
-                        <thead>
-                          <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
-                            <th className="border border-slate-400 p-2 text-left">S.No</th>
-                            <th className="border border-slate-400 p-2 text-left">Subject (विषय)</th>
-                            <th className="border border-slate-400 p-2 text-right">Max Marks (पूर्णांक)</th>
-                            <th className="border border-slate-400 p-2 text-right">Theory (लिखित)</th>
-                            <th className="border border-slate-400 p-2 text-right">Practical / Project</th>
-                            <th className="border border-slate-400 p-2 text-right">Total Obtained (प्राप्तांक)</th>
-                            <th className="border border-slate-400 p-2 text-center">Grade (ग्रेड)</th>
+                    {/* Scholastic Marks Table */}
+                    <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                      <thead>
+                        <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
+                          <th className="border border-slate-400 p-2 text-left">S.No</th>
+                          <th className="border border-slate-400 p-2 text-left">Subject (विषय)</th>
+                          <th className="border border-slate-400 p-2 text-right">Max Marks (पूर्णांक)</th>
+                          <th className="border border-slate-400 p-2 text-right">Theory (लिखित)</th>
+                          <th className="border border-slate-400 p-2 text-right">Practical / Project</th>
+                          <th className="border border-slate-400 p-2 text-right">Total Obtained (प्राप्तांक)</th>
+                          <th className="border border-slate-400 p-2 text-center">Grade (ग्रेड)</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {stuMarks.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="border border-slate-300 p-4 text-center text-slate-500">
+                              Subject marks will appear here once entered in Tab 5 (Marks Entry).
+                            </td>
                           </tr>
-                        </thead>
-                        <tbody>
-                          {stuMarks.length === 0 ? (
-                            <tr>
-                              <td colSpan={7} className="border border-slate-300 p-4 text-center text-slate-500">
-                                Subject marks will appear here once entered in Tab 5 (Marks Entry).
+                        ) : (
+                          stuMarks.map((m, idx) => (
+                            <tr key={m.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/45'}>
+                              <td className="border border-slate-300 p-2 font-mono font-bold">{idx + 1}</td>
+                              <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">{m.subject}</td>
+                              <td className="border border-slate-300 p-2 text-right font-mono">{m.maxMarks}</td>
+                              <td className="border border-slate-300 p-2 text-right font-mono">
+                                {m.isAbsent ? 'AB' : m.theoryMarks ?? m.obtainedMarks}
+                              </td>
+                              <td className="border border-slate-300 p-2 text-right font-mono">
+                                {m.isAbsent ? '—' : m.practicalMarks ?? 0}
+                              </td>
+                              <td className="border border-slate-300 p-2 text-right font-mono font-extrabold text-slate-900">
+                                {m.isAbsent ? 'AB' : m.obtainedMarks}
+                              </td>
+                              <td className="border border-slate-300 p-2 text-center font-mono font-extrabold text-[#0018A8]">
+                                {m.isAbsent ? 'AB' : m.grade}
                               </td>
                             </tr>
-                          ) : (
-                            stuMarks.map((m, idx) => (
-                              <tr key={m.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/45'}>
-                                <td className="border border-slate-300 p-2 font-mono font-bold">{idx + 1}</td>
-                                <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">{m.subject}</td>
-                                <td className="border border-slate-300 p-2 text-right font-mono">{m.maxMarks}</td>
-                                <td className="border border-slate-300 p-2 text-right font-mono">
-                                  {m.isAbsent ? 'AB' : m.theoryMarks ?? m.obtainedMarks}
-                                </td>
-                                <td className="border border-slate-300 p-2 text-right font-mono">
-                                  {m.isAbsent ? '—' : m.practicalMarks ?? 0}
-                                </td>
-                                <td className="border border-slate-300 p-2 text-right font-mono font-extrabold text-slate-900">
-                                  {m.isAbsent ? 'AB' : m.obtainedMarks}
-                                </td>
-                                <td className="border border-slate-300 p-2 text-center font-mono font-extrabold text-[#0018A8]">
-                                  {m.isAbsent ? 'AB' : m.grade}
-                                </td>
-                              </tr>
-                            ))
-                          )}
-                          <tr className="bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 font-extrabold text-sm">
-                            <td className="border-2 border-[#0B1D51] p-2 text-[#0B1D51]" colSpan={2}>
-                              GRAND TOTAL (महायोग)
-                            </td>
-                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono">{totalMax}</td>
-                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#0018A8]" colSpan={2}>
-                              Percentage (प्रतिशत): {pct}%
-                            </td>
-                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#D90429] text-base">
-                              {totalObt}
-                            </td>
-                            <td className="border-2 border-[#0B1D51] p-2 text-center font-mono text-[#0B1D51]">
-                              {overallGrade}
-                            </td>
-                          </tr>
-                        </tbody>
-                      </table>
+                          ))
+                        )}
+                        <tr className="bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 font-extrabold text-sm">
+                          <td className="border-2 border-[#0B1D51] p-2 text-[#0B1D51]" colSpan={2}>
+                            GRAND TOTAL (महायोग)
+                          </td>
+                          <td className="border-2 border-[#0B1D51] p-2 text-right font-mono">{totalMax}</td>
+                          <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#0018A8]" colSpan={2}>
+                            Percentage (प्रतिशत): {pct}%
+                          </td>
+                          <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#D90429] text-base">
+                            {totalObt}
+                          </td>
+                          <td className="border-2 border-[#0B1D51] p-2 text-center font-mono text-[#0B1D51]">
+                            {overallGrade}
+                          </td>
+                        </tr>
+                      </tbody>
+                    </table>
 
-                      {/* Co-Scholastic & Personality Development Strip */}
-                      <div className="grid grid-cols-4 gap-2 text-[11px] bg-blue-50/70 p-2.5 border border-blue-200 rounded-xl">
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Discipline (अनुशासन)</span>
-                          <strong className="text-[#0B1D51]">A1 · Exemplary</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Regularity &amp; Punctuality</span>
-                          <strong className="text-[#0B1D51]">A1 · Regular</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Cleanliness &amp; Uniform</span>
-                          <strong className="text-[#0B1D51]">A1 · Very Good</strong>
-                        </div>
-                        <div>
-                          <span className="text-slate-500 block text-[10px]">Sports &amp; Cultural</span>
-                          <strong className="text-[#0B1D51]">A · Active</strong>
-                        </div>
+                    {/* Co-Scholastic & Personality Development Strip */}
+                    <div className="grid grid-cols-4 gap-2 text-[11px] bg-blue-50/70 p-2.5 border border-blue-200 rounded-xl">
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Discipline (अनुशासन)</span>
+                        <strong className="text-[#0B1D51]">A1 · Exemplary</strong>
                       </div>
-
-                      {/* Final Result, Division & Promotion Outcome Banner */}
-                      <div className="grid grid-cols-3 gap-2.5 text-xs">
-                        <div className="p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-center">
-                          <span className="text-[10px] font-bold uppercase text-emerald-700 block">Final Result (परीक्षाफल)</span>
-                          <strong className="text-sm font-black text-emerald-900">{bRow?.resultStatus || 'PASS (उत्तीर्ण)'}</strong>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-blue-50 border-2 border-blue-300 text-center">
-                          <span className="text-[10px] font-bold uppercase text-[#0018A8] block">Division (श्रेणी)</span>
-                          <strong className="text-sm font-black text-[#0B1D51]">{bRow?.division || '1st Division'}</strong>
-                        </div>
-                        <div className="p-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-center">
-                          <span className="text-[10px] font-bold uppercase text-amber-800 block">Promotion Status (कक्षोन्नति)</span>
-                          <strong className="text-sm font-black text-[#D90429]">
-                            {bRow?.resultStatus === 'FAIL' ? 'Needs Improvement' : 'Promoted to Next Class'}
-                          </strong>
-                        </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Regularity &amp; Punctuality</span>
+                        <strong className="text-[#0B1D51]">A1 · Regular</strong>
                       </div>
-
-                      {/* Grading Scale Legend */}
-                      <div className="text-[9.5px] font-mono text-slate-600 bg-white/80 px-3 py-1 rounded border border-slate-200 text-center">
-                        <strong>Grading Scale:</strong> A1 (91-100% Outstanding) · A2 (81-90% Excellent) · B1 (71-80% Very Good) · B2 (61-70% Good) · C1 (51-60% Above Avg) · C2 (41-50% Average) · D (33-40% Pass) · E (&lt;33% Needs Improvement)
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Cleanliness &amp; Uniform</span>
+                        <strong className="text-[#0B1D51]">A1 · Very Good</strong>
                       </div>
+                      <div>
+                        <span className="text-slate-500 block text-[10px]">Sports &amp; Cultural</span>
+                        <strong className="text-[#0B1D51]">A · Active</strong>
+                      </div>
+                    </div>
 
-                      {/* Official Signatures + Principal Round Seal */}
-                      <div className="pt-3 flex items-end justify-between text-xs font-bold">
-                        <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center text-[#0B1D51]">
-                          Class Teacher Sign
-                        </div>
-                        <div className="border-t-2 border-slate-700 w-36 pt-1 text-center text-slate-700">
-                          Parent / Guardian Sign
-                        </div>
-                        <SchoolStampSvg
-                          sealSrc={coreDirectory.settings.principalSealPath}
-                          signatureSrc={coreDirectory.settings.principalSignaturePath}
-                        />
-                        <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
-                          Principal Seal &amp; Sign
-                        </div>
+                    {/* Final Result, Division & Promotion Outcome Banner */}
+                    <div className="grid grid-cols-3 gap-2.5 text-xs">
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-center">
+                        <span className="text-[10px] font-bold uppercase text-emerald-700 block">Final Result (परीक्षाफल)</span>
+                        <strong className="text-sm font-black text-emerald-900">{bRow?.resultStatus || 'PASS (उत्तीर्ण)'}</strong>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-blue-50 border-2 border-blue-300 text-center">
+                        <span className="text-[10px] font-bold uppercase text-[#0018A8] block">Division (श्रेणी)</span>
+                        <strong className="text-sm font-black text-[#0B1D51]">{bRow?.division || '1st Division'}</strong>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-center">
+                        <span className="text-[10px] font-bold uppercase text-amber-800 block">Promotion Status (कक्षोन्नति)</span>
+                        <strong className="text-sm font-black text-[#D90429]">
+                          {bRow?.resultStatus === 'FAIL' ? 'Needs Improvement' : 'Promoted to Next Class'}
+                        </strong>
+                      </div>
+                    </div>
+
+                    {/* Grading Scale Legend */}
+                    <div className="text-[9.5px] font-mono text-slate-600 bg-white/80 px-3 py-1 rounded border border-slate-200 text-center">
+                      <strong>Grading Scale:</strong> A1 (91-100% Outstanding) · A2 (81-90% Excellent) · B1 (71-80% Very Good) · B2 (61-70% Good) · C1 (51-60% Above Avg) · C2 (41-50% Average) · D (33-40% Pass) · E (&lt;33% Needs Improvement)
+                    </div>
+
+                    {/* Official Signatures + Principal Seal/Sign */}
+                    <div className="pt-3 flex items-end justify-between text-xs font-bold">
+                      <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center text-[#0B1D51]">
+                        Class Teacher Sign
+                      </div>
+                      <div className="border-t-2 border-slate-700 w-36 pt-1 text-center text-slate-700">
+                        Parent / Guardian Sign
+                      </div>
+                      <SchoolStampSvg
+                        sealSrc={coreDirectory.settings.principalSealPath}
+                        signatureSrc={coreDirectory.settings.principalSignaturePath}
+                      />
+                      <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
+                        Principal Seal &amp; Sign
                       </div>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          )}
+                </div>
+              );
+            })()}
         </PrintModal>
       )}
     </div>

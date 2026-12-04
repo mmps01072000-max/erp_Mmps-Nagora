@@ -3216,49 +3216,63 @@ export const DocumentsView: React.FC = () => {
                   return (
                     <div
                       className="mmps-a4-page-sheet"
+                      data-per-page={studioPerPage}
+                      data-orientation={studioOrientation}
                       style={{
                         display: 'grid',
                         gridTemplateColumns: `repeat(${gridMeta.columns}, minmax(0, 1fr))`,
-                        gap: studioPerPage === 1 ? '0px' : '12px',
-                        alignItems: 'start',
+                        gap: studioPerPage === 1 ? '0px' : `${gridMeta.gapPx}px`,
+                        alignItems: 'stretch',
                       }}
                     >
-                      {copies.map((copyIdx) => (
-                        <div
-                          key={copyIdx}
-                          className="mmps-multi-up-cell"
-                          style={
-                            gridMeta.zoom < 1
-                              ? ({ zoom: gridMeta.zoom } as React.CSSProperties)
-                              : undefined
-                          }
-                        >
-                          <DocumentPaperCanvas
-                            config={config}
-                            settings={coreDirectory.settings}
-                            logoSrc={logoSrc}
-                            refNo={refNo}
-                            issueDate={issueDate}
-                            docTitleEn={
-                              selectedTemplateId === 'letterhead' && letterMode === 'BLANK'
-                                ? ''
-                                : activeTemplateTitleEn
-                            }
-                            docTitleHi={
-                              selectedTemplateId === 'letterhead' && letterMode === 'BLANK'
-                                ? ''
-                                : activeTemplateTitleHi
-                            }
-                            qrPayload={`MMPS|REF:${refNo}|DOC:${activeTemplateTitleEn}|NAME:${
-                              selectedStudent
-                                ? `${selectedStudent.firstName} ${selectedStudent.lastName}`
-                                : selectedTeacher?.name || 'MMPS'
-                            }|DATE:${issueDate}`}
+                      {copies.map((copyIdx) => {
+                        const isThirdInLandscape3Up =
+                          studioPerPage === 3 &&
+                          studioOrientation === 'LANDSCAPE' &&
+                          copyIdx === 2;
+                        return (
+                          <div
+                            key={copyIdx}
+                            className="mmps-multi-up-cell"
+                            style={{
+                              ...(gridMeta.zoom < 1 ? { zoom: gridMeta.zoom } : {}),
+                              ...(isThirdInLandscape3Up
+                                ? {
+                                    gridColumn: 'span 2',
+                                    maxWidth: '68%',
+                                    margin: '0 auto',
+                                  }
+                                : {}),
+                            }}
                           >
-                            {renderStudioDocumentBody()}
-                          </DocumentPaperCanvas>
-                        </div>
-                      ))}
+                            <DocumentPaperCanvas
+                              config={config}
+                              settings={coreDirectory.settings}
+                              logoSrc={logoSrc}
+                              refNo={refNo}
+                              issueDate={issueDate}
+                              compactMode={studioPerPage > 1}
+                              docTitleEn={
+                                selectedTemplateId === 'letterhead' && letterMode === 'BLANK'
+                                  ? ''
+                                  : activeTemplateTitleEn
+                              }
+                              docTitleHi={
+                                selectedTemplateId === 'letterhead' && letterMode === 'BLANK'
+                                  ? ''
+                                  : activeTemplateTitleHi
+                              }
+                              qrPayload={`MMPS|REF:${refNo}|DOC:${activeTemplateTitleEn}|NAME:${
+                                selectedStudent
+                                  ? `${selectedStudent.firstName} ${selectedStudent.lastName}`
+                                  : selectedTeacher?.name || 'MMPS'
+                              }|DATE:${issueDate}`}
+                            >
+                              {renderStudioDocumentBody()}
+                            </DocumentPaperCanvas>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })()}

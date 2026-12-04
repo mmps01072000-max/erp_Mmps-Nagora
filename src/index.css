@@ -60,6 +60,30 @@
   background: #ffffff;
 }
 
+/* Ensure every card inside an A4 grid cell fills 100% of its slot without max-w-3xl or mx-auto squishing */
+.mmps-multi-up-cell {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  break-inside: avoid;
+  page-break-inside: avoid;
+}
+
+.mmps-multi-up-cell > * {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  box-sizing: border-box !important;
+}
+
+/* When 2, 3, or 4 documents are placed on 1 A4 page, remove rigid single-page min-height so cards fit cleanly on 1 A4 sheet */
+.mmps-a4-page-sheet[data-per-page="2"] .mmps-print-sheet,
+.mmps-a4-page-sheet[data-per-page="3"] .mmps-print-sheet,
+.mmps-a4-page-sheet[data-per-page="4"] .mmps-print-sheet {
+  min-height: 0 !important;
+}
+
 .mmps-page-break {
   page-break-after: always;
   break-after: page;
@@ -72,6 +96,7 @@
     color: #000000 !important;
     margin: 0 !important;
     padding: 0 !important;
+    width: 100% !important;
     height: auto !important;
     overflow: visible !important;
     -webkit-print-color-adjust: exact !important;
@@ -87,6 +112,7 @@
     display: block !important;
     position: static !important;
     width: 100% !important;
+    max-width: 100% !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
@@ -102,12 +128,23 @@
   }
 
   .mmps-a4-page-sheet {
+    width: 100% !important;
+    max-width: 100% !important;
     box-shadow: none !important;
     border: none !important;
-    margin: 0 auto !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
     padding: 0 !important;
     page-break-inside: avoid !important;
     break-inside: avoid !important;
+  }
+
+  .mmps-multi-up-cell > * {
+    width: 100% !important;
+    max-width: 100% !important;
+    margin-left: 0 !important;
+    margin-right: 0 !important;
+    box-sizing: border-box !important;
   }
 
   .mmps-page-break {
@@ -115,4 +152,3 @@
     break-after: page !important;
   }
 }
-
