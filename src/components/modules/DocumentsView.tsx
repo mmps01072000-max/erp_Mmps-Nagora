@@ -460,6 +460,7 @@ export const DocumentsView: React.FC = () => {
 
   // Fullscreen Print Modal preview
   const [showFullModal, setShowFullModal] = useState(false);
+  const [showBulkModal, setShowBulkModal] = useState(false);
 
   // Single Studio A4 Multi-Up (1, 2, 3, or 4 copies per A4 page)
   const [studioPerPage, setStudioPerPage] = useState<PrintPerPage>(1);
@@ -1916,7 +1917,7 @@ export const DocumentsView: React.FC = () => {
                     return (
                       <div
                         key={s.id}
-                        className="relative border-2 rounded-xl overflow-hidden doc-guilloche-blue break-inside-avoid shadow-xs"
+                        className="mmps-multi-up-cell relative border-2 rounded-xl overflow-hidden doc-guilloche-blue break-inside-avoid shadow-xs"
                         style={{
                           borderColor: palette.primary,
                           boxShadow: 'inset 0 0 0 2px #FFFDF7, inset 0 0 0 3.5px #F59E0B',
@@ -2153,7 +2154,7 @@ export const DocumentsView: React.FC = () => {
                     return (
                       <div
                         key={s.id}
-                        className="relative border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-gold shadow-xs overflow-hidden"
+                        className="mmps-multi-up-cell relative border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-gold shadow-xs overflow-hidden"
                         style={{ borderColor: palette.primary }}
                       >
                         <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
@@ -2249,7 +2250,7 @@ export const DocumentsView: React.FC = () => {
                 {pageStudents.map((s) => (
                   <div
                     key={s.id}
-                    className="relative overflow-hidden border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-blue shadow-xs"
+                    className="mmps-multi-up-cell relative overflow-hidden border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-blue shadow-xs"
                     style={{ borderColor: palette.primary }}
                   >
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
@@ -3127,10 +3128,14 @@ export const DocumentsView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => setShowFullModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
                   >
-                    <Maximize2 className="w-3.5 h-3.5" />
-                    <span>Full Preview</span>
+                    <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
+                    <span>
+                      {lang === 'hi'
+                        ? 'A4 Print Preview Modal (1/2/3/4 प्रति पेज)'
+                        : 'A4 Print Preview Modal (1/2/3/4 per A4)'}
+                    </span>
                   </button>
                 </div>
 
@@ -3803,6 +3808,15 @@ export const DocumentsView: React.FC = () => {
 
             <button
               type="button"
+              onClick={() => setShowBulkModal(true)}
+              disabled={bulkStudents.length === 0}
+              className="h-9 px-3.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs"
+            >
+              <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
+              <span>A4 Print Preview Modal (1/2/3/4 per A4)</span>
+            </button>
+            <button
+              type="button"
               onClick={handlePrintBulkDocument}
               disabled={bulkStudents.length === 0}
               className="h-9 px-3.5 rounded-lg bg-[#D90429] hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
@@ -4151,13 +4165,19 @@ export const DocumentsView: React.FC = () => {
         </div>
       )}
 
-      {/* Full Preview Modal */}
+      {/* Full Preview Modal for Single Document Designer */}
       {showFullModal && (
         <PrintModal
           title={`${activeTemplateTitleEn} — ${refNo}`}
           onClose={() => setShowFullModal(false)}
           defaultOrientation={studioOrientation}
           defaultPerPage={studioPerPage}
+          whatsappPhone={activeRecipientPhone}
+          studentName={
+            selectedStudent
+              ? `${selectedStudent.firstName} ${selectedStudent.lastName}`
+              : selectedTeacher?.name || ''
+          }
         >
           <DocumentPaperCanvas
             config={config}
@@ -4178,6 +4198,221 @@ export const DocumentsView: React.FC = () => {
           >
             {renderStudioDocumentBody()}
           </DocumentPaperCanvas>
+        </PrintModal>
+      )}
+
+      {/* Full Preview Modal for Bulk Class Print Studio */}
+      {showBulkModal && (
+        <PrintModal
+          title={`Bulk Class Print — ${bulkFormat.replace(/_/g, ' ')} (${bulkClassFilter})`}
+          onClose={() => setShowBulkModal(false)}
+          defaultOrientation={
+            bulkFormat === 'BULK_ATTENDANCE_REGISTER' ? 'LANDSCAPE' : bulkOrientation
+          }
+          defaultPerPage={
+            bulkFormat === 'BULK_ATTENDANCE_REGISTER' || bulkFormat === 'BULK_CLASS_ROSTER'
+              ? 1
+              : bulkPerPage
+          }
+          items={
+            bulkFormat === 'BULK_ID_CARDS'
+              ? bulkStudents.map((s) => {
+                  const photo = resolveMediaUri(s.photoUrl, mediaCache, '');
+                  return (
+                    <div
+                      key={s.id}
+                      className="relative border-2 rounded-xl overflow-hidden doc-guilloche-blue break-inside-avoid shadow-xs"
+                      style={{
+                        borderColor: palette.primary,
+                        boxShadow: 'inset 0 0 0 2px #FFFDF7, inset 0 0 0 3.5px #F59E0B',
+                      }}
+                    >
+                      <div
+                        className="h-1.5 relative z-10"
+                        style={{
+                          background: `linear-gradient(90deg, ${palette.secondary}, #F59E0B, ${palette.primary})`,
+                        }}
+                      />
+                      <div className="relative z-10 px-3 py-2 bg-white border-b border-amber-300 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <img
+                            src={logoSrc}
+                            alt=""
+                            className="h-10 w-10 rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="min-w-0 flex-1 leading-tight">
+                            <img
+                              src={DEFAULT_SCHOOL_CREST}
+                              alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
+                              className="h-10 w-auto max-w-[240px] object-contain object-left"
+                              referrerPolicy="no-referrer"
+                            />
+                            <div className="text-[10px] text-[#0018A8] font-bold truncate">
+                              Nagora, Badnawar, Dhar (MP) · {activeSession}
+                            </div>
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase shrink-0">
+                          ID CARD
+                        </span>
+                      </div>
+                      <div className="relative z-10 p-3 flex items-center gap-3">
+                        <div className="w-18 h-22 border-2 border-[#D90429] ring-1 ring-amber-400 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0">
+                          {photo ? (
+                            <img
+                              src={photo}
+                              alt={s.firstName}
+                              className="w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <span className="text-sm font-black text-[#0018A8]">{s.firstName[0]}</span>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0 text-xs space-y-1">
+                          <div
+                            className="font-black text-sm truncate uppercase"
+                            style={{ color: palette.primary }}
+                          >
+                            {s.firstName} {s.lastName}
+                          </div>
+                          <div>
+                            <span
+                              className="inline-block px-2 py-0.5 rounded text-white font-black text-xs"
+                              style={{ backgroundColor: palette.secondary }}
+                            >
+                              {s.className}-{s.section}
+                            </span>{' '}
+                            · Adm: <strong className="font-mono">{s.admissionNo}</strong>
+                          </div>
+                          <div className="truncate font-bold text-slate-800">
+                            Father: {s.fatherName || '—'}
+                          </div>
+                          <div className="truncate font-bold text-[#0018A8]">
+                            Village: {getStudentVillage(s)}
+                          </div>
+                          <div className="font-mono font-bold text-slate-800">
+                            Mob: {s.guardianPhone || '—'}
+                          </div>
+                        </div>
+                        <div className="shrink-0 p-1.5 bg-white border border-slate-300 rounded-lg">
+                          <QRCodeSVG value={s.qrCodeToken || s.admissionNo || s.id} size={54} />
+                        </div>
+                      </div>
+                      <div
+                        className="relative z-10 text-center py-1 px-2 text-[10px] font-bold text-amber-200"
+                        style={{ backgroundColor: palette.primary }}
+                      >
+                        Official Student Identity Card · Principal Sign &amp; Seal Verified
+                      </div>
+                    </div>
+                  );
+                })
+              : bulkFormat === 'BULK_FEE_SLIPS'
+              ? bulkStudents.map((s) => {
+                  const st = getStudentFeeStats(s);
+                  return (
+                    <div
+                      key={s.id}
+                      className="relative border-2 rounded-xl p-3.5 space-y-2 text-xs break-inside-avoid doc-guilloche-gold shadow-xs overflow-hidden"
+                      style={{ borderColor: palette.primary }}
+                    >
+                      <div className="relative z-10 flex items-center justify-between rounded-lg px-2.5 py-1.5 bg-white border border-amber-300">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <img
+                            src={logoSrc}
+                            alt=""
+                            className="h-9 w-9 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                          <img
+                            src={DEFAULT_SCHOOL_CREST}
+                            alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
+                            className="h-9 w-auto max-w-[235px] object-contain object-left"
+                            referrerPolicy="no-referrer"
+                          />
+                        </div>
+                        <span className="font-mono text-[10px] text-[#D90429] font-bold shrink-0">
+                          {issueDate}
+                        </span>
+                      </div>
+                      <div className="font-black text-sm text-[#0B1D51]">
+                        {s.firstName} {s.lastName}{' '}
+                        <span className="text-[#D90429]">({s.className}-{s.section})</span>
+                      </div>
+                      <div className="text-slate-800 font-bold">
+                        Father: <strong>{s.fatherName || '—'}</strong> · Village:{' '}
+                        <strong className="text-[#0018A8]">{getStudentVillage(s)}</strong>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 pt-1 text-center font-mono text-xs">
+                        <div className="bg-blue-50 border border-blue-200 p-1.5 rounded-lg">
+                          <span className="block text-[10px] text-blue-700 font-bold">Annual</span>
+                          <strong className="text-[#0B1D51]">{formatCurrency(st.annualFee)}</strong>
+                        </div>
+                        <div className="bg-emerald-50 border border-emerald-200 p-1.5 rounded-lg">
+                          <span className="block text-[10px] text-emerald-700 font-bold">Paid</span>
+                          <strong className="text-emerald-800">{formatCurrency(st.paidFee)}</strong>
+                        </div>
+                        <div className="bg-rose-50 border border-rose-300 p-1.5 rounded-lg">
+                          <span className="block text-[10px] text-rose-700 font-bold">Due</span>
+                          <strong className="text-[#D90429]">{formatCurrency(st.pendingFee)}</strong>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-800 pt-1 font-bold">
+                        कृपया बकाया शुल्क <strong className="text-[#D90429]">{feeDueDate}</strong> तक विद्यालय कार्यालय में जमा करें।
+                      </p>
+                    </div>
+                  );
+                })
+              : bulkFormat === 'BULK_GATE_PASS'
+              ? bulkStudents.map((s) => (
+                  <div
+                    key={s.id}
+                    className="relative overflow-hidden border-2 rounded-xl p-3.5 space-y-2 text-xs break-inside-avoid doc-guilloche-blue shadow-xs"
+                    style={{ borderColor: palette.primary }}
+                  >
+                    <div className="relative z-10 flex items-center justify-between rounded-lg px-2.5 py-1.5 bg-white border border-amber-300">
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <img
+                          src={logoSrc}
+                          alt=""
+                          className="h-9 w-9 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
+                          referrerPolicy="no-referrer"
+                        />
+                        <img
+                          src={DEFAULT_SCHOOL_CREST}
+                          alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
+                          className="h-9 w-auto max-w-[225px] object-contain object-left"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                      <span className="font-mono text-[10px] text-[#D90429] font-bold shrink-0">
+                        GATE PASS · {issueDate}
+                      </span>
+                    </div>
+                    <div>
+                      Student: <strong className="text-[#0B1D51]">{s.firstName} {s.lastName}</strong> · Class:{' '}
+                      <strong className="text-[#D90429]">{s.className}-{s.section}</strong>
+                    </div>
+                    <div>
+                      Adm No: <strong className="font-mono text-[#0018A8]">{s.admissionNo}</strong> · Village:{' '}
+                      <strong>{getStudentVillage(s)}</strong>
+                    </div>
+                    <div>Parent / Escort Name: ____________________________</div>
+                    <div>Reason &amp; Exit Time: ______________________________</div>
+                    <div className="flex justify-between pt-4 text-[11px] font-bold text-[#0B1D51]">
+                      <span>Class Teacher Sign</span>
+                      <span>Principal / Gate Security</span>
+                    </div>
+                  </div>
+                ))
+              : undefined
+          }
+        >
+          {(bulkFormat === 'BULK_ATTENDANCE_REGISTER' ||
+            bulkFormat === 'BULK_CLASS_ROSTER') &&
+            renderBulkPreviewContent()}
         </PrintModal>
       )}
 

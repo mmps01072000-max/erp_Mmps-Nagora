@@ -9,9 +9,17 @@ import {
   MessageCircle,
   Share2,
   Phone,
+  Scissors,
+  Type,
+  SlidersHorizontal,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
 } from 'lucide-react';
 import { toJpeg } from 'html-to-image';
 import {
+  PrintFontScale,
+  PrintMarginPreset,
   PrintOrientation,
   PrintPerPage,
   chunkItemsForPages,
@@ -39,6 +47,7 @@ interface PrintModalProps {
   toolbar?: React.ReactNode;
   defaultOrientation?: PrintOrientation;
   defaultPerPage?: PrintPerPage;
+  defaultFontScale?: PrintFontScale;
   /**
    * Optional pre-filled parent WhatsApp phone number & message for 1-click sharing of Admit Card, Result, TC, Receipt, etc.
    */
@@ -55,12 +64,17 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   toolbar,
   defaultOrientation = 'PORTRAIT',
   defaultPerPage = 1,
+  defaultFontScale = 'LARGE',
   whatsappPhone = '',
   whatsappText = '',
   studentName = '',
 }) => {
   const [orientation, setOrientation] = useState<PrintOrientation>(defaultOrientation);
   const [perPage, setPerPage] = useState<PrintPerPage>(defaultPerPage);
+  const [fontScale, setFontScale] = useState<PrintFontScale>(defaultFontScale);
+  const [marginPreset, setMarginPreset] = useState<PrintMarginPreset>('STANDARD');
+  const [showCutLines, setShowCutLines] = useState<boolean>(true);
+  const [activeSheetFilter, setActiveSheetFilter] = useState<'ALL' | number>('ALL');
   const [isSavingPdf, setIsSavingPdf] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSharingCard, setIsSharingCard] = useState(false);
@@ -68,7 +82,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const [shareNote, setShareNote] = useState<string>('');
   const printStageRef = useRef<HTMLDivElement>(null);
 
-  const meta = getMultiUpGridMeta(orientation, perPage);
+  const meta = getMultiUpGridMeta(orientation, perPage, fontScale, marginPreset);
 
   // Build the array of cards to arrange on A4 pages:
   // - If `items` (bulk or single card list) is passed, chunk those items by `perPage` (1, 2, 3, or 4 per A4 page).
@@ -83,6 +97,12 @@ export const PrintModal: React.FC<PrintModalProps> = ({
       : [];
 
   const a4Pages = chunkItemsForPages(effectiveItems, perPage);
+
+  // Ensure activeSheetFilter stays within bounds when perPage changes
+  const safeSheetFilter: 'ALL' | number =
+    typeof activeSheetFilter === 'number' && activeSheetFilter >= a4Pages.length
+      ? 'ALL'
+      : activeSheetFilter;
 
   const cleanDigits = (customPhone || '').replace(/\D/g, '');
   const formattedWaPhone =
@@ -109,6 +129,9 @@ export const PrintModal: React.FC<PrintModalProps> = ({
       printElementWithStyles(printStageRef.current, title, {
         orientation,
         perPage,
+        fontScale,
+        marginPreset,
+        showCutLines,
         duplicateSingle: false,
       });
     } finally {
@@ -123,6 +146,9 @@ export const PrintModal: React.FC<PrintModalProps> = ({
       await saveElementToPdf(printStageRef.current, title, {
         orientation,
         perPage,
+        fontScale,
+        marginPreset,
+        showCutLines,
         duplicateSingle: false,
       });
     } finally {
@@ -183,34 +209,81 @@ export const PrintModal: React.FC<PrintModalProps> = ({
     }
   };
 
-  const getLayoutLabel = (orient: PrintOrientation, count: PrintPerPage): string => {
-    if (count === 1) return '1 Full A4 Sheet (पूरे पेज पर 1)';
-    if (count === 2) {
-      return orient === 'LANDSCAPE'
-        ? '2 Side-by-Side (बाएँ-दाएँ 2 बराबर कार्ड)'
-        : '2 Top-Bottom (ऊपर-नीचे 2 बराबर कार्ड)';
+  const renderMiniGridIcon = (num: PrintPerPage, orient: PrintOrientation, active: boolean) => {
+    const boxColor = active ? 'bg-[#0B1D51]' : 'bg-white/80';
+    if (num === 1) {
+      return (
+        <span className="inline-flex w-3.5 h-3.5 p-0.5 border border-current rounded-[2px]">
+          <span className={`w-full h-full rounded-[1px] ${boxColor}`} />
+        </span>
+      );
     }
-    if (count === 3) {
-      return orient === 'LANDSCAPE'
-        ? '3 Cards Fixed Landscape (2 ऊपर + 1 नीचे चौड़ा)'
-        : '3 Stacked Rows Portrait (ऊपर-मध्य-नीचे 3 बराबर कार्ड)';
+    if (num === 2) {
+      return orient === 'LANDSCAPE' ? (
+        <span className="inline-grid grid-cols-2 gap-[1.5px] w-4 h-3.5 p-0.5 border border-current rounded-[2px]">
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
+        </span>
+      ) : (
+        <span className="inline-grid grid-rows-2 gap-[1.5px] w-3.5 h-4 p-0.5 border border-current rounded-[2px]">
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
+        </span>
+      );
     }
-    return '4 Quad Grid (2×2 बराबर 4 कार्ड 1 A4 पेज पर)';
+    if (num === 3) {
+      return orient === 'LANDSCAPE' ? (
+        <span className="inline-grid grid-cols-2 grid-rows-2 gap-[1px] w-4 h-3.5 p-0.5 border border-current rounded-[2px]">
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`col-span-2 mx-auto w-2/3 rounded-[1px] ${boxColor}`} />
+        </span>
+      ) : (
+        <span className="inline-grid grid-rows-3 gap-[1px] w-3.5 h-4 p-0.5 border border-current rounded-[2px]">
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
+        </span>
+      );
+    }
+    return (
+      <span className="inline-grid grid-cols-2 grid-rows-2 gap-[1.5px] w-4 h-4 p-0.5 border border-current rounded-[2px]">
+        <span className={`rounded-[1px] ${boxColor}`} />
+        <span className={`rounded-[1px] ${boxColor}`} />
+        <span className={`rounded-[1px] ${boxColor}`} />
+        <span className={`rounded-[1px] ${boxColor}`} />
+      </span>
+    );
   };
 
+  const sheetPaddingPx =
+    marginPreset === 'TIGHT' ? 10 : marginPreset === 'WIDE' ? 22 : 14;
+
+  const fontBoostClass =
+    fontScale === 'XLARGE'
+      ? 'mmps-print-card-boost mmps-print-card-boost-xl'
+      : fontScale === 'LARGE'
+      ? 'mmps-print-card-boost'
+      : '';
+
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 no-print">
-      <div className="bg-white border-2 border-blue-200 rounded-2xl w-full max-w-6xl max-h-[95vh] flex flex-col overflow-hidden shadow-2xl">
-        {/* Top Royal Header & Print Controls Bar */}
-        <div className="px-4 py-3 bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white flex flex-wrap items-center justify-between gap-3">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-2 sm:p-3 no-print">
+      <div className="bg-white border-2 border-blue-200 rounded-2xl w-full max-w-7xl max-h-[96vh] flex flex-col overflow-hidden shadow-2xl">
+        {/* Top Royal Header & Primary A4 Print Controls Bar */}
+        <div className="px-4 py-2.5 bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2 min-w-0">
             <Sparkles className="w-4 h-4 text-amber-300 shrink-0" />
-            <h3 className="text-sm font-extrabold tracking-wide truncate">{title}</h3>
+            <div className="min-w-0">
+              <h3 className="text-sm font-extrabold tracking-wide truncate">{title}</h3>
+              <p className="text-[10px] text-amber-200 font-semibold truncate">
+                A4 Precision Multi-Grid Print Preview ({meta.pageWidthMm}mm × {meta.pageHeightMm}mm)
+              </p>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {/* 1. Orientation Toggle: Portrait vs Landscape */}
-            <div className="inline-flex items-center bg-slate-950/40 border border-white/20 rounded-xl p-1 gap-1">
+            <div className="inline-flex items-center bg-slate-950/45 border border-white/25 rounded-xl p-1 gap-1">
               <span className="text-[10px] font-bold text-amber-200 px-1.5 hidden sm:inline">
                 Orientation:
               </span>
@@ -238,27 +311,31 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               ))}
             </div>
 
-            {/* 2. Copies / Cards per A4 Page: 1, 2, 3, 4 */}
-            <div className="inline-flex items-center bg-slate-950/40 border border-white/20 rounded-xl p-1 gap-1">
+            {/* 2. Documents per A4 Page Toggle: 1, 2, 3, or 4 */}
+            <div className="inline-flex items-center bg-slate-950/45 border border-white/25 rounded-xl p-1 gap-1">
               <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-200 px-1.5">
                 <LayoutGrid className="w-3 h-3 text-amber-300" />
-                <span>1 A4 पर प्रिंट:</span>
+                <span>1 A4 पर डॉक्यूमेंट:</span>
               </span>
-              {([1, 2, 3, 4] as PrintPerPage[]).map((num) => (
-                <button
-                  key={num}
-                  type="button"
-                  onClick={() => setPerPage(num)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
-                    perPage === num
-                      ? 'bg-white text-[#0B1D51] shadow-xs'
-                      : 'text-white/85 hover:bg-white/15'
-                  }`}
-                  title={`Print ${num} document(s) on 1 single A4 page`}
-                >
-                  {num} / A4
-                </button>
-              ))}
+              {([1, 2, 3, 4] as PrintPerPage[]).map((num) => {
+                const active = perPage === num;
+                return (
+                  <button
+                    key={num}
+                    type="button"
+                    onClick={() => setPerPage(num)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                      active
+                        ? 'bg-white text-[#0B1D51] shadow-xs'
+                        : 'text-white/90 hover:bg-white/15'
+                    }`}
+                    title={`Print ${num} document(s) on 1 single A4 page`}
+                  >
+                    {renderMiniGridIcon(num, orientation, active)}
+                    <span>{num} / A4</span>
+                  </button>
+                );
+              })}
             </div>
 
             {/* 3. Direct Print Button */}
@@ -294,6 +371,132 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               <X className="w-4 h-4" />
             </button>
           </div>
+        </div>
+
+        {/* Second Precision Bar: Font Size Boost, Printer Margin Spacing, Scissor Cut-Lines & Page Navigator */}
+        <div className="px-4 py-2 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Font Scale Boost */}
+            <div className="inline-flex items-center gap-1 bg-white border border-slate-300 rounded-xl p-1">
+              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0B1D51] px-2">
+                <Type className="w-3.5 h-3.5 text-[#D90429]" />
+                <span>अक्षर साइज (Font):</span>
+              </span>
+              {(
+                [
+                  ['NORMAL', 'A (सामान्य)'],
+                  ['LARGE', 'A+ (बड़ा बोल्ड)'],
+                  ['XLARGE', 'A++ (अतिरिक्त बड़ा)'],
+                ] as Array<[PrintFontScale, string]>
+              ).map(([sc, lbl]) => (
+                <button
+                  key={sc}
+                  type="button"
+                  onClick={() => setFontScale(sc)}
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                    fontScale === sc
+                      ? 'bg-[#0B1D51] text-white shadow-2xs'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            {/* Printer Margin & Spacing Preset */}
+            <div className="inline-flex items-center gap-1 bg-white border border-slate-300 rounded-xl p-1">
+              <span className="inline-flex items-center gap-1 text-[11px] font-extrabold text-slate-700 px-2">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#0018A8]" />
+                <span>पेपर मार्जिन (Spacing):</span>
+              </span>
+              {(
+                [
+                  ['TIGHT', 'Tight (4mm)'],
+                  ['STANDARD', 'Standard (5mm)'],
+                  ['WIDE', 'Wide (8mm)'],
+                ] as Array<[PrintMarginPreset, string]>
+              ).map(([preset, lbl]) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => setMarginPreset(preset)}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                    marginPreset === preset
+                      ? 'bg-[#0018A8] text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            {/* Scissor Cut-Lines Toggle */}
+            {perPage > 1 && (
+              <button
+                type="button"
+                onClick={() => setShowCutLines((v) => !v)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-[11px] font-extrabold cursor-pointer transition ${
+                  showCutLines
+                    ? 'bg-amber-100 border-amber-400 text-amber-950'
+                    : 'bg-white border-slate-300 text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                <Scissors className="w-3.5 h-3.5 text-[#D90429]" />
+                <span>Cut Lines: {showCutLines ? 'ON (कैंची लाइन)' : 'OFF'}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Multi-Sheet Page Filter & Stepper */}
+          {a4Pages.length > 1 && (
+            <div className="inline-flex items-center gap-1.5 bg-white border border-blue-200 rounded-xl p-1">
+              <button
+                type="button"
+                onClick={() => setActiveSheetFilter('ALL')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                  safeSheetFilter === 'ALL'
+                    ? 'bg-[#D90429] text-white'
+                    : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Layers className="w-3 h-3" />
+                <span>All {a4Pages.length} A4 Sheets</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveSheetFilter((prev) =>
+                    prev === 'ALL' ? 0 : Math.max(0, prev - 1)
+                  )
+                }
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-700 cursor-pointer"
+                title="Previous A4 Sheet"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-[11px] font-mono font-bold text-[#0B1D51] px-1">
+                {safeSheetFilter === 'ALL'
+                  ? `1–${a4Pages.length} / ${a4Pages.length}`
+                  : `Sheet ${safeSheetFilter + 1} / ${a4Pages.length}`}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  setActiveSheetFilter((prev) =>
+                    prev === 'ALL'
+                      ? Math.min(1, a4Pages.length - 1)
+                      : Math.min(a4Pages.length - 1, prev + 1)
+                  )
+                }
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-700 cursor-pointer"
+                title="Next A4 Sheet"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Direct WhatsApp Share Bar for Any Document */}
@@ -343,60 +546,61 @@ export const PrintModal: React.FC<PrintModalProps> = ({
           {shareNote ? (
             <span className="text-[11px] font-bold text-emerald-800">{shareNote}</span>
           ) : (
-            <span className="text-[11px] font-semibold text-emerald-800">
-              1-क्लिक में प्रवेश पत्र, रिजल्ट, TC या आईडी कार्ड सीधा अभिभावक के WhatsApp पर भेजें।
+            <span className="text-[11px] font-bold text-amber-950">
+              📄 सक्रिय A4 ग्रिड:{' '}
+              <strong className="text-[#0018A8]">
+                A4 {orientation} ({meta.pageWidthMm}×{meta.pageHeightMm}mm)
+              </strong>{' '}
+              · <strong className="text-[#D90429]">{meta.gridLabelHi}</strong> · कुल A4 पेज:{' '}
+              <strong>{a4Pages.length}</strong> (प्रत्येक कार्ड: {meta.slotWidthMm}×{meta.slotHeightMm}mm)
             </span>
           )}
         </div>
 
-        {/* Info Banner */}
-        <div className="px-4 py-2 bg-amber-50 border-b border-amber-200 text-[11px] font-bold text-amber-950 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            📄 सक्रिय A4 लेआउट:{' '}
-            <strong className="text-[#0018A8]">
-              A4 {orientation === 'LANDSCAPE' ? 'Landscape (आड़ा 297×210mm)' : 'Portrait (खड़ा 210×297mm)'}
-            </strong>{' '}
-            ·{' '}
-            <strong className="text-[#D90429]">
-              {getLayoutLabel(orientation, perPage)}
-            </strong>{' '}
-            · कुल A4 शीट्स: <strong>{a4Pages.length}</strong>
-          </span>
-          <span className="text-slate-700">
-            🖨️ प्रिंटर टिप: प्रिंट डायलॉग में Paper Size = <strong>A4</strong> और Orientation ={' '}
-            <strong>{orientation === 'LANDSCAPE' ? 'Landscape' : 'Portrait'}</strong> चुनें।
-          </span>
-        </div>
-
         {/* Optional Custom Toolbar (e.g. ID Card Color Theme Switcher) */}
-        {toolbar && <div className="px-4 pt-3 bg-slate-100">{toolbar}</div>}
+        {toolbar && <div className="px-4 pt-2.5 bg-slate-100">{toolbar}</div>}
 
         {/* Scrollable A4 Stage Preview */}
-        <div className="p-4 sm:p-6 overflow-y-auto bg-gradient-to-br from-blue-100/70 via-slate-200/80 to-rose-100/70 flex-1">
-          <div ref={printStageRef} className="space-y-6">
+        <div className="p-4 sm:p-6 overflow-y-auto bg-gradient-to-br from-slate-300 via-blue-100/80 to-rose-100/80 flex-1">
+          <div ref={printStageRef} className={`space-y-7 ${fontBoostClass}`}>
             {a4Pages.map((pageCards, pageIdx) => {
               const isLastPage = pageIdx === a4Pages.length - 1;
+              const isHiddenInPreview =
+                safeSheetFilter !== 'ALL' && safeSheetFilter !== pageIdx;
+
               return (
                 <div
                   key={`a4_page_${pageIdx}`}
                   data-per-page={perPage}
                   data-orientation={orientation}
+                  style={{
+                    padding: `${sheetPaddingPx}px`,
+                    ...(isHiddenInPreview ? { display: 'none' } : {}),
+                  }}
                   className={`mmps-a4-page-sheet ${
                     !isLastPage ? 'mmps-page-break' : ''
-                  } mx-auto bg-white rounded-xl shadow-lg border border-slate-300 p-3 sm:p-4 transition-all ${
+                  } relative mx-auto bg-white rounded-xl shadow-2xl border-2 border-slate-400/80 transition-all ${
                     orientation === 'LANDSCAPE' ? 'max-w-[1120px]' : 'max-w-[830px]'
                   }`}
                 >
-                  <div className="no-print mb-2 pb-1.5 border-b border-dashed border-slate-200 flex items-center justify-between text-[10px] font-mono font-bold text-slate-500">
-                    <span>
-                      A4 SHEET #{pageIdx + 1} OF {a4Pages.length} ({orientation} · {orientation === 'LANDSCAPE' ? '297mm × 210mm' : '210mm × 297mm'})
+                  {/* Non-printing A4 Paper Header Ruler */}
+                  <div className="no-print mb-2.5 pb-1.5 border-b border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono font-extrabold text-slate-600">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-white">
+                        A4 SHEET #{pageIdx + 1} / {a4Pages.length}
+                      </span>
+                      <span>
+                        {orientation} ({meta.pageWidthMm}mm × {meta.pageHeightMm}mm)
+                      </span>
                     </span>
-                    <span>
-                      {perPage} PER A4 PAGE ({meta.columns}×{meta.rows} FIXED A4 GRID)
+                    <span className="text-[#D90429]">
+                      {perPage} DOCS / A4 ({meta.columns}×{meta.rows} CSS GRID · {meta.slotWidthMm}×{meta.slotHeightMm}mm SLOT · MARGIN {meta.marginMm}mm)
                     </span>
                   </div>
 
+                  {/* Automatic CSS Grid Container for 1, 2, 3, or 4 Documents per A4 Page */}
                   <div
+                    className="relative"
                     style={{
                       display: 'grid',
                       gridTemplateColumns: `repeat(${meta.columns}, minmax(0, 1fr))`,
@@ -411,19 +615,43 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                         orientation === 'LANDSCAPE' &&
                         cellIdx === 2 &&
                         pageCards.length === 3;
+
+                      // Visual dashed scissor cut lines between cards on the preview sheet
+                      const showRightCutGuide =
+                        showCutLines &&
+                        meta.columns === 2 &&
+                        cellIdx % 2 === 0 &&
+                        !isThirdInLandscape3Up;
+                      const showBottomCutGuide =
+                        showCutLines &&
+                        ((meta.columns === 1 && cellIdx < pageCards.length - 1) ||
+                          (meta.columns === 2 && cellIdx < 2 && pageCards.length > 2));
+
                       return (
                         <div
                           key={`cell_${pageIdx}_${cellIdx}`}
-                          className="mmps-multi-up-cell"
+                          className="mmps-multi-up-cell relative"
                           style={{
                             width: '100%',
                             boxSizing: 'border-box',
                             breakInside: 'avoid',
                             pageBreakInside: 'avoid',
+                            ...(showRightCutGuide
+                              ? {
+                                  paddingRight: `${Math.round(meta.gapPx / 2)}px`,
+                                  borderRight: '1.5px dashed #94A3B8',
+                                }
+                              : {}),
+                            ...(showBottomCutGuide
+                              ? {
+                                  paddingBottom: `${Math.round(meta.gapPx / 2)}px`,
+                                  borderBottom: '1.5px dashed #94A3B8',
+                                }
+                              : {}),
                             ...(isThirdInLandscape3Up
                               ? {
                                   gridColumn: 'span 2',
-                                  maxWidth: '54%',
+                                  maxWidth: '52%',
                                   margin: '0 auto',
                                 }
                               : {}),

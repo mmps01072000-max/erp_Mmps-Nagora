@@ -3,10 +3,24 @@ import { jsPDF } from 'jspdf';
 
 export type PrintOrientation = 'PORTRAIT' | 'LANDSCAPE';
 export type PrintPerPage = 1 | 2 | 3 | 4;
+export type PrintFontScale = 'NORMAL' | 'LARGE' | 'XLARGE';
+export type PrintMarginPreset = 'TIGHT' | 'STANDARD' | 'WIDE';
 
 export interface PrintLayoutOptions {
   orientation?: PrintOrientation;
   perPage?: PrintPerPage;
+  /**
+   * Font scale preset so printed text is large, crisp, and legible even in 3/A4 or 4/A4 mode.
+   */
+  fontScale?: PrintFontScale;
+  /**
+   * Printer outer margin & inter-card gap preset.
+   */
+  marginPreset?: PrintMarginPreset;
+  /**
+   * Whether to render dashed scissor cut lines between multi-up cards.
+   */
+  showCutLines?: boolean;
   /**
    * When true and printing a single document/element with perPage > 1,
    * automatically repeats the document 2, 3, or 4 times on 1 single A4 sheet.
@@ -26,7 +40,15 @@ export interface MultiUpGridMeta {
   columns: number;
   rows: number;
   gapPx: number;
+  marginMm: number;
+  gapMm: number;
   pageSizeCss: string;
+  pageWidthMm: number;
+  pageHeightMm: number;
+  slotWidthMm: number;
+  slotHeightMm: number;
+  gridLabelEn: string;
+  gridLabelHi: string;
   /**
    * Optimal offscreen layout width (in px) for capturing each card so its aspect ratio
    * matches the target A4 slot in Portrait or Landscape and fills 100% of the card box.
@@ -35,77 +57,146 @@ export interface MultiUpGridMeta {
 }
 
 /**
- * Computes the exact grid columns, rows, and offscreen card width so that 1, 2, 3, or 4
- * full-featured school documents (Admit Cards, Report Cards, ID Cards, Fee Receipts,
+ * Computes the exact grid columns, rows, millimeter dimensions, and offscreen card width so that
+ * 1, 2, 3, or 4 full-featured school documents (Admit Cards, Report Cards, ID Cards, Fee Receipts,
  * Certificates) fit cleanly on 1 single A4 page in Portrait or Landscape.
- * NOTE: We NEVER use CSS `zoom` on `.mmps-multi-up-cell` because `html-to-image` (foreignObject)
- * bakes narrow parent column widths into child elements while ignoring box-shadow width,
- * which caused cards to appear only on the left half of their border box!
  */
 export function getMultiUpGridMeta(
   orientation: PrintOrientation = 'PORTRAIT',
-  perPage: PrintPerPage = 1
+  perPage: PrintPerPage = 1,
+  fontScale: PrintFontScale = 'LARGE',
+  marginPreset: PrintMarginPreset = 'STANDARD'
 ): MultiUpGridMeta {
   const isLandscape = orientation === 'LANDSCAPE';
   const pageSizeCss = isLandscape ? 'A4 landscape' : 'A4 portrait';
+  const pageWidthMm = isLandscape ? 297 : 210;
+  const pageHeightMm = isLandscape ? 210 : 297;
+
+  const marginMm = marginPreset === 'TIGHT' ? 4 : marginPreset === 'WIDE' ? 8 : 5;
+  const gapMm = perPage === 1 ? 0 : marginPreset === 'TIGHT' ? 3 : marginPreset === 'WIDE' ? 6 : 4;
+  const gapPx = perPage === 1 ? 0 : marginPreset === 'TIGHT' ? 10 : marginPreset === 'WIDE' ? 18 : 14;
+
+  // Smaller capture canvas width = larger relative font size when scaled into the A4 slot
+  const fontWidthFactor = fontScale === 'XLARGE' ? 0.88 : fontScale === 'NORMAL' ? 1.12 : 1.0;
+
+  const usableW = pageWidthMm - marginMm * 2;
+  const usableH = pageHeightMm - marginMm * 2;
 
   if (perPage === 1) {
     return {
       columns: 1,
       rows: 1,
       gapPx: 0,
+      marginMm,
+      gapMm: 0,
       pageSizeCss,
-      cardCanvasWidthPx: isLandscape ? 920 : 720,
+      pageWidthMm,
+      pageHeightMm,
+      slotWidthMm: Number(usableW.toFixed(1)),
+      slotHeightMm: Number(usableH.toFixed(1)),
+      gridLabelEn: `1×1 Full A4 ${isLandscape ? 'Landscape' : 'Portrait'}`,
+      gridLabelHi: `पूरे A4 पेज पर 1 डॉक्यूमेंट (${Math.round(usableW)}×${Math.round(usableH)}mm)`,
+      cardCanvasWidthPx: Math.round((isLandscape ? 900 : 700) * fontWidthFactor),
     };
   }
 
   if (perPage === 2) {
-    return isLandscape
-      ? {
-          // 2 side-by-side on A4 Landscape (Left & Right halves)
-          columns: 2,
-          rows: 1,
-          gapPx: 12,
-          pageSizeCss,
-          cardCanvasWidthPx: 560,
-        }
-      : {
-          // 2 stacked top & bottom on A4 Portrait (Top & Bottom halves)
-          columns: 1,
-          rows: 2,
-          gapPx: 12,
-          pageSizeCss,
-          cardCanvasWidthPx: 680,
-        };
+    if (isLandscape) {
+      const slotW = Number(((usableW - gapMm) / 2).toFixed(1));
+      const slotH = Number(usableH.toFixed(1));
+      return {
+        columns: 2,
+        rows: 1,
+        gapPx,
+        marginMm,
+        gapMm,
+        pageSizeCss,
+        pageWidthMm,
+        pageHeightMm,
+        slotWidthMm: slotW,
+        slotHeightMm: slotH,
+        gridLabelEn: '2×1 Side-by-Side Landscape Grid',
+        gridLabelHi: `बाएँ-दाएँ 2 बराबर कार्ड (${slotW}×${slotH}mm)`,
+        cardCanvasWidthPx: Math.round(540 * fontWidthFactor),
+      };
+    } else {
+      const slotW = Number(usableW.toFixed(1));
+      const slotH = Number(((usableH - gapMm) / 2).toFixed(1));
+      return {
+        columns: 1,
+        rows: 2,
+        gapPx,
+        marginMm,
+        gapMm,
+        pageSizeCss,
+        pageWidthMm,
+        pageHeightMm,
+        slotWidthMm: slotW,
+        slotHeightMm: slotH,
+        gridLabelEn: '1×2 Top-Bottom Portrait Grid',
+        gridLabelHi: `ऊपर-नीचे 2 बराबर कार्ड (${slotW}×${slotH}mm)`,
+        cardCanvasWidthPx: Math.round(640 * fontWidthFactor),
+      };
+    }
   }
 
   if (perPage === 3) {
-    return isLandscape
-      ? {
-          // 3 on A4 Landscape: 2 on top row + 1 on bottom row (2×2 grid slots)
-          columns: 2,
-          rows: 2,
-          gapPx: 12,
-          pageSizeCss,
-          cardCanvasWidthPx: 580,
-        }
-      : {
-          // 3 stacked horizontal rows (Top, Middle, Bottom) across full width of A4 Portrait
-          columns: 1,
-          rows: 3,
-          gapPx: 10,
-          pageSizeCss,
-          cardCanvasWidthPx: 720,
-        };
+    if (isLandscape) {
+      const slotW = Number(((usableW - gapMm) / 2).toFixed(1));
+      const slotH = Number(((usableH - gapMm) / 2).toFixed(1));
+      return {
+        columns: 2,
+        rows: 2,
+        gapPx,
+        marginMm,
+        gapMm,
+        pageSizeCss,
+        pageWidthMm,
+        pageHeightMm,
+        slotWidthMm: slotW,
+        slotHeightMm: slotH,
+        gridLabelEn: '3-Card Landscape Grid (2 Top + 1 Centered Bottom)',
+        gridLabelHi: `1 A4 पर 3 कार्ड (2 ऊपर + 1 नीचे · ${slotW}×${slotH}mm)`,
+        cardCanvasWidthPx: Math.round(550 * fontWidthFactor),
+      };
+    } else {
+      const slotW = Number(usableW.toFixed(1));
+      const slotH = Number(((usableH - gapMm * 2) / 3).toFixed(1));
+      return {
+        columns: 1,
+        rows: 3,
+        gapPx: Math.max(8, gapPx - 2),
+        marginMm,
+        gapMm,
+        pageSizeCss,
+        pageWidthMm,
+        pageHeightMm,
+        slotWidthMm: slotW,
+        slotHeightMm: slotH,
+        gridLabelEn: '1×3 Stacked Portrait Grid (3 Equal Rows)',
+        gridLabelHi: `ऊपर-मध्य-नीचे 3 बराबर कार्ड (${slotW}×${slotH}mm)`,
+        cardCanvasWidthPx: Math.round(680 * fontWidthFactor),
+      };
+    }
   }
 
   // perPage === 4 -> 2×2 Quad Grid on 1 A4 Sheet (4 equal quarters of A4)
+  const slotW = Number(((usableW - gapMm) / 2).toFixed(1));
+  const slotH = Number(((usableH - gapMm) / 2).toFixed(1));
   return {
     columns: 2,
     rows: 2,
-    gapPx: 12,
+    gapPx,
+    marginMm,
+    gapMm,
     pageSizeCss,
-    cardCanvasWidthPx: isLandscape ? 580 : 540,
+    pageWidthMm,
+    pageHeightMm,
+    slotWidthMm: slotW,
+    slotHeightMm: slotH,
+    gridLabelEn: `2×2 Quad A4 ${isLandscape ? 'Landscape' : 'Portrait'} Grid`,
+    gridLabelHi: `2×2 बराबर 4 कार्ड (${slotW}×${slotH}mm प्रत्येक)`,
+    cardCanvasWidthPx: Math.round((isLandscape ? 550 : 510) * fontWidthFactor),
   };
 }
 
@@ -249,13 +340,14 @@ export interface PdfSlotRect {
  */
 export function getPdfPageSlots(
   orientation: PrintOrientation,
-  perPage: PrintPerPage
+  perPage: PrintPerPage,
+  marginPreset: PrintMarginPreset = 'STANDARD'
 ): { pageW: number; pageH: number; slots: PdfSlotRect[] } {
   const isLandscape = orientation === 'LANDSCAPE';
   const pageW = isLandscape ? 297 : 210;
   const pageH = isLandscape ? 210 : 297;
-  const margin = 5;
-  const gap = 4;
+  const margin = marginPreset === 'TIGHT' ? 4 : marginPreset === 'WIDE' ? 8 : 5;
+  const gap = marginPreset === 'TIGHT' ? 3 : marginPreset === 'WIDE' ? 6 : 4;
   const usableW = pageW - margin * 2;
   const usableH = pageH - margin * 2;
 
@@ -295,7 +387,7 @@ export function getPdfPageSlots(
 
   if (perPage === 3) {
     if (isLandscape) {
-      // 3 on A4 Landscape: 2 slots on top row, 1 centered slot on bottom row (each 141.5mm × 98mm)
+      // 3 on A4 Landscape: 2 slots on top row, 1 centered slot on bottom row
       const slotW = (usableW - gap) / 2;
       const slotH = (usableH - gap) / 2;
       return {
@@ -308,7 +400,7 @@ export function getPdfPageSlots(
         ],
       };
     } else {
-      // 3 stacked horizontal slots (Top, Middle, Bottom) on A4 Portrait (200mm × 93mm each)
+      // 3 stacked horizontal slots (Top, Middle, Bottom) on A4 Portrait
       const slotH = (usableH - gap * 2) / 3;
       return {
         pageW,
@@ -340,20 +432,11 @@ export function getPdfPageSlots(
 /**
  * Captures a DOM node into a high-resolution JPEG data URL inside an isolated offscreen
  * container of exact width `targetCanvasWidthPx`.
- *
- * WHY OFFSCREEN CLONE CAPTURE IS CRITICAL:
- * If `node` is currently inside a 2-column CSS grid on screen (e.g., 450px wide) and we capture
- * `node` in-place while setting `node.style.width = '880px'`, the parent grid cell remains 450px
- * and `html-to-image` copies computed `450px` widths onto all inner headers/tables while the outer
- * border box stretches to `880px` — causing the content to sit in the left half of the box with
- * the right half completely empty!
- * Mounting a clean clone in an unconstrained offscreen stage of `targetCanvasWidthPx` guarantees
- * that 100% of the card (header, candidate box, schedule table, signatures, and border) lays out
- * edge-to-edge across the full width!
  */
 async function captureNodeToJpeg(
   node: HTMLElement,
-  targetCanvasWidthPx: number = 840
+  targetCanvasWidthPx: number = 840,
+  fontScale: PrintFontScale = 'LARGE'
 ): Promise<{ dataUrl: string; width: number; height: number }> {
   let stage = document.getElementById('mmps-capture-offscreen-host') as HTMLDivElement | null;
   if (!stage) {
@@ -363,7 +446,7 @@ async function captureNodeToJpeg(
     document.body.appendChild(stage);
   }
 
-  const targetW = Math.max(480, Math.round(targetCanvasWidthPx));
+  const targetW = Math.max(460, Math.round(targetCanvasWidthPx));
   stage.style.cssText = [
     'position: fixed',
     'left: -12000px',
@@ -378,7 +461,11 @@ async function captureNodeToJpeg(
 
   const clone = node.cloneNode(true) as HTMLElement;
   clone.querySelectorAll('.no-print').forEach((el) => el.remove());
-  clone.classList.add('mmps-print-card-boost');
+  if (fontScale === 'XLARGE') {
+    clone.classList.add('mmps-print-card-boost', 'mmps-print-card-boost-xl');
+  } else if (fontScale === 'LARGE') {
+    clone.classList.add('mmps-print-card-boost');
+  }
 
   // Strip any residual zoom or restrictive max-width on the root cloned card
   clone.style.zoom = '1';
@@ -489,11 +576,14 @@ async function buildA4PdfAndSheetImages(
   element: HTMLElement,
   orientation: PrintOrientation,
   perPage: PrintPerPage,
-  duplicateSingle: boolean
+  duplicateSingle: boolean,
+  fontScale: PrintFontScale = 'LARGE',
+  marginPreset: PrintMarginPreset = 'STANDARD',
+  showCutLines: boolean = true
 ): Promise<{ pdf: jsPDF; pagePreviewImages: string[]; pageW: number; pageH: number }> {
   const isLandscape = orientation === 'LANDSCAPE';
-  const meta = getMultiUpGridMeta(orientation, perPage);
-  const { pageW, pageH, slots } = getPdfPageSlots(orientation, perPage);
+  const meta = getMultiUpGridMeta(orientation, perPage, fontScale, marginPreset);
+  const { pageW, pageH, slots } = getPdfPageSlots(orientation, perPage, marginPreset);
 
   const pdf = new jsPDF({
     orientation: isLandscape ? 'landscape' : 'portrait',
@@ -549,15 +639,15 @@ async function buildA4PdfAndSheetImages(
   };
 
   const drawCutLinesOnPdfAndCanvas = (ctx: CanvasRenderingContext2D | null) => {
-    if (perPage <= 1) return;
-    pdf.setDrawColor(203, 213, 225);
+    if (perPage <= 1 || !showCutLines) return;
+    pdf.setDrawColor(148, 163, 184);
     pdf.setLineWidth(0.25);
 
     if (ctx) {
       ctx.save();
-      ctx.strokeStyle = '#CBD5E1';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([6, 5]);
+      ctx.strokeStyle = '#94A3B8';
+      ctx.lineWidth = 1.2;
+      ctx.setLineDash([7, 5]);
     }
 
     const drawLineBoth = (x1: number, y1: number, x2: number, y2: number) => {
@@ -572,21 +662,21 @@ async function buildA4PdfAndSheetImages(
 
     if (perPage === 2) {
       if (isLandscape) {
-        drawLineBoth(pageW / 2, 5, pageW / 2, pageH - 5);
+        drawLineBoth(pageW / 2, 4, pageW / 2, pageH - 4);
       } else {
-        drawLineBoth(5, pageH / 2, pageW - 5, pageH / 2);
+        drawLineBoth(4, pageH / 2, pageW - 4, pageH / 2);
       }
     } else if (perPage === 3) {
       if (isLandscape) {
-        drawLineBoth(pageW / 2, 5, pageW / 2, pageH / 2 - 1);
-        drawLineBoth(5, pageH / 2, pageW - 5, pageH / 2);
+        drawLineBoth(pageW / 2, 4, pageW / 2, pageH / 2 - 1);
+        drawLineBoth(4, pageH / 2, pageW - 4, pageH / 2);
       } else {
-        drawLineBoth(5, pageH / 3, pageW - 5, pageH / 3);
-        drawLineBoth(5, (pageH * 2) / 3, pageW - 5, (pageH * 2) / 3);
+        drawLineBoth(4, pageH / 3, pageW - 4, pageH / 3);
+        drawLineBoth(4, (pageH * 2) / 3, pageW - 4, (pageH * 2) / 3);
       }
     } else if (perPage === 4) {
-      drawLineBoth(pageW / 2, 5, pageW / 2, pageH - 5);
-      drawLineBoth(5, pageH / 2, pageW - 5, pageH / 2);
+      drawLineBoth(pageW / 2, 4, pageW / 2, pageH - 4);
+      drawLineBoth(4, pageH / 2, pageW - 4, pageH / 2);
     }
 
     if (ctx) {
@@ -597,10 +687,10 @@ async function buildA4PdfAndSheetImages(
   const captureCache = new Map<string, { dataUrl: string; width: number; height: number }>();
 
   const getCachedCapture = async (targetEl: HTMLElement, canvasW: number) => {
-    const signature = `${canvasW}_${targetEl.innerHTML}`;
+    const signature = `${canvasW}_${fontScale}_${targetEl.innerHTML}`;
     const existing = captureCache.get(signature);
     if (existing) return existing;
-    const captured = await captureNodeToJpeg(targetEl, canvasW);
+    const captured = await captureNodeToJpeg(targetEl, canvasW, fontScale);
     captureCache.set(signature, captured);
     return captured;
   };
@@ -632,8 +722,8 @@ async function buildA4PdfAndSheetImages(
         }
         drawCutLinesOnPdfAndCanvas(ctx);
       } else {
-        const singleSlot = getPdfPageSlots(orientation, 1).slots[0];
-        const captured = await getCachedCapture(sheetEl, isLandscape ? 1080 : 820);
+        const singleSlot = getPdfPageSlots(orientation, 1, marginPreset).slots[0];
+        const captured = await getCachedCapture(sheetEl, isLandscape ? 1040 : 780);
         drawImageInPdfSlot(pdf, captured, singleSlot, 1);
         await drawSlotOnCanvas(ctx, captured, singleSlot);
       }
@@ -650,7 +740,7 @@ async function buildA4PdfAndSheetImages(
       }
       drawCutLinesOnPdfAndCanvas(ctx);
     } else {
-      const singleSlot = getPdfPageSlots(orientation, 1).slots[0];
+      const singleSlot = getPdfPageSlots(orientation, 1, marginPreset).slots[0];
       drawImageInPdfSlot(pdf, captured, singleSlot, 1);
       await drawSlotOnCanvas(ctx, captured, singleSlot);
     }
@@ -674,6 +764,9 @@ export async function saveElementToPdf(
   const orientation: PrintOrientation = options?.orientation || 'PORTRAIT';
   const perPage: PrintPerPage = options?.perPage || 1;
   const duplicateSingle = Boolean(options?.duplicateSingle);
+  const fontScale: PrintFontScale = options?.fontScale || 'LARGE';
+  const marginPreset: PrintMarginPreset = options?.marginPreset || 'STANDARD';
+  const showCutLines = options?.showCutLines !== false;
 
   showPrintStatusBanner(
     `A4 PDF तैयार की जा रही है (${orientation === 'LANDSCAPE' ? 'Landscape' : 'Portrait'} · ${perPage}/A4)... कृपया 1 सेकंड प्रतीक्षा करें`,
@@ -686,7 +779,10 @@ export async function saveElementToPdf(
       element,
       orientation,
       perPage,
-      duplicateSingle
+      duplicateSingle,
+      fontScale,
+      marginPreset,
+      showCutLines
     );
 
     if (options?.autoPrintPdf) {
@@ -799,6 +895,9 @@ export async function printExactA4Sheets(
   const orientation: PrintOrientation = options?.orientation || 'PORTRAIT';
   const perPage: PrintPerPage = options?.perPage || 1;
   const duplicateSingle = Boolean(options?.duplicateSingle);
+  const fontScale: PrintFontScale = options?.fontScale || 'LARGE';
+  const marginPreset: PrintMarginPreset = options?.marginPreset || 'STANDARD';
+  const showCutLines = options?.showCutLines !== false;
   const isLandscape = orientation === 'LANDSCAPE';
 
   showPrintStatusBanner(
@@ -812,7 +911,10 @@ export async function printExactA4Sheets(
       element,
       orientation,
       perPage,
-      duplicateSingle
+      duplicateSingle,
+      fontScale,
+      marginPreset,
+      showCutLines
     );
 
     const lockedSheetsHtml = pagePreviewImages
@@ -934,11 +1036,19 @@ export function openHtmlPrintPreviewModal(
 
   let currentOrientation: PrintOrientation = initialOptions?.orientation || 'PORTRAIT';
   let currentPerPage: PrintPerPage = initialOptions?.perPage || 1;
+  let currentFontScale: PrintFontScale = initialOptions?.fontScale || 'LARGE';
+  let currentMarginPreset: PrintMarginPreset = initialOptions?.marginPreset || 'STANDARD';
+  let currentShowCutLines: boolean = initialOptions?.showCutLines !== false;
   const duplicateSingle = initialOptions?.duplicateSingle !== false;
 
   const renderModal = () => {
     if (!modalRoot) return;
-    const meta = getMultiUpGridMeta(currentOrientation, currentPerPage);
+    const meta = getMultiUpGridMeta(
+      currentOrientation,
+      currentPerPage,
+      currentFontScale,
+      currentMarginPreset
+    );
     const copies =
       currentPerPage > 1 && duplicateSingle
         ? Array.from({ length: currentPerPage }, () => bodyHtml)
@@ -947,7 +1057,7 @@ export function openHtmlPrintPreviewModal(
 
     modalRoot.innerHTML = `
       <div style="position: fixed; inset: 0; z-index: 9999; background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 12px; font-family: Inter, sans-serif;">
-        <div style="background: #ffffff; border: 2px solid #93C5FD; border-radius: 18px; width: 100%; max-width: 1120px; max-height: 94vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);">
+        <div style="background: #ffffff; border: 2px solid #93C5FD; border-radius: 18px; width: 100%; max-width: 1180px; max-height: 95vh; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);">
           <!-- Header -->
           <div style="padding: 12px 16px; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #ffffff; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;">
             <div style="font-size: 14px; font-weight: 900; display: flex; align-items: center; gap: 8px;">
@@ -986,6 +1096,27 @@ export function openHtmlPrintPreviewModal(
                   .join('')}
               </div>
 
+              <!-- Font Scale Selector -->
+              <div style="display: inline-flex; align-items: center; background: rgba(2,6,23,0.4); border: 1px solid rgba(255,255,255,0.25); border-radius: 10px; padding: 3px; gap: 3px;">
+                <span style="font-size: 10px; font-weight: 800; color: #FDE68A; padding: 0 5px;">अक्षर (Font):</span>
+                ${(
+                  [
+                    ['NORMAL', 'A'],
+                    ['LARGE', 'A+ (बड़ा)'],
+                    ['XLARGE', 'A++ (सबसे बड़ा)'],
+                  ] as Array<[PrintFontScale, string]>
+                )
+                  .map(
+                    ([sc, lbl]) => `
+                  <button type="button" data-fontscale="${sc}" style="padding: 4px 8px; border-radius: 7px; border: none; font-size: 10.5px; font-weight: 900; cursor: pointer; background: ${
+                      currentFontScale === sc ? '#34D399' : 'transparent'
+                    }; color: ${currentFontScale === sc ? '#020617' : '#ffffff'};">
+                    ${lbl}
+                  </button>`
+                  )
+                  .join('')}
+              </div>
+
               <!-- Direct Print Button -->
               <button type="button" id="mmps-modal-direct-print-btn" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; border: none; background: #FBBF24; color: #020617; font-size: 12px; font-weight: 900; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.2);">
                 🖨️ Direct Print (फिक्स A4 प्रिंट)
@@ -1004,16 +1135,22 @@ export function openHtmlPrintPreviewModal(
           </div>
 
           <!-- Sub-banner -->
-          <div style="padding: 7px 16px; background: #FFFBEB; border-bottom: 1px solid #FDE68A; font-size: 11px; font-weight: 700; color: #78350F; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px;">
-            <span>📄 सक्रिय सेटिंग: <strong style="color:#0018A8;">A4 ${currentOrientation}</strong> · <strong style="color:#D90429;">1 A4 पेपर पर ${currentPerPage} कॉपी (${meta.columns}×${meta.rows} Fixed A4 Layout)</strong></span>
-            <span>Tip: प्रिंट डायलॉग में Orientation को "${currentOrientation}" पर रखें ताकि पूरे A4 पेज पर एकदम फिक्स प्रिंट आए।</span>
+          <div style="padding: 7px 16px; background: #FFFBEB; border-bottom: 1px solid #FDE68A; font-size: 11px; font-weight: 700; color: #78350F; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px;">
+            <span>📄 सक्रिय A4 ग्रिड: <strong style="color:#0018A8;">A4 ${currentOrientation} (${meta.pageWidthMm}×${meta.pageHeightMm}mm)</strong> · <strong style="color:#D90429;">${meta.gridLabelHi} (${meta.columns}×${meta.rows} Grid)</strong></span>
+            <span>🖨️ प्रिंटर के लिए परफेक्ट स्पेसिंग (Margin: ${meta.marginMm}mm · Gap: ${meta.gapMm}mm)</span>
           </div>
 
           <!-- Preview Stage -->
           <div style="padding: 20px; overflow-y: auto; background: linear-gradient(135deg, #DBEAFE 0%, #F1F5F9 50%, #FFE4E6 100%); flex: 1;">
-            <div id="mmps-modal-stage-content" style="max-width: ${
-              currentOrientation === 'LANDSCAPE' ? '1080px' : '820px'
-            }; margin: 0 auto; background: #ffffff; padding: 16px; border-radius: 14px; border: 1px solid #CBD5E1; box-shadow: 0 10px 25px rgba(15, 23, 42, 0.1);">
+            <div id="mmps-modal-stage-content" class="${
+              currentFontScale === 'XLARGE'
+                ? 'mmps-print-card-boost mmps-print-card-boost-xl'
+                : currentFontScale === 'LARGE'
+                ? 'mmps-print-card-boost'
+                : ''
+            }" style="max-width: ${
+      currentOrientation === 'LANDSCAPE' ? '1100px' : '830px'
+    }; margin: 0 auto; background: #ffffff; padding: 16px; border-radius: 14px; border: 2px solid #94A3B8; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.14);">
               ${sheetHtml}
             </div>
           </div>
@@ -1035,6 +1172,13 @@ export function openHtmlPrintPreviewModal(
       };
     });
 
+    modalRoot.querySelectorAll('[data-fontscale]').forEach((btn) => {
+      (btn as HTMLButtonElement).onclick = () => {
+        currentFontScale = (btn.getAttribute('data-fontscale') as PrintFontScale) || 'LARGE';
+        renderModal();
+      };
+    });
+
     const directPrintBtn = document.getElementById('mmps-modal-direct-print-btn');
     const stageContent = document.getElementById('mmps-modal-stage-content');
     if (directPrintBtn && stageContent) {
@@ -1042,6 +1186,9 @@ export function openHtmlPrintPreviewModal(
         void printExactA4Sheets(stageContent, title, {
           orientation: currentOrientation,
           perPage: currentPerPage,
+          fontScale: currentFontScale,
+          marginPreset: currentMarginPreset,
+          showCutLines: currentShowCutLines,
           duplicateSingle: false,
         });
       };
@@ -1053,6 +1200,9 @@ export function openHtmlPrintPreviewModal(
         void saveElementToPdf(stageContent, title, {
           orientation: currentOrientation,
           perPage: currentPerPage,
+          fontScale: currentFontScale,
+          marginPreset: currentMarginPreset,
+          showCutLines: currentShowCutLines,
           duplicateSingle: false,
         });
       };
@@ -1087,6 +1237,9 @@ export function printElementWithStyles(
   let orientation: PrintOrientation = 'PORTRAIT';
   let perPage: PrintPerPage = 1;
   let duplicateSingle = false;
+  let fontScale: PrintFontScale = 'LARGE';
+  let marginPreset: PrintMarginPreset = 'STANDARD';
+  let showCutLines = true;
   let pageSizeCss = 'A4 portrait';
 
   if (typeof pageSizeOrOptions === 'string') {
@@ -1098,7 +1251,10 @@ export function printElementWithStyles(
     orientation = pageSizeOrOptions.orientation || 'PORTRAIT';
     perPage = pageSizeOrOptions.perPage || 1;
     duplicateSingle = Boolean(pageSizeOrOptions.duplicateSingle);
-    const meta = getMultiUpGridMeta(orientation, perPage);
+    fontScale = pageSizeOrOptions.fontScale || 'LARGE';
+    marginPreset = pageSizeOrOptions.marginPreset || 'STANDARD';
+    showCutLines = pageSizeOrOptions.showCutLines !== false;
+    const meta = getMultiUpGridMeta(orientation, perPage, fontScale, marginPreset);
     pageSizeCss = pageSizeOrOptions.pageSizeCss || meta.pageSizeCss;
   }
 
@@ -1106,6 +1262,9 @@ export function printElementWithStyles(
     orientation,
     perPage,
     duplicateSingle,
+    fontScale,
+    marginPreset,
+    showCutLines,
     pageSizeCss,
   });
 }
