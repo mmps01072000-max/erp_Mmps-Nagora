@@ -392,66 +392,48 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
               }}
             >
               {config.headerLayout === 'CENTERED' && (
-                <div className="flex items-center justify-between gap-4">
-                  <img
-                    src={logoSrc}
-                    alt={schoolName}
-                    referrerPolicy="no-referrer"
-                    className="h-20 w-20 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
-                  />
-                  <div className="flex-1 flex flex-col items-center text-center space-y-1">
+                <div className="flex flex-col items-center justify-center gap-1.5">
+                  <div className="w-full flex items-center justify-center gap-4">
+                    <img
+                      src={logoSrc}
+                      alt={schoolName}
+                      referrerPolicy="no-referrer"
+                      className="h-18 w-18 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                    />
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-20 sm:h-24 w-auto max-w-[520px] object-contain bg-white px-3 py-1 rounded-lg border border-slate-200 shadow-2xs"
+                      className="h-18 sm:h-20 w-[72%] max-w-[540px] object-fill bg-white px-3 py-1 rounded-lg border border-slate-200 shadow-2xs"
                     />
-                    {settings.tagLine && (
-                      <p
-                        className="text-[11px] font-bold italic"
-                        style={{ color: palette.secondary }}
-                      >
-                        {settings.tagLine}
-                      </p>
-                    )}
-                    <p className="text-xs text-slate-700 font-semibold">{addressLine}</p>
-                    {contactParts.length > 0 && (
-                      <p className="text-[10.5px] font-medium text-slate-600">{contactParts.join(' · ')}</p>
-                    )}
                   </div>
+                  {contactParts.length > 0 && (
+                    <p className="text-[10.5px] font-bold text-slate-700 text-center">{contactParts.join(' · ')}</p>
+                  )}
                 </div>
               )}
 
               {config.headerLayout === 'LEFT_LOGO' && (
-                <div className="flex items-center gap-4">
-                  <img
-                    src={logoSrc}
-                    alt={schoolName}
-                    referrerPolicy="no-referrer"
-                    className="h-20 w-20 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
-                  />
-                  <div className="min-w-0 flex-1">
+                <div className="flex flex-col items-center justify-center gap-1.5">
+                  <div className="w-full flex items-center justify-center gap-4">
+                    <img
+                      src={logoSrc}
+                      alt={schoolName}
+                      referrerPolicy="no-referrer"
+                      className="h-18 w-18 rounded-full object-contain shrink-0 bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                    />
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-20 sm:h-24 w-auto max-w-[520px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200 mb-1"
+                      className="h-18 sm:h-20 w-[72%] max-w-[540px] object-fill bg-white px-2.5 py-1 rounded-lg border border-slate-200"
                     />
-                    {settings.tagLine && (
-                      <p
-                        className="text-[11px] font-bold italic"
-                        style={{ color: palette.secondary }}
-                      >
-                        {settings.tagLine}
-                      </p>
-                    )}
-                    <p className="text-xs font-semibold text-slate-700 mt-0.5">{addressLine}</p>
-                    {contactParts.length > 0 && (
-                      <p className="text-[10px] text-slate-600 mt-0.5">
-                        {contactParts.join(' · ')}
-                      </p>
-                    )}
                   </div>
+                  {contactParts.length > 0 && (
+                    <p className="text-[10.5px] font-bold text-slate-700 text-center">
+                      {contactParts.join(' · ')}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -462,22 +444,18 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       src={logoSrc}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-20 w-20 rounded-full object-contain bg-white p-1 border-2 border-amber-400 shadow-2xs"
+                      className="h-18 w-18 rounded-full object-contain bg-white p-1 border-2 border-amber-400 shadow-2xs"
                     />
                   </div>
                   <div className="text-center flex-1 min-w-0 flex flex-col items-center">
-                    <p className="text-[10px] font-extrabold uppercase tracking-widest text-[#D90429] mb-1">
-                      {settings.affiliationBoard || 'Recognized Educational Institution'}
-                    </p>
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-20 sm:h-22 w-auto max-w-[490px] object-contain bg-white px-2.5 py-1 rounded-lg border border-slate-200"
+                      className="h-18 sm:h-20 w-[85%] max-w-[520px] object-fill bg-white px-2.5 py-1 rounded-lg border border-slate-200"
                     />
-                    <p className="text-[11px] font-semibold text-slate-700 mt-1">{addressLine}</p>
                     {contactParts.length > 0 && (
-                      <p className="text-[10px] text-slate-600">{contactParts.join(' · ')}</p>
+                      <p className="text-[10px] font-bold text-slate-700 mt-1">{contactParts.join(' · ')}</p>
                     )}
                   </div>
                   <div className="shrink-0 w-20 flex flex-col items-end justify-center">
@@ -497,24 +475,19 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
 
               {config.headerLayout === 'COMPACT' && (
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center justify-center gap-3 min-w-0 flex-1">
                     <img
                       src={logoSrc}
                       alt={schoolName}
                       referrerPolicy="no-referrer"
-                      className="h-15 w-15 rounded-full object-contain shrink-0 bg-white p-0.5 border-2 border-amber-400"
+                      className="h-14 w-14 rounded-full object-contain shrink-0 bg-white p-0.5 border-2 border-amber-400"
                     />
-                    <div className="min-w-0">
-                      <img
-                        src={DEFAULT_SCHOOL_CREST}
-                        alt={schoolName}
-                        referrerPolicy="no-referrer"
-                        className="h-14 sm:h-16 w-auto max-w-[390px] object-contain bg-white px-2 py-0.5 rounded border border-slate-200"
-                      />
-                      <p className="text-[10px] font-bold text-[#0018A8] truncate mt-0.5">
-                        {addressLine}
-                      </p>
-                    </div>
+                    <img
+                      src={DEFAULT_SCHOOL_CREST}
+                      alt={schoolName}
+                      referrerPolicy="no-referrer"
+                      className="h-14 sm:h-16 w-[72%] max-w-[460px] object-fill bg-white px-2 py-0.5 rounded border border-slate-200"
+                    />
                   </div>
                   <div className="text-right text-[10px] font-mono text-slate-700 shrink-0 bg-white/80 px-2.5 py-1 rounded border border-slate-200">
                     <div className="font-bold text-[#D90429]">Ref: {refNo}</div>

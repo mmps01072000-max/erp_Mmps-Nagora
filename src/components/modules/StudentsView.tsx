@@ -4383,24 +4383,19 @@ export const StudentsView: React.FC = () => {
                   />
                 </div>
                 <div className="relative z-10 flex items-center justify-between border-b border-slate-200 pb-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 flex-1">
                     <img
                       src={schoolLogo}
                       alt="MMPS Crest Logo"
                       className="h-14 w-14 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
                       referrerPolicy="no-referrer"
                     />
-                    <div>
-                      <img
-                        src={DEFAULT_SCHOOL_CREST}
-                        alt="Madani Memorial Public School"
-                        className="h-14 w-auto max-w-[380px] object-contain object-left"
-                        referrerPolicy="no-referrer"
-                      />
-                      <div className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                        मदनी मेमोरियल पब्लिक स्कूल, नगोरा (धार)
-                      </div>
-                    </div>
+                    <img
+                      src={DEFAULT_SCHOOL_CREST}
+                      alt="Madani Memorial Public School"
+                      className="h-14 w-[70%] max-w-[420px] object-fill"
+                      referrerPolicy="no-referrer"
+                    />
                   </div>
                   <div className="text-right font-mono text-[11px] text-slate-600">
                     <div>UDISE: {coreDirectory.settings.uDiseCode || '—'}</div>
@@ -5302,23 +5297,20 @@ export const StudentsView: React.FC = () => {
             <div className="relative z-10">
               <div className="h-2 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8] rounded-full mb-4" />
               <div className="flex items-center justify-between gap-4 bg-white/95 border-2 border-[#0018A8]/25 rounded-xl p-4 mb-5">
-                <div className="flex items-center gap-3.5">
+                <div className="flex items-center gap-3.5 flex-1">
                   <img
                     src={schoolLogo}
                     alt="Madani Memorial Public School Crest"
-                    className="h-20 w-20 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
+                    className="h-18 w-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
                     referrerPolicy="no-referrer"
                   />
-                  <div className="flex flex-col gap-0.5">
+                  <div className="flex flex-col gap-0.5 flex-1">
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School"
-                      className="h-18 sm:h-20 w-auto max-w-[460px] object-contain object-left"
+                      className="h-16 sm:h-18 w-full max-w-[480px] object-fill"
                       referrerPolicy="no-referrer"
                     />
-                    <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                      मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Badnawar, Dist. Dhar (M.P.)'}
-                    </p>
                     <p className="text-xs text-slate-700 font-mono font-bold">
                       UDISE: {coreDirectory.settings.uDiseCode || '—'} · Affiliation:{' '}
                       {coreDirectory.settings.affiliationNo || '—'} · Phone: {coreDirectory.settings.phone || '—'}
@@ -5466,24 +5458,19 @@ export const StudentsView: React.FC = () => {
               </div>
 
               {/* School Logo + Name Header */}
-              <div className="relative z-10 bg-white/95 px-3 py-2 border-b border-amber-300 flex items-center gap-2.5">
+              <div className="relative z-10 bg-white/95 px-3 py-2 border-b border-amber-300 flex items-center justify-center gap-2.5">
                 <img
                   src={schoolLogo}
                   alt="MMPS Crest Logo"
                   className="h-12 w-12 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
                   referrerPolicy="no-referrer"
                 />
-                <div className="min-w-0 flex-1 leading-tight">
-                  <img
-                    src={DEFAULT_SCHOOL_CREST}
-                    alt="Madani Memorial Public School"
-                    className="h-11 w-full max-w-[250px] object-contain object-left"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div className="text-[10px] font-extrabold text-[#0018A8] truncate mt-0.5">
-                    मदनी मेमोरियल पब्लिक स्कूल, नगोरा · धार (म.प्र.)
-                  </div>
-                </div>
+                <img
+                  src={DEFAULT_SCHOOL_CREST}
+                  alt="Madani Memorial Public School"
+                  className="h-12 w-full max-w-[265px] object-fill"
+                  referrerPolicy="no-referrer"
+                />
               </div>
 
               {/* Session & Identity Title Strip */}
@@ -5650,24 +5637,19 @@ export const StudentsView: React.FC = () => {
                 }`}
               />
               <div className="relative z-10 bg-white/95 px-2.5 py-1.5 border-b border-amber-300 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
                   <img
                     src={schoolLogo}
                     alt="MMPS Crest Logo"
                     className="h-9 w-9 rounded-full object-contain border border-amber-400 bg-white p-0.5 shrink-0"
                     referrerPolicy="no-referrer"
                   />
-                  <div className="min-w-0 leading-tight">
-                    <img
-                      src={DEFAULT_SCHOOL_CREST}
-                      alt="Madani Memorial Public School"
-                      className="h-9 w-auto max-w-[225px] object-contain object-left"
-                      referrerPolicy="no-referrer"
-                    />
-                    <div className="text-[9px] font-extrabold text-[#0018A8] truncate">
-                      मदनी मेमोरियल पब्लिक स्कूल, नगोरा
-                    </div>
-                  </div>
+                  <img
+                    src={DEFAULT_SCHOOL_CREST}
+                    alt="Madani Memorial Public School"
+                    className="h-10 w-[75%] max-w-[240px] object-fill"
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
                 <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-amber-200 text-[9px] font-black uppercase shrink-0">
                   ID · {st.academicYear || activeSession}
@@ -5722,10 +5704,7 @@ export const StudentsView: React.FC = () => {
             <div className="relative z-10 h-2 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8] rounded" />
             <div className="relative z-10 flex items-center justify-center gap-4 bg-white/95 border-2 border-amber-300 rounded-xl p-3">
               <img src={schoolLogo} alt="MMPS Crest Logo" className="h-18 w-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0" referrerPolicy="no-referrer" />
-              <div className="text-left">
-                <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-18 w-auto max-w-[440px] object-contain object-left" referrerPolicy="no-referrer" />
-                <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">मदनी मेमोरियल पब्लिक स्कूल, नगोरा (तह. बदनावर, जिला धार - म.प्र.)</p>
-              </div>
+              <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-18 w-[75%] max-w-[460px] object-fill" referrerPolicy="no-referrer" />
             </div>
             <div className="relative z-10 bg-gradient-to-r from-[#D90429] via-[#9B111E] to-[#0018A8] text-white py-2.5 px-4 rounded-xl font-black text-lg uppercase tracking-wide shadow-sm border border-amber-300">
               ADMISSIONS OPEN · प्रवेश प्रारंभ ({activeSession})
@@ -5773,24 +5752,19 @@ export const StudentsView: React.FC = () => {
             <div className="relative z-10 space-y-6">
               <div className="h-2 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8] rounded-full" />
               <div className="flex items-center justify-between bg-white/95 border-2 border-amber-300 rounded-xl p-4 gap-3">
-                <div className="flex items-center gap-3.5">
+                <div className="flex items-center justify-center gap-3.5 flex-1">
                   <img
                     src={schoolLogo}
                     alt="MMPS Crest Logo"
-                    className="h-20 w-20 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
+                    className="h-18 w-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
                     referrerPolicy="no-referrer"
                   />
-                  <div>
-                    <img
-                      src={DEFAULT_SCHOOL_CREST}
-                      alt="Madani Memorial Public School"
-                      className="h-18 sm:h-20 w-auto max-w-[470px] object-contain object-left"
-                      referrerPolicy="no-referrer"
-                    />
-                    <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                      मदनी मेमोरियल पब्लिक स्कूल, नगोरा · {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454660'}
-                    </p>
-                  </div>
+                  <img
+                    src={DEFAULT_SCHOOL_CREST}
+                    alt="Madani Memorial Public School"
+                    className="h-16 sm:h-18 w-[72%] max-w-[490px] object-fill"
+                    referrerPolicy="no-referrer"
+                  />
                 </div>
                 <div className="text-right text-xs font-mono font-bold text-slate-700 space-y-0.5 shrink-0">
                   <div className="text-[#0018A8]">UDISE: {coreDirectory.settings.uDiseCode || '—'}</div>

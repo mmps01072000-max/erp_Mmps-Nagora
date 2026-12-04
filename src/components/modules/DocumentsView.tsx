@@ -1947,20 +1947,15 @@ export const DocumentsView: React.FC = () => {
                               className="h-9 w-9 rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0"
                               referrerPolicy="no-referrer"
                             />
-                            <div className="min-w-0 flex-1 leading-tight">
-                              <img
-                                src={DEFAULT_SCHOOL_CREST}
-                                alt={schoolName}
-                                className="h-9 w-auto max-w-[225px] object-contain object-left"
-                                referrerPolicy="no-referrer"
-                              />
-                              <div className="text-[8.5px] text-[#0018A8] font-bold truncate">
-                                Nagora, Badnawar, Dhar (MP) · {activeSession}
-                              </div>
-                            </div>
+                            <img
+                              src={DEFAULT_SCHOOL_CREST}
+                              alt={schoolName}
+                              className="h-10 w-[75%] max-w-[240px] object-fill"
+                              referrerPolicy="no-referrer"
+                            />
                           </div>
                           <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[8px] font-black uppercase shrink-0">
-                            ID CARD
+                            ID · {activeSession}
                           </span>
                         </div>
                         <div className="relative z-10 p-2.5 flex items-center gap-2.5">
@@ -2178,7 +2173,7 @@ export const DocumentsView: React.FC = () => {
                             <img
                               src={DEFAULT_SCHOOL_CREST}
                               alt={schoolName}
-                              className="h-9 w-auto max-w-[225px] object-contain object-left"
+                              className="h-10 w-[75%] max-w-[240px] object-fill"
                               referrerPolicy="no-referrer"
                             />
                           </div>
@@ -2274,7 +2269,7 @@ export const DocumentsView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt={schoolName}
-                          className="h-9 w-auto max-w-[215px] object-contain object-left"
+                          className="h-10 w-[72%] max-w-[230px] object-fill"
                           referrerPolicy="no-referrer"
                         />
                       </div>
@@ -4241,20 +4236,15 @@ export const DocumentsView: React.FC = () => {
                             className="h-10 w-10 rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0"
                             referrerPolicy="no-referrer"
                           />
-                          <div className="min-w-0 flex-1 leading-tight">
-                            <img
-                              src={DEFAULT_SCHOOL_CREST}
-                              alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                              className="h-10 w-auto max-w-[240px] object-contain object-left"
-                              referrerPolicy="no-referrer"
-                            />
-                            <div className="text-[10px] text-[#0018A8] font-bold truncate">
-                              Nagora, Badnawar, Dhar (MP) · {activeSession}
-                            </div>
-                          </div>
+                          <img
+                            src={DEFAULT_SCHOOL_CREST}
+                            alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
+                            className="h-11 w-[75%] max-w-[260px] object-fill"
+                            referrerPolicy="no-referrer"
+                          />
                         </div>
                         <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase shrink-0">
-                          ID CARD
+                          ID · {activeSession}
                         </span>
                       </div>
                       <div className="relative z-10 p-3 flex items-center gap-3">
@@ -4329,7 +4319,7 @@ export const DocumentsView: React.FC = () => {
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                            className="h-9 w-auto max-w-[235px] object-contain object-left"
+                            className="h-10 w-[75%] max-w-[250px] object-fill"
                             referrerPolicy="no-referrer"
                           />
                         </div>
@@ -4383,7 +4373,7 @@ export const DocumentsView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                          className="h-9 w-auto max-w-[225px] object-contain object-left"
+                          className="h-10 w-[72%] max-w-[240px] object-fill"
                           referrerPolicy="no-referrer"
                         />
                       </div>

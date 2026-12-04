@@ -1588,22 +1588,22 @@ export const AttendanceView: React.FC = () => {
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
               <img src={schoolLogo} alt="" className="w-64 h-64 rounded-full object-contain opacity-[0.08]" />
             </div>
-            <div className="relative z-10 flex items-center gap-3.5 border-b-2 border-[#0B1D51] pb-3 mb-4">
-              <img
-                src={schoolLogo}
-                alt="School Crest"
-                className="w-16 h-16 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
-              />
-              <div>
+            <div className="relative z-10 flex flex-col items-center justify-center gap-2 border-b-2 border-[#0B1D51] pb-3 mb-4">
+              <div className="w-full flex items-center justify-center gap-3.5">
+                <img
+                  src={schoolLogo}
+                  alt="School Crest"
+                  className="w-16 h-16 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+                />
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-16 w-auto max-w-[440px] object-contain object-left"
+                  className="h-16 w-[72%] max-w-[500px] object-fill"
                 />
-                <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                  Monthly Working-Day Attendance Register · {selectedClass} - {selectedSection} · {selectedMonth} (Working Days: {monthCalendarStats.workingDates.length})
-                </p>
               </div>
+              <p className="text-xs font-extrabold text-[#0018A8] text-center">
+                Monthly Working-Day Attendance Register · {selectedClass} - {selectedSection} · {selectedMonth} (Working Days: {monthCalendarStats.workingDates.length})
+              </p>
             </div>
             <table className="relative z-10 w-full border-collapse border border-slate-400 text-xs">
               <thead>
@@ -1648,22 +1648,22 @@ export const AttendanceView: React.FC = () => {
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
               <img src={schoolLogo} alt="" className="w-72 h-72 rounded-full object-contain opacity-[0.08]" />
             </div>
-            <div className="relative z-10 flex items-center gap-3.5 border-b-2 border-[#0B1D51] pb-3 mb-4">
-              <img
-                src={schoolLogo}
-                alt="School Crest"
-                className="w-18 h-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
-              />
-              <div>
+            <div className="relative z-10 flex flex-col items-center justify-center gap-2 border-b-2 border-[#0B1D51] pb-3 mb-4">
+              <div className="w-full flex items-center justify-center gap-3.5">
+                <img
+                  src={schoolLogo}
+                  alt="School Crest"
+                  className="w-18 h-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+                />
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-18 w-auto max-w-[460px] object-contain object-left"
+                  className="h-18 w-[72%] max-w-[520px] object-fill"
                 />
-                <p className="text-xs font-extrabold text-[#0018A8] mt-0.5">
-                  आधिकारिक विद्यालय अवकाश कैलेंडर (OFFICIAL SCHOOL HOLIDAY CALENDAR) — Session {activeSession}
-                </p>
               </div>
+              <p className="text-xs font-extrabold text-[#0018A8] text-center">
+                आधिकारिक विद्यालय अवकाश कैलेंडर (OFFICIAL SCHOOL HOLIDAY CALENDAR) — Session {activeSession}
+              </p>
             </div>
             <table className="relative z-10 w-full border-collapse border border-slate-400 text-xs">
               <thead>

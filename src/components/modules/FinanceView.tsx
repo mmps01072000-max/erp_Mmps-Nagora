@@ -1631,12 +1631,11 @@ export const FinanceView: React.FC = () => {
           </div>
           <div style="position: relative; z-index: 1;">
           <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px;">
-            <div style="display: flex; align-items: center; justify-content: flex-start; gap: 6px; margin-bottom: 4px;">
+            <div style="display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 4px;">
               <img src="${docLogo}" alt="Logo" style="width: 14mm; height: 14mm; object-fit: contain; border-radius: 50%; border: 1.5px solid #D97706; background: #fff; padding: 1px; flex-shrink: 0;" />
-              <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="width: 56mm; max-width: 100%; height: auto; max-height: 22mm; object-fit: contain; display: block;" />
+              <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="width: 58mm; max-width: 100%; height: 18mm; object-fit: fill; display: block;" />
             </div>
-            <div style="font-size: 10px; font-weight: 700;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा</div>
-            <div style="font-size: 9.5px;">${s.address} | Ph: ${s.phone}</div>
+            <div style="font-size: 9.5px;">Ph: ${s.phone} | U-DISE: ${s.uDiseCode}</div>
             <div style="font-weight: bold; margin-top: 4px; background: #0B1D51; color: #fff; padding: 2px;">FEE RECEIPT (${record.academicYear})</div>
           </div>
           <div style="display:flex; justify-content:space-between;"><span>Rcpt: <b>${record.receiptNo}</b></span><span>${record.paymentDate}</span></div>
@@ -1674,14 +1673,14 @@ export const FinanceView: React.FC = () => {
         </div>
         <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
-        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 16px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px;">
-          <img src="${docLogo}" alt="School Crest" style="width: 90px; height: 90px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
-          <div style="text-align: center; flex: 1;">
-            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 86px; width: 100%; max-width: 520px; object-fit: contain; margin: 0 auto 3px auto; display: block;" />
-            <div style="font-size: 11.5px; color: #1E293B; font-weight: 700; margin-top: 2px;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा • ${s.address} • Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
-            <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 20px; border-radius: 8px; font-size: 11.5px; font-weight: 900; letter-spacing: 0.6px;">
-              OFFICIAL ITEMIZED FEE RECEIPT · आधिकारिक शुल्क रसीद (${record.academicYear})
-            </div>
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 10px 16px; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;">
+            <img src="${docLogo}" alt="School Crest" style="width: 72px; height: 72px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 68px; width: 72%; max-width: 520px; object-fit: fill; display: block;" />
+          </div>
+          <div style="font-size: 11px; color: #1E293B; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
+          <div style="display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 20px; border-radius: 8px; font-size: 11.5px; font-weight: 900; letter-spacing: 0.6px;">
+            OFFICIAL ITEMIZED FEE RECEIPT · आधिकारिक शुल्क रसीद (${record.academicYear})
           </div>
         </div>
 
@@ -1836,11 +1835,10 @@ export const FinanceView: React.FC = () => {
           </div>
           <div style="position: relative; z-index: 1;">
           <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px;">
-            <div style="display: flex; align-items: center; justify-content: flex-start; gap: 6px; margin-bottom: 4px;">
+            <div style="display: flex; align-items: center; justify-content: center; gap: 6px; margin-bottom: 4px;">
               <img src="${docLogo}" alt="Logo" style="width: 14mm; height: 14mm; object-fit: contain; border-radius: 50%; border: 1.5px solid #D97706; background: #fff; padding: 1px; flex-shrink: 0;" />
-              <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="width: 56mm; max-width: 100%; height: auto; max-height: 22mm; object-fit: contain; display: block;" />
+              <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="width: 58mm; max-width: 100%; height: 18mm; object-fit: fill; display: block;" />
             </div>
-            <div style="font-size: 10px; font-weight: 700;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा</div>
             <div style="font-weight: bold; margin-top: 3px; background: #0B1D51; color: #fff; padding: 2px;">SIBLING COMBINED RECEIPT</div>
           </div>
           <div style="display:flex; justify-content:space-between;"><span>Rcpt: <b>${record.receiptNo}</b></span><span>${record.paymentDate}</span></div>
@@ -1896,14 +1894,14 @@ export const FinanceView: React.FC = () => {
         </div>
         <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
-        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 16px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin-bottom: 14px;">
-          <img src="${docLogo}" alt="School Crest" style="width: 90px; height: 90px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
-          <div style="text-align: center; flex: 1;">
-            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 86px; width: 100%; max-width: 540px; object-fit: contain; margin: 0 auto 3px auto; display: block;" />
-            <div style="font-size: 11.5px; color: #1E293B; font-weight: 700; margin-top: 2px;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा • ${s.address} • Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
-            <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 20px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
-              SIBLINGS / FAMILY COMBINED FEE RECEIPT (भाई-बहन संयुक्त फीस रसीद • ${record.academicYear})
-            </div>
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 10px 16px; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;">
+            <img src="${docLogo}" alt="School Crest" style="width: 72px; height: 72px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 68px; width: 72%; max-width: 540px; object-fit: fill; display: block;" />
+          </div>
+          <div style="font-size: 11px; color: #1E293B; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
+          <div style="display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 20px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
+            SIBLINGS / FAMILY COMBINED FEE RECEIPT (भाई-बहन संयुक्त फीस रसीद • ${record.academicYear})
           </div>
         </div>
 
@@ -1982,14 +1980,14 @@ export const FinanceView: React.FC = () => {
         </div>
         <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
-        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 16px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin-bottom: 12px;">
-          <img src="${docLogo}" alt="School Crest" style="width: 86px; height: 86px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
-          <div style="text-align: center; flex: 1;">
-            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 82px; width: 100%; max-width: 500px; object-fit: contain; margin: 0 auto 3px auto; display: block;" />
-            <div style="font-size: 11px; color: #334155; font-weight: 700;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा • ${s.address} • Phone: ${s.phone}</div>
-            <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #D90429, #0018A8); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
-              FEE DEMAND BILL &amp; REMINDER NOTICE / बकाया शुल्क सूचना पत्र (${s.activeAcademicYear})
-            </div>
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: rgba(255,255,255,0.96); border: 2px solid #F59E0B; border-radius: 14px; padding: 10px 16px; margin-bottom: 10px;">
+          <div style="display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;">
+            <img src="${docLogo}" alt="School Crest" style="width: 70px; height: 70px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 66px; width: 72%; max-width: 500px; object-fit: fill; display: block;" />
+          </div>
+          <div style="font-size: 11px; color: #334155; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
+          <div style="display: inline-block; background: linear-gradient(90deg, #D90429, #0018A8); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
+            FEE DEMAND BILL &amp; REMINDER NOTICE / बकाया शुल्क सूचना पत्र (${s.activeAcademicYear})
           </div>
         </div>
         <p style="font-size: 12px; line-height: 1.6; background: #fff; padding: 10px 14px; border-radius: 10px; border: 1px solid #FDE68A;">
@@ -2305,14 +2303,14 @@ export const FinanceView: React.FC = () => {
         </div>
         <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
-        <div style="display: flex; align-items: center; justify-content: flex-start; gap: 16px; background: #fff; border: 2px solid #F59E0B; border-radius: 14px; padding: 12px 16px; margin-bottom: 16px;">
-          <img src="${docLogo}" alt="School Crest" style="width: 86px; height: 86px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
-          <div style="text-align: center; flex: 1;">
-            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 80px; width: 100%; max-width: 490px; object-fit: contain; margin: 0 auto 3px auto; display: block;" />
-            <div style="font-size: 11px; color: #334155; font-weight: 700;">मदनी मेमोरियल पब्लिक स्कूल, नगोरा | ${s.address} | Phone: ${s.phone}</div>
-            <div style="margin-top: 6px; display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
-              OFFICIAL STAFF SALARY VOUCHER (${sal.month} ${sal.year})
-            </div>
+        <div style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: #fff; border: 2px solid #F59E0B; border-radius: 14px; padding: 10px 16px; margin-bottom: 12px;">
+          <div style="display: flex; align-items: center; justify-content: center; gap: 14px; width: 100%;">
+            <img src="${docLogo}" alt="School Crest" style="width: 70px; height: 70px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
+            <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 66px; width: 72%; max-width: 490px; object-fit: fill; display: block;" />
+          </div>
+          <div style="font-size: 11px; color: #334155; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
+          <div style="display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
+            OFFICIAL STAFF SALARY VOUCHER (${sal.month} ${sal.year})
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px; background:#fff; padding:10px; border-radius:10px; border:1px solid #93C5FD;">
