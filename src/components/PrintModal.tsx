@@ -233,10 +233,10 @@ export const PrintModal: React.FC<PrintModalProps> = ({
     }
     if (num === 3) {
       return orient === 'LANDSCAPE' ? (
-        <span className="inline-grid grid-cols-2 grid-rows-2 gap-[1px] w-4 h-3.5 p-0.5 border border-current rounded-[2px]">
+        <span className="inline-grid grid-cols-3 gap-[1px] w-4 h-3.5 p-0.5 border border-current rounded-[2px]">
           <span className={`rounded-[1px] ${boxColor}`} />
           <span className={`rounded-[1px] ${boxColor}`} />
-          <span className={`col-span-2 mx-auto w-2/3 rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
         </span>
       ) : (
         <span className="inline-grid grid-rows-3 gap-[1px] w-3.5 h-4 p-0.5 border border-current rounded-[2px]">
@@ -257,7 +257,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   };
 
   const sheetPaddingPx =
-    marginPreset === 'TIGHT' ? 10 : marginPreset === 'WIDE' ? 22 : 14;
+    marginPreset === 'TIGHT' ? 8 : marginPreset === 'WIDE' ? 18 : 12;
 
   const fontBoostClass =
     fontScale === 'XLARGE'
@@ -276,7 +276,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             <div className="min-w-0">
               <h3 className="text-sm font-extrabold tracking-wide truncate">{title}</h3>
               <p className="text-[10px] text-amber-200 font-semibold truncate">
-                A4 Precision Multi-Grid Print Preview ({meta.pageWidthMm}mm × {meta.pageHeightMm}mm)
+                A4 Precision Full-Width Print Preview ({meta.pageWidthMm}mm × {meta.pageHeightMm}mm)
               </p>
             </div>
           </div>
@@ -412,9 +412,9 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               </span>
               {(
                 [
-                  ['TIGHT', 'Tight (4mm)'],
-                  ['STANDARD', 'Standard (5mm)'],
-                  ['WIDE', 'Wide (8mm)'],
+                  ['TIGHT', 'Tight (3mm)'],
+                  ['STANDARD', 'Standard (4mm)'],
+                  ['WIDE', 'Wide (7mm)'],
                 ] as Array<[PrintMarginPreset, string]>
               ).map(([preset, lbl]) => (
                 <button
@@ -552,7 +552,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                 A4 {orientation} ({meta.pageWidthMm}×{meta.pageHeightMm}mm)
               </strong>{' '}
               · <strong className="text-[#D90429]">{meta.gridLabelHi}</strong> · कुल A4 पेज:{' '}
-              <strong>{a4Pages.length}</strong> (प्रत्येक कार्ड: {meta.slotWidthMm}×{meta.slotHeightMm}mm)
+              <strong>{a4Pages.length}</strong> (प्रत्येक कार्ड: {meta.slotWidthMm}×{meta.slotHeightMm}mm · 100% Full Width)
             </span>
           )}
         </div>
@@ -561,8 +561,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         {toolbar && <div className="px-4 pt-2.5 bg-slate-100">{toolbar}</div>}
 
         {/* Scrollable A4 Stage Preview */}
-        <div className="p-4 sm:p-6 overflow-y-auto bg-gradient-to-br from-slate-300 via-blue-100/80 to-rose-100/80 flex-1">
-          <div ref={printStageRef} className={`space-y-7 ${fontBoostClass}`}>
+        <div className="p-3 sm:p-5 overflow-y-auto bg-gradient-to-br from-slate-300 via-blue-100/80 to-rose-100/80 flex-1">
+          <div ref={printStageRef} className={`space-y-6 ${fontBoostClass}`}>
             {a4Pages.map((pageCards, pageIdx) => {
               const isLastPage = pageIdx === a4Pages.length - 1;
               const isHiddenInPreview =
@@ -579,28 +579,28 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                   }}
                   className={`mmps-a4-page-sheet ${
                     !isLastPage ? 'mmps-page-break' : ''
-                  } relative mx-auto bg-white rounded-xl shadow-2xl border-2 border-slate-400/80 transition-all ${
-                    orientation === 'LANDSCAPE' ? 'max-w-[1120px]' : 'max-w-[830px]'
+                  } relative mx-auto bg-white rounded-xl shadow-2xl border-2 border-slate-400/80 transition-all w-full ${
+                    orientation === 'LANDSCAPE' ? 'max-w-[1160px]' : 'max-w-[920px]'
                   }`}
                 >
                   {/* Non-printing A4 Paper Header Ruler */}
-                  <div className="no-print mb-2.5 pb-1.5 border-b border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono font-extrabold text-slate-600">
+                  <div className="no-print mb-2 pb-1.5 border-b border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-mono font-extrabold text-slate-600">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-white">
                         A4 SHEET #{pageIdx + 1} / {a4Pages.length}
                       </span>
                       <span>
-                        {orientation} ({meta.pageWidthMm}mm × {meta.pageHeightMm}mm)
+                        {orientation} ({meta.pageWidthMm}mm × {meta.pageHeightMm}mm · 100% Full Paper Coverage)
                       </span>
                     </span>
                     <span className="text-[#D90429]">
-                      {perPage} DOCS / A4 ({meta.columns}×{meta.rows} CSS GRID · {meta.slotWidthMm}×{meta.slotHeightMm}mm SLOT · MARGIN {meta.marginMm}mm)
+                      {perPage} DOCS / A4 ({meta.columns}×{meta.rows} FULL-WIDTH GRID · {meta.slotWidthMm}×{meta.slotHeightMm}mm SLOT)
                     </span>
                   </div>
 
                   {/* Automatic CSS Grid Container for 1, 2, 3, or 4 Documents per A4 Page */}
                   <div
-                    className="relative"
+                    className="relative w-full"
                     style={{
                       display: 'grid',
                       gridTemplateColumns: `repeat(${meta.columns}, minmax(0, 1fr))`,
@@ -610,18 +610,10 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     }}
                   >
                     {pageCards.map((cardNode, cellIdx) => {
-                      const isThirdInLandscape3Up =
-                        perPage === 3 &&
-                        orientation === 'LANDSCAPE' &&
-                        cellIdx === 2 &&
-                        pageCards.length === 3;
-
-                      // Visual dashed scissor cut lines between cards on the preview sheet
                       const showRightCutGuide =
                         showCutLines &&
-                        meta.columns === 2 &&
-                        cellIdx % 2 === 0 &&
-                        !isThirdInLandscape3Up;
+                        ((meta.columns === 2 && cellIdx % 2 === 0) ||
+                          (meta.columns === 3 && cellIdx % 3 !== 2));
                       const showBottomCutGuide =
                         showCutLines &&
                         ((meta.columns === 1 && cellIdx < pageCards.length - 1) ||
@@ -630,7 +622,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                       return (
                         <div
                           key={`cell_${pageIdx}_${cellIdx}`}
-                          className="mmps-multi-up-cell relative"
+                          className="mmps-multi-up-cell relative w-full"
                           style={{
                             width: '100%',
                             boxSizing: 'border-box',
@@ -646,13 +638,6 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                               ? {
                                   paddingBottom: `${Math.round(meta.gapPx / 2)}px`,
                                   borderBottom: '1.5px dashed #94A3B8',
-                                }
-                              : {}),
-                            ...(isThirdInLandscape3Up
-                              ? {
-                                  gridColumn: 'span 2',
-                                  maxWidth: '52%',
-                                  margin: '0 auto',
                                 }
                               : {}),
                           }}

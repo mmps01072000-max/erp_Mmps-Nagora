@@ -72,12 +72,12 @@ export function getMultiUpGridMeta(
   const pageWidthMm = isLandscape ? 297 : 210;
   const pageHeightMm = isLandscape ? 210 : 297;
 
-  const marginMm = marginPreset === 'TIGHT' ? 4 : marginPreset === 'WIDE' ? 8 : 5;
-  const gapMm = perPage === 1 ? 0 : marginPreset === 'TIGHT' ? 3 : marginPreset === 'WIDE' ? 6 : 4;
-  const gapPx = perPage === 1 ? 0 : marginPreset === 'TIGHT' ? 10 : marginPreset === 'WIDE' ? 18 : 14;
+  const marginMm = marginPreset === 'TIGHT' ? 3 : marginPreset === 'WIDE' ? 7 : 4;
+  const gapMm = perPage === 1 ? 0 : marginPreset === 'TIGHT' ? 2.5 : marginPreset === 'WIDE' ? 5 : 3.5;
+  const gapPx = perPage === 1 ? 0 : marginPreset === 'TIGHT' ? 8 : marginPreset === 'WIDE' ? 16 : 12;
 
   // Smaller capture canvas width = larger relative font size when scaled into the A4 slot
-  const fontWidthFactor = fontScale === 'XLARGE' ? 0.88 : fontScale === 'NORMAL' ? 1.12 : 1.0;
+  const fontWidthFactor = fontScale === 'XLARGE' ? 0.9 : fontScale === 'NORMAL' ? 1.1 : 1.0;
 
   const usableW = pageWidthMm - marginMm * 2;
   const usableH = pageHeightMm - marginMm * 2;
@@ -96,7 +96,7 @@ export function getMultiUpGridMeta(
       slotHeightMm: Number(usableH.toFixed(1)),
       gridLabelEn: `1×1 Full A4 ${isLandscape ? 'Landscape' : 'Portrait'}`,
       gridLabelHi: `पूरे A4 पेज पर 1 डॉक्यूमेंट (${Math.round(usableW)}×${Math.round(usableH)}mm)`,
-      cardCanvasWidthPx: Math.round((isLandscape ? 900 : 700) * fontWidthFactor),
+      cardCanvasWidthPx: Math.round((isLandscape ? 1020 : 790) * fontWidthFactor),
     };
   }
 
@@ -117,7 +117,7 @@ export function getMultiUpGridMeta(
         slotHeightMm: slotH,
         gridLabelEn: '2×1 Side-by-Side Landscape Grid',
         gridLabelHi: `बाएँ-दाएँ 2 बराबर कार्ड (${slotW}×${slotH}mm)`,
-        cardCanvasWidthPx: Math.round(540 * fontWidthFactor),
+        cardCanvasWidthPx: Math.round(620 * fontWidthFactor),
       };
     } else {
       const slotW = Number(usableW.toFixed(1));
@@ -133,20 +133,20 @@ export function getMultiUpGridMeta(
         pageHeightMm,
         slotWidthMm: slotW,
         slotHeightMm: slotH,
-        gridLabelEn: '1×2 Top-Bottom Portrait Grid',
-        gridLabelHi: `ऊपर-नीचे 2 बराबर कार्ड (${slotW}×${slotH}mm)`,
-        cardCanvasWidthPx: Math.round(640 * fontWidthFactor),
+        gridLabelEn: '1×2 Top-Bottom Portrait Grid (Full Page Width)',
+        gridLabelHi: `पूरे A4 की चौड़ाई में ऊपर-नीचे 2 बराबर कार्ड (${slotW}×${slotH}mm)`,
+        cardCanvasWidthPx: Math.round(820 * fontWidthFactor),
       };
     }
   }
 
   if (perPage === 3) {
     if (isLandscape) {
-      const slotW = Number(((usableW - gapMm) / 2).toFixed(1));
-      const slotH = Number(((usableH - gapMm) / 2).toFixed(1));
+      const slotW = Number(((usableW - gapMm * 2) / 3).toFixed(1));
+      const slotH = Number(usableH.toFixed(1));
       return {
-        columns: 2,
-        rows: 2,
+        columns: 3,
+        rows: 1,
         gapPx,
         marginMm,
         gapMm,
@@ -155,9 +155,9 @@ export function getMultiUpGridMeta(
         pageHeightMm,
         slotWidthMm: slotW,
         slotHeightMm: slotH,
-        gridLabelEn: '3-Card Landscape Grid (2 Top + 1 Centered Bottom)',
-        gridLabelHi: `1 A4 पर 3 कार्ड (2 ऊपर + 1 नीचे · ${slotW}×${slotH}mm)`,
-        cardCanvasWidthPx: Math.round(550 * fontWidthFactor),
+        gridLabelEn: '3×1 Full-Width Landscape Grid (3 Equal Columns)',
+        gridLabelHi: `पूरे A4 लैंडस्केप पर 3 बराबर कॉलम (${slotW}×${slotH}mm)`,
+        cardCanvasWidthPx: Math.round(560 * fontWidthFactor),
       };
     } else {
       const slotW = Number(usableW.toFixed(1));
@@ -165,7 +165,7 @@ export function getMultiUpGridMeta(
       return {
         columns: 1,
         rows: 3,
-        gapPx: Math.max(8, gapPx - 2),
+        gapPx: Math.max(6, gapPx - 2),
         marginMm,
         gapMm,
         pageSizeCss,
@@ -173,14 +173,14 @@ export function getMultiUpGridMeta(
         pageHeightMm,
         slotWidthMm: slotW,
         slotHeightMm: slotH,
-        gridLabelEn: '1×3 Stacked Portrait Grid (3 Equal Rows)',
-        gridLabelHi: `ऊपर-मध्य-नीचे 3 बराबर कार्ड (${slotW}×${slotH}mm)`,
-        cardCanvasWidthPx: Math.round(680 * fontWidthFactor),
+        gridLabelEn: '1×3 Full-Width Stacked Portrait Grid (100% A4 Width)',
+        gridLabelHi: `पूरे A4 की 100% चौड़ाई में ऊपर-मध्य-नीचे 3 बराबर कार्ड (${slotW}×${slotH}mm)`,
+        cardCanvasWidthPx: Math.round(920 * fontWidthFactor),
       };
     }
   }
 
-  // perPage === 4 -> 2×2 Quad Grid on 1 A4 Sheet (4 equal quarters of A4)
+  // perPage === 4 -> 2×2 Quad Grid on 1 A4 Sheet (4 equal quarters of A4 covering 100% width)
   const slotW = Number(((usableW - gapMm) / 2).toFixed(1));
   const slotH = Number(((usableH - gapMm) / 2).toFixed(1));
   return {
@@ -194,9 +194,9 @@ export function getMultiUpGridMeta(
     pageHeightMm,
     slotWidthMm: slotW,
     slotHeightMm: slotH,
-    gridLabelEn: `2×2 Quad A4 ${isLandscape ? 'Landscape' : 'Portrait'} Grid`,
-    gridLabelHi: `2×2 बराबर 4 कार्ड (${slotW}×${slotH}mm प्रत्येक)`,
-    cardCanvasWidthPx: Math.round((isLandscape ? 550 : 510) * fontWidthFactor),
+    gridLabelEn: `2×2 Full-Width Quad A4 ${isLandscape ? 'Landscape' : 'Portrait'} Grid`,
+    gridLabelHi: `पूरे A4 पर 2×2 बराबर 4 कार्ड (${slotW}×${slotH}mm प्रत्येक)`,
+    cardCanvasWidthPx: Math.round((isLandscape ? 720 : 620) * fontWidthFactor),
   };
 }
 
@@ -232,18 +232,14 @@ export function buildMultiUpPagesHtml(
         `grid-template-columns: repeat(${meta.columns}, minmax(0, 1fr))`,
         `gap: ${meta.gapPx}px`,
         'width: 100%',
-        'align-items: start',
+        'align-items: stretch',
         'box-sizing: border-box',
       ].join('; ');
 
       const cellsHtml = pageItems
-        .map((itemHtml, cellIdx) => {
-          const spanStyle =
-            perPage === 3 && orientation === 'LANDSCAPE' && cellIdx === 2 && pageItems.length === 3
-              ? 'grid-column: span 2; max-width: 55%; margin: 0 auto;'
-              : '';
+        .map((itemHtml) => {
           return `
-          <div class="mmps-multi-up-cell" style="width: 100%; ${spanStyle} box-sizing: border-box; break-inside: avoid; page-break-inside: avoid;">
+          <div class="mmps-multi-up-cell" style="width: 100%; box-sizing: border-box; break-inside: avoid; page-break-inside: avoid;">
             ${itemHtml}
           </div>`;
         })
@@ -346,8 +342,8 @@ export function getPdfPageSlots(
   const isLandscape = orientation === 'LANDSCAPE';
   const pageW = isLandscape ? 297 : 210;
   const pageH = isLandscape ? 210 : 297;
-  const margin = marginPreset === 'TIGHT' ? 4 : marginPreset === 'WIDE' ? 8 : 5;
-  const gap = marginPreset === 'TIGHT' ? 3 : marginPreset === 'WIDE' ? 6 : 4;
+  const margin = marginPreset === 'TIGHT' ? 3 : marginPreset === 'WIDE' ? 7 : 4;
+  const gap = marginPreset === 'TIGHT' ? 2.5 : marginPreset === 'WIDE' ? 5 : 3.5;
   const usableW = pageW - margin * 2;
   const usableH = pageH - margin * 2;
 
@@ -361,7 +357,7 @@ export function getPdfPageSlots(
 
   if (perPage === 2) {
     if (isLandscape) {
-      // 2 side-by-side halves on A4 Landscape
+      // 2 side-by-side halves on A4 Landscape covering 100% width
       const slotW = (usableW - gap) / 2;
       return {
         pageW,
@@ -372,7 +368,7 @@ export function getPdfPageSlots(
         ],
       };
     } else {
-      // 2 top & bottom halves on A4 Portrait
+      // 2 top & bottom halves on A4 Portrait covering 100% width
       const slotH = (usableH - gap) / 2;
       return {
         pageW,
@@ -387,20 +383,19 @@ export function getPdfPageSlots(
 
   if (perPage === 3) {
     if (isLandscape) {
-      // 3 on A4 Landscape: 2 slots on top row, 1 centered slot on bottom row
-      const slotW = (usableW - gap) / 2;
-      const slotH = (usableH - gap) / 2;
+      // 3 equal full-height columns across 100% of A4 Landscape width
+      const slotW = (usableW - gap * 2) / 3;
       return {
         pageW,
         pageH,
         slots: [
-          { x: margin, y: margin, w: slotW, h: slotH },
-          { x: margin + slotW + gap, y: margin, w: slotW, h: slotH },
-          { x: margin + (usableW - slotW) / 2, y: margin + slotH + gap, w: slotW, h: slotH },
+          { x: margin, y: margin, w: slotW, h: usableH },
+          { x: margin + slotW + gap, y: margin, w: slotW, h: usableH },
+          { x: margin + (slotW + gap) * 2, y: margin, w: slotW, h: usableH },
         ],
       };
     } else {
-      // 3 stacked horizontal slots (Top, Middle, Bottom) on A4 Portrait
+      // 3 stacked horizontal slots (Top, Middle, Bottom) covering 100% width of A4 Portrait
       const slotH = (usableH - gap * 2) / 3;
       return {
         pageW,
@@ -414,7 +409,7 @@ export function getPdfPageSlots(
     }
   }
 
-  // perPage === 4 -> 2×2 Quad Grid on 1 A4 page (Portrait or Landscape)
+  // perPage === 4 -> 2×2 Quad Grid on 1 A4 page (Portrait or Landscape) covering 100% width & height
   const slotW = (usableW - gap) / 2;
   const slotH = (usableH - gap) / 2;
   return {
@@ -514,6 +509,8 @@ async function captureNodeToJpeg(
 
 /**
  * Computes the exact (x, y, w, h) in mm for drawing a captured card inside its A4 slot.
+ * Ensures every card fills 100% of its allocated slot width (`slot.w`) and slot height (`slot.h`)
+ * so there is NEVER any blank space on the left or right of the A4 page!
  */
 function computeSlotDrawBox(
   capture: { width: number; height: number },
@@ -523,36 +520,28 @@ function computeSlotDrawBox(
   const imgW = Math.max(1, capture.width);
   const imgH = Math.max(1, capture.height);
 
-  const scaleX = slot.w / imgW;
-  const scaleY = slot.h / imgH;
-  const uniformScale = Math.min(scaleX, scaleY);
-
-  let drawW = imgW * uniformScale;
-  let drawH = imgH * uniformScale;
-
-  // When multi-up (2, 3, or 4 per A4), gently expand towards the slot dimensions
-  // so every card fills 96-100% of its A4 slot with large, crisp lettering.
   if (perPage > 1) {
-    const fillW = drawW / slot.w;
-    const fillH = drawH / slot.h;
-    if (fillW < 0.98 && fillW >= 0.55) {
-      drawW = Math.min(slot.w, drawW * 1.28);
-    }
-    if (fillH < 0.98 && fillH >= 0.55) {
-      drawH = Math.min(slot.h, drawH * 1.24);
-    }
-  } else {
-    if (drawW < slot.w * 0.97 && drawH <= slot.h * 0.94) {
-      const boost = Math.min(slot.w / drawW, (slot.h * 0.97) / drawH, 1.3);
-      drawW *= boost;
-      drawH *= boost;
-    }
+    // Always span 100% of the slot width and 100% of the slot height so multi-up cards
+    // (2/A4, 3/A4, 4/A4) cover the full A4 paper width from left margin to right margin.
+    return {
+      x: slot.x,
+      y: slot.y,
+      w: slot.w,
+      h: slot.h,
+    };
   }
 
-  const drawX = slot.x + (slot.w - drawW) / 2;
-  const drawY = perPage > 1 ? slot.y + (slot.h - drawH) / 2 : slot.y;
+  // For single document on A4 (1/A4): always fill 100% of the usable A4 width (`slot.w`)
+  const drawW = slot.w;
+  const naturalH = imgH * (slot.w / imgW);
+  const drawH = Math.min(slot.h, Math.max(naturalH, slot.h * 0.92));
 
-  return { x: drawX, y: drawY, w: drawW, h: drawH };
+  return {
+    x: slot.x,
+    y: slot.y,
+    w: drawW,
+    h: drawH,
+  };
 }
 
 /**
@@ -662,21 +651,21 @@ async function buildA4PdfAndSheetImages(
 
     if (perPage === 2) {
       if (isLandscape) {
-        drawLineBoth(pageW / 2, 4, pageW / 2, pageH - 4);
+        drawLineBoth(pageW / 2, 3, pageW / 2, pageH - 3);
       } else {
-        drawLineBoth(4, pageH / 2, pageW - 4, pageH / 2);
+        drawLineBoth(3, pageH / 2, pageW - 3, pageH / 2);
       }
     } else if (perPage === 3) {
       if (isLandscape) {
-        drawLineBoth(pageW / 2, 4, pageW / 2, pageH / 2 - 1);
-        drawLineBoth(4, pageH / 2, pageW - 4, pageH / 2);
+        drawLineBoth(pageW / 3, 3, pageW / 3, pageH - 3);
+        drawLineBoth((pageW * 2) / 3, 3, (pageW * 2) / 3, pageH - 3);
       } else {
-        drawLineBoth(4, pageH / 3, pageW - 4, pageH / 3);
-        drawLineBoth(4, (pageH * 2) / 3, pageW - 4, (pageH * 2) / 3);
+        drawLineBoth(3, pageH / 3, pageW - 3, pageH / 3);
+        drawLineBoth(3, (pageH * 2) / 3, pageW - 3, (pageH * 2) / 3);
       }
     } else if (perPage === 4) {
-      drawLineBoth(pageW / 2, 4, pageW / 2, pageH - 4);
-      drawLineBoth(4, pageH / 2, pageW - 4, pageH / 2);
+      drawLineBoth(pageW / 2, 3, pageW / 2, pageH - 3);
+      drawLineBoth(3, pageH / 2, pageW - 3, pageH / 2);
     }
 
     if (ctx) {
@@ -921,8 +910,8 @@ export async function printExactA4Sheets(
       .map((imgUrl, idx) => {
         const isLast = idx === pagePreviewImages.length - 1;
         return `
-          <div class="mmps-a4-page-sheet ${!isLast ? 'mmps-page-break' : ''}" style="width: 100%; margin: 0; padding: 0; text-align: center; page-break-inside: avoid; break-inside: avoid;">
-            <img src="${imgUrl}" alt="A4 Sheet ${idx + 1}" style="width: 100%; max-height: ${pageH - 6}mm; max-width: ${pageW - 6}mm; height: auto; object-fit: contain; display: block; margin: 0 auto;" />
+          <div class="mmps-a4-page-sheet ${!isLast ? 'mmps-page-break' : ''}" style="width: ${pageW}mm; height: ${pageH}mm; margin: 0; padding: 0; overflow: hidden; page-break-inside: avoid; break-inside: avoid;">
+            <img src="${imgUrl}" alt="A4 Sheet ${idx + 1}" style="width: 100%; height: 100%; object-fit: fill; display: block; margin: 0;" />
           </div>
         `;
       })
@@ -937,7 +926,7 @@ export async function printExactA4Sheets(
     styleEl.textContent = `
       @page {
         size: ${isLandscape ? 'A4 landscape' : 'A4 portrait'};
-        margin: 3mm;
+        margin: 0mm;
       }
     `;
 

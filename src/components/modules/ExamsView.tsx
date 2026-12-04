@@ -2887,14 +2887,14 @@ export const ExamsView: React.FC = () => {
               : 1
           }
           items={
-            printReport.mode === 'BULK_ADMIT_CARDS'
+              printReport.mode === 'BULK_ADMIT_CARDS'
               ? examStudents.map((stu) => (
                   <div
                     key={stu.id}
-                    className="relative doc-guilloche-blue px-3.5 py-2.5 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
+                    className="relative doc-guilloche-blue px-3 py-1.5 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
                     style={{
-                      border: '3.5px solid #0B1D51',
-                      boxShadow: 'inset 0 0 0 2.5px #ffffff, inset 0 0 0 4.5px #D90429',
+                      border: '3px solid #0B1D51',
+                      boxShadow: 'inset 0 0 0 2px #ffffff, inset 0 0 0 4px #D90429',
                     }}
                   >
                     <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
@@ -2902,31 +2902,31 @@ export const ExamsView: React.FC = () => {
                     <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
                     <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
                     <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
-                      <img src={schoolLogo} alt="" className="w-52 h-52 rounded-full object-contain opacity-[0.07]" referrerPolicy="no-referrer" />
+                      <img src={schoolLogo} alt="" className="w-44 h-44 rounded-full object-contain opacity-[0.07]" referrerPolicy="no-referrer" />
                     </div>
-                    <div className="relative z-10 space-y-1.5">
+                    <div className="relative z-10 space-y-1">
                       <div className="h-1 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
 
                       {/* Top School Header: Round Logo + Stretched Double-Color School Name & Address Banner */}
-                      <div className="flex items-center justify-center gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl px-3 py-1.5">
+                      <div className="flex items-center justify-center gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border border-blue-200 rounded-lg px-3 py-1">
                         <img
                           src={schoolLogo}
                           alt="Madani Memorial Public School Round Logo"
-                          className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                          className="h-12 w-12 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                           referrerPolicy="no-referrer"
                         />
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School, Nagora, Badnawar, Dhar - MP"
-                          className="h-14 sm:h-16 w-[72%] max-w-[520px] object-fill"
+                          className="h-12 w-[78%] max-w-[620px] object-fill"
                           referrerPolicy="no-referrer"
                         />
                       </div>
 
                       {/* Centered Highlighted ADMIT CARD Badge */}
                       <div className="flex items-center justify-center">
-                        <div className="inline-flex flex-wrap items-center justify-center gap-2 px-5 py-0.5 rounded-lg bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border-2 border-amber-300 shadow-2xs">
-                          <span className="text-sm font-black uppercase tracking-wider">
+                        <div className="inline-flex flex-wrap items-center justify-center gap-2 px-5 py-0.5 rounded-md bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border border-amber-300 shadow-2xs">
+                          <span className="text-xs font-black uppercase tracking-wider">
                             प्रवेश-पत्र / ADMIT CARD
                           </span>
                           <span className="text-amber-300 font-black">•</span>
@@ -2937,21 +2937,21 @@ export const ExamsView: React.FC = () => {
                       </div>
 
                       {/* Candidate Details (Left) + Photo & QR Code (Right) */}
-                      <div className="flex items-stretch justify-between gap-2.5 bg-white/95 border-2 border-blue-200 rounded-xl px-3 py-1.5 shadow-2xs">
-                        <div className="flex-1 grid grid-cols-2 gap-x-3 gap-y-1 text-sm items-center">
-                          <div className="bg-blue-50/80 px-2.5 py-0.5 rounded-lg border border-blue-200">
-                            <span className="text-[11px] font-extrabold uppercase text-slate-600 block leading-tight">
-                              Candidate Name (विद्यार्थी का नाम)
+                      <div className="flex items-center justify-between gap-2.5 bg-white/95 border border-blue-200 rounded-lg px-3 py-1 shadow-2xs">
+                        <div className="flex-1 grid grid-cols-3 gap-x-3 gap-y-0.5 text-xs items-center">
+                          <div className="col-span-2 bg-blue-50/80 px-2 py-0.5 rounded border border-blue-200 flex items-baseline justify-between gap-2">
+                            <span className="text-[10px] font-extrabold uppercase text-slate-600 whitespace-nowrap">
+                              Candidate (विद्यार्थी):
                             </span>
-                            <span className="font-black text-base text-[#0B1D51] leading-tight">
+                            <span className="font-black text-sm text-[#0B1D51] truncate">
                               {stu.firstName} {stu.lastName}
                             </span>
                           </div>
-                          <div className="bg-rose-50/90 px-2.5 py-0.5 rounded-lg border border-rose-200">
-                            <span className="text-[11px] font-extrabold uppercase text-rose-800 block leading-tight">
-                              Exam Roll No. (अनुक्रमांक)
+                          <div className="bg-rose-50/90 px-2 py-0.5 rounded border border-rose-200 flex items-baseline justify-between gap-1.5">
+                            <span className="text-[10px] font-extrabold uppercase text-rose-800 whitespace-nowrap">
+                              Roll No.:
                             </span>
-                            <span className="font-mono font-black text-lg text-[#D90429] leading-tight">
+                            <span className="font-mono font-black text-sm text-[#D90429]">
                               {stu.rollNo || '—'}
                             </span>
                           </div>
@@ -2968,7 +2968,7 @@ export const ExamsView: React.FC = () => {
                             <strong className="text-[#0018A8] font-black">{stu.className} ({stu.section})</strong>
                           </div>
                           <div className="truncate">
-                            <span className="text-slate-600 font-bold">Scholar / Adm No.:</span>{' '}
+                            <span className="text-slate-600 font-bold">Adm No.:</span>{' '}
                             <strong className="font-mono text-slate-950 font-black">{stu.admissionNo}</strong>
                           </div>
                           <div className="truncate">
@@ -2981,16 +2981,16 @@ export const ExamsView: React.FC = () => {
                           </div>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <div className="w-18 h-22 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
+                          <div className="w-15 h-18 rounded-md border-2 border-[#D90429] ring-1 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
                             {resolveMediaUri(stu.photoUrl, mediaCache) ? (
                               <img src={resolveMediaUri(stu.photoUrl, mediaCache)} alt="Student" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                             ) : (
-                              <span className="text-xs font-bold text-slate-400 text-center px-1">Photo</span>
+                              <span className="text-[10px] font-bold text-slate-400 text-center px-1">Photo</span>
                             )}
                           </div>
-                          <div className="flex flex-col items-center justify-center p-1 bg-white border border-slate-300 rounded-lg">
-                            <QRCodeSVG value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`} size={50} />
-                            <span className="text-[8.5px] font-mono font-extrabold text-[#0018A8] mt-0.5">VERIFIED</span>
+                          <div className="flex flex-col items-center justify-center p-0.5 bg-white border border-slate-300 rounded-md">
+                            <QRCodeSVG value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`} size={44} />
+                            <span className="text-[8px] font-mono font-extrabold text-[#0018A8]">VERIFIED</span>
                           </div>
                         </div>
                       </div>
@@ -2998,9 +2998,9 @@ export const ExamsView: React.FC = () => {
                       {/* Centered Highlighted TIME-TABLE Box + Single-Line Schedule Table without Hall Column */}
                       {activeExamSchedules.length > 0 && (
                         <div>
-                          <div className="flex items-center justify-center mb-1">
-                            <div className="inline-flex items-center justify-center gap-2 px-5 py-0.5 rounded-lg bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white border border-amber-300 shadow-2xs">
-                              <span className="text-xs font-black uppercase tracking-wider">
+                          <div className="flex items-center justify-center mb-0.5">
+                            <div className="inline-flex items-center justify-center gap-2 px-5 py-0.5 rounded-md bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white border border-amber-300 shadow-2xs">
+                              <span className="text-[11px] font-black uppercase tracking-wider">
                                 📅 परीक्षा समय-सारणी / EXAMINATION TIME-TABLE
                               </span>
                             </div>
@@ -3008,8 +3008,8 @@ export const ExamsView: React.FC = () => {
                           <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
                             <thead>
                               <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
-                                <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[7%] whitespace-nowrap">S.No</th>
-                                <th className="border border-slate-400 px-2 py-0.5 text-left w-[26%]">Subject (विषय)</th>
+                                <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[6%] whitespace-nowrap">S.No</th>
+                                <th className="border border-slate-400 px-2 py-0.5 text-left w-[27%]">Subject (विषय)</th>
                                 <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[17%] whitespace-nowrap">Exam Date (दिनांक)</th>
                                 <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[17%] whitespace-nowrap">Day (वार)</th>
                                 <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[21%] whitespace-nowrap">Timing (समय)</th>
@@ -3020,7 +3020,7 @@ export const ExamsView: React.FC = () => {
                               {activeExamSchedules.map((sch, idx) => (
                                 <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-extrabold whitespace-nowrap">{idx + 1}</td>
-                                  <td className="border border-slate-300 px-2 py-0.5 font-black text-[#0B1D51]">{sch.subject}</td>
+                                  <td className="border border-slate-300 px-2 py-0.5 font-black text-[#0B1D51] whitespace-nowrap">{sch.subject}</td>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-black text-[#D90429] whitespace-nowrap">{formatDateDMY(sch.examDate)}</td>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-bold whitespace-nowrap">{sch.dayName}</td>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-extrabold text-slate-950 whitespace-nowrap">{sch.startTime} - {sch.endTime}</td>
@@ -3031,8 +3031,8 @@ export const ExamsView: React.FC = () => {
                           </table>
                         </div>
                       )}
-                      <div className="flex items-end justify-between gap-3 pt-1">
-                        <div className="flex-1 bg-amber-50/90 border border-amber-300 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-800">
+                      <div className="flex items-end justify-between gap-3 pt-0.5">
+                        <div className="flex-1 bg-amber-50/90 border border-amber-300 rounded-md px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-800">
                           <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। परीक्षा समय से 15 मिनट पूर्व उपस्थित हों।</span>
                         </div>
                         <div className="flex items-end gap-2 shrink-0 text-xs font-extrabold">
@@ -3655,10 +3655,10 @@ export const ExamsView: React.FC = () => {
             return (
               <div
                 key={stu.id}
-                className="relative doc-guilloche-blue px-3.5 py-2.5 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
+                className="relative doc-guilloche-blue px-3 py-1.5 w-full text-slate-900 break-inside-avoid overflow-hidden shadow-md"
                 style={{
-                  border: '3.5px solid #0B1D51',
-                  boxShadow: 'inset 0 0 0 2.5px #ffffff, inset 0 0 0 4.5px #D90429',
+                  border: '3px solid #0B1D51',
+                  boxShadow: 'inset 0 0 0 2px #ffffff, inset 0 0 0 4px #D90429',
                 }}
               >
                 <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tl" />
@@ -3671,35 +3671,35 @@ export const ExamsView: React.FC = () => {
                   <img
                     src={schoolLogo}
                     alt=""
-                    className="w-52 h-52 rounded-full object-contain opacity-[0.07]"
+                    className="w-44 h-44 rounded-full object-contain opacity-[0.07]"
                     referrerPolicy="no-referrer"
                   />
                 </div>
 
-                <div className="relative z-10 space-y-1.5">
+                <div className="relative z-10 space-y-1">
                   {/* Top Gradient Ribbon */}
                   <div className="h-1 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
 
                   {/* Top School Header: Round Logo + Stretched Double-Color School Name & Address Banner */}
-                  <div className="flex items-center justify-center gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl px-3 py-1.5">
+                  <div className="flex items-center justify-center gap-3 bg-gradient-to-r from-blue-50 via-white to-rose-50 border border-blue-200 rounded-lg px-3 py-1">
                     <img
                       src={schoolLogo}
                       alt="Madani Memorial Public School Round Logo"
-                      className="h-14 w-14 sm:h-16 sm:w-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+                      className="h-12 w-12 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
                       referrerPolicy="no-referrer"
                     />
                     <img
                       src={DEFAULT_SCHOOL_CREST}
                       alt="Madani Memorial Public School, Nagora, Badnawar, Dhar - MP"
-                      className="h-14 sm:h-16 w-[72%] max-w-[520px] object-fill"
+                      className="h-12 w-[78%] max-w-[620px] object-fill"
                       referrerPolicy="no-referrer"
                     />
                   </div>
 
                   {/* Centered Highlighted ADMIT CARD Badge */}
                   <div className="flex items-center justify-center">
-                    <div className="inline-flex flex-wrap items-center justify-center gap-2 px-5 py-0.5 rounded-lg bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border-2 border-amber-300 shadow-2xs">
-                      <span className="text-sm font-black uppercase tracking-wider">
+                    <div className="inline-flex flex-wrap items-center justify-center gap-2 px-5 py-0.5 rounded-md bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border border-amber-300 shadow-2xs">
+                      <span className="text-xs font-black uppercase tracking-wider">
                         प्रवेश-पत्र / ADMIT CARD
                       </span>
                       <span className="text-amber-300 font-black">•</span>
@@ -3710,21 +3710,21 @@ export const ExamsView: React.FC = () => {
                   </div>
 
                   {/* Candidate Profile Card + Photo + QR Code */}
-                  <div className="flex items-stretch justify-between gap-2.5 bg-white/95 border-2 border-blue-200 rounded-xl px-3 py-1.5 shadow-2xs">
-                    <div className="flex-1 grid grid-cols-2 gap-x-3 gap-y-1 text-sm items-center">
-                      <div className="bg-blue-50/80 px-2.5 py-0.5 rounded-lg border border-blue-200">
-                        <span className="text-[11px] font-extrabold uppercase text-slate-600 block leading-tight">
-                          Candidate Name (विद्यार्थी का नाम)
+                  <div className="flex items-center justify-between gap-2.5 bg-white/95 border border-blue-200 rounded-lg px-3 py-1 shadow-2xs">
+                    <div className="flex-1 grid grid-cols-3 gap-x-3 gap-y-0.5 text-xs items-center">
+                      <div className="col-span-2 bg-blue-50/80 px-2 py-0.5 rounded border border-blue-200 flex items-baseline justify-between gap-2">
+                        <span className="text-[10px] font-extrabold uppercase text-slate-600 whitespace-nowrap">
+                          Candidate (विद्यार्थी):
                         </span>
-                        <span className="font-black text-base text-[#0B1D51] leading-tight">
+                        <span className="font-black text-sm text-[#0B1D51] truncate">
                           {stu.firstName} {stu.lastName}
                         </span>
                       </div>
-                      <div className="bg-rose-50/90 px-2.5 py-0.5 rounded-lg border border-rose-200">
-                        <span className="text-[11px] font-extrabold uppercase text-rose-800 block leading-tight">
-                          Exam Roll No. (अनुक्रमांक)
+                      <div className="bg-rose-50/90 px-2 py-0.5 rounded border border-rose-200 flex items-baseline justify-between gap-1.5">
+                        <span className="text-[10px] font-extrabold uppercase text-rose-800 whitespace-nowrap">
+                          Roll No.:
                         </span>
-                        <span className="font-mono font-black text-lg text-[#D90429] leading-tight">
+                        <span className="font-mono font-black text-sm text-[#D90429]">
                           {stu.rollNo || '—'}
                         </span>
                       </div>
@@ -3741,7 +3741,7 @@ export const ExamsView: React.FC = () => {
                         <strong className="text-[#0018A8] font-black">{stu.className} ({stu.section})</strong>
                       </div>
                       <div className="truncate">
-                        <span className="text-slate-600 font-bold">Scholar / Adm No.:</span>{' '}
+                        <span className="text-slate-600 font-bold">Adm No.:</span>{' '}
                         <strong className="font-mono text-slate-950 font-black">{stu.admissionNo}</strong>
                       </div>
                       <div className="truncate">
@@ -3756,7 +3756,7 @@ export const ExamsView: React.FC = () => {
 
                     {/* Photo + QR Verification */}
                     <div className="flex items-center gap-2 shrink-0">
-                      <div className="w-18 h-22 rounded-lg border-2 border-[#D90429] ring-2 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
+                      <div className="w-15 h-18 rounded-md border-2 border-[#D90429] ring-1 ring-amber-300 overflow-hidden bg-slate-50 flex items-center justify-center shadow-2xs">
                         {resolveMediaUri(stu.photoUrl, mediaCache) ? (
                           <img
                             src={resolveMediaUri(stu.photoUrl, mediaCache)}
@@ -3765,15 +3765,15 @@ export const ExamsView: React.FC = () => {
                             referrerPolicy="no-referrer"
                           />
                         ) : (
-                          <span className="text-xs font-bold text-slate-400 text-center px-1">Photo</span>
+                          <span className="text-[10px] font-bold text-slate-400 text-center px-1">Photo</span>
                         )}
                       </div>
-                      <div className="flex flex-col items-center justify-center p-1 bg-white border border-slate-300 rounded-lg">
+                      <div className="flex flex-col items-center justify-center p-0.5 bg-white border border-slate-300 rounded-md">
                         <QRCodeSVG
                           value={`MMPS-ADMIT|ADM:${stu.admissionNo}|ROLL:${stu.rollNo}|NAME:${stu.firstName}|CLS:${stu.className}|EXAM:${activeExam?.name || 'EXAM'}`}
-                          size={50}
+                          size={44}
                         />
-                        <span className="text-[8.5px] font-mono font-extrabold text-[#0018A8] mt-0.5">VERIFIED</span>
+                        <span className="text-[8px] font-mono font-extrabold text-[#0018A8]">VERIFIED</span>
                       </div>
                     </div>
                   </div>
@@ -3781,9 +3781,9 @@ export const ExamsView: React.FC = () => {
                   {/* Centered Highlighted TIME-TABLE Box + Single-Line Schedule Table without Hall Column */}
                   {activeExamSchedules.length > 0 && (
                     <div>
-                      <div className="flex items-center justify-center mb-1">
-                        <div className="inline-flex items-center justify-center gap-2 px-5 py-0.5 rounded-lg bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white border border-amber-300 shadow-2xs">
-                          <span className="text-xs font-black uppercase tracking-wider">
+                      <div className="flex items-center justify-center mb-0.5">
+                        <div className="inline-flex items-center justify-center gap-2 px-5 py-0.5 rounded-md bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white border border-amber-300 shadow-2xs">
+                          <span className="text-[11px] font-black uppercase tracking-wider">
                             📅 परीक्षा समय-सारणी / EXAMINATION TIME-TABLE
                           </span>
                         </div>
@@ -3791,8 +3791,8 @@ export const ExamsView: React.FC = () => {
                       <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
                         <thead>
                           <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
-                            <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[7%] whitespace-nowrap">S.No</th>
-                            <th className="border border-slate-400 px-2 py-0.5 text-left w-[26%]">Subject (विषय)</th>
+                            <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[6%] whitespace-nowrap">S.No</th>
+                            <th className="border border-slate-400 px-2 py-0.5 text-left w-[27%]">Subject (विषय)</th>
                             <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[17%] whitespace-nowrap">Exam Date (दिनांक)</th>
                             <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[17%] whitespace-nowrap">Day (वार)</th>
                             <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[21%] whitespace-nowrap">Timing (समय)</th>
@@ -3803,7 +3803,7 @@ export const ExamsView: React.FC = () => {
                           {activeExamSchedules.map((sch, idx) => (
                             <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
                               <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-extrabold whitespace-nowrap">{idx + 1}</td>
-                              <td className="border border-slate-300 px-2 py-0.5 font-black text-[#0B1D51]">
+                              <td className="border border-slate-300 px-2 py-0.5 font-black text-[#0B1D51] whitespace-nowrap">
                                 {sch.subject}
                               </td>
                               <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-black text-[#D90429] whitespace-nowrap">
@@ -3822,8 +3822,8 @@ export const ExamsView: React.FC = () => {
                   )}
 
                   {/* Instructions Strip + Principal Signature & Seal Only */}
-                  <div className="flex items-end justify-between gap-3 pt-1">
-                    <div className="flex-1 bg-amber-50/90 border border-amber-300 rounded-lg px-2.5 py-1 text-[11px] font-semibold text-slate-800">
+                  <div className="flex items-end justify-between gap-3 pt-0.5">
+                    <div className="flex-1 bg-amber-50/90 border border-amber-300 rounded-md px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-800">
                       <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। परीक्षा समय से 15 मिनट पूर्व उपस्थित हों।</span>
                     </div>
                     <div className="flex items-end gap-2 shrink-0 text-xs font-extrabold">
