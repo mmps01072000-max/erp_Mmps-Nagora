@@ -1411,7 +1411,8 @@ export const StudentsView: React.FC = () => {
         // Build case-insensitive trimmed key lookup
         const r: Record<string, unknown> = {};
         Object.keys(rawRow).forEach((k) => {
-          r[k.trim().toLowerCase()] = rawRow[k];
+          const cleanKey = k.trim().toLowerCase().replace(/\s+/g, ' ');
+          r[cleanKey] = rawRow[k];
         });
 
         const getVal = (...keys: string[]): string => {
@@ -1429,7 +1430,10 @@ export const StudentsView: React.FC = () => {
           'student',
           'name',
           'full name',
+          'student full name',
+          'candidate name',
           'छात्र का नाम',
+          'विद्यार्थी का नाम',
           'नाम'
         );
         let firstName = getVal('first name', 'firstname');
@@ -1454,7 +1458,7 @@ export const StudentsView: React.FC = () => {
         );
         const cat = normalizeVillageString(rawVillage || 'Nagora');
         const clsName = normalizeClassString(
-          getVal('class', 'classname', ' कक्षा', 'कक्षा', 'std', 'grade') || 'Class 1'
+          getVal('class', 'classname', ' कक्षा', 'कक्षा', 'std', 'grade', 'current class') || 'Class 1'
         );
 
         const lastDuesVal = Number(
@@ -1479,41 +1483,104 @@ export const StudentsView: React.FC = () => {
         if (customFeeVal > 0) importedCustomFees[id] = customFeeVal;
         if (fixedDiscVal > 0) importedDiscounts[id] = fixedDiscVal;
 
+        const rawAdmNo = getVal(
+          'admission no',
+          'admissionno',
+          'admission number',
+          'scholar no',
+          'scholar no.',
+          'scholar number',
+          'scholar',
+          'registration no',
+          'registration no.',
+          'registration number',
+          'reg no',
+          'reg. no.',
+          'reg no.',
+          'sr no',
+          's.r. no.',
+          'adm no',
+          'adm. no.',
+          'प्रवेश क्रमांक',
+          'स्कॉलर नंबर',
+          'रजिस्ट्रेशन नंबर'
+        );
+
+        const rawPhone = getVal(
+          'guardian phone',
+          'phone',
+          'phone no',
+          'mobile',
+          'mobile no',
+          'mobile no.',
+          'mobile number',
+          'contact',
+          'contact no',
+          'contact number',
+          'father mobile',
+          'parent mobile',
+          'whatsapp no',
+          'मोबाइल',
+          'मोबाइल नंबर'
+        ).replace(/\.0$/, '');
+
+        const rawAadhar = getVal(
+          'aadhar no',
+          'aadhar no.',
+          'aadhar',
+          'aadhar number',
+          'aadhaar',
+          'aadhaar no',
+          'aadhaar no.',
+          'aadhaar number',
+          'uid',
+          'uid no',
+          'आधार',
+          'आधार नंबर',
+          'आधार क्र.'
+        ).replace(/\.0$/, '');
+
+        const rawSssm = getVal(
+          'sssm id',
+          'sssmid',
+          'samagra id',
+          'samagra',
+          'samagra member id',
+          'member id',
+          'child id',
+          'student sssm id',
+          'समग्र आईडी',
+          'समग्र सदस्य आईडी'
+        ).replace(/\.0$/, '');
+
         importedStudents.push({
           id,
           admissionNo:
-            getVal('admission no', 'admissionno', 'scholar no', 'adm no', 'प्रवेश क्रमांक') ||
+            rawAdmNo ||
             `MMPS/${new Date().getFullYear().toString().slice(-2)}/${101 + idx}`,
-          rollNo: getVal('roll no', 'rollno', 'roll', 'रोल नंबर') || String(idx + 1),
+          rollNo: getVal('roll no', 'rollno', 'roll', 'roll number', 'रोल नंबर') || String(idx + 1),
           firstName,
           lastName,
           className: clsName,
           section: getVal('section', 'sec', 'सेक्शन') || 'A',
-          fatherName: getVal('father name', 'fathername', 'father', 'पिता का नाम'),
-          motherName: getVal('mother name', 'mothername', 'mother', 'माता का नाम'),
-          guardianPhone: getVal(
-            'guardian phone',
-            'phone',
-            'mobile',
-            'mobile no',
-            'contact',
-            'मोबाइल'
-          ),
+          fatherName: getVal('father name', 'fathername', 'father', "father's name", 'पिता का नाम'),
+          motherName: getVal('mother name', 'mothername', 'mother', "mother's name", 'माता का नाम'),
+          guardianPhone: rawPhone,
           address: getVal('address', 'पता') || cat,
-          dob: getVal('dob', 'date of birth', 'जन्म तिथि'),
+          dob: getVal('dob', 'date of birth', 'birth date', 'जन्म तिथि'),
           gender: getVal('gender', 'sex', 'लिंग') || 'Male',
           bloodGroup: getVal('blood group', 'bloodgroup'),
           qrCodeToken: `MMPS_${id.toUpperCase()}`,
           isFeeConcession: Number(getVal('concession %', 'concession') || 0) > 0,
           concessionPercent: Number(getVal('concession %', 'concession') || 0),
           photoUrl: '',
-          sssmId: getVal('sssm id', 'sssmid', 'samagra id', 'samagra', 'समग्र आईडी'),
-          familyId: getVal('family id', 'familyid', 'परिवार आईडी'),
-          aadharNo: getVal('aadhar no', 'aadhar', 'aadhaar', 'आधार नंबर'),
-          caste: getVal('caste', 'category caste', 'जाति'),
+          sssmId: rawSssm,
+          familyId: getVal('family id', 'familyid', 'samagra family id', 'परिवार आईडी').replace(/\.0$/, ''),
+          aadharNo: rawAadhar,
+          caste: getVal('caste', 'category caste', 'social category', 'जाति', 'वर्ग'),
           busRouteId: cat,
           villageCategory: cat,
-          bankAccountNo: getVal('bank account', 'account no'),
+          bankAccountNo: getVal('bank account', 'account no', 'bank account no').replace(/\.0$/, ''),
           ifscCode: getVal('ifsc code', 'ifsc'),
           admissionDate: todayIso(),
           academicYear: activeSession,
@@ -1524,24 +1591,123 @@ export const StudentsView: React.FC = () => {
       });
 
       if (importedStudents.length > 0) {
-        updateStudentsData((prev) => {
-          const nextMap = importReplaceExisting ? {} : { ...prev.studentRouteMap };
-          const nextPrevDues = importReplaceExisting ? {} : { ...(prev.studentPreviousDues || {}) };
-          const nextCustomFees = importReplaceExisting ? {} : { ...(prev.studentCustomFees || {}) };
-          const nextDiscounts = importReplaceExisting ? {} : { ...(prev.studentDiscounts || {}) };
+        let updatedCount = 0;
+        let newAddedCount = 0;
 
-          importedStudents.forEach((st) => {
-            nextMap[st.id] = st.villageCategory || 'Nagora';
+        updateStudentsData((prev) => {
+          if (importReplaceExisting) {
+            const nextMap: Record<string, string> = {};
+            importedStudents.forEach((st) => {
+              nextMap[st.id] = st.villageCategory || 'Nagora';
+            });
+            return {
+              ...prev,
+              students: importedStudents,
+              studentRouteMap: nextMap,
+              studentPreviousDues: importedPrevDues,
+              studentCustomFees: importedCustomFees,
+              studentDiscounts: importedDiscounts,
+            };
+          }
+
+          // Smart Merge Mode: Match existing students by SSSM ID, Scholar/Admission No, or Full Name + Father Name/Class
+          // and overwrite masked (***) mobile/Aadhaar numbers and dummy MMPS/26/... admission numbers while keeping photos & IDs!
+          const nextStudents = [...prev.students];
+          const nextMap = { ...prev.studentRouteMap };
+          const nextPrevDues = { ...(prev.studentPreviousDues || {}) };
+          const nextCustomFees = { ...(prev.studentCustomFees || {}) };
+          const nextDiscounts = { ...(prev.studentDiscounts || {}) };
+          const matchedExistingIds = new Set<string>();
+
+          const normStr = (s?: string) => (s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+          const isMaskedOrEmpty = (v?: string) => !v || v.includes('*') || v.trim() === '' || v.trim() === '-';
+          const isDummyAdmNo = (v?: string) => !v || /^mmps\/\d{2}\/\d+$/i.test(v.trim());
+
+          importedStudents.forEach((imp) => {
+            const impFullName = normStr(`${imp.firstName} ${imp.lastName}`);
+            const impFather = normStr(imp.fatherName);
+
+            let matchIdx = nextStudents.findIndex(
+              (ex) =>
+                !matchedExistingIds.has(ex.id) &&
+                imp.sssmId &&
+                ex.sssmId &&
+                normStr(imp.sssmId) === normStr(ex.sssmId)
+            );
+
+            if (matchIdx === -1 && imp.admissionNo && !isDummyAdmNo(imp.admissionNo)) {
+              matchIdx = nextStudents.findIndex(
+                (ex) =>
+                  !matchedExistingIds.has(ex.id) &&
+                  ex.admissionNo &&
+                  normStr(imp.admissionNo) === normStr(ex.admissionNo)
+              );
+            }
+
+            if (matchIdx === -1) {
+              matchIdx = nextStudents.findIndex((ex) => {
+                if (matchedExistingIds.has(ex.id)) return false;
+                const exFullName = normStr(`${ex.firstName} ${ex.lastName}`);
+                if (exFullName !== impFullName) return false;
+                if (impFather && normStr(ex.fatherName) && impFather === normStr(ex.fatherName)) {
+                  return true;
+                }
+                return ex.className === imp.className;
+              });
+            }
+
+            if (matchIdx !== -1) {
+              const ex = nextStudents[matchIdx];
+              matchedExistingIds.add(ex.id);
+              updatedCount++;
+
+              const updatedStu: Student = {
+                ...ex,
+                admissionNo:
+                  imp.admissionNo && (!isDummyAdmNo(imp.admissionNo) || isDummyAdmNo(ex.admissionNo))
+                    ? imp.admissionNo
+                    : ex.admissionNo,
+                guardianPhone:
+                  imp.guardianPhone && !imp.guardianPhone.includes('*')
+                    ? imp.guardianPhone
+                    : isMaskedOrEmpty(ex.guardianPhone) && imp.guardianPhone
+                    ? imp.guardianPhone
+                    : ex.guardianPhone,
+                aadharNo:
+                  imp.aadharNo && !imp.aadharNo.includes('*')
+                    ? imp.aadharNo
+                    : isMaskedOrEmpty(ex.aadharNo) && imp.aadharNo
+                    ? imp.aadharNo
+                    : ex.aadharNo,
+                sssmId: imp.sssmId || ex.sssmId,
+                familyId: imp.familyId || ex.familyId,
+                fatherName: imp.fatherName || ex.fatherName,
+                motherName: imp.motherName || ex.motherName,
+                dob: imp.dob || ex.dob,
+                gender: imp.gender || ex.gender,
+                caste: imp.caste || ex.caste,
+                bankAccountNo: imp.bankAccountNo || ex.bankAccountNo,
+                ifscCode: imp.ifscCode || ex.ifscCode,
+                address: imp.address || ex.address,
+              };
+
+              nextStudents[matchIdx] = updatedStu;
+              if (importedPrevDues[imp.id] !== undefined) nextPrevDues[ex.id] = importedPrevDues[imp.id];
+              if (importedCustomFees[imp.id] !== undefined) nextCustomFees[ex.id] = importedCustomFees[imp.id];
+              if (importedDiscounts[imp.id] !== undefined) nextDiscounts[ex.id] = importedDiscounts[imp.id];
+            } else {
+              newAddedCount++;
+              nextStudents.push(imp);
+              nextMap[imp.id] = imp.villageCategory || 'Nagora';
+              if (importedPrevDues[imp.id] !== undefined) nextPrevDues[imp.id] = importedPrevDues[imp.id];
+              if (importedCustomFees[imp.id] !== undefined) nextCustomFees[imp.id] = importedCustomFees[imp.id];
+              if (importedDiscounts[imp.id] !== undefined) nextDiscounts[imp.id] = importedDiscounts[imp.id];
+            }
           });
-          Object.assign(nextPrevDues, importedPrevDues);
-          Object.assign(nextCustomFees, importedCustomFees);
-          Object.assign(nextDiscounts, importedDiscounts);
 
           return {
             ...prev,
-            students: importReplaceExisting
-              ? importedStudents
-              : [...importedStudents, ...prev.students],
+            students: nextStudents,
             studentRouteMap: nextMap,
             studentPreviousDues: nextPrevDues,
             studentCustomFees: nextCustomFees,
@@ -1550,7 +1716,7 @@ export const StudentsView: React.FC = () => {
         });
         setShowImportWizardModal(false);
         setFeedbackBanner(
-          `सफलतापूर्वक ${importedStudents.length} छात्रों का असली डेटा (गाँव कैटेगरी एवं फीस के साथ) इम्पोर्ट होकर मोबाइल और डेस्कटॉप दोनों पर लाइव सिंक हो गया है!`
+          `सफलतापूर्वक ${updatedCount} मौजूदा छात्रों के मोबाइल नंबर, आधार नंबर व रजिस्ट्रेशन/स्कॉलर नंबर अपडेट किए गए और ${newAddedCount} नए छात्र जोड़े गए (बिना फोटो या फीस रिकॉर्ड खोए)!`
         );
       } else {
         setFeedbackBanner(
