@@ -5,7 +5,10 @@ import { SCHOOL_ID } from './firebase';
 const SUPABASE_URL = String(
   import.meta.env.VITE_SUPABASE_URL || 'https://cflamomnpkulhwjzzlix.supabase.co'
 ).trim();
-const SUPABASE_ANON_KEY = String(import.meta.env.VITE_SUPABASE_ANON_KEY || '').trim();
+const SUPABASE_ANON_KEY = String(
+  import.meta.env.VITE_SUPABASE_ANON_KEY ||
+    'sb_publishable_A0EB1BbuZgJQiywCCBxJ1g_epx9YWhE'
+).trim();
 
 let cachedClient: SupabaseClient | null = null;
 
