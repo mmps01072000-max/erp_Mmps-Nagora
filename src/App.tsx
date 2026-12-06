@@ -12,6 +12,7 @@ import { AcademicsView } from './components/modules/AcademicsView';
 import { OperationsView } from './components/modules/OperationsView';
 import { DocumentsView } from './components/modules/DocumentsView';
 import { ReportsView } from './components/modules/ReportsView';
+import { WebsiteSettingsView } from './components/modules/WebsiteSettingsView';
 import { SchoolsView } from './components/modules/SchoolsView';
 import { AdminCenterView } from './components/modules/AdminCenterView';
 import { StudentPortalView } from './components/portals/StudentPortalView';
@@ -68,6 +69,7 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
   'operations',
   'documents',
   'reports',
+  'website',
   'schools',
   'admin',
 ];
@@ -87,7 +89,7 @@ function ErpWorkspace() {
   });
 
   const allowedTabs: ActiveTab[] =
-    userRole === 'SUPER_ADMIN'
+    userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
       ? [
           'dashboard',
           'students',
@@ -99,6 +101,7 @@ function ErpWorkspace() {
           'operations',
           'documents',
           'reports',
+          'website',
           'schools',
           'admin',
         ]
@@ -139,6 +142,9 @@ function ErpWorkspace() {
       {activeTab === 'operations' && allowedTabs.includes('operations') && <OperationsView />}
       {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
       {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
+      {activeTab === 'website' && (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || allowedTabs.includes('website')) && (
+        <WebsiteSettingsView />
+      )}
       {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && <SchoolsView />}
       {activeTab === 'admin' && userRole === 'SUPER_ADMIN' && <AdminCenterView />}
     </Layout>

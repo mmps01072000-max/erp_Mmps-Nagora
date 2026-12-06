@@ -137,6 +137,108 @@ export interface RouteFeeGroup {
   classFees?: Record<string, number>;
 }
 
+export type WebsiteThemeId =
+  | 'ROYAL_NAVY_CRIMSON'
+  | 'CLASSIC_HERITAGE_OLD'
+  | 'MODERN_INDIGO_GLASS'
+  | 'EMERALD_ISLAMIC_ACADEMIC'
+  | 'GURUKUL_SAFFRON_GOLD'
+  | 'EXECUTIVE_DARK_LUXE';
+
+export type ErpSystemThemeId =
+  | 'AUTO_MODULE'
+  | 'CLASSIC_OLD_LEDGER'
+  | 'MODERN_ROYAL_BLUE'
+  | 'EMERALD_FRESH'
+  | 'TRENDING_VIOLET_ROSE'
+  | 'EXECUTIVE_SLATE';
+
+export interface WebsiteWingItem {
+  id: string;
+  badge: string;
+  classes: string;
+  titleHi: string;
+  titleEn: string;
+  descHi: string;
+  descEn: string;
+}
+
+export interface WebsiteAchievementItem {
+  id: string;
+  titleHi: string;
+  titleEn: string;
+  subtitleHi: string;
+  subtitleEn: string;
+  category: 'TOPPER' | 'CAMPUS' | 'SPORTS' | 'CULTURAL';
+  badgeText: string;
+  imageUrl?: string;
+}
+
+export interface WebsiteFeatureItem {
+  id: string;
+  hi: string;
+  en: string;
+}
+
+export interface WebsiteCmsConfig {
+  websiteTheme: WebsiteThemeId;
+  erpSystemTheme: ErpSystemThemeId;
+  admissionOpenEnabled: boolean;
+  admissionSessionLabel: string;
+  topBannerTextHi: string;
+  topBannerTextEn: string;
+  marqueeTickerHi: string;
+  marqueeTickerEn: string;
+  headerTitleHi: string;
+  headerTitleEn: string;
+  headerAddressHi: string;
+  headerAddressEn: string;
+  heroBadgeHi: string;
+  heroBadgeEn: string;
+  heroTitleHi: string;
+  heroTitleHighlightHi: string;
+  heroTitleEn: string;
+  heroTitleHighlightEn: string;
+  heroSubtitleHi: string;
+  heroSubtitleEn: string;
+  schoolTimingText: string;
+  recognizedClassesText: string;
+  aboutBadgeHi: string;
+  aboutBadgeEn: string;
+  aboutTitleHi: string;
+  aboutTitleEn: string;
+  aboutDescriptionHi: string;
+  aboutDescriptionEn: string;
+  principalMessageHi: string;
+  principalMessageEn: string;
+  features: WebsiteFeatureItem[];
+  academicSectionTitleHi: string;
+  academicSectionTitleEn: string;
+  academicWings: WebsiteWingItem[];
+  transportTitleHi: string;
+  transportTitleEn: string;
+  transportDescHi: string;
+  transportDescEn: string;
+  achievementsTitleHi: string;
+  achievementsTitleEn: string;
+  achievements: WebsiteAchievementItem[];
+  admissionFormTitleHi: string;
+  admissionFormTitleEn: string;
+  admissionFormDescHi: string;
+  admissionFormDescEn: string;
+  whatsappInquiryPhone: string;
+  officeTimingsText: string;
+  footerCopyrightHi: string;
+  footerCopyrightEn: string;
+  showNoticeBoard: boolean;
+  showAboutSection: boolean;
+  showAcademicWings: boolean;
+  showTransportStrip: boolean;
+  showAchievementsSection: boolean;
+  showAdmissionForm: boolean;
+  updatedAt?: string;
+}
+
 export interface CoreDirectoryPayload {
   settings: SchoolSettings;
   sessions: AcademicSession[];
@@ -149,6 +251,7 @@ export interface CoreDirectoryPayload {
   transportRoutes: TransportRoute[];
   routeFeeGroups: RouteFeeGroup[];
   customTemplateConfigs: Record<string, unknown>;
+  websiteConfig?: WebsiteCmsConfig;
 }
 
 export interface StudentDocumentChecklist {
@@ -737,6 +840,7 @@ export type ActiveTab =
   | 'operations'
   | 'documents'
   | 'reports'
+  | 'website'
   | 'schools'
   | 'admin';
 

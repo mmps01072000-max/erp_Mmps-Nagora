@@ -51,6 +51,34 @@ import {
   fillWhatsAppTemplate,
 } from '../../lib/whatsappUtils';
 import { downloadCsv } from '../../lib/printUtils';
+import {
+  sanitizeMobile10,
+  sanitizeAadhaar12,
+  sanitizeSssm9,
+  sanitizeFamilyId8,
+  sanitizeBankAccount,
+  sanitizeIfsc11,
+  isValidMobile10,
+  isValidAadhaar12,
+  isValidSssm9,
+  validateStudentAccuracyFields,
+} from '../../lib/validationUtils';
+
+type StudentSortField =
+  | 'NAME'
+  | 'CLASS'
+  | 'VILLAGE'
+  | 'ADMISSION_NO'
+  | 'ROLL_NO'
+  | 'FATHER_NAME'
+  | 'PHONE'
+  | 'DOCS';
+
+type DataAccuracyFilter =
+  | 'ALL'
+  | 'INCOMPLETE_MOBILE'
+  | 'INCOMPLETE_AADHAAR'
+  | 'INCOMPLETE_ANY';
 
 type StudentsSubTab =
   | 'directory'
@@ -176,6 +204,9 @@ export const StudentsView: React.FC = () => {
   const [sectionFilter, setSectionFilter] = useState('ALL');
   const [villageFilter, setVillageFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'TC_ISSUED' | 'INACTIVE'>('ALL');
+  const [sortField, setSortField] = useState<StudentSortField>('CLASS');
+  const [sortDirection, setSortDirection] = useState<'ASC' | 'DESC'>('ASC');
+  const [accuracyFilter, setAccuracyFilter] = useState<DataAccuracyFilter>('ALL');
 
   const [showFormModal, setShowFormModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -318,15 +349,117 @@ export const StudentsView: React.FC = () => {
   const tcStudentsCount = studentsData.students.filter((s) => s.status === 'TC_ISSUED').length;
   const incompleteDocsCount = studentsData.students.filter((s) => getDocsCount(s) < DOCUMENT_FIELDS.length).length;
 
+  const incompleteMobileCount = useMemo(
+    () =>
+      studentsData.students.filter((s) => {
+        const d = (s.guardianPhone || '').replace(/\D/g, '');
+        return d.length !== 10 || (s.guardianPhone || '').includes('*');
+      }).length,
+    [studentsData.students]
+  );
+
+  const incompleteAadhaarCount = useMemo(
+    () =>
+      studentsData.students.filter((s) => {
+        const raw = (s.aadharNo || '').trim();
+        if (!raw) return true;
+        const d = raw.replace(/\D/g, '');
+        return d.length !== 12 || raw.includes('*');
+      }).length,
+    [studentsData.students]
+  );
+
+  const getClassOrderRank = (className: string): number => {
+    const idx = coreDirectory.classes.findIndex(
+      (c) => c.name.toLowerCase() === (className || '').toLowerCase()
+    );
+    if (idx >= 0) return idx;
+    const numMatch = (className || '').match(/\d+/);
+    if (numMatch) return 10 + parseInt(numMatch[0], 10);
+    return 999;
+  };
+
+  const toggleColumnSort = (field: StudentSortField) => {
+    if (sortField === field) {
+      setSortDirection((prev) => (prev === 'ASC' ? 'DESC' : 'ASC'));
+    } else {
+      setSortField(field);
+      setSortDirection('ASC');
+    }
+  };
+
+  const sortStudentArray = (list: Student[]): Student[] => {
+    const dir = sortDirection === 'ASC' ? 1 : -1;
+    return [...list].sort((a, b) => {
+      if (sortField === 'NAME') {
+        const nameA = `${a.firstName || ''} ${a.lastName || ''}`.trim().toLowerCase();
+        const nameB = `${b.firstName || ''} ${b.lastName || ''}`.trim().toLowerCase();
+        return nameA.localeCompare(nameB, undefined, { numeric: true }) * dir;
+      }
+      if (sortField === 'CLASS') {
+        const rankDiff = getClassOrderRank(a.className) - getClassOrderRank(b.className);
+        if (rankDiff !== 0) return rankDiff * dir;
+        const secDiff = (a.section || 'A').localeCompare(b.section || 'A');
+        if (secDiff !== 0) return secDiff * dir;
+        const nameA = `${a.firstName || ''} ${a.lastName || ''}`.trim().toLowerCase();
+        const nameB = `${b.firstName || ''} ${b.lastName || ''}`.trim().toLowerCase();
+        return nameA.localeCompare(nameB, undefined, { numeric: true });
+      }
+      if (sortField === 'VILLAGE') {
+        const vilA = getStudentVillage(a).toLowerCase();
+        const vilB = getStudentVillage(b).toLowerCase();
+        const vDiff = vilA.localeCompare(vilB);
+        if (vDiff !== 0) return vDiff * dir;
+        return getClassOrderRank(a.className) - getClassOrderRank(b.className);
+      }
+      if (sortField === 'ADMISSION_NO') {
+        return (
+          (a.admissionNo || '').localeCompare(b.admissionNo || '', undefined, {
+            numeric: true,
+          }) * dir
+        );
+      }
+      if (sortField === 'ROLL_NO') {
+        const rA = parseInt((a.rollNo || '').replace(/\D/g, ''), 10) || 99999;
+        const rB = parseInt((b.rollNo || '').replace(/\D/g, ''), 10) || 99999;
+        if (rA !== rB) return (rA - rB) * dir;
+        return (a.rollNo || '').localeCompare(b.rollNo || '') * dir;
+      }
+      if (sortField === 'FATHER_NAME') {
+        return (a.fatherName || '').localeCompare(b.fatherName || '') * dir;
+      }
+      if (sortField === 'PHONE') {
+        return (a.guardianPhone || '').localeCompare(b.guardianPhone || '') * dir;
+      }
+      if (sortField === 'DOCS') {
+        return (getDocsCount(a) - getDocsCount(b)) * dir;
+      }
+      return 0;
+    });
+  };
+
+  const matchesAccuracyFilter = (s: Student): boolean => {
+    if (accuracyFilter === 'ALL') return true;
+    const mobDigits = (s.guardianPhone || '').replace(/\D/g, '');
+    const mobInvalid = mobDigits.length !== 10 || (s.guardianPhone || '').includes('*');
+    const aadhRaw = (s.aadharNo || '').trim();
+    const aadhDigits = aadhRaw.replace(/\D/g, '');
+    const aadhInvalid = !aadhRaw || aadhDigits.length !== 12 || aadhRaw.includes('*');
+    if (accuracyFilter === 'INCOMPLETE_MOBILE') return mobInvalid;
+    if (accuracyFilter === 'INCOMPLETE_AADHAAR') return aadhInvalid;
+    return mobInvalid || aadhInvalid;
+  };
+
   const filteredStudents = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return studentsData.students.filter((s) => {
+    const base = studentsData.students.filter((s) => {
       if (classFilter !== 'ALL' && s.className !== classFilter) return false;
       if (sectionFilter !== 'ALL' && s.section !== sectionFilter) return false;
       const stStatus = s.status || 'ACTIVE';
       if (statusFilter !== 'ALL' && stStatus !== statusFilter) return false;
       const stCat = getStudentVillage(s);
       if (villageFilter !== 'ALL' && stCat.toLowerCase() !== villageFilter.toLowerCase()) return false;
+      if (!matchesAccuracyFilter(s)) return false;
       if (!q) return true;
       const fullName = `${s.firstName} ${s.lastName}`.toLowerCase();
       return (
@@ -335,10 +468,12 @@ export const StudentsView: React.FC = () => {
         (s.rollNo || '').toLowerCase().includes(q) ||
         (s.fatherName || '').toLowerCase().includes(q) ||
         (s.guardianPhone || '').toLowerCase().includes(q) ||
+        (s.aadharNo || '').toLowerCase().includes(q) ||
         (s.sssmId || '').toLowerCase().includes(q) ||
         stCat.toLowerCase().includes(q)
       );
     });
+    return sortStudentArray(base);
   }, [
     studentsData.students,
     studentsData.studentRouteMap,
@@ -347,6 +482,9 @@ export const StudentsView: React.FC = () => {
     sectionFilter,
     villageFilter,
     statusFilter,
+    accuracyFilter,
+    sortField,
+    sortDirection,
   ]);
 
   const filteredRequests = useMemo(() => {
@@ -616,6 +754,24 @@ export const StudentsView: React.FC = () => {
   const handleSaveStudent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.firstName.trim()) return;
+
+    const accuracyError = validateStudentAccuracyFields(
+      {
+        guardianPhone: form.guardianPhone,
+        aadharNo: form.aadharNo,
+        sssmId: form.sssmId,
+        familyId: form.familyId,
+        bankAccountNo: form.bankAccountNo,
+        ifscCode: form.ifscCode,
+        requireMobile: false,
+      },
+      lang
+    );
+    if (accuracyError) {
+      setFeedbackBanner(`⚠️ ${accuracyError}`);
+      return;
+    }
+
     const studentId = editingId || generateId('stu');
     const chosenCat = form.villageCategory || form.busRouteId || 'Nagora';
     const savedStudent: Student = {
@@ -676,6 +832,12 @@ export const StudentsView: React.FC = () => {
   const handleSaveRequest = (e: React.FormEvent) => {
     e.preventDefault();
     if (!reqForm.studentName.trim() || !reqForm.guardianPhone.trim()) return;
+    if (!isValidMobile10(reqForm.guardianPhone)) {
+      setFeedbackBanner(
+        `⚠️ मोबाइल नंबर पूरे 10 अंकों का होना अनिवार्य है (अभी ${reqForm.guardianPhone.length} अंक हैं — न 9 अंक, न 11 अंक)।`
+      );
+      return;
+    }
     const reqId = editingReqId || generateId('req');
     const existing = admissionRequests.find((x) => x.id === reqId);
     const reqObj: AdmissionRequest = {
@@ -1043,7 +1205,7 @@ export const StudentsView: React.FC = () => {
   // ---------------- BULK SPREADSHEET EDITOR HELPERS ----------------
   const bulkGridStudents = useMemo(() => {
     const q = bulkGridSearch.trim().toLowerCase();
-    return studentsData.students.filter((s) => {
+    const base = studentsData.students.filter((s) => {
       if (bulkGridClassFilter !== 'ALL' && s.className !== bulkGridClassFilter) return false;
       if (bulkGridSectionFilter !== 'ALL' && s.section !== bulkGridSectionFilter) return false;
       const v = getStudentVillage(s);
@@ -1052,20 +1214,26 @@ export const StudentsView: React.FC = () => {
         v.toLowerCase() !== bulkGridVillageFilter.toLowerCase()
       )
         return false;
+      if (!matchesAccuracyFilter(s)) return false;
       if (!q) return true;
       return (
         `${s.firstName} ${s.lastName}`.toLowerCase().includes(q) ||
         (s.admissionNo || '').toLowerCase().includes(q) ||
         (s.fatherName || '').toLowerCase().includes(q) ||
-        (s.guardianPhone || '').toLowerCase().includes(q)
+        (s.guardianPhone || '').toLowerCase().includes(q) ||
+        (s.aadharNo || '').toLowerCase().includes(q)
       );
     });
+    return sortStudentArray(base);
   }, [
     studentsData.students,
     bulkGridClassFilter,
     bulkGridSectionFilter,
     bulkGridVillageFilter,
     bulkGridSearch,
+    accuracyFilter,
+    sortField,
+    sortDirection,
   ]);
 
   const updateBulkDraftField = <K extends keyof Student>(
@@ -1103,6 +1271,36 @@ export const StudentsView: React.FC = () => {
     if (totalPendingBulkChanges === 0) {
       setFeedbackBanner('कोई नया बदलाव नहीं किया गया है (No unsaved changes).');
       return;
+    }
+
+    // Strict accuracy check on modified mobile, aadhaar, and samagra IDs in bulkDrafts
+    for (const [stuId, draft] of Object.entries(bulkDrafts)) {
+      const stu = studentsData.students.find((s) => s.id === stuId);
+      const stuLabel = stu ? `${stu.firstName} (${stu.admissionNo})` : stuId;
+      if (draft.guardianPhone !== undefined && draft.guardianPhone.trim().length > 0) {
+        if (!isValidMobile10(draft.guardianPhone)) {
+          setFeedbackBanner(
+            `⚠️ ${stuLabel}: मोबाइल नंबर पूरे 10 अंकों का होना चाहिए (अभी ${draft.guardianPhone.length} अंक हैं — न 9, न 11)।`
+          );
+          return;
+        }
+      }
+      if (draft.aadharNo !== undefined && draft.aadharNo.trim().length > 0) {
+        if (!isValidAadhaar12(draft.aadharNo)) {
+          setFeedbackBanner(
+            `⚠️ ${stuLabel}: आधार नंबर पूरे 12 अंकों का होना चाहिए (अभी ${draft.aadharNo.length} अंक हैं — न 11, न 13)।`
+          );
+          return;
+        }
+      }
+      if (draft.sssmId !== undefined && draft.sssmId.trim().length > 0) {
+        if (!isValidSssm9(draft.sssmId)) {
+          setFeedbackBanner(
+            `⚠️ ${stuLabel}: समग्र आईडी (SSSM ID) पूरे 9 अंकों की होनी चाहिए (अभी ${draft.sssmId.length} अंक हैं)।`
+          );
+          return;
+        }
+      }
     }
 
     updateStudentsData((prev) => {
@@ -2152,6 +2350,71 @@ export const StudentsView: React.FC = () => {
             )}
           </div>
 
+          {/* Quick Multi-Column Sorting & Data Accuracy Audit Bar */}
+          <div className="bg-white border-2 border-indigo-200 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-black text-[#0B1D51] uppercase tracking-wider mr-1">
+                ⇅ लिस्ट सॉर्ट करें (Sort By):
+              </span>
+              {(
+                [
+                  ['NAME', 'Name-Wise (नाम A-Z)'],
+                  ['CLASS', 'Class-Wise (कक्षा अनुसार)'],
+                  ['VILLAGE', 'Village-Wise (गाँव अनुसार)'],
+                  ['ADMISSION_NO', 'Adm No. (प्रवेश क्र.)'],
+                  ['ROLL_NO', 'Roll No. (रोल नं.)'],
+                  ['FATHER_NAME', 'Father Name (पिता का नाम)'],
+                  ['PHONE', 'Mobile No. (मोबाइल नं.)'],
+                ] as const
+              ).map(([field, label]) => {
+                const isActive = sortField === field;
+                return (
+                  <button
+                    key={field}
+                    type="button"
+                    onClick={() => toggleColumnSort(field)}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer border transition-all inline-flex items-center gap-1 ${
+                      isActive
+                        ? 'bg-[#0018A8] text-white border-[#0018A8] shadow-xs'
+                        : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className="text-[10px]">
+                      {isActive ? (sortDirection === 'ASC' ? '↑' : '↓') : '⇅'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-black text-rose-700 uppercase">
+                🛡️ डेटा सटीकता फ़िल्टर:
+              </span>
+              <select
+                value={accuracyFilter}
+                onChange={(e) => setAccuracyFilter(e.target.value as DataAccuracyFilter)}
+                className={`h-8 px-2.5 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                  accuracyFilter === 'ALL'
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-rose-600 border-rose-700 text-white'
+                }`}
+              >
+                <option value="ALL">✅ सभी छात्र ({studentsData.students.length})</option>
+                <option value="INCOMPLETE_MOBILE">
+                  ⚠️ अधूरे मोबाइल नं. (&ne;10 अंक) ({incompleteMobileCount})
+                </option>
+                <option value="INCOMPLETE_AADHAAR">
+                  ⚠️ अधूरे आधार नं. (&ne;12 अंक) ({incompleteAadhaarCount})
+                </option>
+                <option value="INCOMPLETE_ANY">
+                  ⚠️ अधूरे मोबाइल या आधार वाले सभी छात्र
+                </option>
+              </select>
+            </div>
+          </div>
+
           {/* Multi-Select Bulk Action Toolbar (Appears when 1 or more students are ticked, or can select entire filtered class) */}
           <div className="bg-gradient-to-r from-slate-900 via-[#0B1D51] to-[#0018A8] text-white rounded-2xl p-4 shadow-md space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/15 pb-2.5">
@@ -2389,12 +2652,55 @@ export const StudentsView: React.FC = () => {
                           className="w-4 h-4 accent-[#0018A8] cursor-pointer"
                         />
                       </th>
-                      <th className="py-3 px-3">Student &amp; Status</th>
-                      <th className="py-3 px-3">Adm No. / Roll</th>
-                      <th className="py-3 px-3">Class &amp; Section (Quick Change)</th>
-                      <th className="py-3 px-3">Village Category &amp; Fee</th>
-                      <th className="py-3 px-3">Parents &amp; WhatsApp</th>
-                      <th className="py-3 px-3">Docs</th>
+                      <th
+                        onClick={() => toggleColumnSort('NAME')}
+                        className="py-3 px-3 cursor-pointer hover:bg-blue-50/70 hover:text-[#0018A8] select-none"
+                      >
+                        Student Name{' '}
+                        {sortField === 'NAME' ? (sortDirection === 'ASC' ? '↑' : '↓') : '⇅'}
+                      </th>
+                      <th
+                        onClick={() => toggleColumnSort('ADMISSION_NO')}
+                        className="py-3 px-3 cursor-pointer hover:bg-blue-50/70 hover:text-[#0018A8] select-none"
+                      >
+                        Adm No. / Roll{' '}
+                        {sortField === 'ADMISSION_NO' || sortField === 'ROLL_NO'
+                          ? sortDirection === 'ASC'
+                            ? '↑'
+                            : '↓'
+                          : '⇅'}
+                      </th>
+                      <th
+                        onClick={() => toggleColumnSort('CLASS')}
+                        className="py-3 px-3 cursor-pointer hover:bg-blue-50/70 hover:text-[#0018A8] select-none"
+                      >
+                        Class &amp; Section{' '}
+                        {sortField === 'CLASS' ? (sortDirection === 'ASC' ? '↑' : '↓') : '⇅'}
+                      </th>
+                      <th
+                        onClick={() => toggleColumnSort('VILLAGE')}
+                        className="py-3 px-3 cursor-pointer hover:bg-blue-50/70 hover:text-[#0018A8] select-none"
+                      >
+                        Village Category &amp; Fee{' '}
+                        {sortField === 'VILLAGE' ? (sortDirection === 'ASC' ? '↑' : '↓') : '⇅'}
+                      </th>
+                      <th
+                        onClick={() => toggleColumnSort('FATHER_NAME')}
+                        className="py-3 px-3 cursor-pointer hover:bg-blue-50/70 hover:text-[#0018A8] select-none"
+                      >
+                        Parents &amp; Mobile (10-Digit){' '}
+                        {sortField === 'FATHER_NAME' || sortField === 'PHONE'
+                          ? sortDirection === 'ASC'
+                            ? '↑'
+                            : '↓'
+                          : '⇅'}
+                      </th>
+                      <th
+                        onClick={() => toggleColumnSort('DOCS')}
+                        className="py-3 px-3 cursor-pointer hover:bg-blue-50/70 hover:text-[#0018A8] select-none"
+                      >
+                        Docs {sortField === 'DOCS' ? (sortDirection === 'ASC' ? '↑' : '↓') : '⇅'}
+                      </th>
                       <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -2507,9 +2813,25 @@ export const StudentsView: React.FC = () => {
                           </td>
                           <td className="py-2.5 px-3 text-xs">
                             <div className="text-slate-800 font-medium">{s.fatherName || '—'}</div>
-                            <div className="flex items-center gap-1.5 mt-0.5">
-                              <span className="font-mono text-slate-500">{s.guardianPhone || '—'}</span>
-                              {s.guardianPhone && (
+                            <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                              <span
+                                className={`font-mono ${
+                                  s.guardianPhone && isValidMobile10(s.guardianPhone)
+                                    ? 'text-slate-600 font-semibold'
+                                    : 'text-rose-600 font-bold'
+                                }`}
+                              >
+                                {s.guardianPhone || '—'}
+                              </span>
+                              {(!s.guardianPhone || !isValidMobile10(s.guardianPhone)) && (
+                                <span
+                                  title="मोबाइल नंबर पूरे 10 अंकों का नहीं है"
+                                  className="px-1.5 py-0.2 rounded bg-rose-100 text-rose-700 text-[9px] font-black"
+                                >
+                                  ⚠️ {s.guardianPhone ? `${s.guardianPhone.replace(/\D/g, '').length}/10` : 'No Mob'}
+                                </span>
+                              )}
+                              {s.guardianPhone && isValidMobile10(s.guardianPhone) && (
                                 <a
                                   href={buildWhatsAppUrl(s.guardianPhone, quickWaMsg)}
                                   target="_blank"
@@ -2743,6 +3065,70 @@ export const StudentsView: React.FC = () => {
                     Move All
                   </button>
                 </div>
+              </div>
+            </div>
+
+            {/* Quick Multi-Column Sorting & Data Accuracy Audit Bar inside Bulk Edit */}
+            <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] font-black text-[#0B1D51] uppercase">
+                  ⇅ सॉर्ट करें (Sort):
+                </span>
+                {(
+                  [
+                    ['NAME', 'Name-Wise (नाम A-Z)'],
+                    ['CLASS', 'Class-Wise (कक्षा)'],
+                    ['VILLAGE', 'Village-Wise (गाँव)'],
+                    ['ADMISSION_NO', 'Adm No.'],
+                    ['ROLL_NO', 'Roll No.'],
+                    ['FATHER_NAME', 'Father Name'],
+                  ] as const
+                ).map(([field, label]) => {
+                  const isActive = sortField === field;
+                  return (
+                    <button
+                      key={field}
+                      type="button"
+                      onClick={() => toggleColumnSort(field)}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-extrabold cursor-pointer border inline-flex items-center gap-1 ${
+                        isActive
+                          ? 'bg-[#0018A8] text-white border-[#0018A8]'
+                          : 'bg-slate-50 hover:bg-blue-50 text-slate-700 border-slate-200'
+                      }`}
+                    >
+                      <span>{label}</span>
+                      <span className="text-[10px]">
+                        {isActive ? (sortDirection === 'ASC' ? '↑' : '↓') : '⇅'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="text-[11px] font-black text-rose-700 uppercase">
+                  🛡️ डेटा सटीकता:
+                </span>
+                <select
+                  value={accuracyFilter}
+                  onChange={(e) => setAccuracyFilter(e.target.value as DataAccuracyFilter)}
+                  className={`h-8 px-2.5 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                    accuracyFilter === 'ALL'
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                      : 'bg-rose-600 border-rose-700 text-white'
+                  }`}
+                >
+                  <option value="ALL">✅ सभी छात्र ({studentsData.students.length})</option>
+                  <option value="INCOMPLETE_MOBILE">
+                    ⚠️ अधूरे मोबाइल (&ne;10 अंक) ({incompleteMobileCount})
+                  </option>
+                  <option value="INCOMPLETE_AADHAAR">
+                    ⚠️ अधूरे आधार (&ne;12 अंक) ({incompleteAadhaarCount})
+                  </option>
+                  <option value="INCOMPLETE_ANY">
+                    ⚠️ अधूरे मोबाइल या आधार वाले सभी छात्र
+                  </option>
+                </select>
               </div>
             </div>
 
@@ -3056,12 +3442,23 @@ export const StudentsView: React.FC = () => {
                           </td>
                           <td className="p-1 border-r border-slate-200">
                             <input
-                              type="text"
+                              type="tel"
+                              inputMode="numeric"
+                              maxLength={10}
+                              placeholder="10 digits"
                               value={valPhone}
                               onChange={(e) =>
-                                updateBulkDraftField(s.id, 'guardianPhone', e.target.value)
+                                updateBulkDraftField(
+                                  s.id,
+                                  'guardianPhone',
+                                  sanitizeMobile10(e.target.value)
+                                )
                               }
-                              className="w-full px-2 py-1 rounded border border-slate-200 font-mono bg-white"
+                              className={`w-full px-2 py-1 rounded border font-mono bg-white ${
+                                valPhone && !isValidMobile10(valPhone)
+                                  ? 'border-rose-500 bg-rose-50 text-rose-800 font-bold'
+                                  : 'border-slate-200'
+                              }`}
                             />
                           </td>
                           <td className="p-1 border-r border-slate-200">
@@ -3089,21 +3486,43 @@ export const StudentsView: React.FC = () => {
                           <td className="p-1 border-r border-slate-200">
                             <input
                               type="text"
+                              inputMode="numeric"
+                              maxLength={9}
+                              placeholder="9 digits"
                               value={valSssm}
                               onChange={(e) =>
-                                updateBulkDraftField(s.id, 'sssmId', e.target.value)
+                                updateBulkDraftField(
+                                  s.id,
+                                  'sssmId',
+                                  sanitizeSssm9(e.target.value)
+                                )
                               }
-                              className="w-full px-2 py-1 rounded border border-slate-200 font-mono bg-white"
+                              className={`w-full px-2 py-1 rounded border font-mono bg-white ${
+                                valSssm && !isValidSssm9(valSssm)
+                                  ? 'border-rose-500 bg-rose-50 text-rose-800 font-bold'
+                                  : 'border-slate-200'
+                              }`}
                             />
                           </td>
                           <td className="p-1 border-r border-slate-200">
                             <input
                               type="text"
+                              inputMode="numeric"
+                              maxLength={12}
+                              placeholder="12 digits"
                               value={valAadhar}
                               onChange={(e) =>
-                                updateBulkDraftField(s.id, 'aadharNo', e.target.value)
+                                updateBulkDraftField(
+                                  s.id,
+                                  'aadharNo',
+                                  sanitizeAadhaar12(e.target.value)
+                                )
                               }
-                              className="w-full px-2 py-1 rounded border border-slate-200 font-mono bg-white"
+                              className={`w-full px-2 py-1 rounded border font-mono bg-white ${
+                                valAadhar && !isValidAadhaar12(valAadhar)
+                                  ? 'border-rose-500 bg-rose-50 text-rose-800 font-bold'
+                                  : 'border-slate-200'
+                              }`}
                             />
                           </td>
                           <td className="p-1 border-r border-slate-200">
@@ -5074,12 +5493,34 @@ export const StudentsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Guardian / WhatsApp Phone</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Guardian / WhatsApp Phone (फिक्स 10 अंक)
+                  </label>
                   <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="10-digit Mobile No"
                     value={form.guardianPhone}
-                    onChange={(e) => setForm({ ...form, guardianPhone: e.target.value })}
-                    className="w-full h-9 px-3 text-sm font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) =>
+                      setForm({ ...form, guardianPhone: sanitizeMobile10(e.target.value) })
+                    }
+                    className={`w-full h-9 px-3 text-sm font-mono border rounded-lg ${
+                      form.guardianPhone && !isValidMobile10(form.guardianPhone)
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
                   />
+                  {form.guardianPhone && (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        isValidMobile10(form.guardianPhone) ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {form.guardianPhone.length}/10 अंक{' '}
+                      {isValidMobile10(form.guardianPhone) ? '✓' : '(पूरे 10 अंक भरें)'}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Date of Birth</label>
@@ -5112,28 +5553,90 @@ export const StudentsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">SSSM ID (Samagra)</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    SSSM ID (समग्र सदस्य आईडी — 9 अंक)
+                  </label>
                   <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={9}
+                    placeholder="9-digit Samagra ID"
                     value={form.sssmId}
-                    onChange={(e) => setForm({ ...form, sssmId: e.target.value })}
-                    className="w-full h-9 px-3 text-sm font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) => setForm({ ...form, sssmId: sanitizeSssm9(e.target.value) })}
+                    className={`w-full h-9 px-3 text-sm font-mono border rounded-lg ${
+                      form.sssmId && form.sssmId.length !== 9
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
                   />
+                  {form.sssmId && (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        form.sssmId.length === 9 ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {form.sssmId.length}/9 अंक
+                    </span>
+                  )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Family ID</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Family ID (समग्र परिवार आईडी — 8 अंक)
+                  </label>
                   <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={8}
+                    placeholder="8-digit Family ID"
                     value={form.familyId}
-                    onChange={(e) => setForm({ ...form, familyId: e.target.value })}
-                    className="w-full h-9 px-3 text-sm font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) =>
+                      setForm({ ...form, familyId: sanitizeFamilyId8(e.target.value) })
+                    }
+                    className={`w-full h-9 px-3 text-sm font-mono border rounded-lg ${
+                      form.familyId && form.familyId.length !== 8
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
                   />
+                  {form.familyId && (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        form.familyId.length === 8 ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {form.familyId.length}/8 अंक
+                    </span>
+                  )}
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Aadhar Number</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Aadhar Number (आधार नंबर — फिक्स 12 अंक)
+                  </label>
                   <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    placeholder="12-digit Aadhaar No"
                     value={form.aadharNo}
-                    onChange={(e) => setForm({ ...form, aadharNo: e.target.value })}
-                    className="w-full h-9 px-3 text-sm font-mono border border-slate-200 rounded-lg"
+                    onChange={(e) =>
+                      setForm({ ...form, aadharNo: sanitizeAadhaar12(e.target.value) })
+                    }
+                    className={`w-full h-9 px-3 text-sm font-mono border rounded-lg ${
+                      form.aadharNo && !isValidAadhaar12(form.aadharNo)
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
                   />
+                  {form.aadharNo && (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        isValidAadhaar12(form.aadharNo) ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {form.aadharNo.length}/12 अंक{' '}
+                      {isValidAadhaar12(form.aadharNo) ? '✓' : '(पूरे 12 अंक भरें)'}
+                    </span>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">Caste / Social Category</label>
@@ -5144,18 +5647,30 @@ export const StudentsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">Bank Account No.</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    Bank Account No. (9–18 अंक)
+                  </label>
                   <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={18}
                     value={form.bankAccountNo}
-                    onChange={(e) => setForm({ ...form, bankAccountNo: e.target.value })}
+                    onChange={(e) =>
+                      setForm({ ...form, bankAccountNo: sanitizeBankAccount(e.target.value) })
+                    }
                     className="w-full h-9 px-3 text-sm font-mono border border-slate-200 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-600 mb-1">IFSC Code</label>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    IFSC Code (11 अक्षर)
+                  </label>
                   <input
+                    maxLength={11}
                     value={form.ifscCode}
-                    onChange={(e) => setForm({ ...form, ifscCode: e.target.value.toUpperCase() })}
+                    onChange={(e) =>
+                      setForm({ ...form, ifscCode: sanitizeIfsc11(e.target.value) })
+                    }
                     className="w-full h-9 px-3 text-sm font-mono border border-slate-200 rounded-lg"
                   />
                 </div>
@@ -5347,17 +5862,24 @@ export const StudentsView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-600 mb-1">Mobile / WhatsApp No. *</label>
+                  <label className="block font-semibold text-slate-600 mb-1">
+                    Mobile / WhatsApp No. (फिक्स 10 अंक) *
+                  </label>
                   <input
                     required
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="10-digit Mobile No"
                     value={reqForm.guardianPhone}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const clean = sanitizeMobile10(e.target.value);
                       setReqForm({
                         ...reqForm,
-                        guardianPhone: e.target.value,
-                        whatsappPhone: e.target.value,
-                      })
-                    }
+                        guardianPhone: clean,
+                        whatsappPhone: clean,
+                      });
+                    }}
                     className="w-full h-9 px-3 font-mono border border-slate-200 rounded-lg"
                   />
                 </div>

@@ -3,6 +3,7 @@ import { UserPlus, Camera, Trash2, Edit2, KeyRound, X } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { Teacher } from '../../types/erp';
 import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
+import { sanitizeMobile10, isValidMobile10 } from '../../lib/validationUtils';
 import { t } from '../../lib/i18n';
 
 export const FacultyView: React.FC = () => {
@@ -170,6 +171,12 @@ export const FacultyView: React.FC = () => {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
+    if (!isValidMobile10(phone)) {
+      setNoticeText(
+        `⚠️ शिक्षक का मोबाइल नंबर पूरे 10 अंकों का होना अनिवार्य है (अभी ${phone.length} अंक हैं — न 9 अंक, न 11 अंक)।`
+      );
+      return;
+    }
     const id = editingId || generateId('tch');
     const existing = coreDirectory.teachers.find((x) => x.id === id);
     const username =
@@ -410,8 +417,23 @@ export const FacultyView: React.FC = () => {
                   <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-600 mb-1">Phone *</label>
-                  <input required value={phone} onChange={(e) => setPhone(e.target.value)} className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
+                  <label className="block text-xs text-slate-600 mb-1">
+                    Phone (मोबाइल — फिक्स 10 अंक) *
+                  </label>
+                  <input
+                    required
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    placeholder="10-digit Mobile No"
+                    value={phone}
+                    onChange={(e) => setPhone(sanitizeMobile10(e.target.value))}
+                    className={`w-full h-9 px-3 text-xs font-mono border rounded-lg ${
+                      phone && !isValidMobile10(phone)
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs text-slate-600 mb-1">Email</label>

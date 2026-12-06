@@ -8,6 +8,12 @@ import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { DEFAULT_CORE_DIRECTORY, DEFAULT_STUDENTS_DATA } from '../context/ErpContext';
 import { stripUndefinedDeep } from '../lib/normalizePayload';
 import { printHtmlDocument } from '../lib/printUtils';
+import {
+  sanitizeAadhaar12,
+  sanitizeMobile10,
+  sanitizeSssm9,
+  validateStudentAccuracyFields,
+} from '../lib/validationUtils';
 
 interface PublicAdmissionPortalProps {
   onBackToErp?: () => void;
@@ -96,6 +102,28 @@ export const PublicAdmissionPortal: React.FC<PublicAdmissionPortalProps> = ({ on
         lang === 'hi'
           ? 'कृपया विद्यार्थी का नाम, पिता का नाम और मोबाइल नंबर अवश्य भरें।'
           : 'Please enter Student Name, Father Name, and Guardian Mobile Number.'
+      );
+      return;
+    }
+
+    const valErr = validateStudentAccuracyFields(
+      {
+        guardianPhone,
+        aadharNo,
+        sssmId,
+        requireMobile: true,
+      },
+      lang
+    );
+    if (valErr) {
+      setErrorMsg(valErr);
+      return;
+    }
+    if (whatsappPhone.trim() && whatsappPhone.trim().length !== 10) {
+      setErrorMsg(
+        lang === 'hi'
+          ? 'त्रुटि: WhatsApp मोबाइल नंबर ठीक 10 अंकों का होना चाहिए।'
+          : 'Error: WhatsApp mobile number must be exactly 10 digits.'
       );
       return;
     }
@@ -444,26 +472,41 @@ export const PublicAdmissionPortal: React.FC<PublicAdmissionPortalProps> = ({ on
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {lang === 'hi' ? 'मोबाइल नंबर (Mobile Number) *' : 'Guardian Mobile Number *'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      {lang === 'hi' ? 'मोबाइल नंबर (10 अंक अनिवार्य) *' : 'Guardian Mobile (10 Digits) *'}
+                    </label>
+                    <span className="text-[10px] font-mono font-bold text-slate-500">
+                      {guardianPhone.length}/10
+                    </span>
+                  </div>
                   <input
                     required
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
+                    minLength={10}
                     value={guardianPhone}
-                    onChange={(e) => setGuardianPhone(e.target.value)}
+                    onChange={(e) => setGuardianPhone(sanitizeMobile10(e.target.value))}
                     placeholder="10-digit mobile number"
                     className="w-full h-10 px-3 text-sm font-mono border border-slate-300 rounded-xl"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {lang === 'hi' ? 'व्हाट्सएप नंबर (WhatsApp Number)' : 'WhatsApp Number (if different)'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-bold text-slate-700">
+                      {lang === 'hi' ? 'व्हाट्सएप नंबर (10 अंक)' : 'WhatsApp Number (10 Digits)'}
+                    </label>
+                    <span className="text-[10px] font-mono font-bold text-slate-500">
+                      {whatsappPhone ? `${whatsappPhone.length}/10` : ''}
+                    </span>
+                  </div>
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    maxLength={10}
                     value={whatsappPhone}
-                    onChange={(e) => setWhatsappPhone(e.target.value)}
+                    onChange={(e) => setWhatsappPhone(sanitizeMobile10(e.target.value))}
                     placeholder="Same as mobile if blank"
                     className="w-full h-10 px-3 text-sm font-mono border border-slate-300 rounded-xl"
                   />
@@ -530,22 +573,38 @@ export const PublicAdmissionPortal: React.FC<PublicAdmissionPortalProps> = ({ on
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    {lang === 'hi' ? 'समग्र आईडी (SSSM ID)' : 'Samagra (SSSM) ID'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-600">
+                      {lang === 'hi' ? 'समग्र आईडी (SSSM ID - 9 अंक)' : 'Samagra (SSSM) ID (9 Digits)'}
+                    </label>
+                    <span className="text-[10px] font-mono font-bold text-slate-400">
+                      {sssmId ? `${sssmId.length}/9` : ''}
+                    </span>
+                  </div>
                   <input
+                    inputMode="numeric"
+                    maxLength={9}
                     value={sssmId}
-                    onChange={(e) => setSssmId(e.target.value)}
+                    onChange={(e) => setSssmId(sanitizeSssm9(e.target.value))}
+                    placeholder="9-digit Samagra ID"
                     className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-slate-600 mb-1">
-                    {lang === 'hi' ? 'आधार नंबर (Aadhar No.)' : 'Aadhar Number'}
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-600">
+                      {lang === 'hi' ? 'आधार नंबर (Aadhaar - 12 अंक)' : 'Aadhaar Number (12 Digits)'}
+                    </label>
+                    <span className="text-[10px] font-mono font-bold text-slate-400">
+                      {aadharNo ? `${aadharNo.length}/12` : ''}
+                    </span>
+                  </div>
                   <input
+                    inputMode="numeric"
+                    maxLength={12}
                     value={aadharNo}
-                    onChange={(e) => setAadharNo(e.target.value)}
+                    onChange={(e) => setAadharNo(sanitizeAadhaar12(e.target.value))}
+                    placeholder="12-digit Aadhaar No"
                     className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"
                   />
                 </div>

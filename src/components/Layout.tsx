@@ -26,10 +26,12 @@ import {
   Plus,
   Trash2,
   Calendar,
+  Globe,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
-import { ActiveTab } from '../types/erp';
+import { ActiveTab, ErpSystemThemeId } from '../types/erp';
 import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
+import { ERP_SYSTEM_THEMES, getMergedWebsiteConfig } from '../lib/websiteThemeUtils';
 import { t } from '../lib/i18n';
 import { getBrowserRouteSegments, setBrowserRoute } from '../lib/routeUtils';
 import { PWAInstallButton } from './PWAControls';
@@ -138,6 +140,13 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'EXAM_MERIT_SUMMARY', labelHi: '7. परीक्षा परिणाम व टॉपर्स मेरिट', labelEn: '7. Exam Result & Merit' },
     { id: 'CUSTOM_MASTER_SHEET', labelHi: '8. कस्टम मास्टर रजिस्टर (Custom Columns)', labelEn: '8. Custom Master Sheet' },
   ],
+  website: [
+    { id: 'hero_admission', labelHi: '1. एडमिशन ओपन व मुख्य बैनर', labelEn: '1. Admission Banner & Hero' },
+    { id: 'themes', labelHi: '2. वेबसाइट व ERP थीम्स (Themes)', labelEn: '2. Website & ERP Themes' },
+    { id: 'about_principal', labelHi: '3. विद्यालय परिचय व प्राचार्य संदेश', labelEn: '3. About & Principal Message' },
+    { id: 'academics_achievements', labelHi: '4. शैक्षणिक विभाग व उपलब्धियां', labelEn: '4. Academics & Achievements' },
+    { id: 'contact_preview', labelHi: '5. संपर्क व लाइव वेबसाइट प्रीव्यू', labelEn: '5. Contact & Live Preview' },
+  ],
 };
 
 const MODULE_VISUAL_THEMES: Record<
@@ -242,6 +251,15 @@ const MODULE_VISUAL_THEMES: Record<
     badgeLabelEn: 'Reports, Category Matrix & UDISE MIS Hub',
     badgeLabelHi: 'समग्र रिपोर्ट्स, जाति वर्ग (SC/ST/OBC/Gen) एवं MIS केंद्र',
   },
+  website: {
+    bgCanvas: 'bg-gradient-to-br from-rose-100/80 via-indigo-50/75 to-amber-100/70',
+    activeNavGradient: 'bg-gradient-to-r from-[#D90429] via-[#7C3AED] to-[#0018A8]',
+    iconBadgeBg: 'bg-amber-400/25 text-amber-200',
+    topBannerGradient: 'from-[#0B1D51] via-[#D90429] to-[#0018A8]',
+    accentBorder: 'border-rose-200/90',
+    badgeLabelEn: 'Public Website Settings & Theme Studio',
+    badgeLabelHi: 'पब्लिक वेबसाइट सेटिंग्स, एडमिशन बैनर एवं थीम स्टूडियो',
+  },
   schools: {
     bgCanvas: 'bg-gradient-to-br from-amber-100/80 via-blue-50/75 to-indigo-100/75',
     activeNavGradient: 'bg-gradient-to-r from-[#D90429] via-[#B45309] to-[#0018A8]',
@@ -294,7 +312,14 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     signOut,
   } = useErp();
 
-  const [canvasTint, setCanvasTint] = useState<CanvasTintMode>('AUTO_MODULE');
+  const [erpTheme, setErpTheme] = useState<ErpSystemThemeId>(() => {
+    const saved =
+      coreDirectory.websiteConfig?.erpSystemTheme ||
+      (typeof window !== 'undefined'
+        ? (localStorage.getItem('mmps_erp_system_theme') as ErpSystemThemeId | null)
+        : null);
+    return saved && ERP_SYSTEM_THEMES[saved] ? saved : 'AUTO_MODULE';
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [desktopNavOpen, setDesktopNavOpen] = useState(true);
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
@@ -318,7 +343,28 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     operations: 'notices',
     documents: 'studio',
     reports: 'ENROLLMENT_CATEGORY',
+    website: 'hero_admission',
   });
+
+  useEffect(() => {
+    if (
+      coreDirectory.websiteConfig?.erpSystemTheme &&
+      ERP_SYSTEM_THEMES[coreDirectory.websiteConfig.erpSystemTheme]
+    ) {
+      setErpTheme(coreDirectory.websiteConfig.erpSystemTheme);
+    }
+  }, [coreDirectory.websiteConfig?.erpSystemTheme]);
+
+  useEffect(() => {
+    const onThemeChange = (e: Event) => {
+      const custom = e as CustomEvent<ErpSystemThemeId>;
+      if (custom.detail && ERP_SYSTEM_THEMES[custom.detail]) {
+        setErpTheme(custom.detail);
+      }
+    };
+    window.addEventListener('erp:theme-changed', onThemeChange);
+    return () => window.removeEventListener('erp:theme-changed', onThemeChange);
+  }, []);
 
   useEffect(() => {
     setExpandedModules((prev) => ({ ...prev, [activeTab]: true }));
@@ -415,7 +461,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     'User';
 
   const allowedTabs =
-    userRole === 'SUPER_ADMIN'
+    userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
       ? [
           'dashboard',
           'students',
@@ -427,6 +473,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           'operations',
           'documents',
           'reports',
+          'website',
           'schools',
           'admin',
         ]
@@ -453,6 +500,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     { id: 'operations', labelKey: 'navOperations', icon: Megaphone },
     { id: 'documents', labelKey: 'navDocuments', icon: Printer },
     { id: 'reports', labelKey: 'navReports', icon: FileSpreadsheet },
+    ...(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
+      ? [{ id: 'website' as ActiveTab, labelKey: 'navWebsite', icon: Globe }]
+      : []),
     ...(userRole === 'SUPER_ADMIN'
       ? [
           { id: 'schools' as ActiveTab, labelKey: 'navSchools', icon: Building2 },
@@ -470,21 +520,17 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
       ];
 
   const currentModuleTheme = MODULE_VISUAL_THEMES[activeTab] || MODULE_VISUAL_THEMES.dashboard;
+  const activeSystemTheme = ERP_SYSTEM_THEMES[erpTheme] || ERP_SYSTEM_THEMES.AUTO_MODULE;
 
-  const resolvedCanvasBg =
-    canvasTint === 'ROYAL_SKY'
-      ? 'bg-gradient-to-br from-sky-100/85 via-blue-50/80 to-indigo-100/80'
-      : canvasTint === 'WARM_GOLD'
-      ? 'bg-gradient-to-br from-amber-100/80 via-yellow-50/75 to-orange-100/75'
-      : canvasTint === 'EMERALD_MINT'
-      ? 'bg-gradient-to-br from-emerald-100/80 via-teal-50/75 to-cyan-100/75'
-      : canvasTint === 'ROSE_LAVENDER'
-      ? 'bg-gradient-to-br from-rose-100/80 via-fuchsia-50/70 to-violet-100/80'
-      : currentModuleTheme.bgCanvas;
+  const resolvedCanvasBg = activeSystemTheme.canvasBg || currentModuleTheme.bgCanvas;
+  const resolvedSidebarBg =
+    activeSystemTheme.sidebarBg || 'bg-gradient-to-b from-[#061236] via-[#0B1D51] to-[#132C7A]';
+  const resolvedTopBarGradient =
+    activeSystemTheme.topBarBg || currentModuleTheme.topBannerGradient;
 
   return (
     <div
-      className={`w-full max-w-[100vw] h-screen overflow-hidden flex ${resolvedCanvasBg} text-slate-900 transition-colors duration-300`}
+      className={`w-full max-w-[100vw] h-screen overflow-hidden flex ${resolvedCanvasBg} ${activeSystemTheme.fontClass} text-slate-900 transition-colors duration-300`}
     >
       {/* Mobile Sidebar Backdrop */}
       {mobileNavOpen && (
@@ -496,7 +542,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
       {/* Desktop Independent Scroll Sidebar & Mobile Slide-Over Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 lg:static lg:z-auto w-72 h-screen shrink-0 bg-gradient-to-b from-[#061236] via-[#0B1D51] to-[#132C7A] text-white flex flex-col border-r border-blue-950 shadow-xl transition-all duration-200 overflow-hidden no-print ${
+        className={`fixed inset-y-0 left-0 z-50 lg:static lg:z-auto w-72 h-screen shrink-0 ${resolvedSidebarBg} text-white flex flex-col border-r border-blue-950 shadow-xl transition-all duration-200 overflow-hidden no-print ${
           mobileNavOpen ? 'translate-x-0' : '-translate-x-full'
         } ${desktopNavOpen ? 'lg:translate-x-0 lg:w-72' : 'lg:-translate-x-full lg:w-0 lg:border-r-0'}`}
       >
@@ -562,7 +608,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     }}
                     className={`flex-1 flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${
                       isActive
-                        ? `${itemTheme.activeNavGradient} text-white font-extrabold shadow-md ring-1 ring-white/30`
+                        ? `${activeSystemTheme.activeNavBg || itemTheme.activeNavGradient} text-white font-extrabold shadow-md ring-1 ring-white/30`
                         : 'text-blue-100 hover:bg-white/10 hover:text-white'
                     }`}
                   >
@@ -648,7 +694,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
       <div className="flex-1 min-w-0 max-w-full h-screen flex flex-col overflow-hidden">
         {/* Top Colorful Accent Ribbon */}
         <div
-          className={`h-1.5 shrink-0 bg-gradient-to-r ${currentModuleTheme.topBannerGradient} no-print`}
+          className={`h-1.5 shrink-0 bg-gradient-to-r ${resolvedTopBarGradient} no-print`}
         />
 
         {/* Top Header Bar — Strictly Fitted Inside Visible Screen (No Horizontal Scroll Required) */}
@@ -701,7 +747,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               )}
 
               <span
-                className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold text-white bg-gradient-to-r ${currentModuleTheme.topBannerGradient} whitespace-nowrap shrink-0`}
+                className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold text-white bg-gradient-to-r ${resolvedTopBarGradient} whitespace-nowrap shrink-0`}
               >
                 {lang === 'hi' ? currentModuleTheme.badgeLabelHi : currentModuleTheme.badgeLabelEn}
               </span>
@@ -940,20 +986,35 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
               <PWAInstallButton lang={lang} compact />
 
-              {/* Page Background Color Theme Switcher */}
-              <div className="hidden sm:flex items-center gap-1 bg-gradient-to-r from-blue-50 via-rose-50 to-amber-50 border border-blue-200 px-2 py-0.5 rounded-md">
+              {/* ERP System Theme Switcher */}
+              <div className="flex items-center gap-1 bg-gradient-to-r from-blue-50 via-rose-50 to-amber-50 border border-blue-200 px-2 py-0.5 rounded-md">
                 <Palette className="w-3 h-3 text-[#D90429] shrink-0" />
                 <select
-                  value={canvasTint}
-                  onChange={(e) => setCanvasTint(e.target.value as CanvasTintMode)}
-                  aria-label="Page Background Color Theme"
-                  className="text-[10px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer max-w-[140px]"
+                  value={erpTheme}
+                  onChange={(e) => {
+                    const nextTheme = e.target.value as ErpSystemThemeId;
+                    setErpTheme(nextTheme);
+                    localStorage.setItem('mmps_erp_system_theme', nextTheme);
+                    updateCoreDirectory((prev) => ({
+                      ...prev,
+                      websiteConfig: {
+                        ...getMergedWebsiteConfig(
+                          prev.websiteConfig,
+                          prev.settings.activeAcademicYear || activeSession
+                        ),
+                        erpSystemTheme: nextTheme,
+                      },
+                    }));
+                  }}
+                  aria-label="ERP System Appearance Theme"
+                  className="text-[10px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer max-w-[155px]"
                 >
-                  <option value="AUTO_MODULE">🎨 Auto Page Color</option>
-                  <option value="ROYAL_SKY">💎 Sky Blue Tint</option>
-                  <option value="WARM_GOLD">✨ Golden Cream Tint</option>
-                  <option value="EMERALD_MINT">🌿 Mint Emerald Tint</option>
-                  <option value="ROSE_LAVENDER">🌸 Rose Lavender Tint</option>
+                  <option value="AUTO_MODULE">🎨 Auto Smart Theme</option>
+                  <option value="CLASSIC_OLD_LEDGER">📜 Classic Old Heritage</option>
+                  <option value="MODERN_ROYAL_BLUE">💎 Modern Royal Blue</option>
+                  <option value="EMERALD_FRESH">🌿 Emerald Green Academy</option>
+                  <option value="TRENDING_VIOLET_ROSE">✨ Trending Indigo Rose</option>
+                  <option value="EXECUTIVE_SLATE">🏛️ Executive Dark Gold</option>
                 </select>
               </div>
             </div>
