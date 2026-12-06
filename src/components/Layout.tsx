@@ -464,6 +464,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
       ? [
           'dashboard',
+          'website',
           'students',
           'attendance',
           'finance',
@@ -473,24 +474,25 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           'operations',
           'documents',
           'reports',
-          'website',
           'schools',
           'admin',
         ]
       : Array.from(
-          new Set(
-            accessControl.permissions[userRole] || [
+          new Set([
+            ...(accessControl.permissions[userRole] || [
               'dashboard',
               'attendance',
               'exams',
               'academics',
               'operations',
-            ]
-          )
+            ]),
+            'website',
+          ])
         );
 
   const navItems: Array<{ id: ActiveTab; labelKey: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
+    { id: 'website', labelKey: 'navWebsite', icon: Globe },
     { id: 'students', labelKey: 'navStudents', icon: Users },
     { id: 'attendance', labelKey: 'navAttendance', icon: CalendarCheck },
     { id: 'finance', labelKey: 'navFinance', icon: IndianRupee },
@@ -500,9 +502,6 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     { id: 'operations', labelKey: 'navOperations', icon: Megaphone },
     { id: 'documents', labelKey: 'navDocuments', icon: Printer },
     { id: 'reports', labelKey: 'navReports', icon: FileSpreadsheet },
-    ...(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
-      ? [{ id: 'website' as ActiveTab, labelKey: 'navWebsite', icon: Globe }]
-      : []),
     ...(userRole === 'SUPER_ADMIN'
       ? [
           { id: 'schools' as ActiveTab, labelKey: 'navSchools', icon: Building2 },
@@ -985,6 +984,18 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               )}
 
               <PWAInstallButton lang={lang} compact />
+
+              {/* Quick 1-Click Open Website Settings & Theme Studio Button */}
+              <button
+                type="button"
+                onClick={() => setActiveTab('website')}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-[#D90429] via-[#7C3AED] to-[#0018A8] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs"
+              >
+                <Globe className="w-3 h-3 text-amber-300 shrink-0" />
+                <span>
+                  {lang === 'hi' ? '🌐 वेबसाइट सेटिंग व थीम्स' : '🌐 Website Settings & Themes'}
+                </span>
+              </button>
 
               {/* ERP System Theme Switcher */}
               <div className="flex items-center gap-1 bg-gradient-to-r from-blue-50 via-rose-50 to-amber-50 border border-blue-200 px-2 py-0.5 rounded-md">

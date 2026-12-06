@@ -330,6 +330,10 @@ export function normalizeCoreDirectory(
         raw.customTemplateConfigs && typeof raw.customTemplateConfigs === 'object'
           ? (raw.customTemplateConfigs as Record<string, unknown>)
           : {},
+      websiteConfig:
+        raw.websiteConfig && typeof raw.websiteConfig === 'object'
+          ? (raw.websiteConfig as CoreDirectoryPayload['websiteConfig'])
+          : defaults.websiteConfig,
     }),
     meta,
   };

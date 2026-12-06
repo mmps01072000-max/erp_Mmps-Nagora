@@ -92,6 +92,7 @@ function ErpWorkspace() {
     userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
       ? [
           'dashboard',
+          'website',
           'students',
           'attendance',
           'finance',
@@ -101,17 +102,21 @@ function ErpWorkspace() {
           'operations',
           'documents',
           'reports',
-          'website',
           'schools',
           'admin',
         ]
-      : ((accessControl.permissions?.[userRole] || [
-          'dashboard',
-          'attendance',
-          'exams',
-          'academics',
-          'operations',
-        ]) as ActiveTab[]);
+      : (Array.from(
+          new Set([
+            ...(accessControl.permissions?.[userRole] || [
+              'dashboard',
+              'attendance',
+              'exams',
+              'academics',
+              'operations',
+            ]),
+            'website',
+          ])
+        ) as ActiveTab[]);
 
   useEffect(() => {
     if (userRole === 'STUDENT') return;

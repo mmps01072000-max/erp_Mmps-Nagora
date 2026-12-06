@@ -3,15 +3,13 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
-// Unregister any stale dev-sw.js from earlier dev sessions to prevent @vite/client WebSocket errors
+// Unregister any stale service workers in dev mode so new code changes always appear immediately
 if (import.meta.env.DEV && 'serviceWorker' in navigator) {
   navigator.serviceWorker
     .getRegistrations()
     .then((regs) => {
       for (const reg of regs) {
-        if (reg.active?.scriptURL.includes('dev-sw.js')) {
-          reg.unregister().catch(() => {});
-        }
+        reg.unregister().catch(() => {});
       }
     })
     .catch(() => {});
