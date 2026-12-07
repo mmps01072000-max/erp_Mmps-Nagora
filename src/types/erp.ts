@@ -749,29 +749,81 @@ export type DocumentBorderStyle =
   | 'MODERN_EXECUTIVE'
   | 'TRICOLOR_ACADEMIC'
   | 'MINIMAL_LETTERHEAD'
+  | 'VINTAGE_SCROLL'
+  | 'HERITAGE_FILIGREE'
   | 'NONE';
 
-export type DocumentHeaderLayout = 'CENTERED' | 'LEFT_LOGO' | 'DUAL_EMBLEM' | 'COMPACT';
+export type DocumentHeaderLayout =
+  | 'CENTERED'
+  | 'LEFT_LOGO'
+  | 'DUAL_EMBLEM'
+  | 'COMPACT'
+  | 'ROYAL_BANNER_TEXT';
 
 export type DocumentWatermarkMode = 'NONE' | 'LOGO' | 'TEXT' | 'BOTH' | 'TILED_TEXT';
 
-export type DocumentColorTheme = 'MMPS_ROYAL' | 'CLASSIC_BW' | 'GOLD_NAVY' | 'EMERALD_GOLD';
+export type DocumentColorTheme =
+  | 'MMPS_ROYAL'
+  | 'CLASSIC_BW'
+  | 'GOLD_NAVY'
+  | 'EMERALD_GOLD'
+  | 'MAROON_HERITAGE'
+  | 'VIOLET_IMPERIAL'
+  | 'TEAL_ACADEMIC'
+  | 'SAFFRON_PATRIOTIC';
 
 export type DocumentPaperSize = 'A4_PORTRAIT' | 'A4_LANDSCAPE' | 'A5_PORTRAIT' | 'LEGAL_PORTRAIT';
 
-export type DocumentFontStyle = 'SERIF_FORMAL' | 'SANS_MODERN';
+export type DocumentFontStyle =
+  | 'SERIF_FORMAL'
+  | 'SANS_MODERN'
+  | 'ROYAL_CALLIGRAPHY'
+  | 'EXECUTIVE_BOOK'
+  | 'MONO_LEDGER'
+  | 'HINDI_DEVANAGARI_BOLD';
+
+export type DocumentTableStyle =
+  | 'ROYAL_GRID'
+  | 'STRIPED_LEDGER'
+  | 'MINIMAL_CLEAN'
+  | 'BOLD_BOX';
+
+export type DocumentLogoBannerMode =
+  | 'CREST_AND_BANNER'
+  | 'BANNER_ONLY'
+  | 'CREST_AND_TEXT'
+  | 'DUAL_CREST_TEXT';
+
+export type DocumentIdCardDesign =
+  | 'ROYAL_CREST'
+  | 'MODERN_GRADIENT'
+  | 'TRICOLOR_RIBBON'
+  | 'CLASSIC_MINIMAL';
 
 export interface PrintStudioConfig {
   borderStyle: DocumentBorderStyle;
   headerLayout: DocumentHeaderLayout;
   showLogo: boolean;
   logoSize: 'SM' | 'MD' | 'LG';
+  logoBannerMode?: DocumentLogoBannerMode;
+  logoZoomPct?: number; // 50 to 160 (default 100)
+  bannerZoomPct?: number; // 60 to 150 (default 100)
+  headerLogoOpacity?: number; // 0.20 to 1.00 (default 1.0)
+  logoTransparentBlend?: boolean; // true = mix-blend-multiply so white background disappears
   watermarkMode: DocumentWatermarkMode;
   watermarkText: string;
-  watermarkOpacity: number; // 0.04 to 0.25
+  watermarkOpacity: number; // 0.02 to 0.35
+  watermarkSizePx?: number; // 140 to 480 (default 320)
   colorTheme: DocumentColorTheme;
   paperSize: DocumentPaperSize;
   fontStyle: DocumentFontStyle;
+  fontSizePct?: number; // 80 to 140 (default 100)
+  contentZoomPct?: number; // 70 to 135 (default 100)
+  lineHeightScale?: number; // 1.25 to 2.2 (default 1.6)
+  pagePaddingPx?: number; // 12 to 48 (default 28)
+  tableStyle?: DocumentTableStyle;
+  tableCellPadding?: 'COMPACT' | 'NORMAL' | 'RELAXED';
+  idCardDesign?: DocumentIdCardDesign;
   docLang: 'EN' | 'HI' | 'BILINGUAL';
   showQrVerify: boolean;
   showSchoolStamp: boolean;

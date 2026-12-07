@@ -6336,7 +6336,7 @@ export const StudentsView: React.FC = () => {
                   <img
                     src={DEFAULT_SCHOOL_CREST}
                     alt="Madani Memorial Public School"
-                    className="h-12 w-[82%] max-w-[255px] object-fill"
+                    className="h-11 w-full max-w-[250px] object-contain object-left mix-blend-multiply"
                     referrerPolicy="no-referrer"
                   />
                 </div>
@@ -6393,7 +6393,7 @@ export const StudentsView: React.FC = () => {
             <div className="relative z-10 h-2 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8] rounded" />
             <div className="relative z-10 flex items-center justify-center gap-4 bg-white/95 border-2 border-amber-300 rounded-xl p-3">
               <img src={schoolLogo} alt="MMPS Crest Logo" className="h-18 w-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0" referrerPolicy="no-referrer" />
-              <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-22 sm:h-24 w-[84%] max-w-[540px] object-fill" referrerPolicy="no-referrer" />
+              <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-20 sm:h-22 w-full max-w-[520px] object-contain mix-blend-multiply" referrerPolicy="no-referrer" />
             </div>
             <div className="relative z-10 bg-gradient-to-r from-[#D90429] via-[#9B111E] to-[#0018A8] text-white py-2.5 px-4 rounded-xl font-black text-lg uppercase tracking-wide shadow-sm border border-amber-300">
               ADMISSIONS OPEN · प्रवेश प्रारंभ ({activeSession})
@@ -6451,7 +6451,7 @@ export const StudentsView: React.FC = () => {
                   <img
                     src={DEFAULT_SCHOOL_CREST}
                     alt="Madani Memorial Public School"
-                    className="h-22 sm:h-24 w-[84%] max-w-[580px] object-fill"
+                    className="h-20 sm:h-22 w-full max-w-[560px] object-contain mix-blend-multiply"
                     referrerPolicy="no-referrer"
                   />
                 </div>

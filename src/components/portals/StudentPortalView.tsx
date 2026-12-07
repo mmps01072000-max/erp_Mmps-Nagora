@@ -2021,7 +2021,7 @@ export const StudentPortalView: React.FC = () => {
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt="Madani Memorial Public School"
-                            className="h-14 w-full max-w-[270px] object-fill"
+                            className="h-13 w-full max-w-[265px] object-contain object-left mix-blend-multiply"
                             referrerPolicy="no-referrer"
                           />
                         </div>
@@ -2504,7 +2504,7 @@ export const StudentPortalView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School"
-                          className="h-24 w-[86%] max-w-[640px] object-fill"
+                          className="h-22 w-full max-w-[600px] object-contain mix-blend-multiply"
                           referrerPolicy="no-referrer"
                         />
                         <div className="inline-block mt-1.5 px-4 py-1 rounded-md bg-[#0B1D51] text-white text-xs font-black uppercase tracking-wider">
@@ -2752,7 +2752,7 @@ export const StudentPortalView: React.FC = () => {
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt="Madani Memorial Public School"
-                          className="h-24 w-[86%] max-w-[640px] object-fill"
+                          className="h-22 w-full max-w-[600px] object-contain mix-blend-multiply"
                           referrerPolicy="no-referrer"
                         />
                         <p className="text-[11px] text-slate-600 font-semibold">

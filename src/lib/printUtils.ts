@@ -34,6 +34,17 @@ export interface PrintLayoutOptions {
    * When true, embeds PDF OpenAction /Print instruction into the generated PDF
    */
   autoPrintPdf?: boolean;
+  /**
+   * Optional content zoom percentage (70 to 125, default 100).
+   * Zooming out (< 100) adds extra margin around the card/document so borders & logos never clip.
+   */
+  zoomPct?: number;
+  /**
+   * Controls how multi-up cards fit into A4 grid slots:
+   * - 'PROPORTIONAL' (default): Preserves card aspect ratio so horizontal ID cards/slips never stretch vertically.
+   * - 'FILL_SLOT': Stretches card to fill 100% of slot width and height.
+   */
+  slotFitMode?: 'PROPORTIONAL' | 'FILL_SLOT';
 }
 
 export interface MultiUpGridMeta {
@@ -470,6 +481,17 @@ async function captureNodeToJpeg(
   clone.style.margin = '0';
   clone.style.boxSizing = 'border-box';
 
+  // Ensure no logo or banner inside the cloned card uses object-fill distortion
+  clone.querySelectorAll('img').forEach((imgEl) => {
+    if (imgEl.classList.contains('object-fill')) {
+      imgEl.classList.remove('object-fill');
+      imgEl.classList.add('object-contain');
+    }
+    if (imgEl.style.objectFit === 'fill') {
+      imgEl.style.objectFit = 'contain';
+    }
+  });
+
   stage.innerHTML = '';
   stage.appendChild(clone);
 
@@ -515,33 +537,62 @@ async function captureNodeToJpeg(
 function computeSlotDrawBox(
   capture: { width: number; height: number },
   slot: PdfSlotRect,
-  perPage: PrintPerPage
+  perPage: PrintPerPage,
+  slotFitMode: 'PROPORTIONAL' | 'FILL_SLOT' = 'PROPORTIONAL',
+  zoomPct: number = 100
 ): PdfSlotRect {
   const imgW = Math.max(1, capture.width);
   const imgH = Math.max(1, capture.height);
+  const zoomScale = Math.min(1.25, Math.max(0.65, zoomPct / 100));
 
-  if (perPage > 1) {
-    // Always span 100% of the slot width and 100% of the slot height so multi-up cards
-    // (2/A4, 3/A4, 4/A4) cover the full A4 paper width from left margin to right margin.
+  const applyZoom = (box: PdfSlotRect): PdfSlotRect => {
+    if (Math.abs(zoomScale - 1) < 0.01) return box;
+    const scaledW = Math.min(slot.w, box.w * zoomScale);
+    const scaledH = Math.min(slot.h, box.h * zoomScale);
     return {
+      x: slot.x + (slot.w - scaledW) / 2,
+      y: slot.y + (slot.h - scaledH) / 2,
+      w: scaledW,
+      h: scaledH,
+    };
+  };
+
+  if (perPage > 1 && slotFitMode === 'FILL_SLOT') {
+    return applyZoom({
       x: slot.x,
       y: slot.y,
       w: slot.w,
       h: slot.h,
-    };
+    });
   }
 
-  // For single document on A4 (1/A4): always fill 100% of the usable A4 width (`slot.w`)
-  const drawW = slot.w;
-  const naturalH = imgH * (slot.w / imgW);
-  const drawH = Math.min(slot.h, Math.max(naturalH, slot.h * 0.92));
+  const imgRatio = imgW / imgH;
+  const widthFitW = slot.w;
+  const naturalH = widthFitW / imgRatio;
 
-  return {
-    x: slot.x,
+  if (naturalH <= slot.h) {
+    // Allow gentle vertical fill (up to 14%) for certificates, while keeping horizontal ID cards proportional
+    const maxGentleStretch = perPage > 1 ? 1.12 : 1.15;
+    const drawH = Math.min(slot.h, naturalH * maxGentleStretch);
+    const offsetY = perPage > 1 ? (slot.h - drawH) / 2 : 0;
+    return applyZoom({
+      x: slot.x,
+      y: slot.y + offsetY,
+      w: widthFitW,
+      h: drawH,
+    });
+  }
+
+  // If height exceeds slot.h, scale down proportionally so bottom/logos never get clipped
+  const heightFitH = slot.h;
+  const heightFitW = heightFitH * imgRatio;
+  const drawW = Math.min(slot.w, heightFitW * 1.12);
+  return applyZoom({
+    x: slot.x + (slot.w - drawW) / 2,
     y: slot.y,
     w: drawW,
-    h: drawH,
-  };
+    h: heightFitH,
+  });
 }
 
 /**
@@ -551,9 +602,11 @@ function drawImageInPdfSlot(
   pdf: jsPDF,
   capture: { dataUrl: string; width: number; height: number },
   slot: PdfSlotRect,
-  perPage: PrintPerPage
+  perPage: PrintPerPage,
+  slotFitMode: 'PROPORTIONAL' | 'FILL_SLOT' = 'PROPORTIONAL',
+  zoomPct: number = 100
 ): void {
-  const box = computeSlotDrawBox(capture, slot, perPage);
+  const box = computeSlotDrawBox(capture, slot, perPage, slotFitMode, zoomPct);
   pdf.addImage(capture.dataUrl, 'JPEG', box.x, box.y, box.w, box.h, undefined, 'FAST');
 }
 
@@ -568,7 +621,9 @@ async function buildA4PdfAndSheetImages(
   duplicateSingle: boolean,
   fontScale: PrintFontScale = 'LARGE',
   marginPreset: PrintMarginPreset = 'STANDARD',
-  showCutLines: boolean = true
+  showCutLines: boolean = true,
+  slotFitMode: 'PROPORTIONAL' | 'FILL_SLOT' = 'PROPORTIONAL',
+  zoomPct: number = 100
 ): Promise<{ pdf: jsPDF; pagePreviewImages: string[]; pageW: number; pageH: number }> {
   const isLandscape = orientation === 'LANDSCAPE';
   const meta = getMultiUpGridMeta(orientation, perPage, fontScale, marginPreset);
@@ -614,7 +669,7 @@ async function buildA4PdfAndSheetImages(
     if (!ctx) return;
     try {
       const img = await loadImageElement(capture.dataUrl);
-      const box = computeSlotDrawBox(capture, slot, perPage);
+      const box = computeSlotDrawBox(capture, slot, perPage, slotFitMode, zoomPct);
       ctx.drawImage(
         img,
         box.x * canvasScale,
@@ -696,9 +751,10 @@ async function buildA4PdfAndSheetImages(
 
       const { canvas, ctx } = createBlankPageCanvas();
       const sheetEl = pageSheetNodes[pageIdx];
-      const multiCells = Array.from(
-        sheetEl.querySelectorAll('.mmps-multi-up-cell')
-      ) as HTMLElement[];
+      const isPrecomposedSheet = sheetEl.getAttribute('data-precomposed-sheet') === 'true';
+      const multiCells = isPrecomposedSheet
+        ? []
+        : (Array.from(sheetEl.querySelectorAll('.mmps-multi-up-cell')) as HTMLElement[]);
 
       if (multiCells.length > 0) {
         for (let cIdx = 0; cIdx < Math.min(multiCells.length, slots.length); cIdx++) {
@@ -706,14 +762,14 @@ async function buildA4PdfAndSheetImages(
           const cardTarget = (cell.firstElementChild as HTMLElement) || cell;
           const captured = await getCachedCapture(cardTarget, meta.cardCanvasWidthPx);
 
-          drawImageInPdfSlot(pdf, captured, slots[cIdx], perPage);
+          drawImageInPdfSlot(pdf, captured, slots[cIdx], perPage, slotFitMode, zoomPct);
           await drawSlotOnCanvas(ctx, captured, slots[cIdx]);
         }
         drawCutLinesOnPdfAndCanvas(ctx);
       } else {
         const singleSlot = getPdfPageSlots(orientation, 1, marginPreset).slots[0];
         const captured = await getCachedCapture(sheetEl, isLandscape ? 1040 : 780);
-        drawImageInPdfSlot(pdf, captured, singleSlot, 1);
+        drawImageInPdfSlot(pdf, captured, singleSlot, 1, slotFitMode, zoomPct);
         await drawSlotOnCanvas(ctx, captured, singleSlot);
       }
 
@@ -724,13 +780,13 @@ async function buildA4PdfAndSheetImages(
     const captured = await getCachedCapture(element, meta.cardCanvasWidthPx);
     if (perPage > 1 && duplicateSingle) {
       for (let i = 0; i < slots.length; i++) {
-        drawImageInPdfSlot(pdf, captured, slots[i], perPage);
+        drawImageInPdfSlot(pdf, captured, slots[i], perPage, slotFitMode, zoomPct);
         await drawSlotOnCanvas(ctx, captured, slots[i]);
       }
       drawCutLinesOnPdfAndCanvas(ctx);
     } else {
       const singleSlot = getPdfPageSlots(orientation, 1, marginPreset).slots[0];
-      drawImageInPdfSlot(pdf, captured, singleSlot, 1);
+      drawImageInPdfSlot(pdf, captured, singleSlot, 1, slotFitMode, zoomPct);
       await drawSlotOnCanvas(ctx, captured, singleSlot);
     }
     pagePreviewImages.push(canvas.toDataURL('image/jpeg', 0.95));
@@ -756,6 +812,8 @@ export async function saveElementToPdf(
   const fontScale: PrintFontScale = options?.fontScale || 'LARGE';
   const marginPreset: PrintMarginPreset = options?.marginPreset || 'STANDARD';
   const showCutLines = options?.showCutLines !== false;
+  const slotFitMode = options?.slotFitMode || 'PROPORTIONAL';
+  const zoomPct = options?.zoomPct ?? 100;
 
   showPrintStatusBanner(
     `A4 PDF तैयार की जा रही है (${orientation === 'LANDSCAPE' ? 'Landscape' : 'Portrait'} · ${perPage}/A4)... कृपया 1 सेकंड प्रतीक्षा करें`,
@@ -771,7 +829,9 @@ export async function saveElementToPdf(
       duplicateSingle,
       fontScale,
       marginPreset,
-      showCutLines
+      showCutLines,
+      slotFitMode,
+      zoomPct
     );
 
     if (options?.autoPrintPdf) {
@@ -887,6 +947,8 @@ export async function printExactA4Sheets(
   const fontScale: PrintFontScale = options?.fontScale || 'LARGE';
   const marginPreset: PrintMarginPreset = options?.marginPreset || 'STANDARD';
   const showCutLines = options?.showCutLines !== false;
+  const slotFitMode = options?.slotFitMode || 'PROPORTIONAL';
+  const zoomPct = options?.zoomPct ?? 100;
   const isLandscape = orientation === 'LANDSCAPE';
 
   showPrintStatusBanner(
@@ -903,7 +965,9 @@ export async function printExactA4Sheets(
       duplicateSingle,
       fontScale,
       marginPreset,
-      showCutLines
+      showCutLines,
+      slotFitMode,
+      zoomPct
     );
 
     const lockedSheetsHtml = pagePreviewImages

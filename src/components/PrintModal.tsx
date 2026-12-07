@@ -74,6 +74,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const [fontScale, setFontScale] = useState<PrintFontScale>(defaultFontScale);
   const [marginPreset, setMarginPreset] = useState<PrintMarginPreset>('STANDARD');
   const [showCutLines, setShowCutLines] = useState<boolean>(true);
+  const [zoomPct, setZoomPct] = useState<number>(100);
+  const [logoScalePct, setLogoScalePct] = useState<number>(100);
+  const [logoTransparentBlend, setLogoTransparentBlend] = useState<boolean>(true);
+  const [fontOverride, setFontOverride] = useState<'DEFAULT' | 'SERIF' | 'SANS' | 'CALLIGRAPHY' | 'MONO'>('DEFAULT');
+  const [slotFitMode, setSlotFitMode] = useState<'PROPORTIONAL' | 'FILL_SLOT'>('PROPORTIONAL');
   const [activeSheetFilter, setActiveSheetFilter] = useState<'ALL' | number>('ALL');
   const [isSavingPdf, setIsSavingPdf] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -133,6 +138,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         marginPreset,
         showCutLines,
         duplicateSingle: false,
+        slotFitMode,
+        zoomPct,
       });
     } finally {
       setTimeout(() => setIsPrinting(false), 1200);
@@ -150,6 +157,8 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         marginPreset,
         showCutLines,
         duplicateSingle: false,
+        slotFitMode,
+        zoomPct,
       });
     } finally {
       setIsSavingPdf(false);
@@ -447,6 +456,132 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                 <span>Cut Lines: {showCutLines ? 'ON (कैंची लाइन)' : 'OFF'}</span>
               </button>
             )}
+
+            {/* Aspect Ratio Lock vs Full-Slot Fill Toggle */}
+            {perPage > 1 && (
+              <div className="inline-flex items-center gap-1 bg-white border border-blue-200 rounded-xl p-1">
+                <span className="text-[11px] font-extrabold text-[#0B1D51] px-1.5">
+                  Card Fit:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSlotFitMode('PROPORTIONAL')}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                    slotFitMode === 'PROPORTIONAL'
+                      ? 'bg-[#0B1D51] text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                  title="Keep original card proportions without vertical stretching"
+                >
+                  Proportional (No Stretch)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSlotFitMode('FILL_SLOT')}
+                  className={`px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition ${
+                    slotFitMode === 'FILL_SLOT'
+                      ? 'bg-[#0B1D51] text-white'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                  title="Stretch card to fill 100% of slot height"
+                >
+                  Full Slot Stretch
+                </button>
+              </div>
+            )}
+
+            {/* Live Zoom In / Zoom Out Controls */}
+            <div className="inline-flex items-center gap-1.5 bg-white border border-blue-200 rounded-xl px-2.5 py-1">
+              <span className="text-[11px] font-extrabold text-[#0B1D51]">
+                🔍 Zoom:
+              </span>
+              <button
+                type="button"
+                onClick={() => setZoomPct((z) => Math.max(75, z - 5))}
+                className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs cursor-pointer"
+                title="Zoom Out (-5%)"
+              >
+                −
+              </button>
+              <input
+                type="range"
+                min={75}
+                max={120}
+                step={5}
+                value={zoomPct}
+                onChange={(e) => setZoomPct(Number(e.target.value))}
+                className="w-20 accent-[#D90429] cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={() => setZoomPct((z) => Math.min(120, z + 5))}
+                className="w-6 h-6 rounded bg-slate-100 hover:bg-slate-200 text-slate-800 font-black text-xs cursor-pointer"
+                title="Zoom In (+5%)"
+              >
+                +
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoomPct(100)}
+                className="text-[11px] font-mono font-black text-[#D90429] hover:underline cursor-pointer"
+                title="Click to reset zoom to 100%"
+              >
+                {zoomPct}%
+              </button>
+            </div>
+
+            {/* Live Logo Size & Transparent Background Controls */}
+            <div className="inline-flex items-center gap-1.5 bg-white border border-blue-200 rounded-xl px-2.5 py-1">
+              <span className="text-[11px] font-extrabold text-[#0B1D51]">
+                🏛️ Logo Zoom:
+              </span>
+              <input
+                type="range"
+                min={65}
+                max={145}
+                step={5}
+                value={logoScalePct}
+                onChange={(e) => setLogoScalePct(Number(e.target.value))}
+                className="w-18 accent-[#0018A8] cursor-pointer"
+              />
+              <span className="text-[11px] font-mono font-bold text-[#0018A8]">
+                {logoScalePct}%
+              </span>
+              <button
+                type="button"
+                onClick={() => setLogoTransparentBlend((v) => !v)}
+                className={`px-2 py-0.5 rounded text-[10px] font-extrabold cursor-pointer ${
+                  logoTransparentBlend
+                    ? 'bg-emerald-600 text-white'
+                    : 'bg-slate-100 text-slate-600'
+                }`}
+                title="Make white background around logos transparent"
+              >
+                {logoTransparentBlend ? 'Transparent ON' : 'Transparent OFF'}
+              </button>
+            </div>
+
+            {/* Live Font Style Switcher */}
+            <div className="inline-flex items-center gap-1 bg-white border border-blue-200 rounded-xl px-2 py-1">
+              <span className="text-[11px] font-extrabold text-[#0B1D51]">
+                Font:
+              </span>
+              <select
+                value={fontOverride}
+                onChange={(e) =>
+                  setFontOverride(
+                    e.target.value as 'DEFAULT' | 'SERIF' | 'SANS' | 'CALLIGRAPHY' | 'MONO'
+                  )
+                }
+                className="text-[11px] font-bold text-slate-800 bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="DEFAULT">Default Font</option>
+                <option value="SERIF">Classic Formal Serif</option>
+                <option value="SANS">Modern Clean Sans</option>
+                <option value="CALLIGRAPHY">Royal Calligraphy</option>
+                <option value="MONO">Crisp Tabular Mono</option>
+              </select>
+            </div>
           </div>
 
           {/* Multi-Sheet Page Filter & Stepper */}
@@ -562,7 +697,42 @@ export const PrintModal: React.FC<PrintModalProps> = ({
 
         {/* Scrollable A4 Stage Preview */}
         <div className="p-3 sm:p-5 overflow-y-auto bg-gradient-to-br from-slate-300 via-blue-100/80 to-rose-100/80 flex-1">
-          <div ref={printStageRef} className={`space-y-6 ${fontBoostClass}`}>
+          <div
+            ref={printStageRef}
+            id="mmps-print-modal-stage"
+            className={`space-y-6 ${fontBoostClass}`}
+          >
+            <style>{`
+              #mmps-print-modal-stage img {
+                object-fit: contain !important;
+                ${logoTransparentBlend ? 'mix-blend-mode: multiply;' : ''}
+              }
+              ${
+                logoScalePct !== 100
+                  ? `#mmps-print-modal-stage header img, #mmps-print-modal-stage .mmps-multi-up-cell img[alt*="School"], #mmps-print-modal-stage .mmps-multi-up-cell img[alt*="Logo"] { transform: scale(${(
+                      logoScalePct / 100
+                    ).toFixed(2)}); transform-origin: left center; }`
+                  : ''
+              }
+              ${
+                fontOverride === 'SERIF'
+                  ? `#mmps-print-modal-stage, #mmps-print-modal-stage * { font-family: Georgia, "Times New Roman", "Noto Serif Devanagari", serif !important; }`
+                  : fontOverride === 'SANS'
+                  ? `#mmps-print-modal-stage, #mmps-print-modal-stage * { font-family: "Plus Jakarta Sans", "DM Sans", "Noto Sans Devanagari", sans-serif !important; }`
+                  : fontOverride === 'CALLIGRAPHY'
+                  ? `#mmps-print-modal-stage, #mmps-print-modal-stage * { font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif !important; }`
+                  : fontOverride === 'MONO'
+                  ? `#mmps-print-modal-stage, #mmps-print-modal-stage * { font-family: "JetBrains Mono", "Courier New", monospace !important; }`
+                  : ''
+              }
+              ${
+                zoomPct !== 100
+                  ? `#mmps-print-modal-stage .mmps-multi-up-cell > * { zoom: ${(
+                      zoomPct / 100
+                    ).toFixed(2)}; }`
+                  : ''
+              }
+            `}</style>
             {a4Pages.map((pageCards, pageIdx) => {
               const isLastPage = pageIdx === a4Pages.length - 1;
               const isHiddenInPreview =

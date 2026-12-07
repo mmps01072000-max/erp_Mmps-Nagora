@@ -26,7 +26,10 @@ import {
   DocumentColorTheme,
   DocumentFontStyle,
   DocumentHeaderLayout,
+  DocumentIdCardDesign,
+  DocumentLogoBannerMode,
   DocumentPaperSize,
+  DocumentTableStyle,
   DocumentWatermarkMode,
   IssuedDocumentLog,
   PrintStudioConfig,
@@ -737,12 +740,14 @@ export const DocumentsView: React.FC = () => {
       bulkFormat === 'BULK_ATTENDANCE_REGISTER' ? 'LANDSCAPE' : bulkOrientation;
     const pageCss =
       effectiveOrientation === 'LANDSCAPE' ? 'A4 landscape' : 'A4 portrait';
+    // Each sheet inside bulkPreviewRef is already a pre-composed A4 DocumentPaperCanvas
+    // (either a full-width table or a pre-arranged grid of bulkPerPage cards), so print at 1 sheet per A4 page.
     printElementWithStyles(
       bulkPreviewRef.current,
       `${bulkLabels[bulkFormat]} - ${bulkClassFilter}`,
       {
         orientation: effectiveOrientation,
-        perPage: bulkPerPage,
+        perPage: 1,
         duplicateSingle: false,
         pageSizeCss: pageCss,
       }
@@ -764,7 +769,7 @@ export const DocumentsView: React.FC = () => {
       `${bulkLabels[bulkFormat]} - ${bulkClassFilter}`,
       {
         orientation: effectiveOrientation,
-        perPage: bulkPerPage,
+        perPage: 1,
         duplicateSingle: false,
       }
     );
@@ -1884,6 +1889,72 @@ export const DocumentsView: React.FC = () => {
     const bulkPaperSize: DocumentPaperSize =
       bulkOrientation === 'LANDSCAPE' ? 'A4_LANDSCAPE' : 'A4_PORTRAIT';
 
+    const idCardDesign: DocumentIdCardDesign = config.idCardDesign || 'ROYAL_CREST';
+    const cardLogoScale = Math.min(1.5, Math.max(0.6, (config.logoZoomPct ?? 100) / 100));
+    const cardBannerScale = Math.min(1.4, Math.max(0.65, (config.bannerZoomPct ?? 100) / 100));
+    const cardLogoOpacity = Math.min(1, Math.max(0.2, config.headerLogoOpacity ?? 1));
+    const cardTransparent = config.logoTransparentBlend !== false;
+    const cardLogoMode: DocumentLogoBannerMode = config.logoBannerMode || 'CREST_AND_BANNER';
+
+    const renderCompactCardHeaderBrand = (rightBadgeNode: React.ReactNode, darkHeader = false) => {
+      const crestPx = Math.round(34 * cardLogoScale);
+      const bannerH = Math.round(42 * cardBannerScale);
+      return (
+        <div
+          className={`relative z-10 px-2.5 py-1.5 flex items-center justify-between gap-2 ${
+            darkHeader
+              ? 'bg-gradient-to-r from-[#0B1D51] via-[#1E3A8A] to-[#D90429] text-white border-b border-amber-400'
+              : 'bg-white/95 border-b border-amber-300'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1" style={{ opacity: cardLogoOpacity }}>
+            {config.showLogo && cardLogoMode !== 'BANNER_ONLY' && (
+              <img
+                src={logoSrc}
+                alt="School Crest"
+                style={{ width: `${crestPx}px`, height: `${crestPx}px` }}
+                className={`rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0 ${
+                  cardTransparent && !darkHeader ? 'mix-blend-multiply' : ''
+                }`}
+                referrerPolicy="no-referrer"
+              />
+            )}
+            {cardLogoMode === 'CREST_AND_TEXT' || cardLogoMode === 'DUAL_CREST_TEXT' || darkHeader ? (
+              <div className="min-w-0 flex-1 leading-tight">
+                <div
+                  className={`font-black text-[11px] sm:text-xs uppercase truncate ${
+                    darkHeader ? 'text-amber-300' : 'text-[#0B1D51]'
+                  }`}
+                >
+                  {schoolName}
+                </div>
+                <div
+                  className={`text-[8.5px] font-bold truncate ${
+                    darkHeader ? 'text-white/90' : 'text-[#D90429]'
+                  }`}
+                >
+                  मदनी मेमोरियल पब्लिक स्कूल, नागोरा (बदनावर, धार)
+                </div>
+              </div>
+            ) : (
+              <div className="min-w-0 flex-1 flex items-center">
+                <img
+                  src={DEFAULT_SCHOOL_CREST}
+                  alt={schoolName}
+                  style={{ height: `${bannerH}px` }}
+                  className={`w-full max-w-full object-contain object-left ${
+                    cardTransparent ? 'mix-blend-multiply' : ''
+                  }`}
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            )}
+          </div>
+          {rightBadgeNode}
+        </div>
+      );
+    };
+
     if (bulkFormat === 'BULK_ID_CARDS') {
       const studentPages = chunkItemsForPages(bulkStudents, bulkPerPage);
       return (
@@ -1891,6 +1962,7 @@ export const DocumentsView: React.FC = () => {
           {studentPages.map((pageStudents, pageIdx) => (
             <div
               key={pageIdx}
+              data-precomposed-sheet="true"
               className={`mmps-a4-page-sheet ${
                 pageIdx < studentPages.length - 1 ? 'mmps-page-break' : ''
               }`}
@@ -1915,52 +1987,62 @@ export const DocumentsView: React.FC = () => {
                 >
                   {pageStudents.map((s) => {
                     const photo = resolveMediaUri(s.photoUrl, mediaCache, '');
+                    const isModern = idCardDesign === 'MODERN_GRADIENT';
+                    const isTricolor = idCardDesign === 'TRICOLOR_RIBBON';
+                    const isMinimal = idCardDesign === 'CLASSIC_MINIMAL';
                     return (
                       <div
                         key={s.id}
-                        className="mmps-multi-up-cell relative border-2 rounded-xl overflow-hidden doc-guilloche-blue break-inside-avoid shadow-xs"
+                        className={`mmps-multi-up-cell relative border-2 rounded-xl overflow-hidden break-inside-avoid shadow-xs ${
+                          isMinimal ? 'bg-white' : 'doc-guilloche-blue'
+                        }`}
                         style={{
-                          borderColor: palette.primary,
-                          boxShadow: 'inset 0 0 0 2px #FFFDF7, inset 0 0 0 3.5px #F59E0B',
+                          borderColor: isTricolor ? '#FF9933' : palette.primary,
+                          boxShadow: isMinimal
+                            ? 'none'
+                            : isTricolor
+                            ? 'inset 0 0 0 2px #FFFFFF, inset 0 0 0 3.5px #138808'
+                            : 'inset 0 0 0 2px #FFFDF7, inset 0 0 0 3.5px #F59E0B',
                         }}
                       >
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
-                          <img
-                            src={logoSrc}
-                            alt=""
-                            className="w-28 h-28 object-contain rounded-full opacity-[0.08]"
-                            referrerPolicy="no-referrer"
-                          />
-                        </div>
-                        <div
-                          className="h-1.5 relative z-10"
-                          style={{
-                            background: `linear-gradient(90deg, ${palette.secondary}, #F59E0B, ${palette.primary})`,
-                          }}
-                        />
-                        <div
-                          className="relative z-10 px-2.5 py-1.5 bg-white border-b border-amber-300 flex items-center justify-between gap-2"
-                        >
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                        {config.watermarkMode !== 'NONE' && (
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
                             <img
                               src={logoSrc}
                               alt=""
-                              className="h-9 w-9 rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0"
-                              referrerPolicy="no-referrer"
-                            />
-                            <img
-                              src={DEFAULT_SCHOOL_CREST}
-                              alt={schoolName}
-                              className="h-12 w-[82%] max-w-[260px] object-fill"
+                              style={{ opacity: config.watermarkOpacity }}
+                              className="w-28 h-28 object-contain rounded-full mix-blend-multiply"
                               referrerPolicy="no-referrer"
                             />
                           </div>
-                          <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[8px] font-black uppercase shrink-0">
+                        )}
+                        <div
+                          className="h-1.5 relative z-10"
+                          style={{
+                            background: isTricolor
+                              ? 'linear-gradient(90deg, #FF9933 0%, #FFFFFF 50%, #138808 100%)'
+                              : `linear-gradient(90deg, ${palette.secondary}, #F59E0B, ${palette.primary})`,
+                          }}
+                        />
+                        {renderCompactCardHeaderBrand(
+                          <span
+                            className={`px-1.5 py-0.5 rounded text-[8.5px] font-black uppercase shrink-0 ${
+                              isModern
+                                ? 'bg-amber-400 text-slate-950'
+                                : 'bg-[#0B1D51] text-amber-200'
+                            }`}
+                          >
                             ID · {activeSession}
-                          </span>
-                        </div>
+                          </span>,
+                          isModern
+                        )}
                         <div className="relative z-10 p-2.5 flex items-center gap-2.5">
-                          <div className="w-16 h-20 border-2 border-[#D90429] ring-1 ring-amber-400 rounded-lg overflow-hidden bg-white flex items-center justify-center shrink-0">
+                          <div
+                            className={`w-16 h-20 border-2 overflow-hidden bg-white flex items-center justify-center shrink-0 ${
+                              isModern ? 'rounded-full w-17 h-17' : 'rounded-lg'
+                            }`}
+                            style={{ borderColor: palette.secondary }}
+                          >
                             {photo ? (
                               <img
                                 src={photo}
@@ -1969,7 +2051,9 @@ export const DocumentsView: React.FC = () => {
                                 referrerPolicy="no-referrer"
                               />
                             ) : (
-                              <span className="text-xs font-black text-[#0018A8]">{s.firstName[0]}</span>
+                              <span className="text-xs font-black text-[#0018A8]">
+                                {s.firstName[0]}
+                              </span>
                             )}
                           </div>
                           <div className="flex-1 min-w-0 text-[10px] leading-4 space-y-0.5">
@@ -1988,17 +2072,25 @@ export const DocumentsView: React.FC = () => {
                               </span>{' '}
                               · Adm: <strong className="font-mono">{s.admissionNo}</strong>
                             </div>
-                            <div className="truncate font-semibold text-slate-800">Father: {s.fatherName || '—'}</div>
-                            <div className="truncate font-semibold text-[#0018A8]">Village: {getStudentVillage(s)}</div>
-                            <div className="font-mono font-bold text-slate-800">Mob: {s.guardianPhone || '—'}</div>
+                            <div className="truncate font-semibold text-slate-800">
+                              Father: {s.fatherName || '—'}
+                            </div>
+                            <div className="truncate font-semibold text-[#0018A8]">
+                              Village: {getStudentVillage(s)}
+                            </div>
+                            <div className="font-mono font-bold text-slate-800">
+                              Mob: {s.guardianPhone || '—'}
+                            </div>
                           </div>
                           <div className="shrink-0 p-1 bg-white border border-slate-300 rounded-lg">
                             <QRCodeSVG value={s.qrCodeToken || s.admissionNo || s.id} size={46} />
                           </div>
                         </div>
                         <div
-                          className="relative z-10 text-center py-0.5 px-2 text-[8px] font-bold text-amber-200"
-                          style={{ backgroundColor: palette.primary }}
+                          className="relative z-10 text-center py-0.5 px-2 text-[8.5px] font-bold text-amber-200"
+                          style={{
+                            backgroundColor: isTricolor ? '#138808' : palette.primary,
+                          }}
                         >
                           Official Student Identity Card · Principal Sign &amp; Seal Verified
                         </div>
@@ -2016,103 +2108,119 @@ export const DocumentsView: React.FC = () => {
     if (bulkFormat === 'BULK_ATTENDANCE_REGISTER') {
       const days = Array.from({ length: 31 }, (_, i) => i + 1);
       return (
-        <DocumentPaperCanvas
-          config={{ ...config, headerLayout: 'COMPACT', paperSize: 'A4_LANDSCAPE' }}
-          settings={coreDirectory.settings}
-          logoSrc={logoSrc}
-          refNo={`ATT-${bulkClassFilter}`}
-          issueDate={issueDate}
-          docTitleEn={`Monthly Attendance Register — ${bulkClassFilter} (${bulkMonthLabel})`}
-          docTitleHi="मासिक उपस्थिति रजिस्टर"
-          compactMode
-        >
-          <table className="w-full border-collapse text-[9px] bg-white/90">
-            <thead>
-              <tr style={{ backgroundColor: palette.accentBg }}>
-                <th className="border border-slate-400 px-1 py-1">Roll</th>
-                <th className="border border-slate-400 px-1.5 py-1 text-left min-w-[115px]">
-                  Student Name
-                </th>
-                <th className="border border-slate-400 px-1 py-1 text-left">Village</th>
-                {days.map((d) => (
-                  <th key={d} className="border border-slate-400 px-0.5 py-1 text-center w-4">
-                    {d}
-                  </th>
-                ))}
-                <th className="border border-slate-400 px-1 py-1 text-center">P</th>
-                <th className="border border-slate-400 px-1 py-1 text-center">A</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bulkStudents.map((s, idx) => (
-                <tr key={s.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/35'}>
-                  <td className="border border-slate-300 px-1 py-1 text-center font-mono">
-                    {s.rollNo || idx + 1}
-                  </td>
-                  <td className="border border-slate-300 px-1.5 py-1 font-semibold truncate">
-                    {s.firstName} {s.lastName}
-                  </td>
-                  <td className="border border-slate-300 px-1 py-1 truncate max-w-[60px]">
-                    {getStudentVillage(s)}
-                  </td>
-                  {days.map((d) => (
-                    <td key={d} className="border border-slate-300 px-0.5 py-1" />
+        <div className="mmps-a4-page-sheet" data-precomposed-sheet="true">
+          <DocumentPaperCanvas
+            config={{ ...config, paperSize: 'A4_LANDSCAPE' }}
+            settings={coreDirectory.settings}
+            logoSrc={logoSrc}
+            refNo={`ATT-${bulkClassFilter}`}
+            issueDate={issueDate}
+            docTitleEn={`Monthly Attendance Register — ${bulkClassFilter} (${bulkMonthLabel})`}
+            docTitleHi="मासिक उपस्थिति रजिस्टर"
+            compactMode
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[9px] bg-white/95">
+                <thead>
+                  <tr style={{ backgroundColor: palette.accentBg }}>
+                    <th className="border border-slate-400 px-1 py-1">Roll</th>
+                    <th className="border border-slate-400 px-1.5 py-1 text-left min-w-[115px]">
+                      Student Name
+                    </th>
+                    <th className="border border-slate-400 px-1 py-1 text-left">Village</th>
+                    {days.map((d) => (
+                      <th key={d} className="border border-slate-400 px-0.5 py-1 text-center w-4">
+                        {d}
+                      </th>
+                    ))}
+                    <th className="border border-slate-400 px-1 py-1 text-center">P</th>
+                    <th className="border border-slate-400 px-1 py-1 text-center">A</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bulkStudents.map((s, idx) => (
+                    <tr key={s.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/35'}>
+                      <td className="border border-slate-300 px-1 py-1 text-center font-mono">
+                        {s.rollNo || idx + 1}
+                      </td>
+                      <td className="border border-slate-300 px-1.5 py-1 font-semibold truncate">
+                        {s.firstName} {s.lastName}
+                      </td>
+                      <td className="border border-slate-300 px-1 py-1 truncate max-w-[60px]">
+                        {getStudentVillage(s)}
+                      </td>
+                      {days.map((d) => (
+                        <td key={d} className="border border-slate-300 px-0.5 py-1" />
+                      ))}
+                      <td className="border border-slate-300 px-1 py-1" />
+                      <td className="border border-slate-300 px-1 py-1" />
+                    </tr>
                   ))}
-                  <td className="border border-slate-300 px-1 py-1" />
-                  <td className="border border-slate-300 px-1 py-1" />
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </DocumentPaperCanvas>
+                </tbody>
+              </table>
+            </div>
+          </DocumentPaperCanvas>
+        </div>
       );
     }
 
     if (bulkFormat === 'BULK_CLASS_ROSTER') {
       return (
-        <DocumentPaperCanvas
-          config={{ ...config, headerLayout: 'COMPACT', paperSize: bulkPaperSize }}
-          settings={coreDirectory.settings}
-          logoSrc={logoSrc}
-          refNo={`ROSTER-${bulkClassFilter}`}
-          issueDate={issueDate}
-          docTitleEn={`Class Student Directory & Marks Sheet — ${bulkClassFilter}`}
-          docTitleHi="कक्षावार छात्र सूची एवं अंक पत्रक"
-          compactMode
-        >
-          <table className="w-full border-collapse text-[10.5px] bg-white/90">
-            <thead>
-              <tr style={{ backgroundColor: palette.accentBg }}>
-                <th className="border border-slate-300 px-2 py-1.5">#</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Adm No.</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Student Name</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Father Name</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Village</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">Phone</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-left">SSSM ID</th>
-                <th className="border border-slate-300 px-2 py-1.5 text-center w-20">Marks / Sign</th>
-              </tr>
-            </thead>
-            <tbody>
-              {bulkStudents.map((s, idx) => (
-                <tr key={s.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/35'}>
-                  <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">
-                    {s.rollNo || idx + 1}
-                  </td>
-                  <td className="border border-slate-300 px-2 py-1.5 font-mono">{s.admissionNo}</td>
-                  <td className="border border-slate-300 px-2 py-1.5 font-bold">
-                    {s.firstName} {s.lastName}
-                  </td>
-                  <td className="border border-slate-300 px-2 py-1.5">{s.fatherName}</td>
-                  <td className="border border-slate-300 px-2 py-1.5">{getStudentVillage(s)}</td>
-                  <td className="border border-slate-300 px-2 py-1.5 font-mono">{s.guardianPhone}</td>
-                  <td className="border border-slate-300 px-2 py-1.5 font-mono">{s.sssmId || '—'}</td>
-                  <td className="border border-slate-300 px-2 py-1.5" />
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </DocumentPaperCanvas>
+        <div className="mmps-a4-page-sheet" data-precomposed-sheet="true">
+          <DocumentPaperCanvas
+            config={{ ...config, paperSize: bulkPaperSize }}
+            settings={coreDirectory.settings}
+            logoSrc={logoSrc}
+            refNo={`ROSTER-${bulkClassFilter}`}
+            issueDate={issueDate}
+            docTitleEn={`Class Student Directory & Marks Sheet — ${bulkClassFilter}`}
+            docTitleHi="कक्षावार छात्र सूची एवं अंक पत्रक"
+            compactMode
+          >
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-[10.5px] bg-white/95">
+                <thead>
+                  <tr style={{ backgroundColor: palette.accentBg }}>
+                    <th className="border border-slate-300 px-2 py-1.5">#</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">Adm No.</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">Student Name</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">Father Name</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">Village</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">Phone</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">SSSM ID</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-center w-20">
+                      Marks / Sign
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bulkStudents.map((s, idx) => (
+                    <tr key={s.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/35'}>
+                      <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">
+                        {s.rollNo || idx + 1}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 font-mono">
+                        {s.admissionNo}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 font-bold">
+                        {s.firstName} {s.lastName}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5">{s.fatherName}</td>
+                      <td className="border border-slate-300 px-2 py-1.5">{getStudentVillage(s)}</td>
+                      <td className="border border-slate-300 px-2 py-1.5 font-mono">
+                        {s.guardianPhone}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 font-mono">
+                        {s.sssmId || '—'}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5" />
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </DocumentPaperCanvas>
+        </div>
       );
     }
 
@@ -2123,6 +2231,7 @@ export const DocumentsView: React.FC = () => {
           {studentPages.map((pageStudents, pageIdx) => (
             <div
               key={pageIdx}
+              data-precomposed-sheet="true"
               className={`mmps-a4-page-sheet ${
                 pageIdx < studentPages.length - 1 ? 'mmps-page-break' : ''
               }`}
@@ -2153,55 +2262,61 @@ export const DocumentsView: React.FC = () => {
                         className="mmps-multi-up-cell relative border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-gold shadow-xs overflow-hidden"
                         style={{ borderColor: palette.primary }}
                       >
-                        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
-                          <img
-                            src={logoSrc}
-                            alt=""
-                            className="w-24 h-24 object-contain rounded-full opacity-[0.07]"
-                            referrerPolicy="no-referrer"
-                          />
-                        </div>
-                        <div
-                          className="relative z-10 flex items-center justify-between rounded-lg px-2.5 py-1.5 bg-white border border-amber-300"
-                        >
-                          <div className="flex items-center gap-2 min-w-0 flex-1">
+                        {config.watermarkMode !== 'NONE' && (
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
                             <img
                               src={logoSrc}
                               alt=""
-                              className="h-8 w-8 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
-                              referrerPolicy="no-referrer"
-                            />
-                            <img
-                              src={DEFAULT_SCHOOL_CREST}
-                              alt={schoolName}
-                              className="h-12 w-[82%] max-w-[260px] object-fill"
+                              style={{ opacity: config.watermarkOpacity }}
+                              className="w-24 h-24 object-contain rounded-full mix-blend-multiply"
                               referrerPolicy="no-referrer"
                             />
                           </div>
-                          <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">{formatDateDMY(issueDate)}</span>
+                        )}
+                        <div className="rounded-lg overflow-hidden border border-amber-300">
+                          {renderCompactCardHeaderBrand(
+                            <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">
+                              {formatDateDMY(issueDate)}
+                            </span>
+                          )}
                         </div>
                         <div className="font-black text-xs text-[#0B1D51] pt-0.5">
-                          {s.firstName} {s.lastName} <span className="text-[#D90429]">({s.className}-{s.section})</span>
+                          {s.firstName} {s.lastName}{' '}
+                          <span className="text-[#D90429]">
+                            ({s.className}-{s.section})
+                          </span>
                         </div>
                         <div className="text-slate-700 font-medium">
-                          Father: <strong>{s.fatherName || '—'}</strong> · Village: <strong className="text-[#0018A8]">{getStudentVillage(s)}</strong>
+                          Father: <strong>{s.fatherName || '—'}</strong> · Village:{' '}
+                          <strong className="text-[#0018A8]">{getStudentVillage(s)}</strong>
                         </div>
                         <div className="grid grid-cols-3 gap-1.5 pt-1 text-center font-mono text-[10px]">
                           <div className="bg-blue-50 border border-blue-200 p-1 rounded-lg">
-                            <span className="block text-[8.5px] text-blue-700 font-bold">Annual</span>
-                            <strong className="text-[#0B1D51]">{formatCurrency(st.annualFee)}</strong>
+                            <span className="block text-[8.5px] text-blue-700 font-bold">
+                              Annual
+                            </span>
+                            <strong className="text-[#0B1D51]">
+                              {formatCurrency(st.annualFee)}
+                            </strong>
                           </div>
                           <div className="bg-emerald-50 border border-emerald-200 p-1 rounded-lg">
-                            <span className="block text-[8.5px] text-emerald-700 font-bold">Paid</span>
-                            <strong className="text-emerald-800">{formatCurrency(st.paidFee)}</strong>
+                            <span className="block text-[8.5px] text-emerald-700 font-bold">
+                              Paid
+                            </span>
+                            <strong className="text-emerald-800">
+                              {formatCurrency(st.paidFee)}
+                            </strong>
                           </div>
                           <div className="bg-rose-50 border border-rose-300 p-1 rounded-lg">
                             <span className="block text-[8.5px] text-rose-700 font-bold">Due</span>
-                            <strong className="text-[#D90429]">{formatCurrency(st.pendingFee)}</strong>
+                            <strong className="text-[#D90429]">
+                              {formatCurrency(st.pendingFee)}
+                            </strong>
                           </div>
                         </div>
                         <p className="text-[9.5px] text-slate-700 pt-1 font-semibold">
-                          कृपया बकाया शुल्क <strong className="text-[#D90429]">{feeDueDate}</strong> तक विद्यालय कार्यालय में जमा करें।
+                          कृपया बकाया शुल्क <strong className="text-[#D90429]">{feeDueDate}</strong>{' '}
+                          तक विद्यालय कार्यालय में जमा करें।
                         </p>
                       </div>
                     );
@@ -2221,6 +2336,7 @@ export const DocumentsView: React.FC = () => {
         {gatePages.map((pageStudents, pageIdx) => (
           <div
             key={pageIdx}
+            data-precomposed-sheet="true"
             className={`mmps-a4-page-sheet ${
               pageIdx < gatePages.length - 1 ? 'mmps-page-break' : ''
             }`}
@@ -2249,40 +2365,37 @@ export const DocumentsView: React.FC = () => {
                     className="mmps-multi-up-cell relative overflow-hidden border-2 rounded-xl p-3 space-y-1.5 text-[10.5px] break-inside-avoid doc-guilloche-blue shadow-xs"
                     style={{ borderColor: palette.primary }}
                   >
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
-                      <img
-                        src={logoSrc}
-                        alt=""
-                        className="w-24 h-24 object-contain rounded-full opacity-[0.07]"
-                        referrerPolicy="no-referrer"
-                      />
-                    </div>
-                    <div
-                      className="relative z-10 flex items-center justify-between rounded-lg px-2.5 py-1.5 bg-white border border-amber-300"
-                    >
-                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                    {config.watermarkMode !== 'NONE' && (
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
                         <img
                           src={logoSrc}
                           alt=""
-                          className="h-8 w-8 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
-                          referrerPolicy="no-referrer"
-                        />
-                        <img
-                          src={DEFAULT_SCHOOL_CREST}
-                          alt={schoolName}
-                          className="h-12 w-[82%] max-w-[255px] object-fill"
+                          style={{ opacity: config.watermarkOpacity }}
+                          className="w-24 h-24 object-contain rounded-full mix-blend-multiply"
                           referrerPolicy="no-referrer"
                         />
                       </div>
-                      <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">GATE PASS · {formatDateDMY(issueDate)}</span>
+                    )}
+                    <div className="rounded-lg overflow-hidden border border-amber-300">
+                      {renderCompactCardHeaderBrand(
+                        <span className="font-mono text-[9px] text-[#D90429] font-bold shrink-0">
+                          GATE PASS · {formatDateDMY(issueDate)}
+                        </span>
+                      )}
                     </div>
                     <div>
-                      Student: <strong className="text-[#0B1D51]">{s.firstName} {s.lastName}</strong> · Class:{' '}
-                      <strong className="text-[#D90429]">{s.className}-{s.section}</strong>
+                      Student:{' '}
+                      <strong className="text-[#0B1D51]">
+                        {s.firstName} {s.lastName}
+                      </strong>{' '}
+                      · Class:{' '}
+                      <strong className="text-[#D90429]">
+                        {s.className}-{s.section}
+                      </strong>
                     </div>
                     <div>
-                      Adm No: <strong className="font-mono text-[#0018A8]">{s.admissionNo}</strong> · Village:{' '}
-                      <strong>{getStudentVillage(s)}</strong>
+                      Adm No: <strong className="font-mono text-[#0018A8]">{s.admissionNo}</strong>{' '}
+                      · Village: <strong>{getStudentVillage(s)}</strong>
                     </div>
                     <div>Parent / Escort Name: ____________________________</div>
                     <div>Reason &amp; Exit Time: ______________________________</div>
@@ -3281,23 +3394,34 @@ export const DocumentsView: React.FC = () => {
             </div>
           </div>
 
-          {/* RIGHT COLUMN (3 cols): Border, Logo, Watermark & Styling Engine */}
+          {/* RIGHT COLUMN (3 cols): Pro Document, Logo, Font & Layout Customizer */}
           <div className="xl:col-span-3 space-y-4">
             <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
-              <h2 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                3. Border, Logo & Watermark
-              </h2>
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1D51]">
+                  3. Pro Document Customizer Studio
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setConfig(DEFAULT_PRINT_STUDIO_CONFIG)}
+                  className="text-[10.5px] font-bold text-[#D90429] hover:underline cursor-pointer"
+                >
+                  Reset Default
+                </button>
+              </div>
 
-              {/* Border Style */}
+              {/* 1. Border Frame Style (8 Designs) */}
               <div>
                 <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-                  Border Frame Style (बॉर्डर डिज़ाइन)
+                  Border Frame Design (8 बॉर्डर डिज़ाइन)
                 </label>
                 <div className="grid grid-cols-2 gap-1.5">
                   {(
                     [
                       ['ROYAL_DOUBLE', 'Royal Double'],
                       ['GOLD_ORNAMENTAL', 'Gold Corners'],
+                      ['VINTAGE_SCROLL', 'Vintage Scroll'],
+                      ['HERITAGE_FILIGREE', 'Heritage Filigree'],
                       ['MODERN_EXECUTIVE', 'Executive Bar'],
                       ['TRICOLOR_ACADEMIC', 'Tri-Color'],
                       ['MINIMAL_LETTERHEAD', 'Letterhead'],
@@ -3320,55 +3444,80 @@ export const DocumentsView: React.FC = () => {
                 </div>
               </div>
 
-              {/* School Logo & Header */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
+              {/* 2. School Logo, Banner Mode, Zoom & Transparency Controls */}
+              <div className="space-y-2.5 pt-2.5 border-t border-slate-100">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold text-slate-700">
-                    School Logo (स्कूल लोगो)
+                    School Logo &amp; Header (लोगो व हेडर सेटिंग)
                   </label>
                   <button
                     type="button"
                     onClick={() => setConfig((p) => ({ ...p, showLogo: !p.showLogo }))}
-                    className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                    className={`px-2.5 py-0.5 rounded text-[10.5px] font-bold cursor-pointer ${
                       config.showLogo
                         ? 'bg-emerald-600 text-white'
                         : 'bg-slate-200 text-slate-600'
                     }`}
                   >
-                    {config.showLogo ? 'ON' : 'OFF'}
+                    {config.showLogo ? 'Logo ON' : 'Logo OFF'}
                   </button>
                 </div>
 
-                <div>
-                  <label className="block text-[10.5px] font-semibold text-slate-600 mb-1">
-                    Header Layout
-                  </label>
-                  <select
-                    value={config.headerLayout}
-                    onChange={(e) =>
-                      setConfig((p) => ({
-                        ...p,
-                        headerLayout: e.target.value as DocumentHeaderLayout,
-                      }))
-                    }
-                    className="w-full h-8 px-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    <option value="CENTERED">Centered Crest & Banner</option>
-                    <option value="LEFT_LOGO">Left Logo + Right School Info</option>
-                    <option value="DUAL_EMBLEM">Dual Emblem (Logo + Top QR)</option>
-                    <option value="COMPACT">Compact Strip Header</option>
-                  </select>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                      Header Layout
+                    </label>
+                    <select
+                      value={config.headerLayout}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          headerLayout: e.target.value as DocumentHeaderLayout,
+                        }))
+                      }
+                      className="w-full h-8 px-1.5 text-[11px] border border-slate-200 rounded-lg bg-white font-semibold"
+                    >
+                      <option value="CENTERED">Centered Crest &amp; Banner</option>
+                      <option value="ROYAL_BANNER_TEXT">Royal Vector Text Header</option>
+                      <option value="LEFT_LOGO">Left Logo + Right Info</option>
+                      <option value="DUAL_EMBLEM">Dual Emblem (Logo + QR)</option>
+                      <option value="COMPACT">Compact Strip Header</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                      Logo &amp; Title Mode
+                    </label>
+                    <select
+                      value={config.logoBannerMode || 'CREST_AND_BANNER'}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          logoBannerMode: e.target.value as DocumentLogoBannerMode,
+                        }))
+                      }
+                      className="w-full h-8 px-1.5 text-[11px] border border-slate-200 rounded-lg bg-white font-semibold"
+                    >
+                      <option value="CREST_AND_BANNER">Crest + Banner Image</option>
+                      <option value="BANNER_ONLY">Banner Image Only (Wide)</option>
+                      <option value="CREST_AND_TEXT">Crest + Crisp Vector Text</option>
+                      <option value="DUAL_CREST_TEXT">Dual Crest + Vector Text</option>
+                    </select>
+                  </div>
                 </div>
 
-                {config.showLogo && (
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[10.5px] text-slate-600 mr-auto">Logo Size:</span>
+                {/* Preset Logo Size + Transparent Background Toggle */}
+                <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10.5px] text-slate-600 font-semibold">Size:</span>
                     {(['SM', 'MD', 'LG'] as const).map((sz) => (
                       <button
                         key={sz}
                         type="button"
                         onClick={() => setConfig((p) => ({ ...p, logoSize: sz }))}
-                        className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
+                        className={`px-2 py-0.5 rounded text-[10.5px] font-bold cursor-pointer ${
                           config.logoSize === sz
                             ? 'bg-[#0018A8] text-white'
                             : 'bg-slate-100 text-slate-600'
@@ -3378,13 +3527,99 @@ export const DocumentsView: React.FC = () => {
                       </button>
                     ))}
                   </div>
-                )}
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setConfig((p) => ({
+                        ...p,
+                        logoTransparentBlend: !(p.logoTransparentBlend !== false),
+                      }))
+                    }
+                    className={`px-2 py-0.5 rounded text-[10.5px] font-bold cursor-pointer border ${
+                      config.logoTransparentBlend !== false
+                        ? 'bg-indigo-50 text-[#0018A8] border-indigo-300'
+                        : 'bg-slate-100 text-slate-600 border-slate-200'
+                    }`}
+                    title="Blend white logo background seamlessly into colored paper"
+                  >
+                    {config.logoTransparentBlend !== false
+                      ? '✨ Transparent Blend ON'
+                      : 'Transparent Blend OFF'}
+                  </button>
+                </div>
+
+                {/* Fine-Grained Logo Zoom, Banner Zoom & Logo Opacity Sliders */}
+                <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                  <div>
+                    <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                      <span>🏛️ Round Logo Zoom (लोगो ज़ूम इन/आउट)</span>
+                      <span className="font-mono font-bold text-[#0018A8]">
+                        {config.logoZoomPct ?? 100}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={50}
+                      max={160}
+                      step={5}
+                      value={config.logoZoomPct ?? 100}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, logoZoomPct: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#0018A8] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                      <span>🎌 School Banner Zoom (बैनर साइज ज़ूम)</span>
+                      <span className="font-mono font-bold text-[#D90429]">
+                        {config.bannerZoomPct ?? 100}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={60}
+                      max={150}
+                      step={5}
+                      value={config.bannerZoomPct ?? 100}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, bannerZoomPct: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#D90429] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                      <span>💧 Header Logo Transparency (पारदर्शिता)</span>
+                      <span className="font-mono font-bold text-emerald-700">
+                        {Math.round((config.headerLogoOpacity ?? 1) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={20}
+                      max={100}
+                      step={5}
+                      value={Math.round((config.headerLogoOpacity ?? 1) * 100)}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          headerLogoOpacity: Number(e.target.value) / 100,
+                        }))
+                      }
+                      className="w-full accent-emerald-600 cursor-pointer"
+                    />
+                  </div>
+                </div>
               </div>
 
-              {/* Watermark Engine */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
+              {/* 3. Watermark Engine (Mode, Size & Transparency) */}
+              <div className="space-y-2 pt-2.5 border-t border-slate-100">
                 <label className="block text-[11px] font-bold text-slate-700">
-                  Watermark Options (वॉटरमार्क)
+                  Watermark Size &amp; Transparency (वॉटरमार्क सेटिंग)
                 </label>
                 <select
                   value={config.watermarkMode}
@@ -3418,35 +3653,63 @@ export const DocumentsView: React.FC = () => {
                 )}
 
                 {config.watermarkMode !== 'NONE' && (
-                  <div>
-                    <div className="flex justify-between text-[10.5px] text-slate-600">
-                      <span>Watermark Opacity</span>
-                      <span className="font-mono font-bold">
-                        {Math.round(config.watermarkOpacity * 100)}%
-                      </span>
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                    <div>
+                      <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                        <span>Watermark Opacity (हल्का/गहरा)</span>
+                        <span className="font-mono font-bold text-[#0B1D51]">
+                          {Math.round(config.watermarkOpacity * 100)}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={2}
+                        max={35}
+                        value={Math.round(config.watermarkOpacity * 100)}
+                        onChange={(e) =>
+                          setConfig((p) => ({
+                            ...p,
+                            watermarkOpacity: Number(e.target.value) / 100,
+                          }))
+                        }
+                        className="w-full accent-[#0B1D51] cursor-pointer"
+                      />
                     </div>
-                    <input
-                      type="range"
-                      min={4}
-                      max={25}
-                      value={Math.round(config.watermarkOpacity * 100)}
-                      onChange={(e) =>
-                        setConfig((p) => ({
-                          ...p,
-                          watermarkOpacity: Number(e.target.value) / 100,
-                        }))
-                      }
-                      className="w-full accent-[#0B1D51] cursor-pointer"
-                    />
+
+                    {(config.watermarkMode === 'LOGO' || config.watermarkMode === 'BOTH') && (
+                      <div>
+                        <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                          <span>Watermark Logo Size (वॉटरमार्क साइज)</span>
+                          <span className="font-mono font-bold text-[#0018A8]">
+                            {config.watermarkSizePx ?? 320}px
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={140}
+                          max={460}
+                          step={10}
+                          value={config.watermarkSizePx ?? 320}
+                          onChange={(e) =>
+                            setConfig((p) => ({
+                              ...p,
+                              watermarkSizePx: Number(e.target.value),
+                            }))
+                          }
+                          className="w-full accent-[#0018A8] cursor-pointer"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
 
-              {/* Color Theme, Paper Size, Font & Language */}
-              <div className="space-y-2 pt-2 border-t border-slate-100">
+              {/* 4. Color Theme (8 Themes), Font Style (6 Fonts), Content Zoom & Line Spacing */}
+              <div className="space-y-2.5 pt-2.5 border-t border-slate-100">
                 <label className="block text-[11px] font-bold text-slate-700">
-                  Theme, Page & Typography
+                  Color Theme, Font Style &amp; Zoom (फ़ॉन्ट व ज़ूम सेटिंग)
                 </label>
+
                 <select
                   value={config.colorTheme}
                   onChange={(e) =>
@@ -3455,46 +3718,196 @@ export const DocumentsView: React.FC = () => {
                       colorTheme: e.target.value as DocumentColorTheme,
                     }))
                   }
-                  className="w-full h-8 px-2 text-xs border border-slate-200 rounded-lg bg-white"
+                  className="w-full h-8 px-2 text-xs border border-slate-200 rounded-lg bg-white font-semibold"
                 >
-                  <option value="MMPS_ROYAL">MMPS Crimson & Royal Blue</option>
-                  <option value="GOLD_NAVY">Royal Gold & Navy (Award)</option>
-                  <option value="EMERALD_GOLD">Emerald & Antique Gold</option>
-                  <option value="CLASSIC_BW">Classic Black & White (Laser Saver)</option>
+                  <option value="MMPS_ROYAL">1. MMPS Crimson &amp; Royal Blue</option>
+                  <option value="GOLD_NAVY">2. Royal Gold &amp; Navy (Award)</option>
+                  <option value="EMERALD_GOLD">3. Emerald &amp; Antique Gold</option>
+                  <option value="MAROON_HERITAGE">4. Maroon Heritage &amp; Warm Gold</option>
+                  <option value="VIOLET_IMPERIAL">5. Violet Imperial &amp; Rose Gold</option>
+                  <option value="TEAL_ACADEMIC">6. Deep Ocean Teal Academic</option>
+                  <option value="SAFFRON_PATRIOTIC">7. Patriotic Saffron &amp; Green</option>
+                  <option value="CLASSIC_BW">8. Classic Black &amp; White (Laser Saver)</option>
                 </select>
 
                 <div className="grid grid-cols-2 gap-1.5">
-                  <select
-                    value={config.paperSize}
-                    onChange={(e) =>
-                      setConfig((p) => ({
-                        ...p,
-                        paperSize: e.target.value as DocumentPaperSize,
-                      }))
-                    }
-                    className="h-8 px-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    <option value="A4_PORTRAIT">A4 Portrait</option>
-                    <option value="A4_LANDSCAPE">A4 Landscape</option>
-                    <option value="A5_PORTRAIT">A5 Slip</option>
-                    <option value="LEGAL_PORTRAIT">Legal Size</option>
-                  </select>
-                  <select
-                    value={config.fontStyle}
-                    onChange={(e) =>
-                      setConfig((p) => ({
-                        ...p,
-                        fontStyle: e.target.value as DocumentFontStyle,
-                      }))
-                    }
-                    className="h-8 px-2 text-xs border border-slate-200 rounded-lg bg-white"
-                  >
-                    <option value="SERIF_FORMAL">Formal Serif</option>
-                    <option value="SANS_MODERN">Clean Sans</option>
-                  </select>
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                      Font Style (फ़ॉन्ट स्टाइल)
+                    </label>
+                    <select
+                      value={config.fontStyle}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          fontStyle: e.target.value as DocumentFontStyle,
+                        }))
+                      }
+                      className="w-full h-8 px-1.5 text-[11px] border border-slate-200 rounded-lg bg-white font-semibold"
+                    >
+                      <option value="SERIF_FORMAL">Classic Formal Serif</option>
+                      <option value="SANS_MODERN">Modern Clean Sans</option>
+                      <option value="ROYAL_CALLIGRAPHY">Royal Calligraphy</option>
+                      <option value="EXECUTIVE_BOOK">Garamond Book</option>
+                      <option value="MONO_LEDGER">Tabular Typewriter</option>
+                      <option value="HINDI_DEVANAGARI_BOLD">Bold Devanagari Hindi</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                      Paper Format
+                    </label>
+                    <select
+                      value={config.paperSize}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          paperSize: e.target.value as DocumentPaperSize,
+                        }))
+                      }
+                      className="w-full h-8 px-1.5 text-[11px] border border-slate-200 rounded-lg bg-white font-semibold"
+                    >
+                      <option value="A4_PORTRAIT">A4 Portrait</option>
+                      <option value="A4_LANDSCAPE">A4 Landscape</option>
+                      <option value="A5_PORTRAIT">A5 Slip</option>
+                      <option value="LEGAL_PORTRAIT">Legal Size</option>
+                    </select>
+                  </div>
                 </div>
 
-                <div className="flex gap-1">
+                {/* Fine-Grained Content Zoom, Font Scale, Line Height & Page Padding */}
+                <div className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200/80 space-y-2">
+                  <div>
+                    <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                      <span>🔍 Document Zoom In / Out (कंटेंट ज़ूम)</span>
+                      <span className="font-mono font-bold text-[#0018A8]">
+                        {config.contentZoomPct ?? 100}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={70}
+                      max={130}
+                      step={5}
+                      value={config.contentZoomPct ?? 100}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, contentZoomPct: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#0018A8] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                      <span>🔤 Font Size Scale (अक्षरों का आकार)</span>
+                      <span className="font-mono font-bold text-[#D90429]">
+                        {config.fontSizePct ?? 100}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={80}
+                      max={140}
+                      step={5}
+                      value={config.fontSizePct ?? 100}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, fontSizePct: Number(e.target.value) }))
+                      }
+                      className="w-full accent-[#D90429] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                      <span>↕️ Line Spacing (लाइनों के बीच गैप)</span>
+                      <span className="font-mono font-bold text-[#0B1D51]">
+                        {(config.lineHeightScale ?? 1.6).toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={125}
+                      max={220}
+                      step={5}
+                      value={Math.round((config.lineHeightScale ?? 1.6) * 100)}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          lineHeightScale: Number(e.target.value) / 100,
+                        }))
+                      }
+                      className="w-full accent-[#0B1D51] cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
+                      <span>📐 Page Inner Margin / Padding (मार्जिन)</span>
+                      <span className="font-mono font-bold text-emerald-700">
+                        {config.pagePaddingPx ?? 28}px
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={12}
+                      max={48}
+                      step={2}
+                      value={config.pagePaddingPx ?? 28}
+                      onChange={(e) =>
+                        setConfig((p) => ({ ...p, pagePaddingPx: Number(e.target.value) }))
+                      }
+                      className="w-full accent-emerald-600 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* Table Style & ID Card Design Selectors */}
+                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                      Table Design (टेबल स्टाइल)
+                    </label>
+                    <select
+                      value={config.tableStyle || 'ROYAL_GRID'}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          tableStyle: e.target.value as DocumentTableStyle,
+                        }))
+                      }
+                      className="w-full h-8 px-1.5 text-[11px] border border-slate-200 rounded-lg bg-white font-semibold"
+                    >
+                      <option value="ROYAL_GRID">Royal Grid Border</option>
+                      <option value="STRIPED_LEDGER">Striped Ledger Rows</option>
+                      <option value="BOLD_BOX">Bold Heavy Box</option>
+                      <option value="MINIMAL_CLEAN">Minimal Horizontal</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                      ID Card Design (ID डिज़ाइन)
+                    </label>
+                    <select
+                      value={config.idCardDesign || 'ROYAL_CREST'}
+                      onChange={(e) =>
+                        setConfig((p) => ({
+                          ...p,
+                          idCardDesign: e.target.value as DocumentIdCardDesign,
+                        }))
+                      }
+                      className="w-full h-8 px-1.5 text-[11px] border border-slate-200 rounded-lg bg-white font-semibold"
+                    >
+                      <option value="ROYAL_CREST">Royal Crest Gold</option>
+                      <option value="MODERN_GRADIENT">Modern Navy Gradient</option>
+                      <option value="TRICOLOR_RIBBON">Tri-Color Ribbon</option>
+                      <option value="CLASSIC_MINIMAL">Classic Clean White</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex gap-1 pt-1">
                   {(['BILINGUAL', 'EN', 'HI'] as const).map((dl) => (
                     <button
                       key={dl}
@@ -3829,6 +4242,136 @@ export const DocumentsView: React.FC = () => {
               <Download className="w-3.5 h-3.5" />
               <span>Save to PDF ({bulkStudents.length})</span>
             </button>
+          </div>
+
+          {/* Live Pro Customizer Bar inside Tab 2 (Bulk Print Studio) */}
+          <div className="bg-gradient-to-r from-indigo-50 via-white to-amber-50 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-center gap-3 text-xs">
+            <span className="font-extrabold text-[#0B1D51] uppercase tracking-wider text-[11px]">
+              🎨 Live Sheet &amp; ID Customizer:
+            </span>
+
+            <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1">
+              <span className="text-[11px] font-bold text-slate-600">Header Logo Mode:</span>
+              <select
+                value={config.logoBannerMode || 'CREST_AND_BANNER'}
+                onChange={(e) =>
+                  setConfig((p) => ({
+                    ...p,
+                    logoBannerMode: e.target.value as DocumentLogoBannerMode,
+                  }))
+                }
+                className="text-[11px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="CREST_AND_BANNER">Crest + Banner</option>
+                <option value="BANNER_ONLY">Banner Only (Wide)</option>
+                <option value="CREST_AND_TEXT">Crest + Vector Title (No Clip)</option>
+                <option value="DUAL_CREST_TEXT">Dual Crest + Vector Title</option>
+              </select>
+            </div>
+
+            {bulkFormat === 'BULK_ID_CARDS' && (
+              <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1">
+                <span className="text-[11px] font-bold text-slate-600">ID Card Template:</span>
+                <select
+                  value={config.idCardDesign || 'ROYAL_CREST'}
+                  onChange={(e) =>
+                    setConfig((p) => ({
+                      ...p,
+                      idCardDesign: e.target.value as DocumentIdCardDesign,
+                    }))
+                  }
+                  className="text-[11px] font-bold text-[#D90429] bg-transparent focus:outline-none cursor-pointer"
+                >
+                  <option value="ROYAL_CREST">Royal Crest Gold</option>
+                  <option value="MODERN_GRADIENT">Modern Navy Gradient</option>
+                  <option value="TRICOLOR_RIBBON">Tri-Color Ribbon</option>
+                  <option value="CLASSIC_MINIMAL">Classic Clean White</option>
+                </select>
+              </div>
+            )}
+
+            {(bulkFormat === 'BULK_ATTENDANCE_REGISTER' ||
+              bulkFormat === 'BULK_CLASS_ROSTER') && (
+              <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1">
+                <span className="text-[11px] font-bold text-slate-600">Table Style:</span>
+                <select
+                  value={config.tableStyle || 'ROYAL_GRID'}
+                  onChange={(e) =>
+                    setConfig((p) => ({
+                      ...p,
+                      tableStyle: e.target.value as DocumentTableStyle,
+                    }))
+                  }
+                  className="text-[11px] font-bold text-[#0018A8] bg-transparent focus:outline-none cursor-pointer"
+                >
+                  <option value="ROYAL_GRID">Royal Grid</option>
+                  <option value="STRIPED_LEDGER">Striped Ledger</option>
+                  <option value="BOLD_BOX">Bold Box</option>
+                  <option value="MINIMAL_CLEAN">Minimal Clean</option>
+                </select>
+              </div>
+            )}
+
+            <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1">
+              <span className="text-[11px] font-bold text-slate-600">Font:</span>
+              <select
+                value={config.fontStyle}
+                onChange={(e) =>
+                  setConfig((p) => ({
+                    ...p,
+                    fontStyle: e.target.value as DocumentFontStyle,
+                  }))
+                }
+                className="text-[11px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer"
+              >
+                <option value="SERIF_FORMAL">Formal Serif</option>
+                <option value="SANS_MODERN">Modern Sans</option>
+                <option value="ROYAL_CALLIGRAPHY">Calligraphy</option>
+                <option value="EXECUTIVE_BOOK">Garamond Book</option>
+                <option value="MONO_LEDGER">Tabular Mono</option>
+                <option value="HINDI_DEVANAGARI_BOLD">Bold Hindi</option>
+              </select>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1">
+              <span className="text-[11px] font-bold text-slate-600">Logo Zoom:</span>
+              <input
+                type="range"
+                min={60}
+                max={150}
+                step={5}
+                value={config.logoZoomPct ?? 100}
+                onChange={(e) =>
+                  setConfig((p) => ({
+                    ...p,
+                    logoZoomPct: Number(e.target.value),
+                    bannerZoomPct: Number(e.target.value),
+                  }))
+                }
+                className="w-18 accent-[#0018A8] cursor-pointer"
+              />
+              <span className="font-mono font-bold text-[11px] text-[#0018A8]">
+                {config.logoZoomPct ?? 100}%
+              </span>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 bg-white border border-slate-200 rounded-lg px-2 py-1">
+              <span className="text-[11px] font-bold text-slate-600">Content Zoom:</span>
+              <input
+                type="range"
+                min={75}
+                max={125}
+                step={5}
+                value={config.contentZoomPct ?? 100}
+                onChange={(e) =>
+                  setConfig((p) => ({ ...p, contentZoomPct: Number(e.target.value) }))
+                }
+                className="w-18 accent-[#D90429] cursor-pointer"
+              />
+              <span className="font-mono font-bold text-[11px] text-[#D90429]">
+                {config.contentZoomPct ?? 100}%
+              </span>
+            </div>
           </div>
 
           {/* Live Bulk Sheet Stage */}
@@ -4233,14 +4776,14 @@ export const DocumentsView: React.FC = () => {
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           <img
                             src={logoSrc}
-                            alt=""
+                            alt="School Crest"
                             className="h-10 w-10 rounded-full object-contain bg-white border border-amber-400 p-0.5 shrink-0"
                             referrerPolicy="no-referrer"
                           />
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                            className="h-13 w-[82%] max-w-[275px] object-fill"
+                            className="h-12 w-full max-w-[260px] object-contain object-left mix-blend-multiply"
                             referrerPolicy="no-referrer"
                           />
                         </div>
@@ -4313,14 +4856,14 @@ export const DocumentsView: React.FC = () => {
                         <div className="flex items-center gap-2 min-w-0 flex-1">
                           <img
                             src={logoSrc}
-                            alt=""
+                            alt="School Crest"
                             className="h-9 w-9 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
                             referrerPolicy="no-referrer"
                           />
                           <img
                             src={DEFAULT_SCHOOL_CREST}
                             alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                            className="h-12 w-[82%] max-w-[265px] object-fill"
+                            className="h-11 w-full max-w-[250px] object-contain object-left mix-blend-multiply"
                             referrerPolicy="no-referrer"
                           />
                         </div>
@@ -4367,14 +4910,14 @@ export const DocumentsView: React.FC = () => {
                       <div className="flex items-center gap-2 min-w-0 flex-1">
                         <img
                           src={logoSrc}
-                          alt=""
+                          alt="School Crest"
                           className="h-9 w-9 rounded-full bg-white border border-amber-400 p-0.5 object-contain shrink-0"
                           referrerPolicy="no-referrer"
                         />
                         <img
                           src={DEFAULT_SCHOOL_CREST}
                           alt={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
-                          className="h-12 w-[82%] max-w-[260px] object-fill"
+                          className="h-11 w-full max-w-[250px] object-contain object-left mix-blend-multiply"
                           referrerPolicy="no-referrer"
                         />
                       </div>
