@@ -24,6 +24,7 @@ import {
 import { useErp } from '../../context/ErpContext';
 import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
 import { ActiveTab, Notice } from '../../types/erp';
+import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { dispatchModuleSubTab, MODULE_SUB_MENUS, SubTabSelectEventDetail } from '../Layout';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 
@@ -80,6 +81,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   const [leaveTo, setLeaveTo] = useState(todayIso());
   const [leaveReason, setLeaveReason] = useState('');
   const [leaveNotice, setLeaveNotice] = useState<string | null>(null);
+  const [lastLeaveWhatsAppUrl, setLastLeaveWhatsAppUrl] = useState<string | null>(null);
   const [activeDashboardSub, setActiveDashboardSub] = useState<string>('overview');
   const [photoUploading, setPhotoUploading] = useState(false);
 
@@ -320,16 +322,64 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     }
   };
 
+  const managementOfficialPhone =
+    (coreDirectory.settings.phone || '').trim() ||
+    (coreDirectory.websiteConfig?.whatsappInquiryPhone || '').trim() ||
+    '';
+
+  const buildStaffLeaveManagementWaUrl = (params: {
+    teacherName: string;
+    roleName: string;
+    phone?: string;
+    fromDate: string;
+    toDate: string;
+    reason: string;
+  }) => {
+    const schoolTitle =
+      coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora';
+    const msg =
+      `🚨 *स्टाफ अवकाश आवेदन अलर्ट (STAFF LEAVE REQUEST)*\n` +
+      `🏫 *${schoolTitle}*\n\n` +
+      `👤 *शिक्षक / स्टाफ:* ${params.teacherName} (${params.roleName})\n` +
+      (params.phone ? `📞 *संपर्क नं.:* ${params.phone}\n` : '') +
+      `📅 *अवकाश दिनांक:* ${params.fromDate} से ${params.toDate}\n` +
+      `📝 *कारण (Reason):* ${params.reason}\n` +
+      `⏳ *स्थिति:* स्वीकृति हेतु लंबित (Pending Super Admin / Admin Approval on ERP)\n\n` +
+      `कृपया ERP पोर्टल (https://mmpsnagora.in) पर लॉगिन कर अवकाश स्वीकृत/अस्वीकृत करें। 🙏`;
+    return buildWhatsAppUrl(managementOfficialPhone, msg);
+  };
+
+  const myLeaveRequests = useMemo(() => {
+    const myId = currentTeacher?.id || member?.userId || '';
+    const myName = (
+      currentTeacher?.name ||
+      member?.displayName ||
+      user?.displayName ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    return academicOps.leaveRequests.filter(
+      (lv) =>
+        lv.applicantType === 'TEACHER' &&
+        ((myId && lv.applicantId === myId) ||
+          (myName && lv.applicantName.trim().toLowerCase() === myName))
+    );
+  }, [academicOps.leaveRequests, currentTeacher, member, user]);
+
   const handleLeaveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!leaveReason.trim()) return;
+    const teacherName =
+      currentTeacher?.name || member?.displayName || user?.displayName || 'Teacher';
+    const roleLabel = currentTeacher?.designation || userRole;
     const item = {
       id: generateId('lv'),
       applicantType: 'TEACHER' as const,
       applicantId: currentTeacher?.id || member?.userId || 'teacher',
-      applicantName:
-        currentTeacher?.name || member?.displayName || user?.displayName || 'Teacher',
-      classOrRole: currentTeacher?.designation || userRole,
+      applicantName: teacherName,
+      applicantPhone: currentTeacher?.phone || '',
+      classOrRole: roleLabel,
       fromDate: leaveFrom,
       toDate: leaveTo,
       reason: leaveReason.trim(),
@@ -340,13 +390,36 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       ...prev,
       leaveRequests: [item, ...prev.leaveRequests],
     }));
+
+    const waUrl = buildStaffLeaveManagementWaUrl({
+      teacherName,
+      roleName: roleLabel,
+      phone: currentTeacher?.phone,
+      fromDate: leaveFrom,
+      toDate: leaveTo,
+      reason: leaveReason.trim(),
+    });
+    setLastLeaveWhatsAppUrl(waUrl);
+
     setLeaveReason('');
     setLeaveNotice(
       lang === 'hi'
-        ? '✅ आपका अवकाश आवेदन प्राचार्य / सुपर एडमिन को भेज दिया गया है।'
-        : '✅ Your leave application has been sent to the Principal / Super Admin.'
+        ? '✅ आपका अवकाश आवेदन सुपर एडमिन व एडमिन डैशबोर्ड पर अलर्ट के रूप में भेज दिया गया है और मैनेजमेंट के ऑफिशियल WhatsApp के लिए तैयार है!'
+        : '✅ Your leave request alert has been sent to Super Admin & Admin and opened for Management Official WhatsApp!'
     );
-    setTimeout(() => setLeaveNotice(null), 5000);
+
+    // Trigger anchor click to open Management Official WhatsApp
+    try {
+      const a = document.createElement('a');
+      a.href = waUrl;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    } catch {
+      // Fallback button is shown right in the notice card
+    }
   };
 
   const displayLoginId =
@@ -852,9 +925,26 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                 : '✉️ Apply for Staff Leave'}
             </h3>
             {leaveNotice && (
-              <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 shrink-0" />
-                <span>{leaveNotice}</span>
+              <div className="p-3 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-xs font-bold text-emerald-900 space-y-2">
+                <div className="flex items-start gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
+                  <span>{leaveNotice}</span>
+                </div>
+                {lastLeaveWhatsAppUrl && (
+                  <a
+                    href={lastLeaveWhatsAppUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full py-2 px-3 rounded-lg bg-[#059669] hover:bg-emerald-700 text-white font-extrabold inline-flex items-center justify-center gap-1.5 shadow-2xs"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'hi'
+                        ? `📲 मैनेजमेंट के ऑफिशियल WhatsApp (${managementOfficialPhone || 'Official No.'}) पर भेजें`
+                        : `📲 Send to Management Official WhatsApp (${managementOfficialPhone || 'Official No.'})`}
+                    </span>
+                  </a>
+                )}
               </div>
             )}
             <form onSubmit={handleLeaveSubmit} className="space-y-3 text-xs">
@@ -895,14 +985,76 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
               </div>
               <button
                 type="submit"
-                className="w-full h-9 rounded-xl bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white font-bold cursor-pointer inline-flex items-center justify-center gap-1.5"
+                className="w-full h-10 rounded-xl bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#059669] text-white font-extrabold cursor-pointer inline-flex items-center justify-center gap-1.5 shadow-xs"
               >
                 <Send className="w-3.5 h-3.5" />
                 <span>
-                  {lang === 'hi' ? 'अवकाश आवेदन भेजें' : 'Submit Staff Leave Request'}
+                  {lang === 'hi'
+                    ? 'अवकाश आवेदन भेजें + मैनेजमेंट WhatsApp अलर्ट'
+                    : 'Submit Leave Request + Management WhatsApp Alert'}
                 </span>
               </button>
             </form>
+
+            {myLeaveRequests.length > 0 && (
+              <div className="pt-3 border-t border-slate-200 space-y-2">
+                <p className="text-xs font-extrabold text-[#0B1D51]">
+                  {lang === 'hi'
+                    ? '📋 मेरे अवकाश आवेदनों की स्थिति (My Leave Applications Status):'
+                    : '📋 My Leave Applications Status:'}
+                </p>
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                  {myLeaveRequests.slice(0, 6).map((lv) => {
+                    const waLink = buildStaffLeaveManagementWaUrl({
+                      teacherName: lv.applicantName,
+                      roleName: lv.classOrRole,
+                      phone: lv.applicantPhone || currentTeacher?.phone,
+                      fromDate: lv.fromDate,
+                      toDate: lv.toDate,
+                      reason: lv.reason,
+                    });
+                    return (
+                      <div
+                        key={lv.id}
+                        className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <div>
+                          <p className="font-mono font-bold text-slate-900">
+                            {lv.fromDate} → {lv.toDate}
+                          </p>
+                          <p className="text-[11px] text-slate-600">{lv.reason}</p>
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold ${
+                              lv.status === 'APPROVED'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                : lv.status === 'REJECTED'
+                                ? 'bg-rose-100 text-rose-800 border border-rose-300'
+                                : 'bg-amber-100 text-amber-900 border border-amber-300'
+                            }`}
+                          >
+                            {lv.status === 'APPROVED'
+                              ? '✅ APPROVED'
+                              : lv.status === 'REJECTED'
+                              ? '❌ REJECTED'
+                              : '⏳ PENDING'}
+                          </span>
+                          <a
+                            href={waLink}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2 py-0.5 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold"
+                          >
+                            📲 WhatsApp
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
 
           {currentTeacher?.phone && (

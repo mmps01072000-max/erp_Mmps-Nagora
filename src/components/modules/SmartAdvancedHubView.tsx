@@ -78,7 +78,7 @@ interface SavedQuestionPaper {
 
 interface FamilyGroup {
   familyKey: string;
-  matchMethod: 'FAMILY_ID' | 'MOBILE_NO' | 'FATHER_VILLAGE';
+  matchMethod: 'FAMILY_ID' | 'MOBILE_NO' | 'SINGLE';
   familyId: string;
   fatherName: string;
   motherName: string;
@@ -447,33 +447,64 @@ export const SmartAdvancedHubView: React.FC = () => {
   const [lastCombinedReceipt, setLastCombinedReceipt] = useState<FeeRecord | null>(null);
   const combinedReceiptPrintRef = useRef<HTMLDivElement | null>(null);
 
+  const [manualSibClassFilter, setManualSibClassFilter] = useState('ALL');
+  const [manualSibStudentToAdd, setManualSibStudentToAdd] = useState('');
+  const [manualSibBasketIds, setManualSibBasketIds] = useState<string[]>([]);
+  const [manualSibSharedPhone, setManualSibSharedPhone] = useState('');
+  const [showManualLinkerBox, setShowManualLinkerBox] = useState(false);
+
   const familyGroups = useMemo<FamilyGroup[]>(() => {
+    // STRICT RULE: Group siblings ONLY by 10-digit Mobile Number OR Manual Family Group ID (familyId) — NEVER by Father/Mother Name
+    const phoneToGroupKey = new Map<string, string>();
+    const famIdToGroupKey = new Map<string, string>();
     const groupsMap = new Map<string, { method: FamilyGroup['matchMethod']; students: Student[] }>();
 
     for (const s of activeStudents) {
-      const cleanFamId = sanitizeFamilyId8(s.familyId || '');
+      const rawFam = (s.familyId || '').trim();
+      const validManualFamId =
+        rawFam.length >= 2 &&
+        !['0', '-1', '-', 'na', 'n/a', 'none', 'null', 'undefined', 'no'].includes(
+          rawFam.toLowerCase()
+        )
+          ? rawFam
+          : '';
       const cleanPhone = sanitizeMobile10(s.guardianPhone || '');
-      const cleanFather = (s.fatherName || '').trim().toLowerCase();
-      const village = getStudentVillage(s);
+      const validMobile = isValidMobile10(cleanPhone) ? cleanPhone : '';
 
       let key = '';
-      let method: FamilyGroup['matchMethod'] = 'FATHER_VILLAGE';
-      if (cleanFamId.length === 8) {
-        key = `FAM_${cleanFamId}`;
+      let method: FamilyGroup['matchMethod'] = 'SINGLE';
+
+      const existingByFam = validManualFamId ? famIdToGroupKey.get(validManualFamId.toUpperCase()) : undefined;
+      const existingByMob = validMobile ? phoneToGroupKey.get(validMobile) : undefined;
+
+      if (existingByFam) {
+        key = existingByFam;
         method = 'FAMILY_ID';
-      } else if (isValidMobile10(cleanPhone)) {
-        key = `MOB_${cleanPhone}`;
+      } else if (existingByMob) {
+        key = existingByMob;
+        method = validManualFamId ? 'FAMILY_ID' : 'MOBILE_NO';
+      } else if (validManualFamId) {
+        key = `FAM_${validManualFamId.toUpperCase()}`;
+        method = 'FAMILY_ID';
+      } else if (validMobile) {
+        key = `MOB_${validMobile}`;
         method = 'MOBILE_NO';
-      } else if (cleanFather.length >= 2) {
-        key = `FTH_${cleanFather}_${village.toLowerCase()}`;
-        method = 'FATHER_VILLAGE';
       } else {
         key = `SINGLE_${s.id}`;
+        method = 'SINGLE';
+      }
+
+      if (validManualFamId) {
+        famIdToGroupKey.set(validManualFamId.toUpperCase(), key);
+      }
+      if (validMobile) {
+        phoneToGroupKey.set(validMobile, key);
       }
 
       const existing = groupsMap.get(key);
       if (existing) {
         existing.students.push(s);
+        if (validManualFamId) existing.method = 'FAMILY_ID';
       } else {
         groupsMap.set(key, { method, students: [s] });
       }
@@ -482,6 +513,17 @@ export const SmartAdvancedHubView: React.FC = () => {
     const list: FamilyGroup[] = [];
     for (const [key, entry] of groupsMap.entries()) {
       const first = entry.students[0];
+      const groupPhone =
+        entry.students
+          .map((stu) => sanitizeMobile10(stu.guardianPhone || ''))
+          .find((p) => isValidMobile10(p)) ||
+        first.guardianPhone ||
+        '';
+      const groupFamId =
+        entry.students
+          .map((stu) => (stu.familyId || '').trim())
+          .find((f) => f.length >= 2) || '';
+
       const children = entry.students.map((stu) => {
         const fee = getStudentFeeBreakdown(stu);
         return {
@@ -501,10 +543,10 @@ export const SmartAdvancedHubView: React.FC = () => {
       list.push({
         familyKey: key,
         matchMethod: entry.method,
-        familyId: first.familyId || '',
+        familyId: groupFamId,
         fatherName: first.fatherName || '—',
         motherName: first.motherName || '—',
-        guardianPhone: first.guardianPhone || '',
+        guardianPhone: groupPhone,
         village: getStudentVillage(first),
         children,
         totalNetPayable,
@@ -521,7 +563,7 @@ export const SmartAdvancedHubView: React.FC = () => {
         return (
           fg.fatherName.toLowerCase().includes(q) ||
           fg.guardianPhone.includes(q) ||
-          fg.familyId.includes(q) ||
+          fg.familyId.toLowerCase().includes(q) ||
           fg.village.toLowerCase().includes(q) ||
           fg.children.some(
             (c) =>
@@ -541,26 +583,29 @@ export const SmartAdvancedHubView: React.FC = () => {
   const handleAutoSyncFamilyIds = () => {
     let linkedCount = 0;
     updateStudentsData((prev) => {
-      const byPhoneOrFather = new Map<string, Student[]>();
+      // Strictly match ONLY by 10-digit Mobile Number — NEVER by Father/Mother Name
+      const byMobileOnly = new Map<string, Student[]>();
       prev.students.forEach((s) => {
+        if (s.status === 'TC_ISSUED' || s.status === 'INACTIVE') return;
         const ph = sanitizeMobile10(s.guardianPhone || '');
-        const fth = (s.fatherName || '').trim().toLowerCase();
-        const k = isValidMobile10(ph) ? `P_${ph}` : fth.length >= 3 ? `F_${fth}` : '';
-        if (!k) return;
-        const arr = byPhoneOrFather.get(k) || [];
+        if (!isValidMobile10(ph)) return;
+        const arr = byMobileOnly.get(ph) || [];
         arr.push(s);
-        byPhoneOrFather.set(k, arr);
+        byMobileOnly.set(ph, arr);
       });
 
       const sharedFamilyIdByStudentId = new Map<string, string>();
-      for (const [, group] of byPhoneOrFather.entries()) {
+      for (const [, group] of byMobileOnly.entries()) {
         if (group.length < 2) continue;
         const existingValid = group
-          .map((g) => sanitizeFamilyId8(g.familyId || ''))
-          .find((fid) => fid.length === 8);
+          .map((g) => (g.familyId || '').trim())
+          .find((fid) => fid.length >= 2);
         const generatedFamId =
           existingValid ||
-          String(10000000 + (Math.abs(group[0].id.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % 89999999));
+          String(
+            10000000 +
+              (Math.abs(group[0].id.split('').reduce((a, c) => a + c.charCodeAt(0), 0)) % 89999999)
+          );
         group.forEach((stu) => {
           if (stu.familyId !== generatedFamId) {
             sharedFamilyIdByStudentId.set(stu.id, generatedFamId);
@@ -580,8 +625,58 @@ export const SmartAdvancedHubView: React.FC = () => {
     });
     showToast(
       lang === 'hi'
-        ? `✅ भाई-बहन ऑटो-लिंक पूर्ण: ${linkedCount} छात्रों के परिवार कोड (Family ID) एक साथ जोड़ दिए गए!`
-        : `✅ Sibling Auto-Link Complete: ${linkedCount} students linked under shared Family IDs!`
+        ? `✅ समान 10-अंकीय मोबाइल नंबर वाले ${linkedCount} भाई-बहन ऑटो-लिंक कर दिए गए (माता-पिता के नाम का उपयोग नहीं किया गया)!`
+        : `✅ Mobile-Only Sibling Auto-Link Complete: ${linkedCount} students with matching 10-digit mobile numbers linked!`
+    );
+  };
+
+  const handleSaveManualSiblingGroup = () => {
+    if (manualSibBasketIds.length < 2) {
+      showToast(
+        lang === 'hi'
+          ? '⚠️ कृपया मैनुअल भाई-बहन लिंक करने के लिए कम से कम 2 छात्र चुनें!'
+          : '⚠️ Please select at least 2 students to link manually as siblings!'
+      );
+      return;
+    }
+    const chosen = studentsData.students.filter((s) => manualSibBasketIds.includes(s.id));
+    const existingFamId =
+      chosen.map((s) => (s.familyId || '').trim()).find((f) => f.length >= 2) ||
+      `SIB-${Date.now().toString().slice(-5)}`;
+    const cleanInputMob = sanitizeMobile10(manualSibSharedPhone);
+    const finalPhone = isValidMobile10(cleanInputMob) ? cleanInputMob : '';
+
+    updateStudentsData((prev) => ({
+      ...prev,
+      students: prev.students.map((s) => {
+        if (!manualSibBasketIds.includes(s.id)) return s;
+        return {
+          ...s,
+          familyId: existingFamId,
+          guardianPhone: finalPhone || s.guardianPhone,
+        };
+      }),
+    }));
+
+    showToast(
+      lang === 'hi'
+        ? `✅ ${manualSibBasketIds.length} छात्र सफलतापूर्वक मैनुअल भाई-बहन (Group: ${existingFamId}) के रूप में जोड़ दिए गए!`
+        : `✅ ${manualSibBasketIds.length} students manually linked as siblings (Group: ${existingFamId})!`
+    );
+    setManualSibBasketIds([]);
+    setManualSibSharedPhone('');
+    setShowManualLinkerBox(false);
+  };
+
+  const handleUnlinkSibling = (studentId: string) => {
+    updateStudentsData((prev) => ({
+      ...prev,
+      students: prev.students.map((s) => (s.id === studentId ? { ...s, familyId: '' } : s)),
+    }));
+    showToast(
+      lang === 'hi'
+        ? '✅ छात्र को मैनुअल भाई-बहन ग्रुप से अलग (Unlink) कर दिया गया।'
+        : '✅ Student unlinked from manual sibling group.'
     );
   };
 
@@ -1185,29 +1280,168 @@ export const SmartAdvancedHubView: React.FC = () => {
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">
                   {lang === 'hi'
-                    ? '👨‍👩‍👧‍👦 स्मार्ट परिवार एवं भाई-बहन संयुक्त फीस पैनल (Smart Family & Sibling Linker)'
-                    : '👨‍👩‍👧‍👦 Smart Family & Sibling Combined Fee Panel'}
+                    ? '👨‍👩‍👧‍👦 स्मार्ट परिवार एवं भाई-बहन संयुक्त फीस पैनल (Mobile No. + Manual Sibling Link Only)'
+                    : '👨‍👩‍👧‍👦 Smart Family & Sibling Combined Fee Panel (Mobile No. & Manual Link Only)'}
                 </h2>
                 <p className="text-xs text-slate-600">
                   {lang === 'hi'
-                    ? '8-अंकों की समग्र Family ID, 10-अंकों के मोबाइल नंबर या पिता के नाम से एक ही परिवार के सभी बच्चों की कुल फीस एक साथ देखें और संयुक्त रसीद काटें।'
-                    : 'Automatically groups siblings by 8-digit Samagra Family ID, 10-digit Mobile No, or Father Name + Village for 1-click combined family fee receipts.'}
+                    ? 'भाई-बहन केवल 10-अंकीय मोबाइल नंबर या मैनुअल लिंक (जो पहले से एड हैं) से ही जोड़े जाते हैं — माता-पिता के समान नाम से कभी नहीं।'
+                    : 'Siblings are strictly matched ONLY by 10-digit Mobile Number or Manual Sibling Link — never by Parent Name.'}
                 </p>
               </div>
 
-              <button
-                type="button"
-                onClick={handleAutoSyncFamilyIds}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer shadow-xs whitespace-nowrap"
-              >
-                <Link2 className="w-4 h-4 text-amber-300" />
-                <span>
-                  {lang === 'hi'
-                    ? 'समान मोबाइल/पिता वाले भाई-बहन ऑटो-लिंक करें'
-                    : 'Auto-Link Siblings by Mobile / Father'}
-                </span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowManualLinkerBox((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold cursor-pointer shadow-xs whitespace-nowrap"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>
+                    {lang === 'hi'
+                      ? 'मैनुअल भाई-बहन जोड़ें (Manual Add)'
+                      : 'Manual Link Existing Siblings'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleAutoSyncFamilyIds}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer shadow-xs whitespace-nowrap"
+                >
+                  <Link2 className="w-4 h-4 text-amber-300" />
+                  <span>
+                    {lang === 'hi'
+                      ? 'केवल समान मोबाइल नंबर से भाई-बहन लिंक करें'
+                      : 'Auto-Link by Mobile Number Only'}
+                  </span>
+                </button>
+              </div>
             </div>
+
+            {showManualLinkerBox && (
+              <div className="bg-amber-50/80 border-2 border-amber-300 rounded-xl p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-xs font-extrabold text-slate-900">
+                    {lang === 'hi'
+                      ? '🔗 पहले से एड (Existing) छात्रों को मैनुअल भाई-बहन के रूप में जोड़ें:'
+                      : '🔗 Manually Link Pre-Existing Students as Siblings:'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowManualLinkerBox(false)}
+                    className="text-xs font-bold text-slate-600 hover:text-slate-900 cursor-pointer"
+                  >
+                    ✕
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                  <select
+                    value={manualSibClassFilter}
+                    onChange={(e) => setManualSibClassFilter(e.target.value)}
+                    className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                  >
+                    <option value="ALL">
+                      {lang === 'hi' ? 'सभी कक्षाएं (All Classes)' : 'All Classes'}
+                    </option>
+                    {classList.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={manualSibStudentToAdd}
+                    onChange={(e) => {
+                      const id = e.target.value;
+                      setManualSibStudentToAdd('');
+                      if (!id || manualSibBasketIds.includes(id)) return;
+                      const st = activeStudents.find((s) => s.id === id);
+                      setManualSibBasketIds((prev) => [...prev, id]);
+                      if (st && !manualSibSharedPhone) {
+                        const ph = sanitizeMobile10(st.guardianPhone || '');
+                        if (isValidMobile10(ph)) setManualSibSharedPhone(ph);
+                      }
+                    }}
+                    className="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                  >
+                    <option value="">
+                      {lang === 'hi'
+                        ? '+ भाई/बहन चुनने के लिए यहाँ क्लिक करें...'
+                        : '+ Select existing student to add as sibling...'}
+                    </option>
+                    {activeStudents
+                      .filter(
+                        (s) =>
+                          (manualSibClassFilter === 'ALL' || s.className === manualSibClassFilter) &&
+                          !manualSibBasketIds.includes(s.id)
+                      )
+                      .map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.firstName} {s.lastName} ({s.className} • Adm: {s.admissionNo} • Father:{' '}
+                          {s.fatherName || '—'} • 📞 {s.guardianPhone || '—'})
+                        </option>
+                      ))}
+                  </select>
+
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={manualSibSharedPhone}
+                    onChange={(e) => setManualSibSharedPhone(sanitizeMobile10(e.target.value))}
+                    placeholder={
+                      lang === 'hi' ? 'साझा 10-अंकीय मोबाइल (वैकल्पिक)' : 'Shared 10-digit Mobile'
+                    }
+                    className="px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono bg-white"
+                  />
+                </div>
+
+                {manualSibBasketIds.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {manualSibBasketIds.map((id) => {
+                        const st = activeStudents.find((s) => s.id === id);
+                        if (!st) return null;
+                        return (
+                          <span
+                            key={id}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white border border-amber-400 text-xs font-extrabold text-slate-900"
+                          >
+                            <span>
+                              {st.firstName} {st.lastName} ({st.className})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setManualSibBasketIds((prev) => prev.filter((x) => x !== id))
+                              }
+                              className="text-rose-600 hover:text-rose-800 font-black cursor-pointer"
+                            >
+                              ✕
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={handleSaveManualSiblingGroup}
+                      className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-[#059669] hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      <span>
+                        {lang === 'hi'
+                          ? `${manualSibBasketIds.length} भाई-बहन स्थायी रूप से लिंक करें`
+                          : `Save ${manualSibBasketIds.length} Siblings Link`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100">
               <div className="relative flex-1 min-w-[240px]">
@@ -1535,7 +1769,25 @@ export const SmartAdvancedHubView: React.FC = () => {
                                 {c.student.admissionNo}
                               </td>
                               <td className="px-3 py-2 font-extrabold text-slate-900">
-                                {c.student.firstName} {c.student.lastName}
+                                <div className="flex items-center justify-between gap-2">
+                                  <span>
+                                    {c.student.firstName} {c.student.lastName}
+                                  </span>
+                                  {c.student.familyId && fg.children.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() => handleUnlinkSibling(c.student.id)}
+                                      title={
+                                        lang === 'hi'
+                                          ? 'इस छात्र को मैनुअल भाई-बहन ग्रुप से अलग करें'
+                                          : 'Unlink from manual sibling group'
+                                      }
+                                      className="px-1.5 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[10px] font-bold cursor-pointer"
+                                    >
+                                      {lang === 'hi' ? 'अलग करें' : 'Unlink'}
+                                    </button>
+                                  )}
+                                </div>
                               </td>
                               <td className="px-3 py-2 font-semibold text-slate-700">
                                 {c.student.className} ({c.student.section})

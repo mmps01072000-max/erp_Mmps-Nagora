@@ -28,6 +28,9 @@ import {
   Calendar,
   Globe,
   Sparkles,
+  Bell,
+  CheckCircle2,
+  MessageCircle,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
@@ -35,6 +38,7 @@ import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
 import { ERP_SYSTEM_THEMES, getMergedWebsiteConfig } from '../lib/websiteThemeUtils';
 import { t } from '../lib/i18n';
 import { getBrowserRouteSegments, setBrowserRoute } from '../lib/routeUtils';
+import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { PWAInstallButton } from './PWAControls';
 
 export interface SubTabSelectEventDetail {
@@ -321,6 +325,8 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     restoreFullPcBackup,
     coreDirectory,
     updateCoreDirectory,
+    academicOps,
+    updateAcademicOps,
     mediaCache,
     accessControl,
     reconnectAndPullSync,
@@ -347,6 +353,41 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     return localStorage.getItem('mmps_mobile_wide_pan_mode') === 'true';
   });
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [leaveAlertMinimized, setLeaveAlertMinimized] = useState(false);
+
+  const isAdminOrSuperAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+  const pendingStaffLeaves = (academicOps.leaveRequests || []).filter(
+    (lv) => lv.status === 'PENDING' && lv.applicantType === 'TEACHER'
+  );
+  const pendingAllLeaves = (academicOps.leaveRequests || []).filter(
+    (lv) => lv.status === 'PENDING'
+  );
+  const managementOfficialPhone =
+    (coreDirectory.settings.phone || '').trim() ||
+    (coreDirectory.websiteConfig?.whatsappInquiryPhone || '').trim() ||
+    '';
+
+  useEffect(() => {
+    if (!isAdminOrSuperAdmin) return;
+    if (pendingStaffLeaves.length > 0) {
+      setLeaveAlertMinimized(false);
+    }
+  }, [isAdminOrSuperAdmin, pendingStaffLeaves.length]);
+
+  const handleQuickLeaveDecision = (leaveId: string, decision: 'APPROVED' | 'REJECTED') => {
+    updateAcademicOps((prev) => ({
+      ...prev,
+      leaveRequests: prev.leaveRequests.map((l) =>
+        l.id === leaveId
+          ? {
+              ...l,
+              status: decision,
+              reviewedBy: user?.displayName || user?.email || userRole,
+            }
+          : l
+      ),
+    }));
+  };
   const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({
     [activeTab]: true,
   });
@@ -1052,6 +1093,183 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
             </div>
           </div>
         </header>
+
+        {/* SUPER ADMIN & ADMIN REAL-TIME STAFF LEAVE REQUEST ALERT NOTIFICATION BANNER */}
+        {isAdminOrSuperAdmin && pendingAllLeaves.length > 0 && (
+          <div className="mx-3 sm:mx-4 mt-2 rounded-xl border-2 border-[#D90429] bg-gradient-to-r from-rose-50 via-amber-50 to-white p-3 shadow-md shrink-0 no-print space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-7 h-7 rounded-lg bg-[#D90429] text-white flex items-center justify-center animate-pulse shrink-0">
+                  <Bell className="w-4 h-4" />
+                </span>
+                <div>
+                  <p className="text-xs sm:text-sm font-black text-[#0B1D51] flex items-center gap-1.5 flex-wrap">
+                    <span>
+                      {lang === 'hi'
+                        ? `🚨 नया अवकाश आवेदन अलर्ट (${pendingStaffLeaves.length} स्टाफ / शिक्षक${
+                            pendingAllLeaves.length > pendingStaffLeaves.length
+                              ? `, ${pendingAllLeaves.length - pendingStaffLeaves.length} छात्र`
+                              : ''
+                          })`
+                        : `🚨 Pending Leave Request Alert (${pendingStaffLeaves.length} Staff / Teacher)`}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-[#D90429] text-white text-[10px] font-extrabold">
+                      ACTION REQUIRED
+                    </span>
+                  </p>
+                  <p className="text-[11px] text-slate-600 font-semibold">
+                    {lang === 'hi'
+                      ? 'यहीं से 1-क्लिक में अवकाश स्वीकृत/अस्वीकृत करें या मैनेजमेंट/स्टाफ के WhatsApp पर संदेश भेजें:'
+                      : 'Approve or Reject leave requests in 1 click or send WhatsApp alert to Management / Staff:'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center gap-1 bg-white border border-amber-300 rounded-lg px-2 py-1 text-[11px]">
+                  <span className="font-bold text-slate-700 whitespace-nowrap">
+                    {lang === 'hi' ? '📞 मैनेजमेंट WhatsApp:' : '📞 Mgmt WhatsApp:'}
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={10}
+                    value={coreDirectory.settings.phone || ''}
+                    onChange={(e) => {
+                      const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+                      updateCoreDirectory((prev) => ({
+                        ...prev,
+                        settings: { ...prev.settings, phone: clean },
+                      }));
+                    }}
+                    placeholder="10-Digit Official No."
+                    className="w-28 font-mono font-extrabold text-[#0018A8] bg-transparent focus:outline-none"
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('operations');
+                    setActiveSubTabs((prev) => ({ ...prev, operations: 'leaves' }));
+                    dispatchModuleSubTab('operations', 'leaves');
+                    setTimeout(() => dispatchModuleSubTab('operations', 'leaves'), 35);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-[11px] font-extrabold cursor-pointer"
+                >
+                  {lang === 'hi' ? 'अवकाश रजिस्टर खोलें' : 'Open Leave Desk'}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setLeaveAlertMinimized((prev) => !prev)}
+                  className="px-2 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-bold text-slate-700 cursor-pointer"
+                >
+                  {leaveAlertMinimized
+                    ? lang === 'hi'
+                      ? 'विवरण दिखाएँ ▼'
+                      : 'Expand ▼'
+                    : lang === 'hi'
+                    ? 'छोटा करें ▲'
+                    : 'Minimize ▲'}
+                </button>
+              </div>
+            </div>
+
+            {!leaveAlertMinimized && (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-44 overflow-y-auto pt-1">
+                {pendingAllLeaves.map((lv) => {
+                  const matchedTch = coreDirectory.teachers.find(
+                    (tItem) =>
+                      tItem.id === lv.applicantId ||
+                      tItem.name.trim().toLowerCase() === lv.applicantName.trim().toLowerCase()
+                  );
+                  const staffPhone = lv.applicantPhone || matchedTch?.phone || '';
+                  const schoolTitle =
+                    coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora';
+                  const mgmtWaMsg =
+                    `🚨 *स्टाफ अवकाश आवेदन अलर्ट — ${schoolTitle}*\n\n` +
+                    `👤 *आवेदक:* ${lv.applicantName} (${lv.classOrRole || lv.applicantType})\n` +
+                    (staffPhone ? `📞 *संपर्क नं.:* ${staffPhone}\n` : '') +
+                    `📅 *अवकाश दिनांक:* ${lv.fromDate} से ${lv.toDate}\n` +
+                    `📝 *कारण:* ${lv.reason}\n` +
+                    `⏳ *स्थिति:* स्वीकृति हेतु लंबित (Pending Approval)`;
+                  const approveStaffWaMsg =
+                    `✅ *अवकाश स्वीकृत सूचना — ${schoolTitle}*\n\n` +
+                    `नमस्ते *${lv.applicantName}* जी,\n` +
+                    `आपका दिनांक *${lv.fromDate} से ${lv.toDate}* तक का अवकाश आवेदन (${lv.reason}) प्रबंधन द्वारा *स्वीकृत (APPROVED)* कर दिया गया है।`;
+
+                  return (
+                    <div
+                      key={lv.id}
+                      className="bg-white border border-rose-200 rounded-xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs shadow-2xs"
+                    >
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-1.5 py-0.5 rounded bg-rose-100 text-[#D90429] text-[10px] font-black">
+                            {lv.applicantType === 'TEACHER' ? 'STAFF / TEACHER' : 'STUDENT'}
+                          </span>
+                          <span className="font-extrabold text-slate-900">
+                            {lv.applicantName}
+                          </span>
+                          {lv.classOrRole && (
+                            <span className="text-[11px] text-slate-500 font-semibold">
+                              ({lv.classOrRole})
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-700 font-medium">
+                          📅 <strong className="font-mono">{lv.fromDate}</strong> से{' '}
+                          <strong className="font-mono">{lv.toDate}</strong> · 📝 {lv.reason}
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleQuickLeaveDecision(lv.id, 'APPROVED')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'स्वीकृत (Approve)' : 'Approve'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleQuickLeaveDecision(lv.id, 'REJECTED')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'अस्वीकृत (Reject)' : 'Reject'}</span>
+                        </button>
+                        <a
+                          href={buildWhatsAppUrl(managementOfficialPhone, mgmtWaMsg)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#059669] hover:bg-emerald-800 text-white text-[11px] font-extrabold"
+                          title="Send on Management Official WhatsApp"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'मैनेजमेंट WhatsApp' : 'Mgmt WA'}</span>
+                        </a>
+                        {staffPhone && (
+                          <a
+                            href={buildWhatsAppUrl(staffPhone, approveStaffWaMsg)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold"
+                            title="Send Approval on Staff WhatsApp"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>{lang === 'hi' ? 'स्टाफ WhatsApp' : 'Staff WA'}</span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
 
         {backupNotice && (
           <div className="mx-4 mt-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-300 text-xs font-bold text-emerald-900 flex items-center justify-between gap-3 shrink-0 no-print">

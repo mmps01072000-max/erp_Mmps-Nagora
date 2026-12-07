@@ -705,6 +705,7 @@ export function normalizeAcademicOps(
     applicantType: (obj.applicantType as 'STUDENT' | 'TEACHER') || 'TEACHER',
     applicantId: String(obj.applicantId ?? ''),
     applicantName: String(obj.applicantName ?? obj.name ?? 'Applicant'),
+    applicantPhone: obj.applicantPhone ? String(obj.applicantPhone) : undefined,
     classOrRole: String(obj.classOrRole ?? ''),
     fromDate: String(obj.fromDate ?? ''),
     toDate: String(obj.toDate ?? ''),

@@ -337,18 +337,29 @@ export const OperationsView: React.FC = () => {
     }));
   };
 
+  const [lastLoggedLeaveWaUrl, setLastLoggedLeaveWaUrl] = useState<string | null>(null);
+
+  const managementOfficialPhone =
+    (coreDirectory.settings.phone || '').trim() ||
+    (coreDirectory.websiteConfig?.whatsappInquiryPhone || '').trim() ||
+    '';
+
   const handleSaveLeave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!leaveName.trim()) return;
     const lvId = editingLeaveId || generateId('lv');
+    const matchedTeacher = coreDirectory.teachers.find(
+      (tItem) => tItem.name.trim().toLowerCase() === leaveName.trim().toLowerCase()
+    );
     updateAcademicOps((prev) => {
       const existing = prev.leaveRequests.find((x) => x.id === lvId);
       const lvObj = {
         id: lvId,
         applicantType: leaveType,
-        applicantId: existing?.applicantId || generateId('app'),
+        applicantId: existing?.applicantId || matchedTeacher?.id || generateId('app'),
         applicantName: leaveName.trim(),
-        classOrRole: leaveType,
+        applicantPhone: matchedTeacher?.phone || existing?.applicantPhone || '',
+        classOrRole: matchedTeacher?.designation || leaveType,
         fromDate: leaveFrom,
         toDate: leaveTo,
         reason: leaveReason.trim(),
@@ -363,6 +374,34 @@ export const OperationsView: React.FC = () => {
           : [lvObj, ...prev.leaveRequests],
       };
     });
+
+    const schoolTitle =
+      coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora';
+    const waText =
+      `🚨 *स्टाफ अवकाश आवेदन अलर्ट (STAFF LEAVE REQUEST)*\n` +
+      `🏫 *${schoolTitle}*\n\n` +
+      `👤 *आवेदक:* ${leaveName.trim()} (${matchedTeacher?.designation || leaveType})\n` +
+      (matchedTeacher?.phone ? `📞 *मोबाइल:* ${matchedTeacher.phone}\n` : '') +
+      `📅 *अवकाश दिनांक:* ${leaveFrom} से ${leaveTo}\n` +
+      `📝 *कारण:* ${leaveReason.trim()}\n` +
+      `⏳ *स्थिति:* स्वीकृति हेतु लंबित (Pending Super Admin / Admin Approval)`;
+    const waUrl = buildWhatsAppUrl(managementOfficialPhone, waText);
+    setLastLoggedLeaveWaUrl(waUrl);
+
+    if (!editingLeaveId && leaveType === 'TEACHER') {
+      try {
+        const a = document.createElement('a');
+        a.href = waUrl;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      } catch {
+        // Button rendered below
+      }
+    }
+
     setEditingLeaveId(null);
     setLeaveName('');
     setLeaveReason('');
@@ -1069,109 +1108,232 @@ export const OperationsView: React.FC = () => {
 
       {/* SubTab 4: Leave Requests */}
       {subTab === 'leaves' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form onSubmit={handleSaveLeave} className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900">
-                {editingLeaveId ? 'Edit Leave Request' : 'Log Leave Request'}
-              </h2>
-              {editingLeaveId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingLeaveId(null);
-                    setLeaveName('');
-                    setLeaveReason('');
-                  }}
-                  className="text-xs text-slate-500 hover:underline cursor-pointer"
+        <div className="space-y-4">
+          <div className="bg-amber-50 border border-amber-300 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <p className="font-extrabold text-slate-900">
+                📞 {lang === 'hi'
+                  ? 'मैनेजमेंट का ऑफिशियल WhatsApp नंबर (जहाँ स्टाफ की छुट्टी का संदेश जाएगा):'
+                  : 'Management Official WhatsApp Number (for Staff Leave Alerts):'}
+              </p>
+              <p className="text-[11px] text-slate-600">
+                {lang === 'hi'
+                  ? 'जब भी कोई शिक्षक/स्टाफ अवकाश आवेदन डालेगा, सुपर एडमिन व एडमिन को अलर्ट दिखेगा और इस नंबर पर WhatsApp संदेश जाएगा।'
+                  : 'Whenever staff submits a leave request, Super Admin & Admin see an alert banner and WhatsApp opens to this official number.'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={10}
+                value={coreDirectory.settings.phone || ''}
+                onChange={(e) => {
+                  const clean = e.target.value.replace(/\D/g, '').slice(0, 10);
+                  updateCoreDirectory((prev) => ({
+                    ...prev,
+                    settings: { ...prev.settings, phone: clean },
+                  }));
+                }}
+                placeholder="10-Digit Official WhatsApp No."
+                className="px-3 py-1.5 rounded-lg border border-amber-400 bg-white font-mono font-extrabold text-slate-900 text-xs w-44"
+              />
+              <span className="px-2.5 py-1.5 rounded-lg bg-emerald-700 text-white font-bold text-[11px]">
+                {coreDirectory.settings.phone ? `✓ ${coreDirectory.settings.phone}` : 'नंबर दर्ज करें'}
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <form onSubmit={handleSaveLeave} className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900">
+                  {editingLeaveId
+                    ? 'Edit Leave Request'
+                    : lang === 'hi'
+                    ? 'स्टाफ / छात्र अवकाश आवेदन दर्ज करें'
+                    : 'Log Staff / Student Leave Request'}
+                </h2>
+                {editingLeaveId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingLeaveId(null);
+                      setLeaveName('');
+                      setLeaveReason('');
+                    }}
+                    className="text-xs text-slate-500 hover:underline cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+              {lastLoggedLeaveWaUrl && (
+                <a
+                  href={lastLoggedLeaveWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2 px-3 rounded-lg bg-[#059669] hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5"
                 >
-                  Cancel Edit
-                </button>
+                  <MessageCircle className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'hi'
+                      ? '📲 मैनेजमेंट ऑफिशियल WhatsApp पर भेजें'
+                      : '📲 Send to Management Official WhatsApp'}
+                  </span>
+                </a>
+              )}
+              <select value={leaveType} onChange={(e) => setLeaveType(e.target.value as 'STUDENT' | 'TEACHER')} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white">
+                <option value="TEACHER">Teacher / Staff</option>
+                <option value="STUDENT">Student</option>
+              </select>
+              <input required value={leaveName} onChange={(e) => setLeaveName(e.target.value)} placeholder="Applicant Name" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+              <div className="grid grid-cols-2 gap-2">
+                <input type="date" value={leaveFrom} onChange={(e) => setLeaveFrom(e.target.value)} className="h-9 px-2.5 text-xs font-mono border border-slate-200 rounded-lg" />
+                <input type="date" value={leaveTo} onChange={(e) => setLeaveTo(e.target.value)} className="h-9 px-2.5 text-xs font-mono border border-slate-200 rounded-lg" />
+              </div>
+              <textarea rows={2} value={leaveReason} onChange={(e) => setLeaveReason(e.target.value)} placeholder="Reason for leave..." className="w-full p-2.5 text-xs border border-slate-200 rounded-lg" />
+              <button type="submit" className="w-full py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer">
+                {editingLeaveId
+                  ? 'Update Leave Request'
+                  : lang === 'hi'
+                  ? 'अवकाश आवेदन सबमिट करें + WhatsApp अलर्ट'
+                  : 'Submit Request + Management WhatsApp Alert'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+              {academicOps.leaveRequests.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">No leave requests pending.</div>
+              ) : (
+                academicOps.leaveRequests.map((lv) => {
+                  const matchedTch = coreDirectory.teachers.find(
+                    (tItem) =>
+                      tItem.id === lv.applicantId ||
+                      tItem.name.trim().toLowerCase() === lv.applicantName.trim().toLowerCase()
+                  );
+                  const staffPhone = lv.applicantPhone || matchedTch?.phone || '';
+                  const mgmtWaMsg =
+                    `🚨 *स्टाफ अवकाश आवेदन — ${coreDirectory.settings.schoolName || 'MMPS Nagora'}*\n` +
+                    `👤 *आवेदक:* ${lv.applicantName} (${lv.classOrRole || lv.applicantType})\n` +
+                    `📅 *दिनांक:* ${lv.fromDate} से ${lv.toDate}\n` +
+                    `📝 *कारण:* ${lv.reason}\n` +
+                    `📌 *स्थिति:* ${lv.status}`;
+                  const staffReplyMsg =
+                    `🏫 *${coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}*\n\n` +
+                    `नमस्ते *${lv.applicantName}* जी,\n` +
+                    `आपका दिनांक *${lv.fromDate} से ${lv.toDate}* तक का अवकाश आवेदन (${lv.reason}) प्रबंधन द्वारा *${
+                      lv.status === 'APPROVED'
+                        ? '✅ स्वीकृत (APPROVED)'
+                        : lv.status === 'REJECTED'
+                        ? '❌ अस्वीकृत (REJECTED)'
+                        : '⏳ विचाराधीन (PENDING)'
+                    }* किया गया है।`;
+                  return (
+                    <div key={lv.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <p className="font-bold text-slate-900 text-sm">
+                            {lv.applicantName} ({lv.applicantType})
+                          </p>
+                          <span
+                            className={`px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                              lv.status === 'APPROVED'
+                                ? 'bg-emerald-100 text-emerald-800'
+                                : lv.status === 'REJECTED'
+                                ? 'bg-rose-100 text-rose-800'
+                                : 'bg-amber-100 text-amber-900'
+                            }`}
+                          >
+                            {lv.status}
+                          </span>
+                        </div>
+                        <p className="text-slate-600 mt-0.5">{lv.reason}</p>
+                        <p className="font-mono text-slate-500 mt-0.5">
+                          {lv.fromDate} to {lv.toDate}
+                          {staffPhone ? ` • 📞 ${staffPhone}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleLeaveDecision(lv.id, 'APPROVED')}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                            lv.status === 'APPROVED'
+                              ? 'bg-emerald-700 text-white'
+                              : 'border border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Approve</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleLeaveDecision(lv.id, 'REJECTED')}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                            lv.status === 'REJECTED'
+                              ? 'bg-red-600 text-white'
+                              : 'border border-red-200 text-red-600 hover:bg-red-50'
+                          }`}
+                        >
+                          <XIcon className="w-3.5 h-3.5" />
+                          <span>Reject</span>
+                        </button>
+                        <a
+                          href={buildWhatsAppUrl(managementOfficialPhone, mgmtWaMsg)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold"
+                          title="Send on Management Official WhatsApp"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>{lang === 'hi' ? 'मैनेजमेंट WhatsApp' : 'Mgmt WA'}</span>
+                        </a>
+                        {staffPhone && (
+                          <a
+                            href={buildWhatsAppUrl(staffPhone, staffReplyMsg)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold"
+                            title="Notify Staff on WhatsApp"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>{lang === 'hi' ? 'स्टाफ को सूचित करें' : 'Notify Staff'}</span>
+                          </a>
+                        )}
+                        <button
+                          type="button"
+                          title="Edit Leave Request"
+                          onClick={() => {
+                            setEditingLeaveId(lv.id);
+                            setLeaveType(lv.applicantType);
+                            setLeaveName(lv.applicantName);
+                            setLeaveFrom(lv.fromDate);
+                            setLeaveTo(lv.toDate);
+                            setLeaveReason(lv.reason);
+                          }}
+                          className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete Leave Request"
+                          onClick={() =>
+                            updateAcademicOps((prev) => ({
+                              ...prev,
+                              leaveRequests: prev.leaveRequests.filter((x) => x.id !== lv.id),
+                            }))
+                          }
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
               )}
             </div>
-            <select value={leaveType} onChange={(e) => setLeaveType(e.target.value as 'STUDENT' | 'TEACHER')} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white">
-              <option value="TEACHER">Teacher / Staff</option>
-              <option value="STUDENT">Student</option>
-            </select>
-            <input required value={leaveName} onChange={(e) => setLeaveName(e.target.value)} placeholder="Applicant Name" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
-            <div className="grid grid-cols-2 gap-2">
-              <input type="date" value={leaveFrom} onChange={(e) => setLeaveFrom(e.target.value)} className="h-9 px-2.5 text-xs font-mono border border-slate-200 rounded-lg" />
-              <input type="date" value={leaveTo} onChange={(e) => setLeaveTo(e.target.value)} className="h-9 px-2.5 text-xs font-mono border border-slate-200 rounded-lg" />
-            </div>
-            <textarea rows={2} value={leaveReason} onChange={(e) => setLeaveReason(e.target.value)} placeholder="Reason for leave..." className="w-full p-2.5 text-xs border border-slate-200 rounded-lg" />
-            <button type="submit" className="w-full py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer">
-              {editingLeaveId ? 'Update Leave Request' : 'Submit Request'}
-            </button>
-          </form>
-
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-            {academicOps.leaveRequests.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">No leave requests pending.</div>
-            ) : (
-              academicOps.leaveRequests.map((lv) => (
-                <div key={lv.id} className="p-4 flex items-center justify-between gap-4 text-xs">
-                  <div>
-                    <p className="font-bold text-slate-900 text-sm">{lv.applicantName} ({lv.applicantType})</p>
-                    <p className="text-slate-600 mt-0.5">{lv.reason}</p>
-                    <p className="font-mono text-slate-500 mt-0.5">{lv.fromDate} to {lv.toDate}</p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => handleLeaveDecision(lv.id, 'APPROVED')}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                        lv.status === 'APPROVED'
-                          ? 'bg-emerald-700 text-white'
-                          : 'border border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-                      }`}
-                    >
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Approve</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleLeaveDecision(lv.id, 'REJECTED')}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                        lv.status === 'REJECTED'
-                          ? 'bg-red-600 text-white'
-                          : 'border border-red-200 text-red-600 hover:bg-red-50'
-                      }`}
-                    >
-                      <XIcon className="w-3.5 h-3.5" />
-                      <span>Reject</span>
-                    </button>
-                    <button
-                      type="button"
-                      title="Edit Leave Request"
-                      onClick={() => {
-                        setEditingLeaveId(lv.id);
-                        setLeaveType(lv.applicantType);
-                        setLeaveName(lv.applicantName);
-                        setLeaveFrom(lv.fromDate);
-                        setLeaveTo(lv.toDate);
-                        setLeaveReason(lv.reason);
-                      }}
-                      className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Delete Leave Request"
-                      onClick={() =>
-                        updateAcademicOps((prev) => ({
-                          ...prev,
-                          leaveRequests: prev.leaveRequests.filter((x) => x.id !== lv.id),
-                        }))
-                      }
-                      className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
           </div>
         </div>
       )}

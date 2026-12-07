@@ -553,6 +553,7 @@ export interface LeaveRequest {
   applicantType: 'STUDENT' | 'TEACHER';
   applicantId: string;
   applicantName: string;
+  applicantPhone?: string;
   classOrRole: string;
   fromDate: string;
   toDate: string;
