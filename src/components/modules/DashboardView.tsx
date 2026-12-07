@@ -563,10 +563,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={() => onNavigate('smart_hub')}
+            className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer shadow-md"
+          >
+            <span>✨ 5-in-1 स्मार्ट एडवांस टूल्स खोलें (परिवार फीस, सर्टिफिकेट, पेपर मेकर)</span>
+          </button>
+          <button
+            type="button"
             onClick={() => onNavigate('website')}
             className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer shadow-md"
           >
-            <span>🌐 वेबसाइट सेटिंग व थीम्स खोलें (Website CMS &amp; Themes)</span>
+            <span>🌐 वेबसाइट सेटिंग व थीम्स (Website CMS)</span>
           </button>
           <button
             type="button"

@@ -831,6 +831,7 @@ export interface SchoolTenantDoc {
 
 export type ActiveTab =
   | 'dashboard'
+  | 'smart_hub'
   | 'students'
   | 'attendance'
   | 'finance'
@@ -843,4 +844,5 @@ export type ActiveTab =
   | 'website'
   | 'schools'
   | 'admin';
+
 

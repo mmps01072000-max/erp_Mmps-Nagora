@@ -13,6 +13,7 @@ import { OperationsView } from './components/modules/OperationsView';
 import { DocumentsView } from './components/modules/DocumentsView';
 import { ReportsView } from './components/modules/ReportsView';
 import { WebsiteSettingsView } from './components/modules/WebsiteSettingsView';
+import { SmartAdvancedHubView } from './components/modules/SmartAdvancedHubView';
 import { SchoolsView } from './components/modules/SchoolsView';
 import { AdminCenterView } from './components/modules/AdminCenterView';
 import { StudentPortalView } from './components/portals/StudentPortalView';
@@ -60,6 +61,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
 
 const VALID_ACTIVE_TABS: ActiveTab[] = [
   'dashboard',
+  'smart_hub',
   'students',
   'attendance',
   'finance',
@@ -92,6 +94,7 @@ function ErpWorkspace() {
     userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
       ? [
           'dashboard',
+          'smart_hub',
           'website',
           'students',
           'attendance',
@@ -114,6 +117,7 @@ function ErpWorkspace() {
               'academics',
               'operations',
             ]),
+            'smart_hub',
             'website',
           ])
         ) as ActiveTab[]);
@@ -147,6 +151,9 @@ function ErpWorkspace() {
       {activeTab === 'operations' && allowedTabs.includes('operations') && <OperationsView />}
       {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
       {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
+      {activeTab === 'smart_hub' && (
+        <SmartAdvancedHubView />
+      )}
       {activeTab === 'website' && (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || allowedTabs.includes('website')) && (
         <WebsiteSettingsView />
       )}

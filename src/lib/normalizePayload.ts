@@ -773,6 +773,18 @@ export function normalizeAcademicOps(
     libraryBooks,
     libraryIssues,
     holidays,
+    syllabusItems: Array.isArray(raw.syllabusItems)
+      ? (raw.syllabusItems as AcademicOpsPayload['syllabusItems'])
+      : [],
+    ptmEvents: Array.isArray(raw.ptmEvents)
+      ? (raw.ptmEvents as AcademicOpsPayload['ptmEvents'])
+      : [],
+    visitorGatePasses: Array.isArray(raw.visitorGatePasses)
+      ? (raw.visitorGatePasses as AcademicOpsPayload['visitorGatePasses'])
+      : [],
+    inventoryAssets: Array.isArray(raw.inventoryAssets)
+      ? (raw.inventoryAssets as AcademicOpsPayload['inventoryAssets'])
+      : [],
   });
 }
 

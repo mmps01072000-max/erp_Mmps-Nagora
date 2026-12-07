@@ -87,6 +87,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     switchActiveSchool,
     coreDirectory,
     studentsData,
+    financeData,
     mediaCache,
     updateStudentsData,
     signInWithIdPin,
@@ -142,7 +143,18 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const academicsRef = useRef<HTMLDivElement>(null);
   const facilitiesRef = useRef<HTMLDivElement>(null);
   const admissionFormRef = useRef<HTMLDivElement>(null);
+  const verifySectionRef = useRef<HTMLDivElement>(null);
   const contactRef = useRef<HTMLDivElement>(null);
+
+  // Public Document / QR Verification State (supports ?verify=CODE from printed QR codes)
+  const [publicVerifyCode, setPublicVerifyCode] = useState<string>(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('verify') || '';
+    } catch {
+      return '';
+    }
+  });
 
   // Online Admission Inquiry Form State (saves directly to studentsData.admissionRequests)
   const [inqStudentName, setInqStudentName] = useState('');
@@ -507,6 +519,13 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     {lang === 'hi' ? 'सुविधाएं व बस रूट' : 'Facilities'}
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => navigateWebsiteSection('verify', verifySectionRef)}
+                  className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 hover:bg-emerald-100 text-xs font-extrabold cursor-pointer"
+                >
+                  {lang === 'hi' ? '✅ TC / रसीद सत्यापन' : '✅ Verify Document'}
+                </button>
                 {webConfig.showAdmissionForm && (
                   <button
                     type="button"
@@ -1042,6 +1061,171 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             </section>
           )}
+
+          {/* 6C. Official Public Document, TC & Fee Receipt QR Verification Strip */}
+          <section
+            ref={verifySectionRef}
+            className="py-4 px-4 sm:px-6 max-w-7xl mx-auto w-full"
+          >
+            <div className="bg-white border-2 border-emerald-500 rounded-2xl p-5 shadow-xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <div className="inline-flex items-center gap-1.5 text-emerald-700 text-xs font-black uppercase">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>
+                      {lang === 'hi'
+                        ? 'आधिकारिक ऑनलाइन रिकॉर्ड सत्यापन (Official Document & QR Verification)'
+                        : 'Official Public Document, TC & Fee Receipt Verification'}
+                    </span>
+                  </div>
+                  <h3 className={`text-base sm:text-lg font-black ${webTheme.sectionHeadingColor}`}>
+                    {lang === 'hi'
+                      ? 'प्रवेश क्रमांक (Adm No), TC नं., फीस रसीद नं. या प्रमाण-पत्र क्रमांक से सत्यता जाँचें'
+                      : 'Verify Student Admission No, TC No, Fee Receipt No, or Certificate Ref No'}
+                  </h3>
+                </div>
+
+                <div className="flex items-center gap-2 flex-1 max-w-md">
+                  <input
+                    type="text"
+                    value={publicVerifyCode}
+                    onChange={(e) => setPublicVerifyCode(e.target.value)}
+                    placeholder={
+                      lang === 'hi'
+                        ? 'उदा: ADM-101, RCPT-1, FAM-2026-0001 या MMPS/CERT/...'
+                        : 'Enter Admission No / Receipt No / Certificate Ref No...'
+                    }
+                    className="flex-1 h-10 px-3.5 rounded-xl border border-slate-300 text-xs font-mono font-bold focus:outline-none focus:border-emerald-600"
+                  />
+                  {publicVerifyCode && (
+                    <button
+                      type="button"
+                      onClick={() => setPublicVerifyCode('')}
+                      className="px-3 h-10 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                    >
+                      {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {publicVerifyCode.trim() !== '' && (() => {
+                const q = publicVerifyCode.trim().toLowerCase();
+                const matchedStu = studentsData.students.find(
+                  (st) =>
+                    st.admissionNo.toLowerCase() === q ||
+                    (st.tcNo && st.tcNo.toLowerCase() === q) ||
+                    (st.qrCodeToken && st.qrCodeToken.toLowerCase() === q) ||
+                    st.sssmId === q
+                );
+                const matchedRcpt = financeData.feeRecords.find(
+                  (r) => r.receiptNo.toLowerCase() === q
+                );
+                const issuedLogs = Array.isArray(coreDirectory.customTemplateConfigs?.issuedDocumentLogs)
+                  ? (coreDirectory.customTemplateConfigs.issuedDocumentLogs as Array<{
+                      refNo: string;
+                      templateTitle: string;
+                      recipientName: string;
+                      recipientMeta: string;
+                      issueDate: string;
+                    }>)
+                  : [];
+                const matchedCert = issuedLogs.find((d) => d.refNo.toLowerCase() === q);
+
+                if (matchedStu) {
+                  return (
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-xs space-y-1.5">
+                      <div className="font-black text-emerald-900 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>
+                          {matchedStu.status === 'TC_ISSUED'
+                            ? '✅ VERIFIED TRANSFER CERTIFICATE (TC RECORD) — MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'
+                            : '✅ VERIFIED BONAFIDE STUDENT RECORD — MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-slate-800">
+                        <p>
+                          <strong>विद्यार्थी (Student):</strong> {matchedStu.firstName} {matchedStu.lastName}
+                        </p>
+                        <p>
+                          <strong>कक्षा (Class):</strong> {matchedStu.className} ({matchedStu.section})
+                        </p>
+                        <p>
+                          <strong>प्रवेश क्र. (Adm No):</strong>{' '}
+                          <span className="font-mono font-bold">{matchedStu.admissionNo}</span>
+                        </p>
+                        <p>
+                          <strong>पिता का नाम (Father):</strong> {matchedStu.fatherName || '—'}
+                        </p>
+                        <p>
+                          <strong>स्थिति (Status):</strong>{' '}
+                          <span className="font-bold text-emerald-700">{matchedStu.status || 'ACTIVE'}</span>
+                        </p>
+                        {matchedStu.tcNo && (
+                          <p>
+                            <strong>TC No / Date:</strong> {matchedStu.tcNo} ({matchedStu.tcIssueDate || '—'})
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+                if (matchedRcpt) {
+                  return (
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-xs space-y-1.5">
+                      <div className="font-black text-emerald-900 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>
+                          ✅ VERIFIED OFFICIAL FEE RECEIPT ({matchedRcpt.receiptNo}) — MADANI MEMORIAL PUBLIC SCHOOL
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 pt-1 text-slate-800">
+                        <p>
+                          <strong>विद्यार्थी:</strong> {matchedRcpt.studentName}
+                        </p>
+                        <p>
+                          <strong>कक्षा:</strong> {matchedRcpt.className}
+                        </p>
+                        <p>
+                          <strong>जमा राशि:</strong>{' '}
+                          <span className="font-mono font-extrabold text-emerald-800">
+                            ₹ {matchedRcpt.amount}
+                          </span>
+                        </p>
+                        <p>
+                          <strong>दिनांक व माध्यम:</strong> {matchedRcpt.paymentDate} ({matchedRcpt.paymentMode})
+                        </p>
+                      </div>
+                    </div>
+                  );
+                }
+                if (matchedCert) {
+                  return (
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-300 text-xs space-y-1.5">
+                      <div className="font-black text-emerald-900 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                        <span>
+                          ✅ VERIFIED OFFICIAL CERTIFICATE ({matchedCert.refNo}) — MADANI MEMORIAL PUBLIC SCHOOL
+                        </span>
+                      </div>
+                      <p>
+                        <strong>प्रमाण-पत्र:</strong> {matchedCert.templateTitle} | <strong>विद्यार्थी:</strong>{' '}
+                        {matchedCert.recipientName} ({matchedCert.recipientMeta}) | <strong>दिनांक:</strong>{' '}
+                        {matchedCert.issueDate}
+                      </p>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                    {lang === 'hi'
+                      ? 'इस क्रमांक का कोई रिकॉर्ड नहीं मिला। कृपया सही प्रवेश क्रमांक (Adm No), रसीद नंबर या प्रमाण-पत्र क्रमांक दर्ज करें।'
+                      : 'No verified record found for this reference code. Please check the number and try again.'}
+                  </div>
+                );
+              })()}
+            </div>
+          </section>
 
           {/* 7. Online Admission Inquiry Form & School Contact Info */}
           <section

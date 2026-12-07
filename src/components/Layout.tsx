@@ -27,6 +27,7 @@ import {
   Trash2,
   Calendar,
   Globe,
+  Sparkles,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
@@ -72,6 +73,13 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'modules_menu', labelHi: '3. अधिकृत मॉड्यूल्स व सब-मेनू', labelEn: '3. Allowed Modules & Sub-Menus' },
     { id: 'schedule', labelHi: '4. समय-सारणी एवं वेतन रिकॉर्ड', labelEn: '4. Timetable & Salary Record' },
     { id: 'leave', labelHi: '5. अवकाश आवेदन (Apply Leave)', labelEn: '5. Apply for Leave' },
+  ],
+  smart_hub: [
+    { id: 'family_fee', labelHi: '1. परिवार व भाई-बहन संयुक्त फीस', labelEn: '1. Family & Sibling Combined Fee' },
+    { id: 'certificates', labelHi: '2. 1-Click सर्टिफिकेट स्टूडियो (6 Types)', labelEn: '2. 1-Click Certificate Studio' },
+    { id: 'question_paper', labelHi: '3. स्मार्ट द्विभाषी प्रश्न-पत्र निर्माता', labelEn: '3. Smart Question Paper Maker' },
+    { id: 'qr_gatepass', labelHi: '4. QR सत्यापन व डिजिटल गेट-पास', labelEn: '4. QR Verify & Digital Gate Pass' },
+    { id: 'whatsapp_hub', labelHi: '5. 1-Click WhatsApp स्मार्ट केंद्र', labelEn: '5. 1-Click WhatsApp Smart Center' },
   ],
   students: [
     { id: 'directory', labelHi: '1. छात्र सूची (Student Directory)', labelEn: '1. Student Directory' },
@@ -169,6 +177,15 @@ const MODULE_VISUAL_THEMES: Record<
     accentBorder: 'border-blue-200/90',
     badgeLabelEn: 'Executive Command Center',
     badgeLabelHi: 'मुख्य कमांड डैशबोर्ड',
+  },
+  smart_hub: {
+    bgCanvas: 'bg-gradient-to-br from-amber-100/80 via-indigo-50/75 to-emerald-100/75',
+    activeNavGradient: 'bg-gradient-to-r from-[#D90429] via-[#0018A8] to-[#059669]',
+    iconBadgeBg: 'bg-amber-400/25 text-amber-200',
+    topBannerGradient: 'from-[#0B1D51] via-[#0018A8] to-[#D90429]',
+    accentBorder: 'border-amber-200/90',
+    badgeLabelEn: '5-in-1 Smart Advanced Tools & Automation Hub',
+    badgeLabelHi: '5-in-1 स्मार्ट एडवांस टूल्स (परिवार फीस, सर्टिफिकेट, पेपर मेकर, QR व WhatsApp)',
   },
   students: {
     bgCanvas: 'bg-gradient-to-br from-sky-100/80 via-blue-50/75 to-indigo-100/70',
@@ -335,6 +352,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   });
   const [activeSubTabs, setActiveSubTabs] = useState<Record<string, string>>({
     dashboard: 'overview',
+    smart_hub: 'family_fee',
     students: 'directory',
     attendance: 'register',
     finance: 'collect',
@@ -464,6 +482,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
       ? [
           'dashboard',
+          'smart_hub',
           'website',
           'students',
           'attendance',
@@ -486,12 +505,14 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               'academics',
               'operations',
             ]),
+            'smart_hub',
             'website',
           ])
         );
 
   const navItems: Array<{ id: ActiveTab; labelKey: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
+    { id: 'smart_hub', labelKey: 'navSmartHub', icon: Sparkles },
     { id: 'website', labelKey: 'navWebsite', icon: Globe },
     { id: 'students', labelKey: 'navStudents', icon: Users },
     { id: 'attendance', labelKey: 'navAttendance', icon: CalendarCheck },
