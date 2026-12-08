@@ -5979,8 +5979,8 @@ export const StudentsView: React.FC = () => {
             <CornerOrnament position="br" color="#D97706" />
 
             {/* Watermark */}
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.08]">
-              <img src={schoolLogo} alt="" className="w-80 h-80 rounded-full object-contain" referrerPolicy="no-referrer" />
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.08] z-20 mix-blend-multiply">
+              <img src={schoolLogo} alt="" className="w-80 h-80 rounded-full object-contain mix-blend-multiply" referrerPolicy="no-referrer" />
             </div>
 
             <div className="relative z-10">
@@ -6034,7 +6034,7 @@ export const StudentsView: React.FC = () => {
                 </span>
               </div>
 
-              <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs bg-white/90 border-2 border-[#0018A8]/20 rounded-xl p-5">
+              <div className="grid grid-cols-2 gap-x-6 gap-y-2.5 text-xs bg-transparent border-2 border-[#0018A8]/20 rounded-xl p-5">
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Admission No (प्रवेश क्र.):</span> <span className="font-mono font-black text-[#D90429] text-sm">{printMode.student.admissionNo}</span></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Admission Date:</span> <span className="font-mono font-bold">{formatDateDMY(printMode.student.admissionDate)}</span></div>
                 <div className="border-b border-dashed border-slate-200 pb-1.5"><span className="font-semibold text-slate-500">Student Name (छात्र का नाम):</span> <strong className="text-[#0B1D51] text-sm">{printMode.student.firstName} {printMode.student.lastName}</strong></div>
@@ -6137,11 +6137,11 @@ export const StudentsView: React.FC = () => {
               />
 
               {/* Center Watermark */}
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
                 <img
                   src={schoolLogo}
                   alt=""
-                  className="w-36 h-36 rounded-full object-contain opacity-[0.08]"
+                  className="w-36 h-36 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -6308,11 +6308,11 @@ export const StudentsView: React.FC = () => {
               }}
             >
               {/* Center Watermark */}
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
                 <img
                   src={schoolLogo}
                   alt=""
-                  className="w-28 h-28 rounded-full object-contain opacity-[0.08]"
+                  className="w-28 h-28 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -6387,8 +6387,8 @@ export const StudentsView: React.FC = () => {
             <CornerOrnament position="tr" color="#D90429" />
             <CornerOrnament position="bl" color="#D90429" />
             <CornerOrnament position="br" color="#D90429" />
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
-              <img src={schoolLogo} alt="" className="w-72 h-72 rounded-full object-contain opacity-[0.07]" referrerPolicy="no-referrer" />
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
+              <img src={schoolLogo} alt="" className="w-72 h-72 rounded-full object-contain opacity-[0.07] mix-blend-multiply" referrerPolicy="no-referrer" />
             </div>
             <div className="relative z-10 h-2 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8] rounded" />
             <div className="relative z-10 flex items-center justify-center gap-4 bg-white/95 border-2 border-amber-300 rounded-xl p-3">
@@ -6434,8 +6434,8 @@ export const StudentsView: React.FC = () => {
             <CornerOrnament position="br" color="#D97706" />
 
             {/* Center Watermark */}
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.08]">
-              <img src={schoolLogo} alt="" className="w-80 h-80 rounded-full object-contain" referrerPolicy="no-referrer" />
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.08] z-20 mix-blend-multiply">
+              <img src={schoolLogo} alt="" className="w-80 h-80 rounded-full object-contain mix-blend-multiply" referrerPolicy="no-referrer" />
             </div>
 
             <div className="relative z-10 space-y-6">
@@ -6478,7 +6478,7 @@ export const StudentsView: React.FC = () => {
               </div>
 
               {printMode.certType === 'TC' ? (
-                <div className="grid grid-cols-2 gap-y-3 gap-x-6 text-xs bg-white/90 border-2 border-amber-300 rounded-xl p-5">
+                <div className="grid grid-cols-2 gap-y-3 gap-x-6 text-xs bg-transparent border-2 border-amber-300 rounded-xl p-5">
                   <div className="border-b border-dashed border-amber-200 pb-1.5"><strong>1. Student Name (छात्र का नाम):</strong> <span className="font-extrabold text-[#0B1D51]">{printMode.student.firstName} {printMode.student.lastName}</span></div>
                   <div className="border-b border-dashed border-amber-200 pb-1.5"><strong>2. Admission No (प्रवेश क्र.):</strong> <span className="font-mono font-bold text-[#D90429]">{printMode.student.admissionNo}</span></div>
                   <div className="border-b border-dashed border-amber-200 pb-1.5"><strong>3. Father&apos;s Name (पिता का नाम):</strong> {printMode.student.fatherName || '—'}</div>
@@ -6494,7 +6494,7 @@ export const StudentsView: React.FC = () => {
                   <div className="col-span-2"><strong>13. Official Remarks (टिप्पणी):</strong> {certRemarks}</div>
                 </div>
               ) : (
-                <div className="bg-white/90 border-2 border-amber-300 rounded-xl p-6 space-y-3">
+                <div className="bg-transparent border-2 border-amber-300 rounded-xl p-6 space-y-3">
                   <p className="text-sm leading-8 text-justify">
                     This is to certify that <strong className="text-[#0B1D51] underline">{printMode.student.firstName} {printMode.student.lastName}</strong>,
                     Son/Daughter of Shri <strong>{printMode.student.fatherName || '—'}</strong> and

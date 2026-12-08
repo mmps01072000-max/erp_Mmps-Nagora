@@ -2901,8 +2901,8 @@ export const ExamsView: React.FC = () => {
                     <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
                     <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
                     <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
-                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
-                      <img src={schoolLogo} alt="" className="w-44 h-44 rounded-full object-contain opacity-[0.07]" referrerPolicy="no-referrer" />
+                    <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
+                      <img src={schoolLogo} alt="" className="w-44 h-44 rounded-full object-contain opacity-[0.07] mix-blend-multiply" referrerPolicy="no-referrer" />
                     </div>
                     <div className="relative z-10 space-y-1">
                       <div className="h-1 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
@@ -2937,7 +2937,7 @@ export const ExamsView: React.FC = () => {
                       </div>
 
                       {/* Candidate Details (Left) + Photo & QR Code (Right) */}
-                      <div className="flex items-center justify-between gap-2.5 bg-white/95 border border-blue-200 rounded-lg px-3 py-1 shadow-2xs">
+                      <div className="flex items-center justify-between gap-2.5 bg-transparent border border-blue-200 rounded-lg px-3 py-1 shadow-2xs">
                         <div className="flex-1 grid grid-cols-3 gap-x-3 gap-y-0.5 text-xs items-center">
                           <div className="col-span-2 bg-blue-50/80 px-2 py-0.5 rounded border border-blue-200 flex items-baseline justify-between gap-2">
                             <span className="text-[10px] font-extrabold uppercase text-slate-600 whitespace-nowrap">
@@ -3005,7 +3005,7 @@ export const ExamsView: React.FC = () => {
                               </span>
                             </div>
                           </div>
-                          <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                          <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
                             <thead>
                               <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
                                 <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[6%] whitespace-nowrap">S.No</th>
@@ -3018,7 +3018,7 @@ export const ExamsView: React.FC = () => {
                             </thead>
                             <tbody>
                               {activeExamSchedules.map((sch, idx) => (
-                                <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
+                                <tr key={sch.id}>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-extrabold whitespace-nowrap">{idx + 1}</td>
                                   <td className="border border-slate-300 px-2 py-0.5 font-black text-[#0B1D51] whitespace-nowrap">{sch.subject}</td>
                                   <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-black text-[#D90429] whitespace-nowrap">{formatDateDMY(sch.examDate)}</td>
@@ -3071,8 +3071,8 @@ export const ExamsView: React.FC = () => {
                       <CornerOrnament color="#0B1D51" accentColor="#D90429" position="tr" />
                       <CornerOrnament color="#0B1D51" accentColor="#D90429" position="bl" />
                       <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
-                      <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
-                        <img src={schoolLogo} alt="" className="w-76 h-76 rounded-full object-contain opacity-[0.08]" referrerPolicy="no-referrer" />
+                      <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
+                        <img src={schoolLogo} alt="" className="w-76 h-76 rounded-full object-contain opacity-[0.08] mix-blend-multiply" referrerPolicy="no-referrer" />
                       </div>
                       <div className="relative z-10 space-y-3.5">
                         <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
@@ -3090,7 +3090,7 @@ export const ExamsView: React.FC = () => {
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-stretch justify-between gap-3.5 bg-white/95 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
+                        <div className="flex items-stretch justify-between gap-3.5 bg-transparent border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
                           <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
                             <div className="sm:col-span-2 bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-200">
                               <span className="text-[10px] font-bold uppercase text-slate-500 block">Student Name (विद्यार्थी का नाम)</span>
@@ -3121,7 +3121,7 @@ export const ExamsView: React.FC = () => {
                             </div>
                           </div>
                         </div>
-                        <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                        <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
                           <thead>
                             <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
                               <th className="border border-slate-400 p-2 text-left">S.No</th>
@@ -3142,7 +3142,7 @@ export const ExamsView: React.FC = () => {
                               </tr>
                             ) : (
                               stuMarks.map((m, idx) => (
-                                <tr key={m.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/45'}>
+                                <tr key={m.id}>
                                   <td className="border border-slate-300 p-2 font-mono font-bold">{idx + 1}</td>
                                   <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">{m.subject}</td>
                                   <td className="border border-slate-300 p-2 text-right font-mono">{m.maxMarks}</td>
@@ -3207,11 +3207,11 @@ export const ExamsView: React.FC = () => {
               <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
 
               {/* Center Watermark */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                 <img
                   src={schoolLogo}
                   alt=""
-                  className="w-72 h-72 rounded-full object-contain opacity-[0.08]"
+                  className="w-72 h-72 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3244,7 +3244,7 @@ export const ExamsView: React.FC = () => {
                   </p>
                 </div>
 
-                <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white/95">
+                <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
                   <thead>
                     <tr className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white">
                       <th className="border border-slate-400 p-2 text-left">S.No</th>
@@ -3258,7 +3258,7 @@ export const ExamsView: React.FC = () => {
                   </thead>
                   <tbody>
                     {activeExamSchedules.map((sch, i) => (
-                      <tr key={sch.id} className={i % 2 === 0 ? 'bg-white' : 'bg-blue-50/60'}>
+                      <tr key={sch.id}>
                         <td className="border border-slate-300 p-2 font-mono font-bold">{i + 1}</td>
                         <td className="border border-slate-300 p-2 font-mono font-extrabold text-[#D90429]">
                           {formatDateDMY(sch.examDate)}
@@ -3316,11 +3316,11 @@ export const ExamsView: React.FC = () => {
               <CornerOrnament color="#0B1D51" accentColor="#059669" position="br" />
 
               {/* Center Watermark */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                 <img
                   src={schoolLogo}
                   alt=""
-                  className="w-72 h-72 rounded-full object-contain opacity-[0.08]"
+                  className="w-72 h-72 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3351,7 +3351,7 @@ export const ExamsView: React.FC = () => {
                 <div>Invigilator: {activeAttSchedule?.invigilatorName || '____________________'}</div>
               </div>
 
-              <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+              <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
                 <thead>
                   <tr className="bg-gradient-to-r from-[#0B1D51] to-[#065F46] text-white">
                     <th className="border border-slate-400 p-2 text-left">Roll No</th>
@@ -3364,10 +3364,10 @@ export const ExamsView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {examStudents.map((stu, idx) => {
+                  {examStudents.map((stu) => {
                     const rec = getStudentExamAttendance(stu.id, attSubject);
                     return (
-                      <tr key={stu.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-emerald-50/40'}>
+                      <tr key={stu.id}>
                         <td className="border border-slate-300 p-2 font-mono font-bold text-[#D90429]">{stu.rollNo}</td>
                         <td className="border border-slate-300 p-2 font-mono">{stu.admissionNo}</td>
                         <td className="border border-slate-300 p-2 font-bold text-[#0B1D51]">
@@ -3419,11 +3419,11 @@ export const ExamsView: React.FC = () => {
               <CornerOrnament color="#0B1D51" accentColor="#D97706" position="br" />
 
               {/* Center Watermark */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                 <img
                   src={schoolLogo}
                   alt=""
-                  className="w-72 h-72 rounded-full object-contain opacity-[0.08]"
+                  className="w-72 h-72 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3496,11 +3496,11 @@ export const ExamsView: React.FC = () => {
               <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
 
               {/* Center Watermark */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                 <img
                   src={schoolLogo}
                   alt=""
-                  className="w-72 h-72 rounded-full object-contain opacity-[0.08]"
+                  className="w-72 h-72 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3524,7 +3524,7 @@ export const ExamsView: React.FC = () => {
                   INVIGILATION DUTY ORDER (वीक्षक ड्यूटी चार्ट) · {activeExam.name} ({activeSession})
                 </span>
               </div>
-              <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+              <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
                 <thead>
                   <tr className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white">
                     <th className="border border-slate-400 p-2 text-left">Date &amp; Day</th>
@@ -3536,8 +3536,8 @@ export const ExamsView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {activeExamSchedules.map((sch, idx) => (
-                    <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
+                  {activeExamSchedules.map((sch) => (
+                    <tr key={sch.id}>
                       <td className="border border-slate-300 p-2 font-mono">
                         <strong className="text-[#D90429]">{formatDateDMY(sch.examDate)}</strong> ({sch.dayName})
                       </td>
@@ -3574,11 +3574,11 @@ export const ExamsView: React.FC = () => {
               <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
 
               {/* Center Watermark */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                 <img
                   src={schoolLogo}
                   alt=""
-                  className="w-72 h-72 rounded-full object-contain opacity-[0.08]"
+                  className="w-72 h-72 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3602,7 +3602,7 @@ export const ExamsView: React.FC = () => {
                   MASTER RESULT TABULATION REGISTER (परीक्षाफल गजट) · {activeExam.name} — {activeExam.className} ({activeSession})
                 </span>
               </div>
-              <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-white">
+              <table className="w-full border-collapse border-2 border-[#0B1D51] text-[11px] bg-transparent">
                 <thead>
                   <tr className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white">
                     <th className="border border-slate-400 p-1.5">Rank</th>
@@ -3620,8 +3620,8 @@ export const ExamsView: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {studentBroadsheetRows.map((row, idx) => (
-                    <tr key={row.student.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/40'}>
+                  {studentBroadsheetRows.map((row) => (
+                    <tr key={row.student.id}>
                       <td className="border border-slate-300 p-1.5 text-center font-mono font-extrabold text-[#D90429]">
                         {row.rank > 0 ? `#${row.rank}` : '—'}
                       </td>
@@ -3667,11 +3667,11 @@ export const ExamsView: React.FC = () => {
                 <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
 
                 {/* Watermark Logo */}
-                <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                   <img
                     src={schoolLogo}
                     alt=""
-                    className="w-44 h-44 rounded-full object-contain opacity-[0.07]"
+                    className="w-44 h-44 rounded-full object-contain opacity-[0.07] mix-blend-multiply"
                     referrerPolicy="no-referrer"
                   />
                 </div>
@@ -3710,7 +3710,7 @@ export const ExamsView: React.FC = () => {
                   </div>
 
                   {/* Candidate Profile Card + Photo + QR Code */}
-                  <div className="flex items-center justify-between gap-2.5 bg-white/95 border border-blue-200 rounded-lg px-3 py-1 shadow-2xs">
+                  <div className="flex items-center justify-between gap-2.5 bg-transparent border border-blue-200 rounded-lg px-3 py-1 shadow-2xs">
                     <div className="flex-1 grid grid-cols-3 gap-x-3 gap-y-0.5 text-xs items-center">
                       <div className="col-span-2 bg-blue-50/80 px-2 py-0.5 rounded border border-blue-200 flex items-baseline justify-between gap-2">
                         <span className="text-[10px] font-extrabold uppercase text-slate-600 whitespace-nowrap">
@@ -3788,7 +3788,7 @@ export const ExamsView: React.FC = () => {
                           </span>
                         </div>
                       </div>
-                      <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                      <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
                         <thead>
                           <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
                             <th className="border border-slate-400 px-1.5 py-0.5 text-center w-[6%] whitespace-nowrap">S.No</th>
@@ -3801,7 +3801,7 @@ export const ExamsView: React.FC = () => {
                         </thead>
                         <tbody>
                           {activeExamSchedules.map((sch, idx) => (
-                            <tr key={sch.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/50'}>
+                            <tr key={sch.id}>
                               <td className="border border-slate-300 px-1.5 py-0.5 text-center font-mono font-extrabold whitespace-nowrap">{idx + 1}</td>
                               <td className="border border-slate-300 px-2 py-0.5 font-black text-[#0B1D51] whitespace-nowrap">
                                 {sch.subject}
@@ -3856,11 +3856,11 @@ export const ExamsView: React.FC = () => {
               <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
 
               {/* Center Watermark */}
-              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+              <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                 <img
                   src={schoolLogo}
                   alt=""
-                  className="w-72 h-72 rounded-full object-contain opacity-[0.08]"
+                  className="w-72 h-72 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3888,7 +3888,7 @@ export const ExamsView: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex justify-between text-xs font-mono bg-white/90 px-3.5 py-2 rounded-lg border border-slate-300">
+                <div className="flex justify-between text-xs font-mono bg-transparent px-3.5 py-2 rounded-lg border border-slate-300">
                   <span>
                     TC Serial No: <strong className="text-[#D90429]">TC/{activeSession}/{printReport.student.admissionNo}</strong>
                   </span>
@@ -3900,7 +3900,7 @@ export const ExamsView: React.FC = () => {
                   </span>
                 </div>
 
-                <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white/95">
+                <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
                   <tbody>
                     {[
                       ['1. Name of Student (विद्यार्थी का नाम)', `${printReport.student.firstName} ${printReport.student.lastName}`],
@@ -3914,7 +3914,7 @@ export const ExamsView: React.FC = () => {
                       ['9. Reason for Leaving the School (छोड़ने का कारण)', printReport.tcReason || 'Parent Request / Higher Studies'],
                       ['10. General Conduct & Character (आचरण एवं चरित्र)', printReport.tcCharacter || 'Exemplary (उत्तम)'],
                     ].map(([lbl, val], idx) => (
-                      <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/50'}>
+                      <tr key={idx}>
                         <td className="border border-slate-300 px-3 py-2 font-semibold text-slate-700 w-[48%]">{lbl}</td>
                         <td className="border border-slate-300 px-3 py-2 font-extrabold text-[#0B1D51]">{val}</td>
                       </tr>
@@ -3978,11 +3978,11 @@ export const ExamsView: React.FC = () => {
                   <CornerOrnament color="#0B1D51" accentColor="#D90429" position="br" />
 
                   {/* Center Watermark */}
-                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-0">
+                  <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                     <img
                       src={schoolLogo}
                       alt=""
-                      className="w-76 h-76 rounded-full object-contain opacity-[0.08]"
+                      className="w-76 h-76 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                       referrerPolicy="no-referrer"
                     />
                   </div>
@@ -4022,7 +4022,7 @@ export const ExamsView: React.FC = () => {
                     </div>
 
                     {/* Student Profile Details + Photo + QR */}
-                    <div className="flex items-stretch justify-between gap-3.5 bg-white/95 border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
+                    <div className="flex items-stretch justify-between gap-3.5 bg-transparent border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
                       <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
                         <div className="sm:col-span-2 bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-200">
                           <span className="text-[10px] font-bold uppercase text-slate-500 block">Student Name (विद्यार्थी का नाम)</span>
@@ -4082,7 +4082,7 @@ export const ExamsView: React.FC = () => {
                     </div>
 
                     {/* Scholastic Marks Table */}
-                    <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-white">
+                    <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
                       <thead>
                         <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
                           <th className="border border-slate-400 p-2 text-left">S.No</th>
@@ -4103,7 +4103,7 @@ export const ExamsView: React.FC = () => {
                           </tr>
                         ) : (
                           stuMarks.map((m, idx) => (
-                            <tr key={m.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-amber-50/45'}>
+                            <tr key={m.id}>
                               <td className="border border-slate-300 p-2 font-mono font-bold">{idx + 1}</td>
                               <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">{m.subject}</td>
                               <td className="border border-slate-300 p-2 text-right font-mono">{m.maxMarks}</td>

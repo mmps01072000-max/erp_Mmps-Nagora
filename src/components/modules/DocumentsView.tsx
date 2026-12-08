@@ -995,13 +995,13 @@ export const DocumentsView: React.FC = () => {
                   ['Guardian Mobile (मोबाइल)', s?.guardianPhone || '—', 'Academic Session (सत्र)', activeSession],
                 ].map((row, idx) => (
                   <tr key={idx}>
-                    <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-[28%]">
+                    <td className="border border-slate-300 px-2.5 py-1.5 font-semibold w-[28%]">
                       {row[0]}
                     </td>
                     <td className="border border-slate-300 px-2.5 py-1.5 font-bold w-[22%]">
                       {row[1]}
                     </td>
-                    <td className="border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold w-[24%]">
+                    <td className="border border-slate-300 px-2.5 py-1.5 font-semibold w-[24%]">
                       {row[2]}
                     </td>
                     <td className="border border-slate-300 px-2.5 py-1.5 font-bold w-[26%]">
@@ -1054,7 +1054,7 @@ export const DocumentsView: React.FC = () => {
                   ['13. Reason for leaving the school (छोड़ने का कारण)', tcReason],
                   ['14. General Conduct & Moral Character (सामान्य आचरण)', tcConduct],
                 ].map(([label, val], idx) => (
-                  <tr key={idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/70'}>
+                  <tr key={idx}>
                     <td className="border border-slate-300 px-2.5 py-1.5 font-semibold w-[52%]">
                       {label}
                     </td>
@@ -1135,13 +1135,13 @@ export const DocumentsView: React.FC = () => {
             <table className="w-full border-collapse text-xs">
               <tbody>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold w-[40%]">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold w-[40%]">
                     Student Full Name (विद्यार्थी का नाम)
                   </td>
                   <td className="border border-slate-300 px-3 py-2 font-bold">{studentFullName}</td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Father&apos;s Name (पिता का नाम)
                   </td>
                   <td className="border border-slate-300 px-3 py-2 font-bold">
@@ -1149,7 +1149,7 @@ export const DocumentsView: React.FC = () => {
                   </td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Mother&apos;s Name (माता का नाम)
                   </td>
                   <td className="border border-slate-300 px-3 py-2 font-bold">
@@ -1157,7 +1157,7 @@ export const DocumentsView: React.FC = () => {
                   </td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Scholar / Admission No. & Class
                   </td>
                   <td className="border border-slate-300 px-3 py-2 font-bold">
@@ -1165,7 +1165,7 @@ export const DocumentsView: React.FC = () => {
                   </td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Date of Birth in Figures (अंकों में)
                   </td>
                   <td
@@ -1176,7 +1176,7 @@ export const DocumentsView: React.FC = () => {
                   </td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Date of Birth in Words (शब्दों में)
                   </td>
                   <td className="border border-slate-300 px-3 py-2 font-bold">
@@ -1184,7 +1184,7 @@ export const DocumentsView: React.FC = () => {
                   </td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Samagra ID / Aadhar No.
                   </td>
                   <td className="border border-slate-300 px-3 py-2 font-mono">
@@ -1416,13 +1416,13 @@ export const DocumentsView: React.FC = () => {
                   ['Previous School Name', blank ? '' : s?.previousSchool || '', 'Admission Date', blank ? '' : s?.admissionDate || issueDate],
                 ].map((row, idx) => (
                   <tr key={idx}>
-                    <td className="border border-slate-300 bg-slate-50 px-2 py-1.5 font-semibold w-[25%]">
+                    <td className="border border-slate-300 px-2 py-1.5 font-semibold w-[25%]">
                       {row[0]}
                     </td>
                     <td className="border border-slate-300 px-2 py-1.5 font-bold w-[25%]">
                       {row[1] || '\u00A0'}
                     </td>
-                    <td className="border border-slate-300 bg-slate-50 px-2 py-1.5 font-semibold w-[23%]">
+                    <td className="border border-slate-300 px-2 py-1.5 font-semibold w-[23%]">
                       {row[2]}
                     </td>
                     <td className="border border-slate-300 px-2 py-1.5 font-bold w-[27%]">
@@ -1431,7 +1431,7 @@ export const DocumentsView: React.FC = () => {
                   </tr>
                 ))}
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-2 py-1.5 font-semibold">
+                  <td className="border border-slate-300 px-2 py-1.5 font-semibold">
                     Residential Address (पता)
                   </td>
                   <td colSpan={3} className="border border-slate-300 px-2 py-1.5 font-bold">
@@ -1441,7 +1441,7 @@ export const DocumentsView: React.FC = () => {
               </tbody>
             </table>
 
-            <div className="border border-slate-300 p-2.5 bg-slate-50/70 space-y-1">
+            <div className="border border-slate-300 p-2.5 bg-transparent space-y-1">
               <p className="font-bold text-[11px]">
                 Documents Attached Checklist (संलग्न दस्तावेज़):
               </p>
@@ -1560,7 +1560,7 @@ export const DocumentsView: React.FC = () => {
             <table className="w-full border-collapse text-xs">
               <tbody>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Annual Class & Village Category Fee ({getStudentVillage(s)})
                   </td>
                   <td className="border border-slate-300 px-3 py-2 text-right font-mono font-bold">
@@ -1568,7 +1568,7 @@ export const DocumentsView: React.FC = () => {
                   </td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Previous Session Dues (पिछला बकाया)
                   </td>
                   <td className="border border-slate-300 px-3 py-2 text-right font-mono">
@@ -1576,7 +1576,7 @@ export const DocumentsView: React.FC = () => {
                   </td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Scholarship / Sibling Discount (छूट)
                   </td>
                   <td className="border border-slate-300 px-3 py-2 text-right font-mono text-emerald-700">
@@ -1584,7 +1584,7 @@ export const DocumentsView: React.FC = () => {
                   </td>
                 </tr>
                 <tr>
-                  <td className="border border-slate-300 bg-slate-50 px-3 py-2 font-semibold">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold">
                     Amount Already Paid (जमा राशि)
                   </td>
                   <td className="border border-slate-300 px-3 py-2 text-right font-mono text-emerald-700 font-bold">
@@ -1782,7 +1782,7 @@ export const DocumentsView: React.FC = () => {
         const net = Math.max(0, basic + allow - ded);
         return (
           <div className="space-y-4 text-xs">
-            <div className="grid grid-cols-2 gap-2 border border-slate-300 p-3 bg-slate-50/70">
+            <div className="grid grid-cols-2 gap-2 border border-slate-300 p-3 bg-transparent">
               <div>
                 <span className="text-slate-500">Employee Name:</span>{' '}
                 <strong className="text-slate-900">{tch?.name || '—'}</strong>
@@ -1831,7 +1831,7 @@ export const DocumentsView: React.FC = () => {
                   <td className="border border-slate-300 px-3 py-2">Other Deductions</td>
                   <td className="border border-slate-300 px-3 py-2 text-right font-mono">₹0</td>
                 </tr>
-                <tr className="bg-slate-50 font-bold">
+                <tr className="font-bold">
                   <td className="border border-slate-300 px-3 py-2">Gross Earnings</td>
                   <td className="border border-slate-300 px-3 py-2 text-right font-mono">
                     {formatCurrency(basic + allow)}
@@ -2006,7 +2006,7 @@ export const DocumentsView: React.FC = () => {
                         }}
                       >
                         {config.watermarkMode !== 'NONE' && (
-                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
                             <img
                               src={logoSrc}
                               alt=""
@@ -2120,9 +2120,9 @@ export const DocumentsView: React.FC = () => {
             compactMode
           >
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-[9px] bg-white/95">
+              <table className="w-full border-collapse text-[9px] bg-transparent">
                 <thead>
-                  <tr style={{ backgroundColor: palette.accentBg }}>
+                  <tr>
                     <th className="border border-slate-400 px-1 py-1">Roll</th>
                     <th className="border border-slate-400 px-1.5 py-1 text-left min-w-[115px]">
                       Student Name
@@ -2139,7 +2139,7 @@ export const DocumentsView: React.FC = () => {
                 </thead>
                 <tbody>
                   {bulkStudents.map((s, idx) => (
-                    <tr key={s.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/35'}>
+                    <tr key={s.id}>
                       <td className="border border-slate-300 px-1 py-1 text-center font-mono">
                         {s.rollNo || idx + 1}
                       </td>
@@ -2178,9 +2178,9 @@ export const DocumentsView: React.FC = () => {
             compactMode
           >
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-[10.5px] bg-white/95">
+              <table className="w-full border-collapse text-[10.5px] bg-transparent">
                 <thead>
-                  <tr style={{ backgroundColor: palette.accentBg }}>
+                  <tr>
                     <th className="border border-slate-300 px-2 py-1.5">#</th>
                     <th className="border border-slate-300 px-2 py-1.5 text-left">Adm No.</th>
                     <th className="border border-slate-300 px-2 py-1.5 text-left">Student Name</th>
@@ -2195,7 +2195,7 @@ export const DocumentsView: React.FC = () => {
                 </thead>
                 <tbody>
                   {bulkStudents.map((s, idx) => (
-                    <tr key={s.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-blue-50/35'}>
+                    <tr key={s.id}>
                       <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">
                         {s.rollNo || idx + 1}
                       </td>
@@ -2263,7 +2263,7 @@ export const DocumentsView: React.FC = () => {
                         style={{ borderColor: palette.primary }}
                       >
                         {config.watermarkMode !== 'NONE' && (
-                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
                             <img
                               src={logoSrc}
                               alt=""
@@ -2366,7 +2366,7 @@ export const DocumentsView: React.FC = () => {
                     style={{ borderColor: palette.primary }}
                   >
                     {config.watermarkMode !== 'NONE' && (
-                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
                         <img
                           src={logoSrc}
                           alt=""

@@ -2000,11 +2000,11 @@ export const StudentPortalView: React.FC = () => {
                     className="relative w-full max-w-sm bg-white border-2 border-[#0B1D51] rounded-2xl overflow-hidden shadow-md"
                   >
                     {/* Center Watermark */}
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
                       <img
                         src={docLogo}
                         alt=""
-                        className="w-36 h-36 rounded-full object-contain opacity-[0.08]"
+                        className="w-36 h-36 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                         referrerPolicy="no-referrer"
                       />
                     </div>
@@ -2483,11 +2483,11 @@ export const StudentPortalView: React.FC = () => {
                     className="relative overflow-hidden bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[640px]"
                   >
                     {/* Center Watermark */}
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
                       <img
                         src={docLogo}
                         alt=""
-                        className="w-64 h-64 rounded-full object-contain opacity-[0.08]"
+                        className="w-64 h-64 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                         referrerPolicy="no-referrer"
                       />
                     </div>
@@ -2521,7 +2521,7 @@ export const StudentPortalView: React.FC = () => {
                     </div>
 
                     {/* Student Details + Photo */}
-                    <div className="grid grid-cols-12 gap-4 items-center bg-slate-50 border border-slate-300 rounded-xl p-4 text-xs">
+                    <div className="grid grid-cols-12 gap-4 items-center bg-transparent border border-slate-300 rounded-xl p-4 text-xs">
                       <div className="col-span-9 grid grid-cols-2 gap-2.5">
                         <div>
                           <span className="text-slate-500">छात्र/छात्रा का नाम (Student Name):</span>{' '}
@@ -2610,7 +2610,7 @@ export const StudentPortalView: React.FC = () => {
                         <tbody>
                           {examData.schedules.length > 0 ? (
                             examData.schedules.map((sch, idx) => (
-                              <tr key={sch.id} className="odd:bg-white even:bg-slate-50">
+                              <tr key={sch.id} className="bg-transparent">
                                 <td className="py-2 px-3 border border-slate-300 font-mono">
                                   {idx + 1}
                                 </td>
@@ -2633,7 +2633,7 @@ export const StudentPortalView: React.FC = () => {
                             ))
                           ) : (
                             coreDirectory.subjects.map((sub, idx) => (
-                              <tr key={sub.id} className="odd:bg-white even:bg-slate-50">
+                              <tr key={sub.id} className="bg-transparent">
                                 <td className="py-2 px-3 border border-slate-300 font-mono">
                                   {idx + 1}
                                 </td>
@@ -2731,11 +2731,11 @@ export const StudentPortalView: React.FC = () => {
                     className="relative overflow-hidden bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[660px]"
                   >
                     {/* Center Watermark */}
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
                       <img
                         src={docLogo}
                         alt=""
-                        className="w-72 h-72 rounded-full object-contain opacity-[0.08]"
+                        className="w-72 h-72 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
                         referrerPolicy="no-referrer"
                       />
                     </div>
@@ -2779,7 +2779,7 @@ export const StudentPortalView: React.FC = () => {
                     </div>
 
                     {/* Student Info Grid */}
-                    <div className="grid grid-cols-3 gap-2.5 bg-slate-50 border border-slate-300 rounded-xl p-3.5 text-xs">
+                    <div className="grid grid-cols-3 gap-2.5 bg-transparent border border-slate-300 rounded-xl p-3.5 text-xs">
                       <div>
                         <span className="text-slate-500">छात्र का नाम (Name):</span>{' '}
                         <strong className="text-[#0B1D51]">
@@ -2848,7 +2848,7 @@ export const StudentPortalView: React.FC = () => {
                       </thead>
                       <tbody>
                         {examData.marksRows.map((row) => (
-                          <tr key={row.subject} className="odd:bg-white even:bg-slate-50">
+                          <tr key={row.subject} className="bg-transparent">
                             <td className="py-2 px-3 border border-slate-300 font-bold text-slate-900">
                               {row.subject}
                             </td>

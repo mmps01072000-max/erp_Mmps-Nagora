@@ -1320,11 +1320,11 @@ export const ReportsView: React.FC = () => {
         className="relative bg-white rounded-2xl border-2 border-[#0B1D51] shadow-lg overflow-hidden p-4 sm:p-6 space-y-5"
       >
         {/* Center Watermark */}
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
           <img
             src={logoSrc}
             alt=""
-            className="w-72 h-72 rounded-full object-contain opacity-[0.07]"
+            className="w-72 h-72 rounded-full object-contain opacity-[0.07] mix-blend-multiply"
             referrerPolicy="no-referrer"
           />
         </div>

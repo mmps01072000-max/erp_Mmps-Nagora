@@ -1627,8 +1627,8 @@ export const FinanceView: React.FC = () => {
     if (format === 'THERMAL') {
       const html = `
         <div style="position: relative; overflow: hidden; width: 76mm; margin: 0 auto; font-family: monospace; font-size: 11px; border: 1px dashed #000; padding: 8px; background: #fff;">
-          <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
-            <img src="${docLogo}" alt="" style="width: 44mm; height: 44mm; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+          <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; mix-blend-mode: multiply;">
+            <img src="${docLogo}" alt="" style="width: 44mm; height: 44mm; object-fit: contain; border-radius: 50%; opacity: 0.08; mix-blend-mode: multiply;" />
           </div>
           <div style="position: relative; z-index: 1;">
           <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px;">
@@ -1669,8 +1669,8 @@ export const FinanceView: React.FC = () => {
 
     const html = `
       <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 780px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
-        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
-          <img src="${docLogo}" alt="" style="width: 280px; height: 280px; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; mix-blend-mode: multiply;">
+          <img src="${docLogo}" alt="" style="width: 280px; height: 280px; object-fit: contain; border-radius: 50%; opacity: 0.08; mix-blend-mode: multiply;" />
         </div>
         <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
@@ -1685,7 +1685,7 @@ export const FinanceView: React.FC = () => {
           </div>
         </div>
 
-        <table style="width: 100%; font-size: 12px; margin-bottom: 14px; border-collapse: collapse; background: rgba(255,255,255,0.92);">
+        <table style="width: 100%; font-size: 12px; margin-bottom: 14px; border-collapse: collapse; background: transparent;">
           <tr>
             <td style="padding: 6px 10px; border: 1px solid #93C5FD;"><strong>Receipt No (रसीद क्र.):</strong> <span style="color:#D90429; font-weight:900;">${record.receiptNo}</span></td>
             <td style="padding: 6px 10px; border: 1px solid #93C5FD;"><strong>Date / दिनांक:</strong> <b>${formatDateDMY(record.paymentDate)}</b></td>
@@ -1703,7 +1703,7 @@ export const FinanceView: React.FC = () => {
           </tr>
         </table>
 
-        <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 14px; background: rgba(255,255,255,0.95);">
+        <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin-bottom: 14px; background: transparent;">
           <thead>
             <tr style="background: linear-gradient(90deg, #0B1D51, #0018A8); color: #fff;">
               <th style="padding: 8px; text-align: left; border: 1px solid #0B1D51;">S.No</th>
@@ -1831,8 +1831,8 @@ export const FinanceView: React.FC = () => {
         .join('');
       const html = `
         <div style="position: relative; overflow: hidden; width: 76mm; margin: 0 auto; font-family: monospace; font-size: 11px; border: 1px dashed #000; padding: 8px; background: #fff;">
-          <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
-            <img src="${docLogo}" alt="" style="width: 44mm; height: 44mm; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+          <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; mix-blend-mode: multiply;">
+            <img src="${docLogo}" alt="" style="width: 44mm; height: 44mm; object-fit: contain; border-radius: 50%; opacity: 0.08; mix-blend-mode: multiply;" />
           </div>
           <div style="position: relative; z-index: 1;">
           <div style="text-align: center; border-bottom: 1px dashed #000; padding-bottom: 6px; margin-bottom: 6px;">
@@ -1890,8 +1890,8 @@ export const FinanceView: React.FC = () => {
 
     const html = `
       <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 960px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
-        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
-          <img src="${docLogo}" alt="" style="width: 300px; height: 300px; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; mix-blend-mode: multiply;">
+          <img src="${docLogo}" alt="" style="width: 300px; height: 300px; object-fit: contain; border-radius: 50%; opacity: 0.08; mix-blend-mode: multiply;" />
         </div>
         <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
@@ -1906,13 +1906,13 @@ export const FinanceView: React.FC = () => {
           </div>
         </div>
 
-        <div style="display: flex; justify-content: space-between; background: #fff; border: 1.5px solid #93C5FD; padding: 10px 14px; border-radius: 10px; font-size: 12px; margin-bottom: 14px;">
+        <div style="display: flex; justify-content: space-between; background: transparent; border: 1.5px solid #93C5FD; padding: 10px 14px; border-radius: 10px; font-size: 12px; margin-bottom: 14px;">
           <div><strong>Combined Receipt No:</strong> <span style="color:#D90429; font-weight:900;">${record.receiptNo}</span></div>
           <div><strong>Parent / Father's Name:</strong> <b>${firstStudent?.fatherName || 'Parent'}</b> (${firstStudent?.guardianPhone || '-'})</div>
           <div><strong>Date:</strong> ${formatDateDMY(record.paymentDate)} | <strong>Mode:</strong> <b style="color:#0018A8;">${record.paymentMode}</b></div>
         </div>
 
-        <table style="width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 14px; background: rgba(255,255,255,0.95);">
+        <table style="width: 100%; border-collapse: collapse; font-size: 11px; margin-bottom: 14px; background: transparent;">
           <thead>
             <tr style="background: linear-gradient(90deg, #0B1D51, #0018A8); color: #fff;">
               <th style="padding: 7px; border: 1px solid #0B1D51;">#</th>
@@ -1976,8 +1976,8 @@ export const FinanceView: React.FC = () => {
     const st = l.student;
     const html = `
       <div style="position: relative; border: 3px solid #D90429; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #0018A8; background: linear-gradient(135deg, #FFFBEB 0%, #FFFFFF 52%, #FEF3C7 100%); padding: 20px; border-radius: 16px; max-width: 720px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
-        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
-          <img src="${docLogo}" alt="" style="width: 260px; height: 260px; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; mix-blend-mode: multiply;">
+          <img src="${docLogo}" alt="" style="width: 260px; height: 260px; object-fit: contain; border-radius: 50%; opacity: 0.08; mix-blend-mode: multiply;" />
         </div>
         <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
@@ -1991,16 +1991,16 @@ export const FinanceView: React.FC = () => {
             FEE DEMAND BILL &amp; REMINDER NOTICE / बकाया शुल्क सूचना पत्र (${s.activeAcademicYear})
           </div>
         </div>
-        <p style="font-size: 12px; line-height: 1.6; background: #fff; padding: 10px 14px; border-radius: 10px; border: 1px solid #FDE68A;">
+        <p style="font-size: 12px; line-height: 1.6; background: transparent; padding: 10px 14px; border-radius: 10px; border: 1px solid #FDE68A;">
           प्रिय अभिभावक <strong>श्री ${st.fatherName || 'अभिभावक'}</strong> (मो. ${st.guardianPhone || '-'}),<br/>
           आपके पाल्य <strong style="color:#0B1D51;">${st.firstName} ${st.lastName}</strong> (कक्षा: <strong style="color:#D90429;">${st.className} - ${st.section}</strong>, ग्राम/कैटेगरी: <strong style="color:#0018A8;">${l.villageCategory}</strong>, प्रवेश क्र.: <strong>${st.admissionNo}</strong>) का विद्यालय शुल्क विवरण निम्नानुसार है:
         </p>
-        <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin: 12px 0; background: #fff;">
-          <tr style="background: #EFF6FF;">
+        <table style="width: 100%; border-collapse: collapse; font-size: 12px; margin: 12px 0; background: transparent;">
+          <tr>
             <td style="padding: 7px; border: 1px solid #cbd5e1;"><strong>1. Annual Class &amp; Village Category Fee (${st.className} • ${l.villageCategory})</strong></td>
             <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: right; font-weight: 700;">₹${l.classAnnualFee.toLocaleString('en-IN')}</td>
           </tr>
-          <tr style="background: #f8fafc;">
+          <tr>
             <td style="padding: 7px; border: 1px solid #cbd5e1;"><strong>2. Last Session Pending Dues / पिछला सत्र बकाया (2025-26)</strong></td>
             <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: right; font-weight: 700;">₹${l.lastDues.toLocaleString('en-IN')}</td>
           </tr>
@@ -2008,7 +2008,7 @@ export const FinanceView: React.FC = () => {
             <td style="padding: 7px; border: 1px solid #cbd5e1; color: #be123c;"><strong>3. Less: Approved Concession / Discount (छूट)</strong></td>
             <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: right; font-weight: 700; color: #be123c;">- ₹${(l.concessionDiscount + l.fixedDiscount + l.receiptDiscountsTotal).toLocaleString('en-IN')}</td>
           </tr>
-          <tr style="background: #f1f5f9;">
+          <tr>
             <td style="padding: 7px; border: 1px solid #cbd5e1;"><strong>Total Net Payable / कुल देय शुल्क</strong></td>
             <td style="padding: 7px; border: 1px solid #cbd5e1; text-align: right; font-weight: 800;">₹${l.netAnnualPayable.toLocaleString('en-IN')}</td>
           </tr>
@@ -2299,8 +2299,8 @@ export const FinanceView: React.FC = () => {
     const schoolTitleEn = (s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL').toUpperCase();
     const html = `
       <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 680px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
-        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 0;">
-          <img src="${docLogo}" alt="" style="width: 240px; height: 240px; object-fit: contain; border-radius: 50%; opacity: 0.08;" />
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; mix-blend-mode: multiply;">
+          <img src="${docLogo}" alt="" style="width: 240px; height: 240px; object-fit: contain; border-radius: 50%; opacity: 0.08; mix-blend-mode: multiply;" />
         </div>
         <div style="position: relative; z-index: 1;">
         <div style="height: 6px; background: linear-gradient(90deg, #D90429, #F59E0B, #0018A8); border-radius: 99px; margin-bottom: 12px;"></div>
@@ -2314,11 +2314,11 @@ export const FinanceView: React.FC = () => {
             OFFICIAL STAFF SALARY VOUCHER (${sal.month} ${sal.year})
           </div>
         </div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px; background:#fff; padding:10px; border-radius:10px; border:1px solid #93C5FD;">
+        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px; background:transparent; padding:10px; border-radius:10px; border:1px solid #93C5FD;">
           <div><strong>Voucher No:</strong> <b style="color:#D90429;">${sal.voucherNo}</b><br/><strong>Staff Name:</strong> <b style="color:#0B1D51;">${sal.teacherName}</b></div>
           <div style="text-align:right;"><strong>Date:</strong> ${formatDateDMY(sal.paymentDate)}<br/><strong>Mode:</strong> <b style="color:#0018A8;">${sal.paymentMode}</b></div>
         </div>
-        <table style="width:100%; border-collapse:collapse; font-size:12px; background:#fff;">
+        <table style="width:100%; border-collapse:collapse; font-size:12px; background:transparent;">
           <tr><td style="padding:8px; border:1px solid #cbd5e1;">Basic Salary</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">₹${sal.basicSalary.toLocaleString('en-IN')}</td></tr>
           <tr><td style="padding:8px; border:1px solid #cbd5e1;">Bonus / Allowance</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#065f46; font-weight:700;">+ ₹${sal.bonus.toLocaleString('en-IN')}</td></tr>
           <tr><td style="padding:8px; border:1px solid #cbd5e1;">Deductions / Leave</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${sal.deductions.toLocaleString('en-IN')}</td></tr>

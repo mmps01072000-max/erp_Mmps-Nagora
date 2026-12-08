@@ -465,6 +465,15 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
     .mmps-doc-scope-${scopeId} table {
       width: 100%;
       border-collapse: collapse;
+      background-color: transparent !important;
+    }
+    .mmps-doc-scope-${scopeId} thead,
+    .mmps-doc-scope-${scopeId} tbody,
+    .mmps-doc-scope-${scopeId} tfoot,
+    .mmps-doc-scope-${scopeId} tr,
+    .mmps-doc-scope-${scopeId} th,
+    .mmps-doc-scope-${scopeId} td {
+      background-color: transparent !important;
     }
     .mmps-doc-scope-${scopeId} table th,
     .mmps-doc-scope-${scopeId} table td {
@@ -477,13 +486,14 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
           : `border: 1px solid #94a3b8 !important;`
       }
     }
-    .mmps-doc-scope-${scopeId} table thead tr {
-      background-color: ${palette.accentBg} !important;
+    .mmps-doc-scope-${scopeId} table thead tr,
+    .mmps-doc-scope-${scopeId} table thead th {
+      background-color: rgba(11, 29, 81, 0.05) !important;
       color: ${palette.primary} !important;
     }
     ${
       tableStyle === 'STRIPED_LEDGER'
-        ? `.mmps-doc-scope-${scopeId} table tbody tr:nth-child(even) { background-color: ${palette.accentBg} !important; }`
+        ? `.mmps-doc-scope-${scopeId} table tbody tr:nth-child(even) td { background-color: rgba(11, 29, 81, 0.03) !important; }`
         : ''
     }
   `;
@@ -706,7 +716,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
       {/* 2. WATERMARK LAYER (Logo / Diagonal Text / Both / Tiled Security) */}
       {/* ================================================================= */}
       {config.watermarkMode !== 'NONE' && (
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden z-0">
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden z-30 mix-blend-multiply">
           {(config.watermarkMode === 'LOGO' || config.watermarkMode === 'BOTH') && logoSrc && (
             <img
               src={logoSrc}
