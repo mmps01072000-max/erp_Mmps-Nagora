@@ -142,6 +142,31 @@ export async function readModuleFromSupabase(
   }
 }
 
+/**
+ * Ultra-fast (~40 byte) remote version check so a stale device NEVER overwrites
+ * a newer Cloud write made by another computer, phone, or teacher portal.
+ */
+export async function readModuleTimestampFromSupabase(
+  targetSchoolId: string,
+  moduleId: ModuleId
+): Promise<number | null> {
+  const client = getSupabaseClient();
+  if (!client) return null;
+  const docId = getSupabaseModuleDocId(targetSchoolId, moduleId);
+  try {
+    const { data, error } = await client
+      .from('mmps_erp_modules')
+      .select('updated_at_ms')
+      .eq('doc_id', docId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const ts = Number(data.updated_at_ms || 0);
+    return Number.isFinite(ts) && ts > 0 ? ts : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function writeModuleToSupabase(
   targetSchoolId: string,
   moduleId: ModuleId,

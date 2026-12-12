@@ -1,8 +1,12 @@
 import { doc, getDoc, getDocFromServer, setDoc } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType, SCHOOL_ID } from './firebase';
 import {
+  AcademicOpsPayload,
   AccessControlPayload,
   CoreDirectoryPayload,
+  Exam,
+  ExamMark,
+  ExamScheduleItem,
   FeeRecord,
   FinanceDataPayload,
   Student,
@@ -24,10 +28,19 @@ export interface AtomicRecordEntry<T> {
   record?: T;
 }
 
-export type LedgerKind = 'students' | 'finance' | 'notices';
+export type LedgerKind =
+  | 'students'
+  | 'finance'
+  | 'notices'
+  | 'exams'
+  | 'exam_schedules'
+  | 'exam_marks';
 export type StudentLedgerMap = Record<string, AtomicRecordEntry<Student>>;
 export type FeeLedgerMap = Record<string, AtomicRecordEntry<FeeRecord>>;
 export type NoticeLedgerMap = Record<string, AtomicRecordEntry<NoticeItem>>;
+export type ExamLedgerMap = Record<string, AtomicRecordEntry<Exam>>;
+export type ExamScheduleLedgerMap = Record<string, AtomicRecordEntry<ExamScheduleItem>>;
+export type ExamMarkLedgerMap = Record<string, AtomicRecordEntry<ExamMark>>;
 
 export interface CloudDailyBackupMeta {
   dateKey: string; // YYYY-MM-DD
@@ -36,6 +49,7 @@ export interface CloudDailyBackupMeta {
   studentCount: number;
   feeReceiptCount: number;
   totalFeeCollected: number;
+  examCount?: number;
   note?: string;
 }
 
@@ -47,6 +61,7 @@ export interface CloudDailyBackupBundle {
   students_data: StudentsDataPayload;
   finance_data: FinanceDataPayload;
   access_control: AccessControlPayload;
+  academic_ops_exams?: Partial<AcademicOpsPayload>;
 }
 
 function cleanSchoolPrefix(targetSchoolId: string): string {
@@ -263,6 +278,56 @@ export function diffAndUpdateNoticeLedger(
 }
 
 /**
+ * Generic atomic record ledger differ for exams, date sheets, and exam marks so
+ * stale teacher/attendance devices can NEVER wipe out created exams or entered marks.
+ */
+export function diffAndUpdateGenericLedger<T extends { id: string }>(
+  prevItems: T[],
+  nextItems: T[],
+  currentLedger: Record<string, AtomicRecordEntry<T>>,
+  nowMs: number
+): { nextLedger: Record<string, AtomicRecordEntry<T>>; changed: boolean } {
+  const prevMap = new Map<string, T>();
+  (prevItems || []).forEach((item) => {
+    if (item?.id) prevMap.set(item.id, item);
+  });
+
+  const nextMap = new Map<string, T>();
+  (nextItems || []).forEach((item) => {
+    if (item?.id) nextMap.set(item.id, item);
+  });
+
+  const nextLedger: Record<string, AtomicRecordEntry<T>> = { ...currentLedger };
+  let changed = false;
+
+  nextMap.forEach((item, id) => {
+    const prevItem = prevMap.get(id);
+    if (!prevItem || stableJson(prevItem) !== stableJson(item)) {
+      const prevTs = nextLedger[id]?.updatedAtMs || 0;
+      nextLedger[id] = {
+        updatedAtMs: Math.max(nowMs, prevTs + 1),
+        isDeleted: false,
+        record: stripUndefinedDeep(item),
+      };
+      changed = true;
+    }
+  });
+
+  prevMap.forEach((_prevItem, id) => {
+    if (!nextMap.has(id)) {
+      const prevTs = nextLedger[id]?.updatedAtMs || 0;
+      nextLedger[id] = {
+        updatedAtMs: Math.max(nowMs, prevTs + 1),
+        isDeleted: true,
+      };
+      changed = true;
+    }
+  });
+
+  return { nextLedger, changed };
+}
+
+/**
  * Merges two ledgers taking the strictly newer entry per record ID.
  */
 export function mergeLedgers<T>(
@@ -452,10 +517,32 @@ export async function saveAtomicLedgerToCloud<T>(
   kind: LedgerKind,
   ledger: Record<string, AtomicRecordEntry<T>>,
   updatedAtMs: number,
-  _forceReplace = false
+  forceReplace = false
 ): Promise<boolean> {
   const docId = getLedgerDocId(targetSchoolId, kind);
-  const finalLedger = saveLocalLedgerSync<T>(targetSchoolId, kind, ledger);
+  let finalLedger = forceReplace
+    ? { ...ledger }
+    : saveLocalLedgerSync<T>(targetSchoolId, kind, ledger);
+
+  if (!forceReplace) {
+    // CRDT merge with latest Cloud ledger so concurrent edits from another device are NEVER lost
+    const remoteLedger = await readChunkedSyncDoc<Record<string, AtomicRecordEntry<T>>>(docId, true);
+    if (remoteLedger && typeof remoteLedger === 'object') {
+      finalLedger = mergeLedgers(remoteLedger, finalLedger);
+      try {
+        localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(finalLedger));
+      } catch {
+        // Ignore quota
+      }
+    }
+  } else {
+    try {
+      localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(finalLedger));
+    } catch {
+      // Ignore quota
+    }
+  }
+
   return writeChunkedSyncDoc(docId, JSON.stringify(finalLedger), updatedAtMs, targetSchoolId);
 }
 
@@ -514,6 +601,7 @@ export async function saveCloudDailyBackupSnapshot(
     studentCount: (bundle.students_data?.students || []).length,
     feeReceiptCount: (bundle.finance_data?.feeRecords || []).length,
     totalFeeCollected,
+    examCount: (bundle.academic_ops_exams?.exams || []).length,
     note,
   };
 

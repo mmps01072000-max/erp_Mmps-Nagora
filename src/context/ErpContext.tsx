@@ -63,14 +63,19 @@ import {
 import {
   isSupabaseEnabled,
   loadMediaFromSupabase,
+  readModuleTimestampFromSupabase,
   saveMediaToSupabase,
   subscribeSupabaseModules,
 } from '../lib/supabaseClient';
 import {
   CloudDailyBackupMeta,
   diffAndUpdateFeeLedger,
+  diffAndUpdateGenericLedger,
   diffAndUpdateNoticeLedger,
   diffAndUpdateStudentLedger,
+  ExamLedgerMap,
+  ExamMarkLedgerMap,
+  ExamScheduleLedgerMap,
   FeeLedgerMap,
   listCloudDailyBackups,
   loadAtomicLedgerFromCloud,
@@ -732,6 +737,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const debounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const lastPushedHashRef = useRef<Record<string, string>>({});
   const moduleTimestampsRef = useRef<Record<string, number>>({});
+  const lastKnownCloudTsRef = useRef<Record<string, number>>({});
   const dirtyLocalModulesRef = useRef<Set<string>>(new Set());
   const pendingPayloadsRef = useRef<
     Record<string, { moduleId: ModuleId; data: unknown; schoolId: string; updatedAtMs: number }>
@@ -740,6 +746,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const studentLedgerRef = useRef<StudentLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'students'));
   const feeLedgerRef = useRef<FeeLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'finance'));
   const noticeLedgerRef = useRef<NoticeLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'notices'));
+  const examLedgerRef = useRef<ExamLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'exams'));
+  const examScheduleLedgerRef = useRef<ExamScheduleLedgerMap>(
+    loadLocalLedgerSync(activeSchoolId, 'exam_schedules')
+  );
+  const examMarkLedgerRef = useRef<ExamMarkLedgerMap>(
+    loadLocalLedgerSync(activeSchoolId, 'exam_marks')
+  );
   const quotaWritePausedRef = useRef<boolean>(false);
   const storageModeRef = useRef<StorageQuotaMode>(storageMode);
   useEffect(() => {
@@ -1043,6 +1056,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const normAcad = normalizeAcademicOps(
           (rawPayload || {}) as Partial<AcademicOpsPayload> & Record<string, unknown>
         );
+        // Merge exams, date sheets, and marks against atomic per-record ledgers so
+        // stale teacher/attendance devices can NEVER wipe out created exams or entered marks
+        normAcad.exams = mergeRecordsWithLedger(
+          normAcad.exams || [],
+          updatedAtMs,
+          examLedgerRef.current
+        );
+        normAcad.examSchedules = mergeRecordsWithLedger(
+          normAcad.examSchedules || [],
+          updatedAtMs,
+          examScheduleLedgerRef.current
+        );
+        normAcad.examMarks = mergeRecordsWithLedger(
+          normAcad.examMarks || [],
+          updatedAtMs,
+          examMarkLedgerRef.current
+        );
         setAcademicOps(normAcad);
         normalizedObj = normAcad;
       } else {
@@ -1162,23 +1192,56 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Expected on static Netlify hosting (mmpsnagora.in)
       });
 
-      // 3) AWAIT real Google Cloud Firestore write (with automatic byte-safe chunking for large modules)
+      // 2.5) OPTIMISTIC CONCURRENCY / READ-BEFORE-WRITE SAFETY GUARD:
+      // Before writing ANY module to Cloud, check if another computer/phone/teacher saved
+      // a newer version since our last read. If so, fetch & safe-merge FIRST so ZERO data is ever overwritten!
+      let payloadToSave: Record<string, unknown> = outgoingPayload;
+      let finalSerializedHash = serializedHash;
+      let finalUpdatedAtMs = updatedAtMs;
+
+      if (!forcePush && isSupabaseEnabled()) {
+        const knownRemoteTs = lastKnownCloudTsRef.current[hashKey] || 0;
+        const latestRemoteTs = await readModuleTimestampFromSupabase(targetSchoolId, moduleId);
+        if (latestRemoteTs && latestRemoteTs > knownRemoteTs) {
+          const freshCloud = await readModuleFromFirestore(targetSchoolId, moduleId, true, 0);
+          if (freshCloud.exists && freshCloud.data && mergePayloadRef.current) {
+            const merged = mergePayloadRef.current(
+              moduleId,
+              freshCloud.data,
+              outgoingPayload,
+              freshCloud.updatedAtMs,
+              updatedAtMs
+            );
+            payloadToSave = stripUndefinedDeep(merged);
+            finalSerializedHash = JSON.stringify(payloadToSave);
+            finalUpdatedAtMs = Math.max(Date.now(), updatedAtMs, freshCloud.updatedAtMs + 1);
+            moduleTimestampsRef.current[hashKey] = finalUpdatedAtMs;
+            applySingleModuleToState(moduleId, payloadToSave, targetSchoolId, finalUpdatedAtMs, true);
+          }
+        }
+      }
+
+      // 3) AWAIT real Cloud DB write (Supabase 24x7 primary / Firestore fallback)
       const cloudRes = await writeModuleToFirestore(
         targetSchoolId,
         moduleId,
-        serializedHash,
-        updatedAtMs
+        finalSerializedHash,
+        finalUpdatedAtMs
       );
 
       if (cloudRes.ok) {
         quotaWritePausedRef.current = false;
+        lastKnownCloudTsRef.current[hashKey] = Math.max(
+          lastKnownCloudTsRef.current[hashKey] || 0,
+          finalUpdatedAtMs
+        );
         // Only clear pending flag if a newer edit hasn't arrived while this write was in flight
         const latestLocalTs = moduleTimestampsRef.current[hashKey] || 0;
-        if (latestLocalTs <= updatedAtMs) {
+        if (latestLocalTs <= finalUpdatedAtMs) {
           dirtyLocalModulesRef.current.delete(hashKey);
           delete pendingPayloadsRef.current[hashKey];
-          lastPushedHashRef.current[hashKey] = serializedHash;
-          saveLocalModuleBackup(moduleId, payload, false, targetSchoolId, updatedAtMs);
+          lastPushedHashRef.current[hashKey] = finalSerializedHash;
+          saveLocalModuleBackup(moduleId, payloadToSave, false, targetSchoolId, finalUpdatedAtMs);
         }
         updatePendingCounter();
         if (dirtyLocalModulesRef.current.size === 0) {
@@ -1215,7 +1278,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatePendingCounter();
       return false;
     },
-    [updatePendingCounter]
+    [applySingleModuleToState, updatePendingCounter]
   );
 
   // Safe record-level union merge between Cloud and Local payloads so an offline device
@@ -1297,9 +1360,80 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...cloudData,
           ...localData,
+          settings:
+            localTs >= cloudTs
+              ? { ...(c.settings || {}), ...(l.settings || {}) }
+              : { ...(l.settings || {}), ...(c.settings || {}) },
           notices: combinedNotices,
           teachers: unionById(c.teachers || [], l.teachers || []),
           homework: unionById(c.homework || [], l.homework || []),
+          classes: unionById(c.classes || [], l.classes || []),
+          sections: unionById(c.sections || [], l.sections || []),
+          subjects: unionById(c.subjects || [], l.subjects || []),
+          sessions: unionById(c.sessions || [], l.sessions || []),
+          transportRoutes: unionById(c.transportRoutes || [], l.transportRoutes || []),
+          routeFeeGroups: unionById(c.routeFeeGroups || [], l.routeFeeGroups || []),
+        };
+      }
+
+      if (moduleId === 'academic_ops') {
+        const c = cloudData as Partial<AcademicOpsPayload>;
+        const l = localData as Partial<AcademicOpsPayload>;
+        const maxTs = Math.max(cloudTs, localTs);
+        return {
+          ...cloudData,
+          ...localData,
+          exams: mergeRecordsWithLedger(
+            unionById(c.exams || [], l.exams || []),
+            maxTs,
+            examLedgerRef.current
+          ),
+          examSchedules: mergeRecordsWithLedger(
+            unionById(c.examSchedules || [], l.examSchedules || []),
+            maxTs,
+            examScheduleLedgerRef.current
+          ),
+          examMarks: mergeRecordsWithLedger(
+            unionById(c.examMarks || [], l.examMarks || []),
+            maxTs,
+            examMarkLedgerRef.current
+          ),
+          examAttendance: unionById(c.examAttendance || [], l.examAttendance || []),
+          studentAttendance: unionById(c.studentAttendance || [], l.studentAttendance || []),
+          teacherAttendance: unionById(c.teacherAttendance || [], l.teacherAttendance || []),
+          leaveRequests: unionById(c.leaveRequests || [], l.leaveRequests || []),
+          holidays: unionById(c.holidays || [], l.holidays || []),
+          timetableEntries: unionById(c.timetableEntries || [], l.timetableEntries || []),
+          syllabusItems: unionById(c.syllabusItems || [], l.syllabusItems || []),
+          libraryBooks: unionById(c.libraryBooks || [], l.libraryBooks || []),
+          libraryIssues: unionById(c.libraryIssues || [], l.libraryIssues || []),
+          inventoryAssets: unionById(c.inventoryAssets || [], l.inventoryAssets || []),
+          ptmEvents: unionById(c.ptmEvents || [], l.ptmEvents || []),
+          visitorGatePasses: unionById(c.visitorGatePasses || [], l.visitorGatePasses || []),
+        };
+      }
+
+      if (moduleId === 'access_control') {
+        const c = cloudData as Partial<AccessControlPayload>;
+        const l = localData as Partial<AccessControlPayload>;
+        const roleMap = new Map<string, AccessControlPayload['roles'][number]>();
+        (c.roles || []).forEach((r) => {
+          if (r?.role) roleMap.set(r.role, r);
+        });
+        (l.roles || []).forEach((r) => {
+          if (r?.role && (!roleMap.has(r.role) || localTs >= cloudTs)) {
+            roleMap.set(r.role, r);
+          }
+        });
+        return {
+          ...cloudData,
+          ...localData,
+          roles: Array.from(roleMap.values()),
+          permissions:
+            localTs >= cloudTs
+              ? { ...(c.permissions || {}), ...(l.permissions || {}) }
+              : { ...(l.permissions || {}), ...(c.permissions || {}) },
+          credentials: unionById(c.credentials || [], l.credentials || []),
         };
       }
 
@@ -1307,6 +1441,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     []
   );
+
+  const mergePayloadRef = useRef<typeof mergeCloudAndLocalPayload | null>(null);
+  mergePayloadRef.current = mergeCloudAndLocalPayload;
 
   // Retry all pending local changes that haven't yet been confirmed by Cloud Firestore
   const retryPendingCloudSync = useCallback(async () => {
@@ -1412,10 +1549,30 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         noticeLedgerRef.current,
         loadLocalLedgerSync(targetSchoolId, 'notices')
       );
+      examLedgerRef.current = mergeLedgers(
+        examLedgerRef.current,
+        loadLocalLedgerSync(targetSchoolId, 'exams')
+      );
+      examScheduleLedgerRef.current = mergeLedgers(
+        examScheduleLedgerRef.current,
+        loadLocalLedgerSync(targetSchoolId, 'exam_schedules')
+      );
+      examMarkLedgerRef.current = mergeLedgers(
+        examMarkLedgerRef.current,
+        loadLocalLedgerSync(targetSchoolId, 'exam_marks')
+      );
 
       const isLocalOnlyMode = storageModeRef.current === 'LOCAL_UNLIMITED';
       if (!isLocalOnlyMode && !quotaWritePausedRef.current) {
-        const [, loadedStuLedger, loadedFeeLedger, loadedNoticeLedger] = await Promise.all([
+        const [
+          ,
+          loadedStuLedger,
+          loadedFeeLedger,
+          loadedNoticeLedger,
+          loadedExamLedger,
+          loadedExamSchedLedger,
+          loadedExamMarkLedger,
+        ] = await Promise.all([
           Promise.all(
             moduleIds.map(async (mId) => {
               const knownLocalTs = localMap[mId]?.updatedAtMs || 0;
@@ -1439,11 +1596,29 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             targetSchoolId,
             'notices'
           ),
+          loadAtomicLedgerFromCloud<AcademicOpsPayload['exams'][number]>(
+            targetSchoolId,
+            'exams'
+          ),
+          loadAtomicLedgerFromCloud<NonNullable<AcademicOpsPayload['examSchedules']>[number]>(
+            targetSchoolId,
+            'exam_schedules'
+          ),
+          loadAtomicLedgerFromCloud<AcademicOpsPayload['examMarks'][number]>(
+            targetSchoolId,
+            'exam_marks'
+          ),
         ]);
 
         studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, loadedStuLedger);
         feeLedgerRef.current = mergeLedgers(feeLedgerRef.current, loadedFeeLedger);
         noticeLedgerRef.current = mergeLedgers(noticeLedgerRef.current, loadedNoticeLedger);
+        examLedgerRef.current = mergeLedgers(examLedgerRef.current, loadedExamLedger);
+        examScheduleLedgerRef.current = mergeLedgers(
+          examScheduleLedgerRef.current,
+          loadedExamSchedLedger
+        );
+        examMarkLedgerRef.current = mergeLedgers(examMarkLedgerRef.current, loadedExamMarkLedger);
         refreshLedgerStats();
       }
 
@@ -1555,6 +1730,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             : embeddedData
             ? 1
             : 0;
+
+        // Track authoritative Cloud version timestamp so read-before-write guard knows our exact baseline
+        if (cloudRec?.exists && cloudRec.updatedAtMs > 0) {
+          lastKnownCloudTsRef.current[hashKey] = Math.max(
+            lastKnownCloudTsRef.current[hashKey] || 0,
+            cloudRec.updatedAtMs
+          );
+        }
 
         // RULE 0: Multi-chunk Cloud module unchanged — reuse local IndexedDB directly (0 extra reads!)
         if (cloudRec?.exists && cloudRec.unchanged && localRec?.data) {
@@ -1842,6 +2025,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
+        lastKnownCloudTsRef.current[hashKey] = Math.max(
+          lastKnownCloudTsRef.current[hashKey] || 0,
+          updatedAtMs
+        );
         applySingleModuleToState(mId, payload, targetSchoolId, updatedAtMs, false);
         if (dirtyLocalModulesRef.current.size === 0) {
           setSyncStatus('connected');
@@ -2110,6 +2297,68 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (updater: (prev: AcademicOpsPayload) => AcademicOpsPayload) => {
       setAcademicOps((prev) => {
         const next = updater(prev);
+        const nowMs = Date.now();
+        const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+        const canPushCloud =
+          storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current;
+
+        const examDiff = diffAndUpdateGenericLedger(
+          prev.exams || [],
+          next.exams || [],
+          examLedgerRef.current,
+          nowMs
+        );
+        if (examDiff.changed) {
+          examLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'exams', examDiff.nextLedger);
+          if (canPushCloud) {
+            void saveAtomicLedgerToCloud(targetSchoolId, 'exams', examLedgerRef.current, nowMs);
+          }
+        }
+
+        const schedDiff = diffAndUpdateGenericLedger(
+          prev.examSchedules || [],
+          next.examSchedules || [],
+          examScheduleLedgerRef.current,
+          nowMs
+        );
+        if (schedDiff.changed) {
+          examScheduleLedgerRef.current = saveLocalLedgerSync(
+            targetSchoolId,
+            'exam_schedules',
+            schedDiff.nextLedger
+          );
+          if (canPushCloud) {
+            void saveAtomicLedgerToCloud(
+              targetSchoolId,
+              'exam_schedules',
+              examScheduleLedgerRef.current,
+              nowMs
+            );
+          }
+        }
+
+        const markDiff = diffAndUpdateGenericLedger(
+          prev.examMarks || [],
+          next.examMarks || [],
+          examMarkLedgerRef.current,
+          nowMs
+        );
+        if (markDiff.changed) {
+          examMarkLedgerRef.current = saveLocalLedgerSync(
+            targetSchoolId,
+            'exam_marks',
+            markDiff.nextLedger
+          );
+          if (canPushCloud) {
+            void saveAtomicLedgerToCloud(
+              targetSchoolId,
+              'exam_marks',
+              examMarkLedgerRef.current,
+              nowMs
+            );
+          }
+        }
+
         scheduleModulePush('academic_ops', next);
         return next;
       });
@@ -2556,6 +2805,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           students_data: s.studentsData,
           finance_data: s.financeData,
           access_control: s.accessControl,
+          academic_ops_exams: {
+            exams: s.academicOps.exams || [],
+            examSchedules: s.academicOps.examSchedules || [],
+            examMarks: s.academicOps.examMarks || [],
+            examAttendance: s.academicOps.examAttendance || [],
+            holidays: s.academicOps.holidays || [],
+            leaveRequests: s.academicOps.leaveRequests || [],
+          },
         },
         note || 'Manual / Auto Daily Cloud Backup'
       );
@@ -2615,14 +2872,53 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setFinanceData(normFin);
         setAccessControl(normAcc);
 
-        await Promise.all([
+        const pushTasks: Promise<unknown>[] = [
           pushModuleUpdate('core_directory', normCore, targetSchoolId, nowMs, true),
           pushModuleUpdate('students_data', normStu, targetSchoolId, nowMs, true),
           pushModuleUpdate('finance_data', normFin, targetSchoolId, nowMs, true),
           pushModuleUpdate('access_control', normAcc, targetSchoolId, nowMs, true),
           saveAtomicLedgerToCloud(targetSchoolId, 'students', restoredStuLedger, nowMs, true),
           saveAtomicLedgerToCloud(targetSchoolId, 'finance', restoredFeeLedger, nowMs, true),
-        ]);
+        ];
+
+        if (bundle.academic_ops_exams) {
+          const mergedAcad: AcademicOpsPayload = {
+            ...latestStateRef.current.academicOps,
+            exams: bundle.academic_ops_exams.exams || [],
+            examSchedules: bundle.academic_ops_exams.examSchedules || [],
+            examMarks: bundle.academic_ops_exams.examMarks || [],
+            examAttendance: bundle.academic_ops_exams.examAttendance || [],
+            holidays:
+              bundle.academic_ops_exams.holidays || latestStateRef.current.academicOps.holidays,
+            leaveRequests:
+              bundle.academic_ops_exams.leaveRequests ||
+              latestStateRef.current.academicOps.leaveRequests,
+          };
+          const restoredExamLedger: ExamLedgerMap = {};
+          mergedAcad.exams.forEach((ex) => {
+            if (ex?.id) restoredExamLedger[ex.id] = { updatedAtMs: nowMs, isDeleted: false, record: ex };
+          });
+          const restoredSchedLedger: ExamScheduleLedgerMap = {};
+          (mergedAcad.examSchedules || []).forEach((sc) => {
+            if (sc?.id) restoredSchedLedger[sc.id] = { updatedAtMs: nowMs, isDeleted: false, record: sc };
+          });
+          const restoredMarkLedger: ExamMarkLedgerMap = {};
+          mergedAcad.examMarks.forEach((mk) => {
+            if (mk?.id) restoredMarkLedger[mk.id] = { updatedAtMs: nowMs, isDeleted: false, record: mk };
+          });
+          examLedgerRef.current = restoredExamLedger;
+          examScheduleLedgerRef.current = restoredSchedLedger;
+          examMarkLedgerRef.current = restoredMarkLedger;
+          setAcademicOps(mergedAcad);
+          pushTasks.push(
+            pushModuleUpdate('academic_ops', mergedAcad, targetSchoolId, nowMs, true),
+            saveAtomicLedgerToCloud(targetSchoolId, 'exams', restoredExamLedger, nowMs, true),
+            saveAtomicLedgerToCloud(targetSchoolId, 'exam_schedules', restoredSchedLedger, nowMs, true),
+            saveAtomicLedgerToCloud(targetSchoolId, 'exam_marks', restoredMarkLedger, nowMs, true)
+          );
+        }
+
+        await Promise.all(pushTasks);
         return true;
       } finally {
         setCloudBackupLoading(false);

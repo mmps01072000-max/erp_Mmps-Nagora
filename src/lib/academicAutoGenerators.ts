@@ -506,6 +506,7 @@ export function generateAutoHalfYearlyAndAnnualMarks(params: {
   targetMode?: 'BOTH_HALF_AND_ANNUAL' | 'HALF_YEARLY_ONLY' | 'ANNUAL_ONLY' | 'SINGLE_EXAM';
   singleExamId?: string;
   variationSalt?: string;
+  createMissingExamsAndSchedules?: boolean;
 }): {
   nextExams: Exam[];
   nextSchedules: ExamScheduleItem[];
@@ -524,9 +525,10 @@ export function generateAutoHalfYearlyAndAnnualMarks(params: {
     existingMarks,
     minMarks = 55,
     maxMarks = 95,
-    targetMode = 'BOTH_HALF_AND_ANNUAL',
+    targetMode = 'SINGLE_EXAM',
     singleExamId,
     variationSalt = '',
+    createMissingExamsAndSchedules = false,
   } = params;
 
   const safeMin = Math.max(35, Math.min(94, Math.round(minMarks)));
@@ -543,7 +545,7 @@ export function generateAutoHalfYearlyAndAnnualMarks(params: {
   });
   const allClassNames = Array.from(classSet);
 
-  const nextExams = [...existingExams];
+  const nextExams = existingExams.map((e) => ({ ...e }));
   const nextSchedules = [...existingSchedules];
   const marksMap = new Map<string, ExamMark>();
   existingMarks.forEach((m) => {
@@ -590,7 +592,11 @@ export function generateAutoHalfYearlyAndAnnualMarks(params: {
               (term.examType === 'ANNUAL' && /annual|वार्षिक/i.test(e.name) && !/half|अर्ध/i.test(e.name)))
         );
 
+        // SAFETY GUARD: Never silently create exams or alter date sheets unless explicitly allowed
         if (!ex) {
+          if (!createMissingExamsAndSchedules) {
+            continue;
+          }
           const endIso = addDaysSkippingSundaySimple(
             term.startDate,
             Math.max(5, subjects.length - 1)
@@ -609,37 +615,36 @@ export function generateAutoHalfYearlyAndAnnualMarks(params: {
             status: 'RESULT_PUBLISHED',
           };
           nextExams.push(ex);
-        } else {
-          ex.status = 'RESULT_PUBLISHED';
         }
 
-        // Ensure subject schedules exist for this exam
-        subjects.forEach((sub, sIdx) => {
-          const hasSched = nextSchedules.some(
-            (sch) => sch.examId === ex!.id && sch.subject === sub.name
-          );
-          if (!hasSched) {
-            const examDate = addDaysSkippingSundaySimple(ex!.startDate || term.startDate, sIdx);
-            nextSchedules.push({
-              id: generateId('esch'),
-              examId: ex!.id,
-              className: clsName,
-              subject: sub.name,
-              SubjectCode: sub.code || sub.name.slice(0, 3).toUpperCase(),
-              examDate,
-              dayName: getDayNameBilingualSimple(examDate),
-              shift: 'MORNING',
-              startTime: '09:00 AM',
-              endTime: '12:00 PM',
-              roomNo: ex!.roomNo || 'Hall-1',
-              invigilatorName: 'Room Invigilator',
-              maxTheoryMarks: 80,
-              maxPracticalMarks: 20,
-              passingMarks: 33,
-              syllabusNotes: term.examType === 'HALF_YEARLY' ? 'Half-Yearly Syllabus' : 'Full Annual Syllabus',
-            });
-          }
-        });
+        if (createMissingExamsAndSchedules) {
+          subjects.forEach((sub, sIdx) => {
+            const hasSched = nextSchedules.some(
+              (sch) => sch.examId === ex!.id && sch.subject === sub.name
+            );
+            if (!hasSched) {
+              const examDate = addDaysSkippingSundaySimple(ex!.startDate || term.startDate, sIdx);
+              nextSchedules.push({
+                id: generateId('esch'),
+                examId: ex!.id,
+                className: clsName,
+                subject: sub.name,
+                SubjectCode: sub.code || sub.name.slice(0, 3).toUpperCase(),
+                examDate,
+                dayName: getDayNameBilingualSimple(examDate),
+                shift: 'MORNING',
+                startTime: '09:00 AM',
+                endTime: '12:00 PM',
+                roomNo: ex!.roomNo || 'Hall-1',
+                invigilatorName: 'Room Invigilator',
+                maxTheoryMarks: 80,
+                maxPracticalMarks: 20,
+                passingMarks: 33,
+                syllabusNotes: term.examType === 'HALF_YEARLY' ? 'Half-Yearly Syllabus' : 'Full Annual Syllabus',
+              });
+            }
+          });
+        }
 
         targetExamsToPopulate.push(ex);
       }
@@ -653,6 +658,14 @@ export function generateAutoHalfYearlyAndAnnualMarks(params: {
   for (const exam of targetExamsToPopulate) {
     const classStudents = activeStudents.filter((s) => s.className === exam.className);
     const examScheds = nextSchedules.filter((s) => s.examId === exam.id);
+    // Respect the exam's own scheduled subjects if Date Sheet exists, instead of forcing all 10 school subjects
+    const subjectsForExam: SubjectItem[] =
+      examScheds.length > 0
+        ? examScheds.map((sch) => {
+            const matched = subjects.find((s) => s.name === sch.subject);
+            return matched || { id: sch.id, name: sch.subject, code: sch.SubjectCode || sch.subject.slice(0, 3).toUpperCase() };
+          })
+        : subjects;
     const isAnnual = exam.examType === 'ANNUAL' || (/annual|वार्षिक/i.test(exam.name) && !/half|अर्ध/i.test(exam.name));
 
     for (const stu of classStudents) {
@@ -664,7 +677,7 @@ export function generateAutoHalfYearlyAndAnnualMarks(params: {
       const innerSpan = Math.max(1, innerMax - innerMin + 1);
       const studentBaseScore = innerMin + (studentBaseSeed % innerSpan);
 
-      subjects.forEach((sub, subIdx) => {
+      subjectsForExam.forEach((sub, subIdx) => {
         const sched = examScheds.find((s) => s.subject === sub.name);
         const mTheory = sched?.maxTheoryMarks ?? 80;
         const mPrac = sched?.maxPracticalMarks ?? 20;
