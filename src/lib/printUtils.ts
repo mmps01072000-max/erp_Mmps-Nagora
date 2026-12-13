@@ -1349,3 +1349,169 @@ export function downloadCsv(filename: string, rows: Record<string, unknown>[]): 
   document.body.removeChild(link);
   URL.revokeObjectURL(url);
 }
+
+/**
+ * Produces a safe, readable download filename without OS-forbidden characters.
+ */
+export function sanitizeFileName(raw: string): string {
+  return (raw || 'document')
+    .replace(/[<>:"/\\|?*\x00-\x1F]+/g, ' ')
+    .replace(/\s+/g, '_')
+    .replace(/_+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 96) || 'document';
+}
+
+/**
+ * Converts a base64 Data URL (e.g. image/jpeg) into a binary Blob cleanly without fetch.
+ */
+export function dataUrlToBlob(dataUrl: string): Blob {
+  const parts = dataUrl.split(',');
+  const mimeMatch = parts[0]?.match(/:(.*?);/);
+  const mime = mimeMatch ? mimeMatch[1] : 'image/jpeg';
+  const binary = atob(parts[1] || '');
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new Blob([bytes], { type: mime });
+}
+
+/**
+ * Downloads any Blob as a named file without using window.open.
+ */
+export function downloadBlobFile(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/**
+ * Checks whether the current browser/device supports sharing real File attachments (e.g. WhatsApp on Android/iOS).
+ */
+export function canNativeShareFiles(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+}
+
+/**
+ * Attempts to open the native OS Share Sheet with an actual attached PDF or JPEG file.
+ * Returns 'shared' on success, 'cancelled' if user dismissed sheet, or 'unsupported' if unavailable.
+ */
+export async function shareFileViaNativeSheet(
+  file: File,
+  title: string,
+  text: string
+): Promise<'shared' | 'cancelled' | 'unsupported'> {
+  if (!canNativeShareFiles()) return 'unsupported';
+  try {
+    const shareData: ShareData = { files: [file], title, text };
+    if (!navigator.canShare || !navigator.canShare(shareData)) {
+      return 'unsupported';
+    }
+    await navigator.share(shareData);
+    return 'shared';
+  } catch (err) {
+    const name = err instanceof Error ? err.name : '';
+    if (name === 'AbortError') return 'cancelled';
+    return 'unsupported';
+  }
+}
+
+/**
+ * Public wrapper to capture any rendered document card DOM node into a crisp high-res JPEG data URL.
+ */
+export async function captureElementToJpegData(
+  node: HTMLElement,
+  targetCanvasWidthPx: number = 880
+): Promise<{ dataUrl: string; width: number; height: number }> {
+  return captureNodeToJpeg(node, targetCanvasWidthPx, 'NORMAL');
+}
+
+/**
+ * Exports a single document DOM node into a crisp JPEG File & Blob ready to download or share.
+ */
+export async function exportNodeToJpegFile(
+  node: HTMLElement,
+  fileBaseName: string,
+  targetCanvasWidthPx: number = 880
+): Promise<{
+  file: File;
+  blob: Blob;
+  dataUrl: string;
+  width: number;
+  height: number;
+  fileName: string;
+}> {
+  const capture = await captureNodeToJpeg(node, targetCanvasWidthPx, 'NORMAL');
+  const fileName = `${sanitizeFileName(fileBaseName)}.jpg`;
+  const blob = dataUrlToBlob(capture.dataUrl);
+  const file = new File([blob], fileName, { type: 'image/jpeg' });
+  return { file, blob, dataUrl: capture.dataUrl, width: capture.width, height: capture.height, fileName };
+}
+
+/**
+ * Builds a clean multi-page A4 PDF (1 crisp student document per page, centered with safe margins so borders/logos never clip)
+ * from an array of captured JPEG frames.
+ */
+export function createCombinedPdfFromJpegs(
+  captures: Array<{ dataUrl: string; width: number; height: number }>,
+  fileBaseName: string,
+  orientation: PrintOrientation = 'PORTRAIT'
+): { file: File; blob: Blob; fileName: string } {
+  const isLandscape = orientation === 'LANDSCAPE';
+  const pdf = new jsPDF({
+    orientation: isLandscape ? 'landscape' : 'portrait',
+    unit: 'mm',
+    format: 'a4',
+    compress: true,
+  });
+
+  const pageW = isLandscape ? 297 : 210;
+  const pageH = isLandscape ? 210 : 297;
+  const marginMm = 6;
+  const usableW = pageW - marginMm * 2;
+  const usableH = pageH - marginMm * 2;
+
+  captures.forEach((cap, idx) => {
+    if (idx > 0) {
+      pdf.addPage('a4', isLandscape ? 'landscape' : 'portrait');
+    }
+    const aspect = cap.width / Math.max(1, cap.height);
+    let drawW = usableW;
+    let drawH = drawW / aspect;
+    if (drawH > usableH) {
+      drawH = usableH;
+      drawW = drawH * aspect;
+    }
+    const drawX = marginMm + (usableW - drawW) / 2;
+    const drawY = marginMm + (usableH - drawH) / 2;
+    pdf.addImage(cap.dataUrl, 'JPEG', drawX, drawY, drawW, drawH, undefined, 'FAST');
+  });
+
+  const fileName = `${sanitizeFileName(fileBaseName)}.pdf`;
+  const blob = pdf.output('blob');
+  const file = new File([blob], fileName, { type: 'application/pdf' });
+  return { file, blob, fileName };
+}
+
+/**
+ * Exports a single document DOM node into a crisp 1-page A4 PDF File & Blob ready to download or share.
+ */
+export async function exportNodeToPdfFile(
+  node: HTMLElement,
+  fileBaseName: string,
+  orientation: PrintOrientation = 'PORTRAIT',
+  targetCanvasWidthPx: number = 880
+): Promise<{ file: File; blob: Blob; fileName: string }> {
+  const capture = await captureNodeToJpeg(node, targetCanvasWidthPx, 'NORMAL');
+  return createCombinedPdfFromJpegs([capture], fileBaseName, orientation);
+}
+

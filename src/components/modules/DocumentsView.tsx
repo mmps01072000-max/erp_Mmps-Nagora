@@ -18,6 +18,7 @@ import {
   Search,
   Sparkles,
   Copy,
+  Send,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
@@ -63,8 +64,9 @@ import {
   getPageSizeCss,
 } from '../DocumentPaperCanvas';
 import { PrintModal } from '../PrintModal';
+import { BulkDocumentSendHub } from './BulkDocumentSendHub';
 
-type DocumentsSubTab = 'studio' | 'bulk' | 'templates' | 'register';
+type DocumentsSubTab = 'studio' | 'bulk' | 'bulk_send' | 'templates' | 'register';
 
 type BuiltinTemplateCategory = 'ALL' | 'CERTIFICATE' | 'LETTER' | 'STAFF' | 'CUSTOM';
 
@@ -2586,6 +2588,13 @@ export const DocumentsView: React.FC = () => {
             icon: History,
             tone: 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100',
           },
+          {
+            id: 'bulk_send' as DocumentsSubTab,
+            labelEn: '5. Bulk Send PDF / JPEG (WhatsApp)',
+            labelHi: '5. बल्क PDF / JPEG भेजें (WhatsApp)',
+            icon: Send,
+            tone: 'bg-teal-50 text-teal-900 border-teal-300 hover:bg-teal-100',
+          },
         ].map((tab) => {
           const Icon = tab.icon;
           const active = activeSubTab === tab.id;
@@ -5026,6 +5035,11 @@ export const DocumentsView: React.FC = () => {
           </form>
         </div>
       )}
+
+      {/* ================================================================= */}
+      {/* TAB 5: CLASS-WISE BULK PDF/JPEG EXPORT & WHATSAPP SEND HUB        */}
+      {/* ================================================================= */}
+      {activeSubTab === 'bulk_send' && <BulkDocumentSendHub />}
     </div>
   );
 };

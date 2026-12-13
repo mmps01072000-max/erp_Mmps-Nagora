@@ -141,6 +141,7 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'bulk', labelHi: '2. कक्षावार बल्क जनरेटर', labelEn: '2. Bulk Class Generator' },
     { id: 'templates', labelHi: '3. कस्टम टेम्पलेट बिल्डर', labelEn: '3. Custom Template Builder' },
     { id: 'register', labelHi: '4. जारी प्रमाणपत्र रजिस्टर', labelEn: '4. Issued Document Register' },
+    { id: 'bulk_send', labelHi: '5. बल्क PDF/JPEG भेजें (WhatsApp)', labelEn: '5. Bulk Send PDF / JPEG Hub' },
   ],
   reports: [
     { id: 'ENROLLMENT_CATEGORY', labelHi: '1. नामांकन व जाति वर्ग (SC/ST/OBC/Gen)', labelEn: '1. Class & Category Matrix' },
