@@ -695,10 +695,27 @@ export interface CredentialRecord {
   updatedAt: string;
 }
 
+export const DEFAULT_PORTAL_PASSWORD = 'Mmps@123';
+
+export interface PortalSelfServicePermissions {
+  allowStudentPasswordChange: boolean;
+  allowStudentProfileEdit: boolean;
+  allowTeacherPasswordChange: boolean;
+  allowTeacherProfileEdit: boolean;
+}
+
+export const DEFAULT_PORTAL_PERMISSIONS: PortalSelfServicePermissions = {
+  allowStudentPasswordChange: false,
+  allowStudentProfileEdit: false,
+  allowTeacherPasswordChange: false,
+  allowTeacherProfileEdit: false,
+};
+
 export interface AccessControlPayload {
   roles: RoleDefinition[];
   permissions: Record<string, string[]>;
   credentials: CredentialRecord[];
+  portalPermissions?: PortalSelfServicePermissions;
   superAdminConfigured: boolean;
   updatedAt: string;
 }

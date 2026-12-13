@@ -9,21 +9,32 @@ import {
   ChevronRight,
   Clock,
   Download,
+  Edit2,
   ExternalLink,
   FileCheck2,
   FileSpreadsheet,
   IndianRupee,
+  KeyRound,
+  Lock,
   Megaphone,
   Phone,
   Printer,
   Send,
+  ShieldCheck,
   User as UserIcon,
   Users,
   Video,
+  X,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
-import { ActiveTab, Notice } from '../../types/erp';
+import {
+  ActiveTab,
+  DEFAULT_PORTAL_PASSWORD,
+  DEFAULT_PORTAL_PERMISSIONS,
+  Notice,
+} from '../../types/erp';
+import { sanitizeMobile10 } from '../../lib/validationUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { dispatchModuleSubTab, MODULE_SUB_MENUS, SubTabSelectEventDetail } from '../Layout';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
@@ -74,6 +85,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     mediaCache,
     updateCoreDirectory,
     updateAcademicOps,
+    updateAccessControl,
     uploadMediaPhoto,
   } = useErp();
 
@@ -119,10 +131,12 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     const list = coreDirectory.teachers;
     const entityId = (member?.entityId || '').trim();
     const loginId = (member?.loginId || member?.authEmailKey || '').trim().toLowerCase();
+    const loginDigits = sanitizeMobile10(loginId);
     const dispName = (member?.displayName || user?.displayName || '').trim().toLowerCase();
 
     return (
       list.find((t) => entityId && t.id === entityId) ||
+      list.find((t) => loginDigits.length === 10 && sanitizeMobile10(t.phone) === loginDigits) ||
       list.find((t) => loginId && (t.loginUsername || '').trim().toLowerCase() === loginId) ||
       list.find((t) => loginId && (t.employeeId || '').trim().toLowerCase() === loginId) ||
       list.find((t) => loginId && (t.email || '').trim().toLowerCase() === loginId) ||
@@ -143,7 +157,188 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       member?.loginId
   );
 
+  const portalPerms = useMemo(
+    () => ({
+      ...DEFAULT_PORTAL_PERMISSIONS,
+      ...(accessControl.portalPermissions || {}),
+    }),
+    [accessControl.portalPermissions]
+  );
+  const canEditTeacherProfile = Boolean(portalPerms.allowTeacherProfileEdit);
+  const canChangeTeacherPassword = Boolean(portalPerms.allowTeacherPasswordChange);
+
+  const [teacherModalMode, setTeacherModalMode] = useState<'NONE' | 'PROFILE' | 'PASSWORD'>('NONE');
+  const [editTeacherName, setEditTeacherName] = useState('');
+  const [editTeacherEmail, setEditTeacherEmail] = useState('');
+  const [editTeacherQual, setEditTeacherQual] = useState('');
+  const [teacherProfileMsg, setTeacherProfileMsg] = useState<string | null>(null);
+
+  const [curTeacherPwd, setCurTeacherPwd] = useState('');
+  const [newTeacherPwd, setNewTeacherPwd] = useState('');
+  const [confirmTeacherPwd, setConfirmTeacherPwd] = useState('');
+  const [teacherPwdMsg, setTeacherPwdMsg] = useState<string | null>(null);
+  const [teacherPwdErr, setTeacherPwdErr] = useState<string | null>(null);
+
+  const openTeacherProfileEditor = () => {
+    if (!canEditTeacherProfile || !currentTeacher) return;
+    setEditTeacherName(currentTeacher.name || '');
+    setEditTeacherEmail(currentTeacher.email || '');
+    setEditTeacherQual(currentTeacher.qualification || '');
+    setTeacherProfileMsg(null);
+    setTeacherModalMode('PROFILE');
+  };
+
+  const openTeacherPasswordEditor = () => {
+    if (!canChangeTeacherPassword || !currentTeacher) return;
+    setCurTeacherPwd('');
+    setNewTeacherPwd('');
+    setConfirmTeacherPwd('');
+    setTeacherPwdMsg(null);
+    setTeacherPwdErr(null);
+    setTeacherModalMode('PASSWORD');
+  };
+
+  const handleSaveTeacherProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditTeacherProfile || !currentTeacher) return;
+    const cleanName = editTeacherName.trim() || currentTeacher.name;
+    const cleanEmail = editTeacherEmail.trim();
+    const cleanQual = editTeacherQual.trim();
+
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: prev.teachers.map((t) =>
+        t.id === currentTeacher.id
+          ? {
+              ...t,
+              name: cleanName,
+              email: cleanEmail,
+              qualification: cleanQual,
+            }
+          : t
+      ),
+    }));
+
+    if (cleanName !== currentTeacher.name) {
+      updateAccessControl((prev) => ({
+        ...prev,
+        credentials: prev.credentials.map((c) =>
+          c.entityType === 'TEACHER' && c.entityId === currentTeacher.id
+            ? { ...c, name: cleanName, updatedAt: new Date().toISOString() }
+            : c
+        ),
+      }));
+    }
+
+    setTeacherProfileMsg(
+      lang === 'hi'
+        ? '✅ आपकी शिक्षक प्रोफाइल सफलतापूर्वक अपडेट हो गई है!'
+        : '✅ Your faculty profile has been updated!'
+    );
+  };
+
+  const handleChangeTeacherPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTeacherPwdErr(null);
+    setTeacherPwdMsg(null);
+    if (!canChangeTeacherPassword || !currentTeacher) {
+      setTeacherPwdErr('Super Admin द्वारा पासवर्ड बदलने की अनुमति बंद है।');
+      return;
+    }
+
+    const enteredCur = curTeacherPwd.trim();
+    const enteredNew = newTeacherPwd.trim();
+    const enteredConfirm = confirmTeacherPwd.trim();
+
+    if (enteredNew.length < 6) {
+      setTeacherPwdErr('नया पासवर्ड कम से कम 6 अक्षरों (characters) का होना चाहिए।');
+      return;
+    }
+    if (enteredNew !== enteredConfirm) {
+      setTeacherPwdErr('नया पासवर्ड और कन्फर्म पासवर्ड मेल नहीं खा रहे हैं।');
+      return;
+    }
+
+    const mob10 = sanitizeMobile10(currentTeacher.phone);
+    const existingCred = accessControl.credentials.find(
+      (c) =>
+        c.entityType === 'TEACHER' &&
+        (c.entityId === currentTeacher.id ||
+          (mob10.length === 10 && sanitizeMobile10(c.username) === mob10))
+    );
+    const isLegacyOrDefault = (pwd?: string) => {
+      if (!pwd || !pwd.trim()) return true;
+      const t = pwd.trim();
+      return t === DEFAULT_PORTAL_PASSWORD || /^MMPS@\d{4}$/i.test(t);
+    };
+    const expectedPwd = existingCred?.password || currentTeacher.loginPassword || '';
+    const curValid =
+      (expectedPwd && enteredCur === expectedPwd.trim()) ||
+      (isLegacyOrDefault(expectedPwd) && enteredCur === DEFAULT_PORTAL_PASSWORD);
+
+    if (!curValid) {
+      setTeacherPwdErr(
+        `वर्तमान पासवर्ड सही नहीं है। (यदि पहले नहीं बदला है, तो डिफ़ॉल्ट पासवर्ड ${DEFAULT_PORTAL_PASSWORD} डालें)`
+      );
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const targetUsername =
+      mob10.length === 10
+        ? mob10
+        : currentTeacher.loginUsername || currentTeacher.employeeId || displayLoginId;
+
+    updateAccessControl((prev) => {
+      const idx = prev.credentials.findIndex(
+        (c) => c.entityType === 'TEACHER' && c.entityId === currentTeacher.id
+      );
+      const nextCreds = [...prev.credentials];
+      if (idx >= 0) {
+        nextCreds[idx] = {
+          ...nextCreds[idx],
+          username: targetUsername,
+          password: enteredNew,
+          isActive: true,
+          updatedAt: nowIso,
+        };
+      } else {
+        nextCreds.unshift({
+          id: generateId('cred'),
+          entityType: 'TEACHER',
+          entityId: currentTeacher.id,
+          name: currentTeacher.name,
+          username: targetUsername,
+          password: enteredNew,
+          roleOrClass: currentTeacher.designation || 'TEACHER',
+          isActive: true,
+          updatedAt: nowIso,
+        });
+      }
+      return { ...prev, credentials: nextCreds, updatedAt: nowIso };
+    });
+
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: prev.teachers.map((t) =>
+        t.id === currentTeacher.id
+          ? { ...t, loginUsername: targetUsername, loginPassword: enteredNew }
+          : t
+      ),
+    }));
+
+    setCurTeacherPwd('');
+    setNewTeacherPwd('');
+    setConfirmTeacherPwd('');
+    setTeacherPwdMsg(
+      lang === 'hi'
+        ? '✅ पासवर्ड सफलतापूर्वक बदल दिया गया है! अगली बार लॉगिन में नया पासवर्ड उपयोग करें।'
+        : '✅ Password updated successfully! Please use your new password on next login.'
+    );
+  };
+
   const handleTeacherPhotoUpload = async (file: File) => {
+    if (!canEditTeacherProfile) return;
     const targetId = currentTeacher?.id || member?.entityId || member?.loginId || 'teacher_main';
     setPhotoUploading(true);
     try {
@@ -461,30 +656,32 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                   ID: {displayLoginId}
                 </span>
               </div>
-              <label className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-amber-400 hover:text-slate-950 text-amber-200 border border-amber-300/40 text-[10px] font-extrabold cursor-pointer transition-colors">
-                <Camera className="w-3 h-3" />
-                <span>
-                  {photoUploading
-                    ? '...'
-                    : teacherPhoto
-                    ? lang === 'hi'
-                      ? 'फोटो बदलें'
-                      : 'Change Photo'
-                    : lang === 'hi'
-                    ? 'फोटो लगाएं'
-                    : 'Upload Photo'}
-                </span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    e.target.value = '';
-                    if (file) void handleTeacherPhotoUpload(file);
-                  }}
-                />
-              </label>
+              {canEditTeacherProfile && (
+                <label className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-amber-400 hover:text-slate-950 text-amber-200 border border-amber-300/40 text-[10px] font-extrabold cursor-pointer transition-colors">
+                  <Camera className="w-3 h-3" />
+                  <span>
+                    {photoUploading
+                      ? '...'
+                      : teacherPhoto
+                      ? lang === 'hi'
+                        ? 'फोटो बदलें'
+                        : 'Change Photo'
+                      : lang === 'hi'
+                      ? 'फोटो लगाएं'
+                      : 'Upload Photo'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) void handleTeacherPhotoUpload(file);
+                    }}
+                  />
+                </label>
+              )}
             </div>
 
             <div className="text-center sm:text-left space-y-1.5 min-w-0 flex-1 pt-1">
@@ -546,6 +743,49 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             </div>
           </div>
 
+          {/* Self-Service Profile Edit & Password Change Controls (Super Admin Controlled) */}
+          {currentTeacher && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/15">
+              <span className="inline-flex items-center gap-1 text-[10px] text-blue-200 font-bold">
+                <ShieldCheck className="w-3.5 h-3.5 text-amber-300" />
+                <span>{lang === 'hi' ? 'खाता सुरक्षा (Super Admin नियंत्रित)' : 'Account Controls'}</span>
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canEditTeacherProfile ? (
+                  <button
+                    type="button"
+                    onClick={openTeacherProfileEditor}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer shadow-xs"
+                  >
+                    <Edit2 className="w-3 h-3" />
+                    <span>{lang === 'hi' ? 'प्रोफाइल बदलें' : 'Edit Profile'}</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] font-bold text-blue-200">
+                    <Lock className="w-3 h-3 text-amber-300" />
+                    <span>{lang === 'hi' ? 'प्रोफाइल एडिट बंद' : 'Profile Edit Locked'}</span>
+                  </span>
+                )}
+
+                {canChangeTeacherPassword ? (
+                  <button
+                    type="button"
+                    onClick={openTeacherPasswordEditor}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-black cursor-pointer shadow-xs"
+                  >
+                    <KeyRound className="w-3 h-3" />
+                    <span>{lang === 'hi' ? 'पासवर्ड बदलें' : 'Change Password'}</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] font-bold text-blue-200">
+                    <Lock className="w-3 h-3 text-rose-300" />
+                    <span>{lang === 'hi' ? 'पासवर्ड बदलना बंद' : 'Password Change Locked'}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Profile Bottom Quick Stats Bar */}
           <div className="grid grid-cols-3 gap-2.5 pt-3 border-t border-white/15">
             <div className="bg-white/10 rounded-xl p-2.5 text-center">
@@ -573,6 +813,170 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
               </span>
             </div>
           </div>
+
+          {/* Teacher Self-Service Profile Edit / Password Change Modal */}
+          {teacherModalMode !== 'NONE' && currentTeacher && (
+            <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 text-slate-900">
+              <div className="w-full max-w-md bg-white rounded-2xl border-2 border-[#0B1D51] shadow-2xl overflow-hidden">
+                <div className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white px-5 py-3.5 flex items-center justify-between">
+                  <h4 className="text-sm font-black flex items-center gap-2">
+                    {teacherModalMode === 'PROFILE' ? (
+                      <>
+                        <Edit2 className="w-4 h-4 text-amber-300" />
+                        <span>{lang === 'hi' ? 'शिक्षक प्रोफाइल अपडेट करें' : 'Update Faculty Profile'}</span>
+                      </>
+                    ) : (
+                      <>
+                        <KeyRound className="w-4 h-4 text-emerald-300" />
+                        <span>{lang === 'hi' ? 'शिक्षक पासवर्ड बदलें' : 'Change Faculty Password'}</span>
+                      </>
+                    )}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setTeacherModalMode('NONE')}
+                    className="p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {teacherModalMode === 'PROFILE' && canEditTeacherProfile && (
+                  <form onSubmit={handleSaveTeacherProfile} className="p-5 space-y-3 text-xs">
+                    <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-[#0B1D51] font-semibold">
+                      कर्मचारी कोड ({currentTeacher.employeeId || displayLoginId}), पदनाम ({currentTeacher.designation || 'Teacher'}), वेतन और रजिस्टर्ड मोबाइल नंबर ({currentTeacher.phone}) केवल एडमिन द्वारा बदले जा सकते हैं।
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">पूरा नाम (Full Name) *</label>
+                      <input
+                        required
+                        type="text"
+                        value={editTeacherName}
+                        onChange={(e) => setEditTeacherName(e.target.value)}
+                        className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">योग्यता (Qualification)</label>
+                      <input
+                        type="text"
+                        value={editTeacherQual}
+                        onChange={(e) => setEditTeacherQual(e.target.value)}
+                        placeholder="e.g. M.Sc., B.Ed."
+                        className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">ईमेल (Email Address)</label>
+                      <input
+                        type="email"
+                        value={editTeacherEmail}
+                        onChange={(e) => setEditTeacherEmail(e.target.value)}
+                        placeholder="teacher@example.com"
+                        className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    {teacherProfileMsg && (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                        {teacherProfileMsg}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setTeacherModalMode('NONE')}
+                        className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                      >
+                        बंद करें
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-lg bg-[#0018A8] hover:bg-blue-900 text-white font-bold cursor-pointer"
+                      >
+                        ✅ सेव करें (Save Profile)
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {teacherModalMode === 'PASSWORD' && canChangeTeacherPassword && (
+                  <form onSubmit={handleChangeTeacherPassword} className="p-5 space-y-3 text-xs">
+                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                      लॉगिन मोबाइल नंबर:{' '}
+                      <strong className="font-mono">
+                        {sanitizeMobile10(currentTeacher.phone) || displayLoginId}
+                      </strong>
+                      {' · '}नया पासवर्ड कम से कम 6 अक्षरों का रखें।
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        वर्तमान पासवर्ड (Current Password) *
+                      </label>
+                      <input
+                        required
+                        type="password"
+                        value={curTeacherPwd}
+                        onChange={(e) => setCurTeacherPwd(e.target.value)}
+                        placeholder={`डिफ़ॉल्ट: ${DEFAULT_PORTAL_PASSWORD}`}
+                        className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        नया पासवर्ड (New Password) *
+                      </label>
+                      <input
+                        required
+                        type="password"
+                        value={newTeacherPwd}
+                        onChange={(e) => setNewTeacherPwd(e.target.value)}
+                        placeholder="कम से कम 6 अक्षर (e.g. Teacher@2026)"
+                        className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block font-bold text-slate-700 mb-1">
+                        नया पासवर्ड दोबारा डालें (Confirm New Password) *
+                      </label>
+                      <input
+                        required
+                        type="password"
+                        value={confirmTeacherPwd}
+                        onChange={(e) => setConfirmTeacherPwd(e.target.value)}
+                        placeholder="नया पासवर्ड कन्फर्म करें"
+                        className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    {teacherPwdErr && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
+                        ⚠️ {teacherPwdErr}
+                      </div>
+                    )}
+                    {teacherPwdMsg && (
+                      <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                        {teacherPwdMsg}
+                      </div>
+                    )}
+                    <div className="flex items-center justify-end gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => setTeacherModalMode('NONE')}
+                        className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                      >
+                        बंद करें
+                      </button>
+                      <button
+                        type="submit"
+                        className="px-4 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white font-bold cursor-pointer"
+                      >
+                        🔑 पासवर्ड अपडेट करें
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Right Column: Official School Notice Board in BOTH Hindi & English */}

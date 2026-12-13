@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { UserPlus, Camera, Trash2, Edit2, KeyRound, X } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
-import { Teacher } from '../../types/erp';
+import { DEFAULT_PORTAL_PASSWORD, Teacher } from '../../types/erp';
 import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
 import { sanitizeMobile10, isValidMobile10 } from '../../lib/validationUtils';
 import { t } from '../../lib/i18n';
@@ -46,7 +46,7 @@ export const FacultyView: React.FC = () => {
     setClassesText('');
     setPhotoUrl('');
     setLoginUsername('');
-    setLoginPassword(`MMPS@${Math.floor(1000 + Math.random() * 8999)}`);
+    setLoginPassword(DEFAULT_PORTAL_PASSWORD);
     setShowModal(true);
   };
 
@@ -61,8 +61,8 @@ export const FacultyView: React.FC = () => {
     setSubjectsText((tch.subjects || []).join(', '));
     setClassesText((tch.assignedClasses || []).join(', '));
     setPhotoUrl(tch.photoUrl || '');
-    setLoginUsername(tch.loginUsername || '');
-    setLoginPassword(tch.loginPassword || `MMPS@${Math.floor(1000 + Math.random() * 8999)}`);
+    setLoginUsername(tch.loginUsername || sanitizeMobile10(tch.phone) || '');
+    setLoginPassword(tch.loginPassword || DEFAULT_PORTAL_PASSWORD);
     setShowModal(true);
   };
 
@@ -179,14 +179,16 @@ export const FacultyView: React.FC = () => {
     }
     const id = editingId || generateId('tch');
     const existing = coreDirectory.teachers.find((x) => x.id === id);
+    const cleanPhone10 = sanitizeMobile10(phone);
     const username =
       loginUsername.trim() ||
+      cleanPhone10 ||
       existing?.loginUsername ||
-      `mmps.${name.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8)}${Math.floor(10 + Math.random() * 89)}`;
+      `mmps.${name.trim().toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 8)}`;
     const password =
       loginPassword.trim() ||
       existing?.loginPassword ||
-      `MMPS@${Math.floor(1000 + Math.random() * 8999)}`;
+      DEFAULT_PORTAL_PASSWORD;
 
     const teacherObj: Teacher = {
       id,
@@ -468,19 +470,19 @@ export const FacultyView: React.FC = () => {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setLoginPassword(`MMPS@${Math.floor(1000 + Math.random() * 8999)}`)}
+                    onClick={() => setLoginPassword(DEFAULT_PORTAL_PASSWORD)}
                     className="text-[11px] font-bold text-[#D90429] hover:underline cursor-pointer"
                   >
-                    Reset / Generate New Password
+                    Reset to Default ({DEFAULT_PORTAL_PASSWORD})
                   </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-[11px] text-slate-600 mb-1">Login Username / ID</label>
+                    <label className="block text-[11px] text-slate-600 mb-1">Login Username / Mobile No.</label>
                     <input
                       value={loginUsername}
                       onChange={(e) => setLoginUsername(e.target.value)}
-                      placeholder="Auto-generated if empty"
+                      placeholder="10-digit Mobile No. (auto if empty)"
                       className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg bg-white"
                     />
                   </div>

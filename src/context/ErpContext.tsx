@@ -42,6 +42,8 @@ import {
   AccessControlPayload,
   AuthorizedEmailDoc,
   CoreDirectoryPayload,
+  DEFAULT_PORTAL_PASSWORD,
+  DEFAULT_PORTAL_PERMISSIONS,
   FinanceDataPayload,
   Language,
   MediaDoc,
@@ -327,6 +329,7 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
     CLERK: ['dashboard', 'students', 'attendance', 'exams', 'operations', 'documents'],
   },
   credentials: [],
+  portalPermissions: { ...DEFAULT_PORTAL_PERMISSIONS },
   superAdminConfigured: true,
   updatedAt: new Date().toISOString(),
 };
@@ -1434,6 +1437,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ? { ...(c.permissions || {}), ...(l.permissions || {}) }
               : { ...(l.permissions || {}), ...(c.permissions || {}) },
           credentials: unionById(c.credentials || [], l.credentials || []),
+          portalPermissions:
+            localTs >= cloudTs
+              ? {
+                  ...DEFAULT_PORTAL_PERMISSIONS,
+                  ...(c.portalPermissions || {}),
+                  ...(l.portalPermissions || {}),
+                }
+              : {
+                  ...DEFAULT_PORTAL_PERMISSIONS,
+                  ...(l.portalPermissions || {}),
+                  ...(c.portalPermissions || {}),
+                },
         };
       }
 
@@ -3214,128 +3229,103 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const allTeachers = latestStateRef.current.coreDirectory.teachers;
       const storedAdminPin = localStorage.getItem('mmps_admin_access_pin');
 
-      // Helper to check if a PIN matches a credential password or phone/default PIN
-      const matchesFlexiblePin = (
-        enteredPin: string,
-        expectedPassword?: string,
-        phoneStr?: string
-      ): boolean => {
-        const pLower = enteredPin.trim().toLowerCase();
-        if (!pLower || pLower.length < 4) return false;
+      const normalizeMobile10 = (raw?: string): string => {
+        const digits = (raw || '').replace(/\D/g, '');
+        return digits.length >= 10 ? digits.slice(-10) : digits;
+      };
 
-        if (expectedPassword && expectedPassword.trim()) {
-          const expLower = expectedPassword.trim().toLowerCase();
-          if (pLower === expLower) return true;
-          // If password is in MMPS@1234 format, also accept the 4-digit suffix (1234)
-          if (expLower.startsWith('mmps@') && pLower === expLower.slice(5)) {
-            return true;
-          }
-        }
+      const isLegacyAutoPassword = (pwd?: string): boolean => {
+        if (!pwd || !pwd.trim()) return true;
+        const trimmed = pwd.trim();
+        return trimmed === DEFAULT_PORTAL_PASSWORD || /^MMPS@\d{4}$/i.test(trimmed);
+      };
 
-        const phoneDigits = (phoneStr || '').replace(/\D/g, '');
-        const phoneTail = phoneDigits.slice(-4) || '1234';
-        if (
-          pLower === phoneTail.toLowerCase() ||
-          pLower === `mmps@${phoneTail.toLowerCase()}` ||
-          (phoneDigits.length >= 4 && pLower === phoneDigits)
-        ) {
+      // Strictly validate Student / Teacher portal password:
+      // Default password is Mmps@123 until a custom password is set.
+      // Once a custom password is saved, only that exact password is accepted.
+      const matchesPortalPassword = (enteredPin: string, savedPassword?: string): boolean => {
+        const trimmed = enteredPin.trim();
+        if (!trimmed || trimmed.length < 4) return false;
+        const expected = (savedPassword || '').trim();
+        if (expected && trimmed === expected) return true;
+        if (isLegacyAutoPassword(expected) && trimmed === DEFAULT_PORTAL_PASSWORD) {
           return true;
         }
-
-        // Universal default school PINs (1234 / MMPS@1234) or Super Admin PIN
-        if (
-          pLower === '1234' ||
-          pLower === 'mmps@1234' ||
-          (storedAdminPin && enteredPin.trim() === storedAdminPin)
-        ) {
-          return true;
-        }
-
         return false;
       };
 
+      const cleanDigits = normalizeMobile10(loginIdInput);
+
       // =========================================================================
-      // MODE A: STUDENT PORTAL LOGIN (Explicitly selected '🎓 छात्र पोर्टल' tab)
+      // MODE A: STUDENT PORTAL LOGIN (Registered 10-digit Mobile + Mmps@123)
       // =========================================================================
       if (portalMode === 'STUDENT') {
         const studentCreds = normAcc.credentials.filter(
           (c) => c.isActive && c.entityType === 'STUDENT'
         );
 
-        const matchedStuCred = studentCreds.find(
-          (c) =>
-            c.username.trim().toLowerCase() === cleanId ||
-            c.entityId.trim().toLowerCase() === cleanId ||
-            c.name.trim().toLowerCase() === cleanId
-        );
+        // Find all active students matching registered 10-digit mobile number (primary)
+        // or explicit credential username / admission number (fallback if mobile not recorded)
+        const mobileMatchedStudents =
+          cleanDigits.length === 10
+            ? allStudents.filter(
+                (s) =>
+                  s.status !== 'INACTIVE' &&
+                  normalizeMobile10(s.guardianPhone) === cleanDigits
+              )
+            : [];
 
-        let matchedStudent = allStudents.find((s) => {
-          if (s.status === 'INACTIVE') return false;
-          if (matchedStuCred && s.id === matchedStuCred.entityId) return true;
-          const adm = (s.admissionNo || '').trim().toLowerCase();
-          const stuCode = `stu${s.id.slice(-4)}`.toLowerCase();
-          const fullName = `${s.firstName} ${s.lastName}`.trim().toLowerCase();
-          const firstName = (s.firstName || '').trim().toLowerCase();
-          const phoneDigits = (s.guardianPhone || '').replace(/\D/g, '');
-          const cleanDigits = cleanId.replace(/\D/g, '');
-          const samagra = (s.sssmId || '').trim().toLowerCase();
-          const roll = (s.rollNo || '').trim().toLowerCase();
-
+        const matchedStuCreds = studentCreds.filter((c) => {
+          const uLower = c.username.trim().toLowerCase();
+          const uDigits = normalizeMobile10(c.username);
           return (
-            s.id.toLowerCase() === cleanId ||
-            (adm && adm === cleanId) ||
-            stuCode === cleanId ||
-            fullName === cleanId ||
-            (firstName && firstName === cleanId) ||
-            (samagra && samagra === cleanId) ||
-            (roll && roll === cleanId) ||
-            (phoneDigits.length >= 6 && cleanDigits === phoneDigits)
+            (cleanDigits.length === 10 && uDigits === cleanDigits) ||
+            uLower === cleanId ||
+            mobileMatchedStudents.some((s) => s.id === c.entityId)
           );
         });
 
-        // If user typed a generic demo ID (e.g. stu101 / student) on Student tab, pick first active student
-        if (
-          !matchedStudent &&
-          allStudents.length > 0 &&
-          (cleanId === 'stu101' ||
-            cleanId === 'student' ||
-            cleanId === 'demo' ||
-            cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ||
-            cleanId === 'admin')
-        ) {
-          matchedStudent = allStudents.find((s) => s.status !== 'INACTIVE') || allStudents[0];
+        let matchedStudent: (typeof allStudents)[number] | undefined =
+          mobileMatchedStudents[0] ||
+          allStudents.find((s) => {
+            if (s.status === 'INACTIVE') return false;
+            if (matchedStuCreds.some((c) => c.entityId === s.id)) return true;
+            const adm = (s.admissionNo || '').trim().toLowerCase();
+            return Boolean(adm && adm === cleanId);
+          });
+
+        const matchedStuCred =
+          matchedStuCreds.find((c) => matchedStudent && c.entityId === matchedStudent.id) ||
+          matchedStuCreds[0];
+
+        if (!matchedStudent && matchedStuCred) {
+          matchedStudent = allStudents.find(
+            (s) => s.status !== 'INACTIVE' && s.id === matchedStuCred.entityId
+          );
         }
 
         if (matchedStudent || matchedStuCred) {
-          const credForStu =
-            matchedStuCred ||
-            studentCreds.find(
-              (c) =>
-                matchedStudent &&
-                (c.entityId === matchedStudent.id ||
-                  c.username.trim().toLowerCase() ===
-                    (matchedStudent.admissionNo || '').trim().toLowerCase())
-            );
-
-          const isValidPin = matchesFlexiblePin(
-            cleanPin,
-            credForStu?.password,
-            matchedStudent?.guardianPhone
+          // If siblings share the same mobile number, check if any linked credential has a custom password
+          const customCred = matchedStuCreds.find(
+            (c) => c.password && !isLegacyAutoPassword(c.password)
           );
+          const credForStu = customCred || matchedStuCred;
+
+          const isValidPin = matchesPortalPassword(cleanPin, credForStu?.password);
 
           if (!isValidPin) {
-            const hintTail =
-              (matchedStudent?.guardianPhone || '').replace(/\D/g, '').slice(-4) || '1234';
             setAuthError(
-              `छात्र पिन/पासवर्ड गलत है। कृपया सही पासवर्ड, या अभिभावक मोबाइल के अंतिम 4 अंक (${hintTail}), या डिफ़ॉल्ट पिन 1234 दर्ज करें।`
+              `पासवर्ड गलत है। कृपया अपना पासवर्ड या डिफ़ॉल्ट पासवर्ड ${DEFAULT_PORTAL_PASSWORD} दर्ज करें।`
             );
             return;
           }
 
+          const stuMobile10 = normalizeMobile10(matchedStudent?.guardianPhone);
           const loginHandle =
+            (stuMobile10.length === 10 ? stuMobile10 : '') ||
             credForStu?.username ||
             matchedStudent?.admissionNo ||
-            (matchedStudent ? `STU${matchedStudent.id.slice(-4)}` : cleanId.toUpperCase());
+            cleanId.toUpperCase();
           const fullName = matchedStudent
             ? `${matchedStudent.firstName} ${matchedStudent.lastName}`.trim()
             : credForStu?.name || 'Student';
@@ -3386,58 +3376,40 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         setAuthError(
-          'यह छात्र रिकॉर्ड नहीं मिला। कृपया ऊपर दी गई सूची (Dropdown) से अपनी कक्षा और छात्र का नाम चुनें।'
+          'यह रजिस्टर्ड मोबाइल नंबर छात्र रिकॉर्ड में नहीं मिला। कृपया विद्यालय में दर्ज 10 अंकों का मोबाइल नंबर डालें।'
         );
         return;
       }
 
       // =========================================================================
-      // MODE B: TEACHER PORTAL LOGIN (Explicitly selected '👨‍🏫 शिक्षक' tab)
+      // MODE B: TEACHER PORTAL LOGIN (Registered 10-digit Mobile + Mmps@123)
       // =========================================================================
       if (portalMode === 'TEACHER') {
         const teacherCreds = normAcc.credentials.filter(
           (c) => c.isActive && c.entityType === 'TEACHER'
         );
 
-        const matchedTchCred = teacherCreds.find(
-          (c) =>
-            c.username.trim().toLowerCase() === cleanId ||
-            c.entityId.trim().toLowerCase() === cleanId ||
-            c.name.trim().toLowerCase() === cleanId
-        );
-
-        let matchedTeacher = allTeachers.find((tItem, idx) => {
-          if (tItem.isActive === false) return false;
-          if (matchedTchCred && tItem.id === matchedTchCred.entityId) return true;
-          const uname = (tItem.loginUsername || '').trim().toLowerCase();
-          const empId = (tItem.employeeId || '').trim().toLowerCase();
-          const tEmail = (tItem.email || '').trim().toLowerCase();
-          const tName = (tItem.name || '').trim().toLowerCase();
-          const autoCode = `tch${101 + idx}`;
-          const phoneDigits = (tItem.phone || '').replace(/\D/g, '');
-          const cleanDigits = cleanId.replace(/\D/g, '');
-
+        const matchedTchCred = teacherCreds.find((c) => {
+          const uLower = c.username.trim().toLowerCase();
+          const uDigits = normalizeMobile10(c.username);
           return (
-            tItem.id.toLowerCase() === cleanId ||
-            (uname && uname === cleanId) ||
-            (empId && empId === cleanId) ||
-            (tEmail && tEmail === cleanId) ||
-            (tName && tName === cleanId) ||
-            autoCode === cleanId ||
-            (phoneDigits.length >= 6 && cleanDigits === phoneDigits)
+            (cleanDigits.length === 10 && uDigits === cleanDigits) ||
+            uLower === cleanId
           );
         });
 
-        if (
-          !matchedTeacher &&
-          allTeachers.length > 0 &&
-          (cleanId === 'tch101' ||
-            cleanId === 'teacher' ||
-            cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ||
-            cleanId === 'admin')
-        ) {
-          matchedTeacher = allTeachers.find((t) => t.isActive !== false) || allTeachers[0];
-        }
+        const matchedTeacher = allTeachers.find((tItem) => {
+          if (tItem.isActive === false) return false;
+          if (matchedTchCred && tItem.id === matchedTchCred.entityId) return true;
+          const tDigits = normalizeMobile10(tItem.phone);
+          const uname = (tItem.loginUsername || '').trim().toLowerCase();
+          const empId = (tItem.employeeId || '').trim().toLowerCase();
+          return (
+            (cleanDigits.length === 10 && tDigits === cleanDigits) ||
+            (uname && uname === cleanId) ||
+            (empId && empId === cleanId)
+          );
+        });
 
         if (matchedTeacher || matchedTchCred) {
           const credForTch =
@@ -3446,19 +3418,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               (c) =>
                 matchedTeacher &&
                 (c.entityId === matchedTeacher.id ||
-                  c.username.trim().toLowerCase() ===
-                    (matchedTeacher.loginUsername || '').trim().toLowerCase())
+                  (cleanDigits.length === 10 && normalizeMobile10(c.username) === cleanDigits))
             );
 
-          const isValidPin = matchesFlexiblePin(
-            cleanPin,
-            credForTch?.password || matchedTeacher?.loginPassword,
-            matchedTeacher?.phone
-          );
+          const effectivePassword = credForTch?.password || matchedTeacher?.loginPassword;
+          const isValidPin = matchesPortalPassword(cleanPin, effectivePassword);
 
           if (!isValidPin) {
             setAuthError(
-              'शिक्षक पिन/पासवर्ड गलत है। कृपया अपना पासवर्ड, मोबाइल के अंतिम 4 अंक, या डिफ़ॉल्ट पिन 1234 दर्ज करें।'
+              `शिक्षक पासवर्ड गलत है। कृपया अपना पासवर्ड या डिफ़ॉल्ट पासवर्ड ${DEFAULT_PORTAL_PASSWORD} दर्ज करें।`
             );
             return;
           }
@@ -3471,11 +3439,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             assignedRole = upperRole as UserRole;
           }
 
+          const tchMobile10 = normalizeMobile10(matchedTeacher?.phone);
           const loginHandle =
+            (tchMobile10.length === 10 ? tchMobile10 : '') ||
             credForTch?.username ||
             matchedTeacher?.loginUsername ||
             matchedTeacher?.employeeId ||
-            'TCH101';
+            cleanId.toUpperCase();
           const fullName = matchedTeacher?.name || credForTch?.name || 'विद्यालय शिक्षक';
           const entityId = matchedTeacher?.id || credForTch?.entityId || 'tch_default';
           const photoUrl = matchedTeacher?.photoUrl || '';
@@ -3522,55 +3492,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        // Fallback if no teachers have been added to Faculty directory yet: allow default Teacher Portal login
-        if (matchesFlexiblePin(cleanPin, 'MMPS@1234', '1234')) {
-          const loginHandle =
-            cleanId === SUPER_ADMIN_EMAIL.toLowerCase() ? 'TCH101' : loginIdInput.trim().toUpperCase();
-          const sessionObj = {
-            uid: 'tch_default_faculty',
-            email: 'tch101@teacher.mmps.local',
-            displayName:
-              cleanId === 'tch101' || cleanId === 'teacher' || cleanId === SUPER_ADMIN_EMAIL.toLowerCase()
-                ? 'विद्यालय शिक्षक (Faculty)'
-                : loginIdInput.trim(),
-            role: 'TEACHER' as UserRole,
-            loginId: loginHandle,
-            entityType: 'TEACHER' as const,
-            entityId: 'tch_default_faculty',
-            photoUrl: '',
-            roleOrClass: 'Teacher',
-          };
-          localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
-          const syntheticUser = {
-            uid: sessionObj.uid,
-            email: sessionObj.email,
-            displayName: sessionObj.displayName,
-            photoURL: null,
-            emailVerified: true,
-          } as unknown as User;
-          setUser(syntheticUser);
-          setMember({
-            userId: sessionObj.uid,
-            schoolId: SCHOOL_ID,
-            email: sessionObj.email,
-            displayName: sessionObj.displayName,
-            role: 'TEACHER',
-            authEmailKey: 'tch101',
-            isActive: true,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            loginId: loginHandle,
-            entityType: 'TEACHER',
-            entityId: 'tch_default_faculty',
-            photoUrl: '',
-            roleOrClass: 'Teacher',
-          });
-          setUnauthorizedAccount(false);
-          return;
-        }
-
         setAuthError(
-          'शिक्षक लॉगिन के लिए सूची से शिक्षक चुनें या डिफ़ॉल्ट पिन 1234 दर्ज करें।'
+          'यह रजिस्टर्ड मोबाइल नंबर शिक्षक रिकॉर्ड में नहीं मिला। कृपया विद्यालय में दर्ज 10 अंकों का मोबाइल नंबर डालें।'
         );
         return;
       }
@@ -3621,9 +3544,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const matchedCred = normAcc.credentials.find(
           (c) =>
             c.isActive &&
-            (c.username.trim().toLowerCase() === cleanId ||
-              c.name.trim().toLowerCase() === cleanId) &&
-            matchesFlexiblePin(cleanPin, c.password)
+            ((cleanDigits.length === 10 && normalizeMobile10(c.username) === cleanDigits) ||
+              c.username.trim().toLowerCase() === cleanId) &&
+            matchesPortalPassword(cleanPin, c.password)
         );
         if (matchedCred) {
           if (matchedCred.entityType === 'STUDENT') {

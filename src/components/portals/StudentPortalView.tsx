@@ -11,13 +11,16 @@ import {
   ChevronRight,
   Clock,
   Download,
+  Edit2,
   ExternalLink,
   FileCheck2,
   FileText,
   GraduationCap,
   IdCard,
   IndianRupee,
+  KeyRound,
   Layers,
+  Lock,
   LogOut,
   MapPin,
   Megaphone,
@@ -25,6 +28,7 @@ import {
   Phone,
   Printer,
   Send,
+  ShieldCheck,
   User as UserIcon,
   Users,
   Video,
@@ -32,6 +36,8 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
+import { DEFAULT_PORTAL_PASSWORD, DEFAULT_PORTAL_PERMISSIONS } from '../../types/erp';
+import { sanitizeMobile10 } from '../../lib/validationUtils';
 import {
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
@@ -208,6 +214,7 @@ export const StudentPortalView: React.FC = () => {
     mediaCache,
     updateStudentsData,
     updateAcademicOps,
+    updateAccessControl,
     uploadMediaPhoto,
     signOut,
   } = useErp();
@@ -278,10 +285,12 @@ export const StudentPortalView: React.FC = () => {
 
     const entityId = (member?.entityId || '').trim();
     const loginId = (member?.loginId || member?.authEmailKey || '').trim().toLowerCase();
+    const loginDigits = sanitizeMobile10(loginId);
     const dispName = (member?.displayName || user?.displayName || '').trim().toLowerCase();
 
     return (
       list.find((s) => entityId && s.id === entityId) ||
+      list.find((s) => loginDigits.length === 10 && sanitizeMobile10(s.guardianPhone) === loginDigits) ||
       list.find((s) => loginId && s.admissionNo.trim().toLowerCase() === loginId) ||
       list.find((s) => loginId && `stu${s.id.slice(-4)}`.toLowerCase() === loginId) ||
       list.find(
@@ -351,8 +360,183 @@ export const StudentPortalView: React.FC = () => {
     return baseStudent;
   }, [linkedSiblings, selectedSiblingId, baseStudent]);
 
+  const portalPerms = useMemo(
+    () => ({
+      ...DEFAULT_PORTAL_PERMISSIONS,
+      ...(accessControl.portalPermissions || {}),
+    }),
+    [accessControl.portalPermissions]
+  );
+  const canEditStudentProfile = Boolean(portalPerms.allowStudentProfileEdit);
+  const canChangeStudentPassword = Boolean(portalPerms.allowStudentPasswordChange);
+
+  // Self-service Profile Edit & Password Change modal state
+  const [accountModalMode, setAccountModalMode] = useState<'NONE' | 'PROFILE' | 'PASSWORD'>('NONE');
+  const [editFatherName, setEditFatherName] = useState('');
+  const [editMotherName, setEditMotherName] = useState('');
+  const [editDob, setEditDob] = useState('');
+  const [editBloodGroup, setEditBloodGroup] = useState('');
+  const [editAddress, setEditAddress] = useState('');
+  const [profileSaveMsg, setProfileSaveMsg] = useState<string | null>(null);
+
+  const [curPassword, setCurPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordSaveMsg, setPasswordSaveMsg] = useState<string | null>(null);
+  const [passwordErrorMsg, setPasswordErrorMsg] = useState<string | null>(null);
+
+  const openStudentProfileEditor = () => {
+    if (!canEditStudentProfile || !currentStudent) return;
+    setEditFatherName(currentStudent.fatherName || '');
+    setEditMotherName(currentStudent.motherName || '');
+    setEditDob(currentStudent.dob || '');
+    setEditBloodGroup(currentStudent.bloodGroup || '');
+    setEditAddress(currentStudent.address || '');
+    setProfileSaveMsg(null);
+    setAccountModalMode('PROFILE');
+  };
+
+  const openStudentPasswordEditor = () => {
+    if (!canChangeStudentPassword) return;
+    setCurPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordSaveMsg(null);
+    setPasswordErrorMsg(null);
+    setAccountModalMode('PASSWORD');
+  };
+
+  const handleSaveStudentProfile = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditStudentProfile || !currentStudent) return;
+    updateStudentsData((prev) => ({
+      ...prev,
+      students: prev.students.map((s) =>
+        s.id === currentStudent.id
+          ? {
+              ...s,
+              fatherName: editFatherName.trim() || s.fatherName,
+              motherName: editMotherName.trim() || s.motherName,
+              dob: editDob.trim() || s.dob,
+              bloodGroup: editBloodGroup.trim().slice(0, 10),
+              address: editAddress.trim(),
+            }
+          : s
+      ),
+    }));
+    setProfileSaveMsg(
+      lang === 'hi'
+        ? '✅ आपकी प्रोफाइल डिटेल सफलतापूर्वक अपडेट और क्लाउड पर सेव हो गई है!'
+        : '✅ Your profile details have been updated and saved to cloud!'
+    );
+  };
+
+  const handleChangeStudentPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    setPasswordErrorMsg(null);
+    setPasswordSaveMsg(null);
+    if (!canChangeStudentPassword || !currentStudent) {
+      setPasswordErrorMsg('Super Admin द्वारा पासवर्ड बदलने की अनुमति बंद है।');
+      return;
+    }
+
+    const enteredCur = curPassword.trim();
+    const enteredNew = newPassword.trim();
+    const enteredConfirm = confirmPassword.trim();
+
+    if (enteredNew.length < 6) {
+      setPasswordErrorMsg('नया पासवर्ड कम से कम 6 अक्षरों (characters) का होना चाहिए।');
+      return;
+    }
+    if (enteredNew !== enteredConfirm) {
+      setPasswordErrorMsg('नया पासवर्ड और कन्फर्म पासवर्ड मेल नहीं खा रहे हैं।');
+      return;
+    }
+
+    const mob10 = sanitizeMobile10(currentStudent.guardianPhone);
+    const siblingIds = new Set(linkedSiblings.map((s) => s.id));
+    siblingIds.add(currentStudent.id);
+
+    const existingCreds = accessControl.credentials.filter(
+      (c) =>
+        c.entityType === 'STUDENT' &&
+        (siblingIds.has(c.entityId) ||
+          (mob10.length === 10 && sanitizeMobile10(c.username) === mob10))
+    );
+    const isLegacyOrDefault = (pwd?: string) => {
+      if (!pwd || !pwd.trim()) return true;
+      const t = pwd.trim();
+      return t === DEFAULT_PORTAL_PASSWORD || /^MMPS@\d{4}$/i.test(t);
+    };
+    const customCred = existingCreds.find((c) => c.password && !isLegacyOrDefault(c.password));
+    const expectedPwd = customCred?.password || existingCreds[0]?.password || '';
+
+    const curValid =
+      (expectedPwd && enteredCur === expectedPwd.trim()) ||
+      (isLegacyOrDefault(expectedPwd) && enteredCur === DEFAULT_PORTAL_PASSWORD);
+
+    if (!curValid) {
+      setPasswordErrorMsg(
+        `वर्तमान पासवर्ड सही नहीं है। (यदि आपने पहले नहीं बदला है, तो डिफ़ॉल्ट पासवर्ड ${DEFAULT_PORTAL_PASSWORD} डालें)`
+      );
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const targetUsername =
+      mob10.length === 10
+        ? mob10
+        : currentStudent.admissionNo || `STU${currentStudent.id.slice(-4)}`;
+
+    updateAccessControl((prev) => {
+      const nextCreds = [...prev.credentials];
+      const targets = linkedSiblings.length > 0 ? linkedSiblings : [currentStudent];
+
+      targets.forEach((stu) => {
+        const idx = nextCreds.findIndex(
+          (c) => c.entityType === 'STUDENT' && c.entityId === stu.id
+        );
+        const stuMob = sanitizeMobile10(stu.guardianPhone);
+        const uName =
+          stuMob.length === 10 ? stuMob : targetUsername;
+        if (idx >= 0) {
+          nextCreds[idx] = {
+            ...nextCreds[idx],
+            username: uName,
+            password: enteredNew,
+            isActive: true,
+            updatedAt: nowIso,
+          };
+        } else {
+          nextCreds.unshift({
+            id: generateId('cred'),
+            entityType: 'STUDENT',
+            entityId: stu.id,
+            name: `${stu.firstName} ${stu.lastName}`.trim(),
+            username: uName,
+            password: enteredNew,
+            roleOrClass: `${stu.className}-${stu.section}`,
+            isActive: true,
+            updatedAt: nowIso,
+          });
+        }
+      });
+
+      return { ...prev, credentials: nextCreds, updatedAt: nowIso };
+    });
+
+    setCurPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordSaveMsg(
+      lang === 'hi'
+        ? '✅ पासवर्ड सफलतापूर्वक बदल दिया गया है! अगली बार लॉगिन में नया पासवर्ड उपयोग करें।'
+        : '✅ Password updated successfully! Please use your new password for future logins.'
+    );
+  };
+
   const handlePortalPhotoUpload = async (file: File) => {
-    if (!currentStudent) return;
+    if (!canEditStudentProfile || !currentStudent) return;
     setPhotoUploading(true);
     try {
       const dataUri = await uploadMediaPhoto(
@@ -1423,39 +1607,41 @@ export const StudentPortalView: React.FC = () => {
                           Roll: {currentStudent.rollNo || '—'}
                         </span>
                       </div>
-                      <label className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-amber-400 hover:text-slate-950 text-amber-200 border border-amber-300/40 text-[10px] font-extrabold cursor-pointer transition-colors no-print">
-                        <Camera className="w-3 h-3" />
-                        <span>
-                          {photoUploading
-                            ? '...'
-                            : studentPhoto
-                            ? lang === 'hi'
-                              ? 'फोटो बदलें'
-                              : 'Change Photo'
-                            : lang === 'hi'
-                            ? 'फोटो लगाएं'
-                            : 'Upload Photo'}
-                        </span>
-                        <input
-                          type="file"
-                          accept="image/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const file = e.target.files?.[0];
-                            e.target.value = '';
-                            if (file) void handlePortalPhotoUpload(file);
-                          }}
-                        />
-                      </label>
+                      {canEditStudentProfile && (
+                        <label className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-amber-400 hover:text-slate-950 text-amber-200 border border-amber-300/40 text-[10px] font-extrabold cursor-pointer transition-colors no-print">
+                          <Camera className="w-3 h-3" />
+                          <span>
+                            {photoUploading
+                              ? '...'
+                              : studentPhoto
+                              ? lang === 'hi'
+                                ? 'फोटो बदलें'
+                                : 'Change Photo'
+                              : lang === 'hi'
+                              ? 'फोटो लगाएं'
+                              : 'Upload Photo'}
+                          </span>
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              e.target.value = '';
+                              if (file) void handlePortalPhotoUpload(file);
+                            }}
+                          />
+                        </label>
+                      )}
                     </div>
 
                     <div className="text-center sm:text-left space-y-1.5 min-w-0 flex-1">
                       <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-white/15 border border-white/20 text-amber-300 text-[11px] font-extrabold">
                         <GraduationCap className="w-3.5 h-3.5" />
                         <span>
-                          {lang === 'hi' ? 'लॉगिन ID / प्रवेश क्र.:' : 'Login ID / Adm No:'}{' '}
+                          {lang === 'hi' ? 'लॉगिन ID (मोबाइल):' : 'Login ID (Mobile):'}{' '}
                           <strong className="font-mono text-white">
-                            {currentStudent.admissionNo}
+                            {sanitizeMobile10(currentStudent.guardianPhone) || currentStudent.admissionNo}
                           </strong>
                         </span>
                       </div>
@@ -1475,6 +1661,41 @@ export const StudentPortalView: React.FC = () => {
                           <Phone className="w-3 h-3 text-emerald-300" />
                           {currentStudent.guardianPhone || '—'}
                         </span>
+                      </div>
+
+                      {/* Self-service Profile Edit & Change Password Quick Actions (Super Admin Controlled) */}
+                      <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 pt-2 no-print">
+                        {canEditStudentProfile ? (
+                          <button
+                            type="button"
+                            onClick={openStudentProfileEditor}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-black cursor-pointer shadow-xs"
+                          >
+                            <Edit2 className="w-3 h-3" />
+                            <span>{lang === 'hi' ? 'प्रोफाइल बदलें' : 'Edit Profile'}</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] font-bold text-blue-200">
+                            <Lock className="w-3 h-3 text-amber-300" />
+                            <span>{lang === 'hi' ? 'प्रोफाइल एडिट बंद' : 'Profile Edit Locked'}</span>
+                          </span>
+                        )}
+
+                        {canChangeStudentPassword ? (
+                          <button
+                            type="button"
+                            onClick={openStudentPasswordEditor}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-[11px] font-black cursor-pointer shadow-xs"
+                          >
+                            <KeyRound className="w-3 h-3" />
+                            <span>{lang === 'hi' ? 'पासवर्ड बदलें' : 'Change Password'}</span>
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/10 border border-white/15 text-[10px] font-bold text-blue-200">
+                            <Lock className="w-3 h-3 text-rose-300" />
+                            <span>{lang === 'hi' ? 'पासवर्ड बदलना बंद' : 'Password Change Locked'}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -1957,7 +2178,229 @@ export const StudentPortalView: React.FC = () => {
                       </strong>
                     </div>
                   </div>
+
+                  {/* Account Self-Service Bar (Super Admin Controlled) */}
+                  <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 text-slate-600 font-semibold">
+                      <ShieldCheck className="w-4 h-4 text-[#0018A8]" />
+                      <span>
+                        {lang === 'hi'
+                          ? 'प्रोफाइल व पासवर्ड सुरक्षा (Super Admin नियंत्रित)'
+                          : 'Profile & Password Settings (Super Admin Controlled)'}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={!canEditStudentProfile}
+                        onClick={openStudentProfileEditor}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                          canEditStudentProfile
+                            ? 'bg-[#0018A8] hover:bg-blue-900 text-white cursor-pointer'
+                            : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        {canEditStudentProfile ? <Edit2 className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                        <span>{lang === 'hi' ? 'प्रोफाइल एडिट करें' : 'Edit Profile'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!canChangeStudentPassword}
+                        onClick={openStudentPasswordEditor}
+                        className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                          canChangeStudentPassword
+                            ? 'bg-[#D90429] hover:bg-red-700 text-white cursor-pointer'
+                            : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        {canChangeStudentPassword ? <KeyRound className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                        <span>{lang === 'hi' ? 'पासवर्ड बदलें' : 'Change Password'}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
+
+                {/* Self-Service Modal for Student Profile Edit / Password Change */}
+                {accountModalMode !== 'NONE' && (
+                  <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+                    <div className="w-full max-w-md bg-white rounded-2xl border-2 border-[#0B1D51] shadow-2xl overflow-hidden">
+                      <div className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white px-5 py-3.5 flex items-center justify-between">
+                        <h4 className="text-sm font-black flex items-center gap-2">
+                          {accountModalMode === 'PROFILE' ? (
+                            <>
+                              <Edit2 className="w-4 h-4 text-amber-300" />
+                              <span>{lang === 'hi' ? 'छात्र प्रोफाइल अपडेट करें' : 'Update Student Profile'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <KeyRound className="w-4 h-4 text-emerald-300" />
+                              <span>{lang === 'hi' ? 'लॉगिन पासवर्ड बदलें' : 'Change Login Password'}</span>
+                            </>
+                          )}
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => setAccountModalMode('NONE')}
+                          className="p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+
+                      {accountModalMode === 'PROFILE' && canEditStudentProfile && (
+                        <form onSubmit={handleSaveStudentProfile} className="p-5 space-y-3 text-xs">
+                          <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-[#0B1D51] font-semibold">
+                            प्रवेश क्रमांक ({currentStudent.admissionNo}), कक्षा ({currentStudent.className}-{currentStudent.section}) और रजिस्टर्ड मोबाइल नंबर ({currentStudent.guardianPhone}) केवल विद्यालय कार्यालय द्वारा बदले जा सकते हैं।
+                          </div>
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">पिता का नाम (Father&apos;s Name)</label>
+                            <input
+                              type="text"
+                              value={editFatherName}
+                              onChange={(e) => setEditFatherName(e.target.value)}
+                              className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">माता का नाम (Mother&apos;s Name)</label>
+                            <input
+                              type="text"
+                              value={editMotherName}
+                              onChange={(e) => setEditMotherName(e.target.value)}
+                              className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">जन्म तिथि (DOB)</label>
+                              <input
+                                type="date"
+                                value={editDob}
+                                onChange={(e) => setEditDob(e.target.value)}
+                                className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                            <div>
+                              <label className="block font-bold text-slate-700 mb-1">ब्लड ग्रुप (Blood Group)</label>
+                              <input
+                                type="text"
+                                value={editBloodGroup}
+                                onChange={(e) => setEditBloodGroup(e.target.value)}
+                                placeholder="e.g. O+, B+"
+                                className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                              />
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">पता (Address)</label>
+                            <textarea
+                              rows={2}
+                              value={editAddress}
+                              onChange={(e) => setEditAddress(e.target.value)}
+                              className="w-full p-2.5 border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          {profileSaveMsg && (
+                            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                              {profileSaveMsg}
+                            </div>
+                          )}
+                          <div className="flex items-center justify-end gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setAccountModalMode('NONE')}
+                              className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                            >
+                              बंद करें
+                            </button>
+                            <button
+                              type="submit"
+                              className="px-4 py-2 rounded-lg bg-[#0018A8] hover:bg-blue-900 text-white font-bold cursor-pointer"
+                            >
+                              ✅ सेव करें (Save Profile)
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {accountModalMode === 'PASSWORD' && canChangeStudentPassword && (
+                        <form onSubmit={handleChangeStudentPassword} className="p-5 space-y-3 text-xs">
+                          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                            लॉगिन मोबाइल नंबर:{' '}
+                            <strong className="font-mono">
+                              {sanitizeMobile10(currentStudent.guardianPhone) || currentStudent.admissionNo}
+                            </strong>
+                            {' · '}नया पासवर्ड कम से कम 6 अक्षरों का रखें।
+                          </div>
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">
+                              वर्तमान पासवर्ड (Current Password) *
+                            </label>
+                            <input
+                              required
+                              type="password"
+                              value={curPassword}
+                              onChange={(e) => setCurPassword(e.target.value)}
+                              placeholder={`डिफ़ॉल्ट: ${DEFAULT_PORTAL_PASSWORD}`}
+                              className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">
+                              नया पासवर्ड (New Password) *
+                            </label>
+                            <input
+                              required
+                              type="password"
+                              value={newPassword}
+                              onChange={(e) => setNewPassword(e.target.value)}
+                              placeholder="कम से कम 6 अक्षर (e.g. Rahul@2026)"
+                              className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          <div>
+                            <label className="block font-bold text-slate-700 mb-1">
+                              नया पासवर्ड दोबारा डालें (Confirm New Password) *
+                            </label>
+                            <input
+                              required
+                              type="password"
+                              value={confirmPassword}
+                              onChange={(e) => setConfirmPassword(e.target.value)}
+                              placeholder="नया पासवर्ड कन्फर्म करें"
+                              className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                            />
+                          </div>
+                          {passwordErrorMsg && (
+                            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
+                              ⚠️ {passwordErrorMsg}
+                            </div>
+                          )}
+                          {passwordSaveMsg && (
+                            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                              {passwordSaveMsg}
+                            </div>
+                          )}
+                          <div className="flex items-center justify-end gap-2 pt-2">
+                            <button
+                              type="button"
+                              onClick={() => setAccountModalMode('NONE')}
+                              className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                            >
+                              बंद करें
+                            </button>
+                            <button
+                              type="submit"
+                              className="px-4 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white font-bold cursor-pointer"
+                            >
+                              🔑 पासवर्ड अपडेट करें
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 {/* Printable Digital Student QR ID Card */}
                 <div className="lg:col-span-5 bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs flex flex-col items-center space-y-4">

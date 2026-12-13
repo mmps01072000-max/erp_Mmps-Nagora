@@ -1,7 +1,14 @@
 import React, { useState } from 'react';
 import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
-import { ActiveTab, UserRole } from '../../types/erp';
+import {
+  ActiveTab,
+  DEFAULT_PORTAL_PASSWORD,
+  DEFAULT_PORTAL_PERMISSIONS,
+  PortalSelfServicePermissions,
+  UserRole,
+} from '../../types/erp';
+import { sanitizeMobile10 } from '../../lib/validationUtils';
 import {
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
@@ -103,6 +110,35 @@ export const AdminCenterView: React.FC = () => {
   const [newAdminPin, setNewAdminPin] = useState('');
   const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
+  const [portalPermNotice, setPortalPermNotice] = useState<string | null>(null);
+  const [showSyncConfirm, setShowSyncConfirm] = useState(false);
+  const [credSyncNotice, setCredSyncNotice] = useState<string | null>(null);
+
+  const isSuperAdmin = userRole === 'SUPER_ADMIN';
+  const portalPerms: PortalSelfServicePermissions = {
+    ...DEFAULT_PORTAL_PERMISSIONS,
+    ...(accessControl.portalPermissions || {}),
+  };
+
+  const handleTogglePortalPermission = (key: keyof PortalSelfServicePermissions) => {
+    if (!isSuperAdmin) return;
+    const nextVal = !portalPerms[key];
+    updateAccessControl((prev) => ({
+      ...prev,
+      portalPermissions: {
+        ...DEFAULT_PORTAL_PERMISSIONS,
+        ...(prev.portalPermissions || {}),
+        [key]: nextVal,
+      },
+      updatedAt: new Date().toISOString(),
+    }));
+    setPortalPermNotice(
+      nextVal
+        ? '✅ अनुमति चालू (Allowed) कर दी गई है और क्लाउड पर सेव हो गई है।'
+        : '🔒 अनुमति बंद (Disallowed) कर दी गई है और क्लाउड पर सेव हो गई है।'
+    );
+    setTimeout(() => setPortalPermNotice(null), 4000);
+  };
   const [customDomainInput, setCustomDomainInput] = useState('https://www.mmpsnagora.in');
 
   // Credential Edit / Create state
@@ -283,22 +319,29 @@ export const AdminCenterView: React.FC = () => {
       const existingIds = new Set(prev.credentials.map((c) => c.entityId));
       const newCreds = studentsData.students
         .filter((s) => !existingIds.has(s.id))
-        .map((s) => ({
-          id: generateId('cred'),
-          entityType: 'STUDENT' as const,
-          entityId: s.id,
-          name: `${s.firstName} ${s.lastName}`,
-          username: s.admissionNo || `STU${s.id.slice(-4)}`,
-          password: `MMPS@${(s.guardianPhone || '1234').replace(/\D/g, '').slice(-4) || '1234'}`,
-          roleOrClass: `${s.className}-${s.section}`,
-          isActive: true,
-          updatedAt: new Date().toISOString(),
-        }));
+        .map((s) => {
+          const mob10 = sanitizeMobile10(s.guardianPhone);
+          return {
+            id: generateId('cred'),
+            entityType: 'STUDENT' as const,
+            entityId: s.id,
+            name: `${s.firstName} ${s.lastName}`.trim(),
+            username: mob10.length === 10 ? mob10 : s.admissionNo || `STU${s.id.slice(-4)}`,
+            password: DEFAULT_PORTAL_PASSWORD,
+            roleOrClass: `${s.className}-${s.section}`,
+            isActive: true,
+            updatedAt: new Date().toISOString(),
+          };
+        });
       return {
         ...prev,
         credentials: [...prev.credentials, ...newCreds],
       };
     });
+    setCredSyncNotice(
+      `✅ नए विद्यार्थियों के लॉगिन (Mobile No. + ${DEFAULT_PORTAL_PASSWORD}) जनरेट हो गए हैं।`
+    );
+    setTimeout(() => setCredSyncNotice(null), 5000);
   };
 
   const handleGenerateTeacherCredentials = () => {
@@ -306,24 +349,142 @@ export const AdminCenterView: React.FC = () => {
       const existingIds = new Set(prev.credentials.map((c) => c.entityId));
       const newCreds = coreDirectory.teachers
         .filter((tItem) => !existingIds.has(tItem.id))
-        .map((tItem, idx) => ({
-          id: generateId('cred'),
-          entityType: 'TEACHER' as const,
-          entityId: tItem.id,
-          name: tItem.name,
-          username: tItem.loginUsername || tItem.employeeId || `TCH${101 + idx}`,
-          password:
-            tItem.loginPassword ||
-            `MMPS@${(tItem.phone || '1234').replace(/\D/g, '').slice(-4) || '1234'}`,
-          roleOrClass: tItem.designation || 'TEACHER',
-          isActive: true,
-          updatedAt: new Date().toISOString(),
-        }));
+        .map((tItem, idx) => {
+          const mob10 = sanitizeMobile10(tItem.phone);
+          return {
+            id: generateId('cred'),
+            entityType: 'TEACHER' as const,
+            entityId: tItem.id,
+            name: tItem.name,
+            username:
+              mob10.length === 10
+                ? mob10
+                : tItem.loginUsername || tItem.employeeId || `TCH${101 + idx}`,
+            password: tItem.loginPassword || DEFAULT_PORTAL_PASSWORD,
+            roleOrClass: tItem.designation || 'TEACHER',
+            isActive: true,
+            updatedAt: new Date().toISOString(),
+          };
+        });
       return {
         ...prev,
         credentials: [...prev.credentials, ...newCreds],
       };
     });
+    setCredSyncNotice(
+      `✅ नए शिक्षकों के लॉगिन (Mobile No. + ${DEFAULT_PORTAL_PASSWORD}) जनरेट हो गए हैं।`
+    );
+    setTimeout(() => setCredSyncNotice(null), 5000);
+  };
+
+  const handleSyncAllLoginsToMobileDefault = (resetCustomPasswords: boolean) => {
+    if (!isSuperAdmin && userRole !== 'ADMIN') return;
+    const isLegacyOrDefault = (pwd?: string) => {
+      if (!pwd || !pwd.trim()) return true;
+      const t = pwd.trim();
+      return t === DEFAULT_PORTAL_PASSWORD || /^MMPS@\d{4}$/i.test(t);
+    };
+
+    const nowIso = new Date().toISOString();
+    let updatedCount = 0;
+
+    updateAccessControl((prev) => {
+      const byEntity = new Map(prev.credentials.map((c) => [c.entityId, c]));
+      const nextList = [...prev.credentials];
+
+      const upsertCred = (
+        entityType: 'STUDENT' | 'TEACHER',
+        entityId: string,
+        name: string,
+        mobileRaw: string | undefined,
+        fallbackUser: string,
+        roleOrClass: string
+      ) => {
+        const mob10 = sanitizeMobile10(mobileRaw || '');
+        const targetUsername = mob10.length === 10 ? mob10 : fallbackUser;
+        const existing = byEntity.get(entityId);
+        const keepExistingPwd =
+          !resetCustomPasswords && existing?.password && !isLegacyOrDefault(existing.password);
+        const targetPassword = keepExistingPwd ? existing.password : DEFAULT_PORTAL_PASSWORD;
+
+        if (existing) {
+          const idx = nextList.findIndex((c) => c.id === existing.id);
+          if (idx >= 0) {
+            nextList[idx] = {
+              ...existing,
+              name,
+              username: targetUsername,
+              password: targetPassword,
+              roleOrClass,
+              isActive: true,
+              updatedAt: nowIso,
+            };
+          }
+        } else {
+          nextList.push({
+            id: generateId('cred'),
+            entityType,
+            entityId,
+            name,
+            username: targetUsername,
+            password: targetPassword,
+            roleOrClass,
+            isActive: true,
+            updatedAt: nowIso,
+          });
+        }
+        updatedCount += 1;
+      };
+
+      studentsData.students.forEach((s) => {
+        if (s.status === 'INACTIVE') return;
+        upsertCred(
+          'STUDENT',
+          s.id,
+          `${s.firstName} ${s.lastName}`.trim(),
+          s.guardianPhone,
+          s.admissionNo || `STU${s.id.slice(-4)}`,
+          `${s.className}-${s.section}`
+        );
+      });
+
+      coreDirectory.teachers.forEach((tItem, idx) => {
+        if (tItem.isActive === false) return;
+        upsertCred(
+          'TEACHER',
+          tItem.id,
+          tItem.name,
+          tItem.phone,
+          tItem.employeeId || `TCH${101 + idx}`,
+          tItem.designation || 'TEACHER'
+        );
+      });
+
+      return { ...prev, credentials: nextList, updatedAt: nowIso };
+    });
+
+    // Keep teacher directory loginUsername & loginPassword in sync
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: prev.teachers.map((tItem, idx) => {
+        const mob10 = sanitizeMobile10(tItem.phone);
+        const keepPwd =
+          !resetCustomPasswords &&
+          tItem.loginPassword &&
+          !isLegacyOrDefault(tItem.loginPassword);
+        return {
+          ...tItem,
+          loginUsername: mob10.length === 10 ? mob10 : tItem.employeeId || `TCH${101 + idx}`,
+          loginPassword: keepPwd ? tItem.loginPassword : DEFAULT_PORTAL_PASSWORD,
+        };
+      }),
+    }));
+
+    setShowSyncConfirm(false);
+    setCredSyncNotice(
+      `✅ कुल ${updatedCount} छात्र व शिक्षक लॉगिन को रजिस्टर्ड मोबाइल नंबर + डिफ़ॉल्ट पासवर्ड (${DEFAULT_PORTAL_PASSWORD}) पर अपडेट कर दिया गया है!`
+    );
+    setTimeout(() => setCredSyncNotice(null), 6000);
   };
 
   const handleForceSync = async () => {
@@ -1526,12 +1687,114 @@ export const AdminCenterView: React.FC = () => {
             )}
           </div>
 
+          {/* SUPER ADMIN: Student & Teacher Portal Self-Service Permissions Control */}
+          <div className="p-4 rounded-xl bg-gradient-to-br from-slate-50 to-blue-50/70 border-2 border-[#0018A8]/25 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs sm:text-sm font-black text-[#0B1D51] flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[#D90429]" />
+                  <span>
+                    विद्यार्थी व शिक्षक पोर्टल अनुमति नियंत्रण (Password &amp; Profile Edit Control)
+                  </span>
+                </h3>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  सुपर एडमिन तय कर सकते हैं कि छात्र और शिक्षक अपने पोर्टल से पासवर्ड या प्रोफाइल डिटेल बदल सकते हैं या नहीं।
+                </p>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold ${
+                  isSuperAdmin
+                    ? 'bg-[#0B1D51] text-amber-300'
+                    : 'bg-slate-200 text-slate-600'
+                }`}
+              >
+                {isSuperAdmin ? '👑 Super Admin Control Active' : '🔒 Super Admin Only (Read-Only)'}
+              </span>
+            </div>
+
+            {portalPermNotice && (
+              <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                {portalPermNotice}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {(
+                [
+                  {
+                    key: 'allowStudentPasswordChange' as const,
+                    title: '🎓 विद्यार्थी पासवर्ड बदलना',
+                    subtitle: 'Student Portal: Change Password',
+                  },
+                  {
+                    key: 'allowStudentProfileEdit' as const,
+                    title: '🎓 विद्यार्थी प्रोफाइल डिटेल एडिट',
+                    subtitle: 'Student Portal: Edit Profile & Photo',
+                  },
+                  {
+                    key: 'allowTeacherPasswordChange' as const,
+                    title: '👨‍🏫 शिक्षक पासवर्ड बदलना',
+                    subtitle: 'Teacher Portal: Change Password',
+                  },
+                  {
+                    key: 'allowTeacherProfileEdit' as const,
+                    title: '👨‍🏫 शिक्षक प्रोफाइल डिटेल एडिट',
+                    subtitle: 'Teacher Portal: Edit Profile & Photo',
+                  },
+                ] as const
+              ).map((item) => {
+                const isAllowed = portalPerms[item.key];
+                return (
+                  <div
+                    key={item.key}
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-3 transition-all ${
+                      isAllowed
+                        ? 'bg-emerald-50/80 border-emerald-300'
+                        : 'bg-white border-slate-200'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-extrabold text-slate-900">{item.title}</div>
+                      <div className="text-[10px] text-slate-500 font-medium">{item.subtitle}</div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!isSuperAdmin}
+                      onClick={() => handleTogglePortalPermission(item.key)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-black whitespace-nowrap transition-all ${
+                        !isSuperAdmin
+                          ? 'opacity-60 cursor-not-allowed bg-slate-200 text-slate-700'
+                          : isAllowed
+                          ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-xs'
+                          : 'bg-rose-600 hover:bg-rose-700 text-white cursor-pointer shadow-xs'
+                      }`}
+                    >
+                      {isAllowed ? '✅ Allow (चालू)' : '🔒 Disallow (बंद)'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-amber-700" />
-              <span>Staff &amp; Student Login Credentials ({accessControl.credentials.length})</span>
-            </h2>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-amber-700" />
+                <span>Staff &amp; Student Login Credentials ({accessControl.credentials.length})</span>
+              </h2>
+              <p className="text-[11px] text-slate-500">
+                Standard Login: <strong className="text-[#0B1D51]">10-Digit Registered Mobile Number</strong> · Default Password: <strong className="font-mono text-[#D90429]">{DEFAULT_PORTAL_PASSWORD}</strong>
+              </p>
+            </div>
             <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowSyncConfirm((prev) => !prev)}
+                className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-bold cursor-pointer shadow-xs"
+              >
+                📱 Sync All → Mobile + {DEFAULT_PORTAL_PASSWORD}
+              </button>
               <button
                 type="button"
                 onClick={() => setShowAddCred((prev) => !prev)}
@@ -1556,6 +1819,46 @@ export const AdminCenterView: React.FC = () => {
               </button>
             </div>
           </div>
+
+          {credSyncNotice && (
+            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+              {credSyncNotice}
+            </div>
+          )}
+
+          {showSyncConfirm && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border-2 border-amber-300 space-y-2.5 text-xs">
+              <div className="font-black text-amber-950">
+                📱 सभी विद्यार्थी और शिक्षक लॉगिन को रजिस्टर्ड मोबाइल नंबर + {DEFAULT_PORTAL_PASSWORD} पर सिंक करें?
+              </div>
+              <p className="text-amber-900 leading-relaxed">
+                इससे हर छात्र की Login ID उनके रजिस्टर्ड 10 अंकों के अभिभावक मोबाइल नंबर और हर शिक्षक की Login ID उनके 10 अंकों के मोबाइल नंबर पर सेट हो जाएगी।
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleSyncAllLoginsToMobileDefault(false)}
+                  className="px-3 py-1.5 rounded-lg bg-[#0018A8] hover:bg-blue-900 text-white font-bold cursor-pointer"
+                >
+                  ✅ Mobile ID + {DEFAULT_PORTAL_PASSWORD} (बदले गए पासवर्ड सुरक्षित रखें)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSyncAllLoginsToMobileDefault(true)}
+                  className="px-3 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white font-bold cursor-pointer"
+                >
+                  🔄 सभी के पासवर्ड {DEFAULT_PORTAL_PASSWORD} पर रीसेट करें
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSyncConfirm(false)}
+                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                >
+                  रद्द करें (Cancel)
+                </button>
+              </div>
+            </div>
+          )}
 
           {showAddCred && (
             <form
@@ -1611,12 +1914,13 @@ export const AdminCenterView: React.FC = () => {
                       setNewCredEntityId(stuId);
                       const stu = studentsData.students.find((s) => s.id === stuId);
                       if (stu) {
+                        const mob10 = sanitizeMobile10(stu.guardianPhone);
                         setNewCredName(`${stu.firstName} ${stu.lastName}`.trim());
                         setNewCredRoleOrClass(`${stu.className}-${stu.section}`);
-                        setNewCredUsername(stu.admissionNo || `STU${stu.id.slice(-4)}`);
-                        setNewCredPassword(
-                          `MMPS@${(stu.guardianPhone || '1234').replace(/\D/g, '').slice(-4) || '1234'}`
+                        setNewCredUsername(
+                          mob10.length === 10 ? mob10 : stu.admissionNo || `STU${stu.id.slice(-4)}`
                         );
+                        setNewCredPassword(DEFAULT_PORTAL_PASSWORD);
                       }
                     }}
                     className="h-8 px-2 border border-blue-300 rounded bg-white"
@@ -1624,7 +1928,7 @@ export const AdminCenterView: React.FC = () => {
                     <option value="">-- छात्र चुनें (Select Student to Auto-Link) --</option>
                     {studentsData.students.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.firstName} {s.lastName} ({s.className}-{s.section} · Adm: {s.admissionNo})
+                        {s.firstName} {s.lastName} ({s.className}-{s.section} · Mob: {s.guardianPhone || s.admissionNo})
                       </option>
                     ))}
                   </select>
@@ -1636,15 +1940,15 @@ export const AdminCenterView: React.FC = () => {
                       setNewCredEntityId(tId);
                       const tch = coreDirectory.teachers.find((tItem) => tItem.id === tId);
                       if (tch) {
+                        const mob10 = sanitizeMobile10(tch.phone);
                         setNewCredName(tch.name);
                         setNewCredRoleOrClass(tch.designation || 'TEACHER');
                         setNewCredUsername(
-                          tch.loginUsername || tch.employeeId || `TCH_${tch.id.slice(-4)}`
+                          mob10.length === 10
+                            ? mob10
+                            : tch.loginUsername || tch.employeeId || `TCH_${tch.id.slice(-4)}`
                         );
-                        setNewCredPassword(
-                          tch.loginPassword ||
-                            `MMPS@${(tch.phone || '1234').replace(/\D/g, '').slice(-4) || '1234'}`
-                        );
+                        setNewCredPassword(tch.loginPassword || DEFAULT_PORTAL_PASSWORD);
                       }
                     }}
                     className="h-8 px-2 border border-blue-300 rounded bg-white"
@@ -1652,7 +1956,7 @@ export const AdminCenterView: React.FC = () => {
                     <option value="">-- शिक्षक चुनें (Select Teacher to Auto-Link) --</option>
                     {coreDirectory.teachers.map((tItem) => (
                       <option key={tItem.id} value={tItem.id}>
-                        {tItem.name} ({tItem.designation || 'Teacher'})
+                        {tItem.name} ({tItem.phone || tItem.designation || 'Teacher'})
                       </option>
                     ))}
                   </select>
@@ -1691,10 +1995,10 @@ export const AdminCenterView: React.FC = () => {
                 />
                 <button
                   type="button"
-                  onClick={() => setNewCredPassword(`MMPS@${Math.floor(1000 + Math.random() * 8999)}`)}
+                  onClick={() => setNewCredPassword(DEFAULT_PORTAL_PASSWORD)}
                   className="h-8 px-2.5 rounded border border-slate-300 bg-white text-[11px] font-semibold cursor-pointer"
                 >
-                  Auto PIN
+                  Default ({DEFAULT_PORTAL_PASSWORD})
                 </button>
                 <button
                   type="submit"
@@ -1763,13 +2067,11 @@ export const AdminCenterView: React.FC = () => {
                           <div className="flex items-center justify-end gap-1.5">
                             <button
                               type="button"
-                              onClick={() =>
-                                setEditCredPassword(`MMPS@${Math.floor(1000 + Math.random() * 8999)}`)
-                              }
+                              onClick={() => setEditCredPassword(DEFAULT_PORTAL_PASSWORD)}
                               className="px-2.5 py-1 rounded border border-slate-300 bg-white text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1"
                             >
                               <RotateCcw className="w-3 h-3" />
-                              <span>Generate Random PIN</span>
+                              <span>Reset ({DEFAULT_PORTAL_PASSWORD})</span>
                             </button>
                             <button
                               type="button"

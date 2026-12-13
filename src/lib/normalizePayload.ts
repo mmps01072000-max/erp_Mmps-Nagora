@@ -835,10 +835,40 @@ export function normalizeAccessControl(
     }
   }
 
+  const rawPortalPerms =
+    raw.portalPermissions && typeof raw.portalPermissions === 'object'
+      ? (raw.portalPermissions as unknown as Record<string, unknown>)
+      : {};
+  const defaultPortalPerms = defaults.portalPermissions || {
+    allowStudentPasswordChange: false,
+    allowStudentProfileEdit: false,
+    allowTeacherPasswordChange: false,
+    allowTeacherProfileEdit: false,
+  };
+  const portalPermissions = {
+    allowStudentPasswordChange:
+      typeof rawPortalPerms.allowStudentPasswordChange === 'boolean'
+        ? rawPortalPerms.allowStudentPasswordChange
+        : defaultPortalPerms.allowStudentPasswordChange,
+    allowStudentProfileEdit:
+      typeof rawPortalPerms.allowStudentProfileEdit === 'boolean'
+        ? rawPortalPerms.allowStudentProfileEdit
+        : defaultPortalPerms.allowStudentProfileEdit,
+    allowTeacherPasswordChange:
+      typeof rawPortalPerms.allowTeacherPasswordChange === 'boolean'
+        ? rawPortalPerms.allowTeacherPasswordChange
+        : defaultPortalPerms.allowTeacherPasswordChange,
+    allowTeacherProfileEdit:
+      typeof rawPortalPerms.allowTeacherProfileEdit === 'boolean'
+        ? rawPortalPerms.allowTeacherProfileEdit
+        : defaultPortalPerms.allowTeacherProfileEdit,
+  };
+
   return stripUndefinedDeep({
     roles: roles.length > 0 ? roles : defaults.roles,
     permissions,
     credentials,
+    portalPermissions,
     superAdminConfigured: raw.superAdminConfigured !== false,
     updatedAt: String(raw.updatedAt ?? defaults.updatedAt),
   });
