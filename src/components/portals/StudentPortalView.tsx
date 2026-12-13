@@ -37,7 +37,13 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
 import { DEFAULT_PORTAL_PASSWORD, DEFAULT_PORTAL_PERMISSIONS } from '../../types/erp';
-import { sanitizeMobile10 } from '../../lib/validationUtils';
+import {
+  isValidAadhaar12,
+  isValidSssm9,
+  sanitizeAadhaar12,
+  sanitizeMobile10,
+  sanitizeSssm9,
+} from '../../lib/validationUtils';
 import { getLinkedSiblingsForStudent } from '../../lib/siblingUtils';
 import { CombinedSiblingsDashboard } from './CombinedSiblingsDashboard';
 import {
@@ -349,10 +355,13 @@ export const StudentPortalView: React.FC = () => {
   const [accountModalMode, setAccountModalMode] = useState<'NONE' | 'PROFILE' | 'PASSWORD'>('NONE');
   const [editFatherName, setEditFatherName] = useState('');
   const [editMotherName, setEditMotherName] = useState('');
+  const [editSssmId, setEditSssmId] = useState('');
+  const [editAadharNo, setEditAadharNo] = useState('');
   const [editDob, setEditDob] = useState('');
   const [editBloodGroup, setEditBloodGroup] = useState('');
   const [editAddress, setEditAddress] = useState('');
   const [profileSaveMsg, setProfileSaveMsg] = useState<string | null>(null);
+  const [profileErrorMsg, setProfileErrorMsg] = useState<string | null>(null);
 
   const [curPassword, setCurPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -364,10 +373,13 @@ export const StudentPortalView: React.FC = () => {
     if (!canEditStudentProfile || !currentStudent) return;
     setEditFatherName(currentStudent.fatherName || '');
     setEditMotherName(currentStudent.motherName || '');
+    setEditSssmId(sanitizeSssm9(currentStudent.sssmId || ''));
+    setEditAadharNo(sanitizeAadhaar12(currentStudent.aadharNo || ''));
     setEditDob(currentStudent.dob || '');
     setEditBloodGroup(currentStudent.bloodGroup || '');
     setEditAddress(currentStudent.address || '');
     setProfileSaveMsg(null);
+    setProfileErrorMsg(null);
     setAccountModalMode('PROFILE');
   };
 
@@ -383,7 +395,30 @@ export const StudentPortalView: React.FC = () => {
 
   const handleSaveStudentProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    setProfileErrorMsg(null);
+    setProfileSaveMsg(null);
     if (!canEditStudentProfile || !currentStudent) return;
+
+    const cleanSssm = sanitizeSssm9(editSssmId);
+    const cleanAadhar = sanitizeAadhaar12(editAadharNo);
+
+    if (cleanSssm && !isValidSssm9(cleanSssm)) {
+      setProfileErrorMsg(
+        lang === 'hi'
+          ? `समग्र आईडी (SSSM ID) ठीक 9 अंकों की होनी चाहिए (अभी ${cleanSssm.length} अंक हैं)।`
+          : `Samagra ID (SSSM ID) must be exactly 9 digits (currently ${cleanSssm.length} digits).`
+      );
+      return;
+    }
+    if (cleanAadhar && !isValidAadhaar12(cleanAadhar)) {
+      setProfileErrorMsg(
+        lang === 'hi'
+          ? `आधार नंबर ठीक 12 अंकों का होना चाहिए (अभी ${cleanAadhar.length} अंक हैं)।`
+          : `Aadhar Number must be exactly 12 digits (currently ${cleanAadhar.length} digits).`
+      );
+      return;
+    }
+
     updateStudentsData((prev) => ({
       ...prev,
       students: prev.students.map((s) =>
@@ -392,6 +427,8 @@ export const StudentPortalView: React.FC = () => {
               ...s,
               fatherName: editFatherName.trim() || s.fatherName,
               motherName: editMotherName.trim() || s.motherName,
+              sssmId: cleanSssm,
+              aadharNo: cleanAadhar,
               dob: editDob.trim() || s.dob,
               bloodGroup: editBloodGroup.trim().slice(0, 10),
               address: editAddress.trim(),
@@ -401,8 +438,8 @@ export const StudentPortalView: React.FC = () => {
     }));
     setProfileSaveMsg(
       lang === 'hi'
-        ? '✅ आपकी प्रोफाइल डिटेल सफलतापूर्वक अपडेट और क्लाउड पर सेव हो गई है!'
-        : '✅ Your profile details have been updated and saved to cloud!'
+        ? '✅ आपकी प्रोफाइल डिटेल (समग्र ID, आधार, माता-पिता का नाम आदि) सफलतापूर्वक अपडेट और क्लाउड पर सेव हो गई है!'
+        : '✅ Your profile details (Samagra ID, Aadhar, Parents Name, etc.) have been updated and saved!'
     );
   };
 
@@ -2295,188 +2332,6 @@ export const StudentPortalView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Self-Service Modal for Student Profile Edit / Password Change */}
-                {accountModalMode !== 'NONE' && (
-                  <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
-                    <div className="w-full max-w-md bg-white rounded-2xl border-2 border-[#0B1D51] shadow-2xl overflow-hidden">
-                      <div className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white px-5 py-3.5 flex items-center justify-between">
-                        <h4 className="text-sm font-black flex items-center gap-2">
-                          {accountModalMode === 'PROFILE' ? (
-                            <>
-                              <Edit2 className="w-4 h-4 text-amber-300" />
-                              <span>{lang === 'hi' ? 'छात्र प्रोफाइल अपडेट करें' : 'Update Student Profile'}</span>
-                            </>
-                          ) : (
-                            <>
-                              <KeyRound className="w-4 h-4 text-emerald-300" />
-                              <span>{lang === 'hi' ? 'लॉगिन पासवर्ड बदलें' : 'Change Login Password'}</span>
-                            </>
-                          )}
-                        </h4>
-                        <button
-                          type="button"
-                          onClick={() => setAccountModalMode('NONE')}
-                          className="p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                      {accountModalMode === 'PROFILE' && canEditStudentProfile && (
-                        <form onSubmit={handleSaveStudentProfile} className="p-5 space-y-3 text-xs">
-                          <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-[#0B1D51] font-semibold">
-                            प्रवेश क्रमांक ({currentStudent.admissionNo}), कक्षा ({currentStudent.className}-{currentStudent.section}) और रजिस्टर्ड मोबाइल नंबर ({currentStudent.guardianPhone}) केवल विद्यालय कार्यालय द्वारा बदले जा सकते हैं।
-                          </div>
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">पिता का नाम (Father&apos;s Name)</label>
-                            <input
-                              type="text"
-                              value={editFatherName}
-                              onChange={(e) => setEditFatherName(e.target.value)}
-                              className="w-full h-9 px-3 border border-slate-300 rounded-lg"
-                            />
-                          </div>
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">माता का नाम (Mother&apos;s Name)</label>
-                            <input
-                              type="text"
-                              value={editMotherName}
-                              onChange={(e) => setEditMotherName(e.target.value)}
-                              className="w-full h-9 px-3 border border-slate-300 rounded-lg"
-                            />
-                          </div>
-                          <div className="grid grid-cols-2 gap-2.5">
-                            <div>
-                              <label className="block font-bold text-slate-700 mb-1">जन्म तिथि (DOB)</label>
-                              <input
-                                type="date"
-                                value={editDob}
-                                onChange={(e) => setEditDob(e.target.value)}
-                                className="w-full h-9 px-3 border border-slate-300 rounded-lg"
-                              />
-                            </div>
-                            <div>
-                              <label className="block font-bold text-slate-700 mb-1">ब्लड ग्रुप (Blood Group)</label>
-                              <input
-                                type="text"
-                                value={editBloodGroup}
-                                onChange={(e) => setEditBloodGroup(e.target.value)}
-                                placeholder="e.g. O+, B+"
-                                className="w-full h-9 px-3 border border-slate-300 rounded-lg"
-                              />
-                            </div>
-                          </div>
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">पता (Address)</label>
-                            <textarea
-                              rows={2}
-                              value={editAddress}
-                              onChange={(e) => setEditAddress(e.target.value)}
-                              className="w-full p-2.5 border border-slate-300 rounded-lg"
-                            />
-                          </div>
-                          {profileSaveMsg && (
-                            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
-                              {profileSaveMsg}
-                            </div>
-                          )}
-                          <div className="flex items-center justify-end gap-2 pt-2">
-                            <button
-                              type="button"
-                              onClick={() => setAccountModalMode('NONE')}
-                              className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-bold cursor-pointer"
-                            >
-                              बंद करें
-                            </button>
-                            <button
-                              type="submit"
-                              className="px-4 py-2 rounded-lg bg-[#0018A8] hover:bg-blue-900 text-white font-bold cursor-pointer"
-                            >
-                              ✅ सेव करें (Save Profile)
-                            </button>
-                          </div>
-                        </form>
-                      )}
-
-                      {accountModalMode === 'PASSWORD' && canChangeStudentPassword && (
-                        <form onSubmit={handleChangeStudentPassword} className="p-5 space-y-3 text-xs">
-                          <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
-                            लॉगिन मोबाइल नंबर:{' '}
-                            <strong className="font-mono">
-                              {sanitizeMobile10(currentStudent.guardianPhone) || currentStudent.admissionNo}
-                            </strong>
-                            {' · '}नया पासवर्ड कम से कम 6 अक्षरों का रखें।
-                          </div>
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">
-                              वर्तमान पासवर्ड (Current Password) *
-                            </label>
-                            <input
-                              required
-                              type="password"
-                              value={curPassword}
-                              onChange={(e) => setCurPassword(e.target.value)}
-                              placeholder={`डिफ़ॉल्ट: ${DEFAULT_PORTAL_PASSWORD}`}
-                              className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
-                            />
-                          </div>
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">
-                              नया पासवर्ड (New Password) *
-                            </label>
-                            <input
-                              required
-                              type="password"
-                              value={newPassword}
-                              onChange={(e) => setNewPassword(e.target.value)}
-                              placeholder="कम से कम 6 अक्षर (e.g. Rahul@2026)"
-                              className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
-                            />
-                          </div>
-                          <div>
-                            <label className="block font-bold text-slate-700 mb-1">
-                              नया पासवर्ड दोबारा डालें (Confirm New Password) *
-                            </label>
-                            <input
-                              required
-                              type="password"
-                              value={confirmPassword}
-                              onChange={(e) => setConfirmPassword(e.target.value)}
-                              placeholder="नया पासवर्ड कन्फर्म करें"
-                              className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
-                            />
-                          </div>
-                          {passwordErrorMsg && (
-                            <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
-                              ⚠️ {passwordErrorMsg}
-                            </div>
-                          )}
-                          {passwordSaveMsg && (
-                            <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
-                              {passwordSaveMsg}
-                            </div>
-                          )}
-                          <div className="flex items-center justify-end gap-2 pt-2">
-                            <button
-                              type="button"
-                              onClick={() => setAccountModalMode('NONE')}
-                              className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-bold cursor-pointer"
-                            >
-                              बंद करें
-                            </button>
-                            <button
-                              type="submit"
-                              className="px-4 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white font-bold cursor-pointer"
-                            >
-                              🔑 पासवर्ड अपडेट करें
-                            </button>
-                          </div>
-                        </form>
-                      )}
-                    </div>
-                  </div>
-                )}
-
                 {/* Printable Digital Student QR ID Card */}
                 <div className="lg:col-span-5 bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs flex flex-col items-center space-y-4">
                   <div className="w-full flex items-center justify-between">
@@ -3674,6 +3529,259 @@ export const StudentPortalView: React.FC = () => {
                       </div>
                     )}
                   </div>
+                </div>
+              </div>
+            )}
+
+            {/* Self-Service Modal for Student Profile Edit / Password Change (Works from ANY Tab) */}
+            {accountModalMode !== 'NONE' && (
+              <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 no-print">
+                <div className="w-full max-w-lg bg-white rounded-2xl border-2 border-[#0B1D51] shadow-2xl overflow-hidden max-h-[92vh] overflow-y-auto">
+                  <div className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white px-5 py-3.5 flex items-center justify-between sticky top-0 z-10">
+                    <h4 className="text-sm font-black flex items-center gap-2">
+                      {accountModalMode === 'PROFILE' ? (
+                        <>
+                          <Edit2 className="w-4 h-4 text-amber-300" />
+                          <span>{lang === 'hi' ? 'छात्र प्रोफाइल अपडेट करें' : 'Update Student Profile'}</span>
+                        </>
+                      ) : (
+                        <>
+                          <KeyRound className="w-4 h-4 text-emerald-300" />
+                          <span>{lang === 'hi' ? 'लॉगिन पासवर्ड बदलें' : 'Change Login Password'}</span>
+                        </>
+                      )}
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setAccountModalMode('NONE')}
+                      className="p-1 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {accountModalMode === 'PROFILE' && canEditStudentProfile && (
+                    <form onSubmit={handleSaveStudentProfile} className="p-5 space-y-3 text-xs">
+                      <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-[#0B1D51] font-semibold">
+                        प्रवेश क्रमांक ({currentStudent.admissionNo}), कक्षा ({currentStudent.className}-{currentStudent.section}) और रजिस्टर्ड मोबाइल नंबर ({currentStudent.guardianPhone}) केवल विद्यालय कार्यालय द्वारा बदले जा सकते हैं।
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            पिता का नाम (Father&apos;s Name)
+                          </label>
+                          <input
+                            type="text"
+                            value={editFatherName}
+                            onChange={(e) => setEditFatherName(e.target.value)}
+                            placeholder="Father's Name"
+                            className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            माता का नाम (Mother&apos;s Name)
+                          </label>
+                          <input
+                            type="text"
+                            value={editMotherName}
+                            onChange={(e) => setEditMotherName(e.target.value)}
+                            placeholder="Mother's Name"
+                            className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="font-bold text-slate-700">
+                              समग्र आईडी (Samagra / SSSM ID)
+                            </label>
+                            {editSssmId && (
+                              <span
+                                className={`text-[10px] font-mono font-bold ${
+                                  editSssmId.length === 9 ? 'text-emerald-700' : 'text-rose-600'
+                                }`}
+                              >
+                                {editSssmId.length}/9 अंक
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={9}
+                            value={editSssmId}
+                            onChange={(e) => setEditSssmId(sanitizeSssm9(e.target.value))}
+                            placeholder="9 अंकों की समग्र ID डालें"
+                            className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex items-center justify-between mb-1">
+                            <label className="font-bold text-slate-700">
+                              आधार नंबर (Aadhar No.)
+                            </label>
+                            {editAadharNo && (
+                              <span
+                                className={`text-[10px] font-mono font-bold ${
+                                  editAadharNo.length === 12 ? 'text-emerald-700' : 'text-rose-600'
+                                }`}
+                              >
+                                {editAadharNo.length}/12 अंक
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={12}
+                            value={editAadharNo}
+                            onChange={(e) => setEditAadharNo(sanitizeAadhaar12(e.target.value))}
+                            placeholder="12 अंकों का आधार नंबर डालें"
+                            className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">जन्म तिथि (DOB)</label>
+                          <input
+                            type="date"
+                            value={editDob}
+                            onChange={(e) => setEditDob(e.target.value)}
+                            className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">ब्लड ग्रुप (Blood Group)</label>
+                          <input
+                            type="text"
+                            value={editBloodGroup}
+                            onChange={(e) => setEditBloodGroup(e.target.value)}
+                            placeholder="e.g. O+, B+"
+                            className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">पता (Address)</label>
+                        <textarea
+                          rows={2}
+                          value={editAddress}
+                          onChange={(e) => setEditAddress(e.target.value)}
+                          className="w-full p-2.5 border border-slate-300 rounded-lg"
+                        />
+                      </div>
+
+                      {profileErrorMsg && (
+                        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
+                          ⚠️ {profileErrorMsg}
+                        </div>
+                      )}
+                      {profileSaveMsg && (
+                        <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                          {profileSaveMsg}
+                        </div>
+                      )}
+
+                      <div className="flex items-center justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setAccountModalMode('NONE')}
+                          className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                        >
+                          बंद करें
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-4 py-2 rounded-lg bg-[#0018A8] hover:bg-blue-900 text-white font-bold cursor-pointer"
+                        >
+                          ✅ सेव करें (Save Profile)
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  {accountModalMode === 'PASSWORD' && canChangeStudentPassword && (
+                    <form onSubmit={handleChangeStudentPassword} className="p-5 space-y-3 text-xs">
+                      <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                        लॉगिन मोबाइल नंबर:{' '}
+                        <strong className="font-mono">
+                          {sanitizeMobile10(currentStudent.guardianPhone) || currentStudent.admissionNo}
+                        </strong>
+                        {' · '}नया पासवर्ड कम से कम 6 अक्षरों का रखें।
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          वर्तमान पासवर्ड (Current Password) *
+                        </label>
+                        <input
+                          required
+                          type="password"
+                          value={curPassword}
+                          onChange={(e) => setCurPassword(e.target.value)}
+                          placeholder={`डिफ़ॉल्ट: ${DEFAULT_PORTAL_PASSWORD}`}
+                          className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          नया पासवर्ड (New Password) *
+                        </label>
+                        <input
+                          required
+                          type="password"
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="कम से कम 6 अक्षर (e.g. Rahul@2026)"
+                          className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          नया पासवर्ड दोबारा डालें (Confirm New Password) *
+                        </label>
+                        <input
+                          required
+                          type="password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="नया पासवर्ड कन्फर्म करें"
+                          className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                        />
+                      </div>
+                      {passwordErrorMsg && (
+                        <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
+                          ⚠️ {passwordErrorMsg}
+                        </div>
+                      )}
+                      {passwordSaveMsg && (
+                        <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                          {passwordSaveMsg}
+                        </div>
+                      )}
+                      <div className="flex items-center justify-end gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setAccountModalMode('NONE')}
+                          className="px-4 py-2 rounded-lg border border-slate-300 text-slate-700 font-bold cursor-pointer"
+                        >
+                          बंद करें
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-4 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white font-bold cursor-pointer"
+                        >
+                          🔑 पासवर्ड अपडेट करें
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               </div>
             )}
