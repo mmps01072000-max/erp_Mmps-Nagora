@@ -38,6 +38,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
 import { DEFAULT_PORTAL_PASSWORD, DEFAULT_PORTAL_PERMISSIONS } from '../../types/erp';
 import { sanitizeMobile10 } from '../../lib/validationUtils';
+import { getLinkedSiblingsForStudent } from '../../lib/siblingUtils';
+import { CombinedSiblingsDashboard } from './CombinedSiblingsDashboard';
 import {
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
@@ -302,55 +304,15 @@ export const StudentPortalView: React.FC = () => {
     );
   }, [studentsData.students, member, user]);
 
-  // Strictly detect linked siblings ONLY by Manual Sibling Family Group ID (familyId) OR exact 10-digit Guardian Mobile Number — NEVER by Father Name or Village
-  const linkedSiblings = useMemo(() => {
-    if (!baseStudent) return [];
-    const isValidFamilyId = (raw?: string) => {
-      const val = (raw || '').trim().toLowerCase();
-      return (
-        val.length >= 2 &&
-        !['0', '-1', '-', 'na', 'n/a', 'none', 'null', 'undefined', 'no'].includes(val)
-      );
-    };
-    const extractValid10DigitMobile = (raw?: string) => {
-      const digits = (raw || '').replace(/\D/g, '').slice(-10);
-      if (digits.length !== 10) return '';
-      if (!/^[6-9]\d{9}$/.test(digits)) return '';
-      if (/^(\d)\1{9}$/.test(digits)) return '';
-      return digits;
-    };
-
-    const baseFam = isValidFamilyId(baseStudent.familyId)
-      ? (baseStudent.familyId || '').trim().toLowerCase()
-      : '';
-    const basePhone = extractValid10DigitMobile(baseStudent.guardianPhone);
-
-    // If student has neither a manual sibling group ID nor a valid 10-digit mobile number, only show this student
-    if (!baseFam && !basePhone) {
-      return [baseStudent];
-    }
-
-    const matched = studentsData.students.filter((s) => {
-      if (s.status === 'TC_ISSUED' || s.status === 'INACTIVE') return s.id === baseStudent.id;
-      if (s.id === baseStudent.id) return true;
-
-      if (baseFam && isValidFamilyId(s.familyId)) {
-        const sFam = (s.familyId || '').trim().toLowerCase();
-        if (sFam === baseFam) return true;
-      }
-
-      if (basePhone) {
-        const sPhone = extractValid10DigitMobile(s.guardianPhone);
-        if (sPhone && sPhone === basePhone) return true;
-      }
-
-      return false;
-    });
-
-    return matched.length > 0 ? matched : [baseStudent];
-  }, [baseStudent, studentsData.students]);
+  // Strictly detect ALL transitively linked siblings by Manual Sibling Family Group ID (familyId)
+  // OR exact 10-digit Guardian Mobile Number — NEVER by Father Name or Village
+  const linkedSiblings = useMemo(
+    () => getLinkedSiblingsForStudent(baseStudent, studentsData.students),
+    [baseStudent, studentsData.students]
+  );
 
   const [selectedSiblingId, setSelectedSiblingId] = useState<string>('');
+  const [siblingViewMode, setSiblingViewMode] = useState<'INDIVIDUAL' | 'COMBINED'>('INDIVIDUAL');
 
   const currentStudent = useMemo(() => {
     if (selectedSiblingId) {
@@ -359,6 +321,19 @@ export const StudentPortalView: React.FC = () => {
     }
     return baseStudent;
   }, [linkedSiblings, selectedSiblingId, baseStudent]);
+
+  const currentSiblingIdx = useMemo(() => {
+    if (!currentStudent || linkedSiblings.length === 0) return 0;
+    const idx = linkedSiblings.findIndex((s) => s.id === currentStudent.id);
+    return idx >= 0 ? idx : 0;
+  }, [linkedSiblings, currentStudent]);
+
+  const handleStepSibling = (delta: -1 | 1) => {
+    if (linkedSiblings.length <= 1) return;
+    const nextIdx = (currentSiblingIdx + delta + linkedSiblings.length) % linkedSiblings.length;
+    setSelectedSiblingId(linkedSiblings[nextIdx].id);
+    setSiblingViewMode('INDIVIDUAL');
+  };
 
   const portalPerms = useMemo(
     () => ({
@@ -1378,9 +1353,33 @@ export const StudentPortalView: React.FC = () => {
 
           {/* Expandable Menu & Sub-Menu List */}
           <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1.5">
+            {linkedSiblings.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSiblingViewMode('COMBINED');
+                  setMobileDrawerOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-black transition-all cursor-pointer border ${
+                  siblingViewMode === 'COMBINED'
+                    ? 'bg-emerald-400 text-slate-950 border-white shadow-md'
+                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-400/30'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  <Users className="w-4 h-4 shrink-0" />
+                  <span className="truncate">
+                    {lang === 'hi'
+                      ? `कंबाइन परिवार व्यू (${linkedSiblings.length} बच्चे)`
+                      : `Combined Family (${linkedSiblings.length})`}
+                  </span>
+                </div>
+                <span className="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-mono">ALL</span>
+              </button>
+            )}
             {allowedStudentTabs.map((tab) => {
               const Icon = tab.icon;
-              const isActive = activeTab === tab.id;
+              const isActive = siblingViewMode === 'INDIVIDUAL' && activeTab === tab.id;
               const stuPerms = accessControl.permissions?.STUDENT || [];
               const subMenus = (STUDENT_SUB_MENUS[tab.id] || []).filter(
                 (sub) => !stuPerms.includes(`!sub:${tab.id}:${sub.id}`)
@@ -1395,6 +1394,7 @@ export const StudentPortalView: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => {
+                      setSiblingViewMode('INDIVIDUAL');
                       setActiveTab(tab.id);
                       setExpandedMenuId((prev) => (prev === tab.id ? null : tab.id));
                       if (subMenus.length > 0) {
@@ -1438,6 +1438,7 @@ export const StudentPortalView: React.FC = () => {
                             key={sub.id}
                             type="button"
                             onClick={() => {
+                              setSiblingViewMode('INDIVIDUAL');
                               setActiveTab(tab.id);
                               setActiveSubMenuId(sub.id);
                               setMobileDrawerOpen(false);
@@ -1497,10 +1498,10 @@ export const StudentPortalView: React.FC = () => {
           </div>
         ) : (
           <>
-            {/* 1-CLICK SIBLING PROFILE SWITCHER BAR (When 2+ Siblings are linked to the same Family/Mobile/Parent) */}
+            {/* 1-CLICK SIBLING PROFILE SWITCHER + COMBINED FAMILY VIEW BAR */}
             {linkedSiblings.length > 1 && (
-              <div className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white rounded-2xl p-3.5 sm:p-4 shadow-md border-2 border-amber-400 no-print">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white rounded-2xl p-3.5 sm:p-4 shadow-md border-2 border-amber-400 no-print space-y-3">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
                     <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shrink-0 shadow">
                       <Users className="w-5 h-5" />
@@ -1509,79 +1510,153 @@ export const StudentPortalView: React.FC = () => {
                       <div className="flex items-center gap-2 flex-wrap">
                         <h3 className="text-xs sm:text-sm font-black text-amber-300">
                           {lang === 'hi'
-                            ? `👨‍👩‍👧‍👦 भाई-बहन (Siblings) प्रोफ़ाइल स्विच करें — कुल ${linkedSiblings.length} बच्चे लिंक हैं`
-                            : `👨‍👩‍👧‍👦 Switch Sibling Profile — ${linkedSiblings.length} Linked Children`}
+                            ? `👨‍👩‍👧‍👦 सिंक किए गए भाई-बहन (Synced Siblings) — कुल ${linkedSiblings.length} बच्चे`
+                            : `👨‍👩‍👧‍👦 Synced Siblings — ${linkedSiblings.length} Linked Children`}
                         </h3>
-                        <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-extrabold text-white">
-                          {lang === 'hi' ? 'एक ही लॉगिन पर सभी भाई-बहन' : 'Single Parent Login'}
+                        <span className="px-2 py-0.5 rounded bg-emerald-400/20 border border-emerald-300/40 text-[10px] font-extrabold text-emerald-200">
+                          {lang === 'hi'
+                            ? '🔗 एक ही आईडी पर सभी बच्चे सिंक'
+                            : '🔗 Unified Family Sync'}
                         </span>
                       </div>
                       <p className="text-[11px] text-blue-100">
                         {lang === 'hi'
-                          ? 'किसी भी बच्चे के नाम पर क्लिक करके उसकी उपस्थिति, फीस खाता, रसीद, प्रवेश पत्र और रिजल्ट तुरंत देखें:'
-                          : 'Click any child below to view their attendance, fee ledger, receipts, admit card & report card:'}
+                          ? 'सभी बच्चों की संयुक्त स्थिति (Combined) देखें या किसी भी बच्चे पर क्लिक करके अलग-अलग पूरा डैशबोर्ड खोलें:'
+                          : 'View Combined Family Status for all children together or click any child to switch individual dashboards:'}
                       </p>
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {linkedSiblings.map((sib) => {
-                      const isSelected = sib.id === currentStudent.id;
-                      const sibPhoto = resolveMediaUri(
-                        sib.photoUrl,
-                        mediaCache,
-                        undefined,
-                        sib.id || sib.admissionNo
-                      );
-                      return (
-                        <button
-                          key={sib.id}
-                          type="button"
-                          onClick={() => setSelectedSiblingId(sib.id)}
-                          className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-left transition-all cursor-pointer border-2 ${
-                            isSelected
-                              ? 'bg-amber-400 text-slate-950 border-white font-black shadow-lg scale-[1.02]'
-                              : 'bg-white/10 hover:bg-white/20 text-white border-white/20 font-bold'
-                          }`}
-                        >
-                          {sibPhoto ? (
-                            <img
-                              src={sibPhoto}
-                              alt={sib.firstName}
-                              className="w-8 h-8 rounded-full object-cover border border-slate-900/30 bg-white shrink-0"
-                              referrerPolicy="no-referrer"
-                            />
-                          ) : (
-                            <div
-                              className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${
-                                isSelected
-                                  ? 'bg-[#0B1D51] text-amber-300'
-                                  : 'bg-amber-400 text-slate-950'
-                              }`}
-                            >
-                              {(sib.firstName || 'S')[0].toUpperCase()}
-                            </div>
-                          )}
-                          <div className="leading-tight">
-                            <div className="text-xs font-black">
-                              {sib.firstName} {sib.lastName}
-                            </div>
-                            <div
-                              className={`text-[10px] font-mono ${
-                                isSelected ? 'text-slate-800 font-extrabold' : 'text-amber-200'
-                              }`}
-                            >
-                              {sib.className}-{sib.section} · ID: {sib.admissionNo}
-                            </div>
-                          </div>
-                        </button>
-                      );
-                    })}
+                  {/* Mode Switch + One-by-One Prev/Next Stepper */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSiblingViewMode('COMBINED')}
+                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border-2 ${
+                        siblingViewMode === 'COMBINED'
+                          ? 'bg-emerald-400 text-slate-950 border-white shadow-lg'
+                          : 'bg-white/15 hover:bg-white/25 text-white border-white/25'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>
+                        {lang === 'hi'
+                          ? `कंबाइन व्यू (सभी ${linkedSiblings.length} बच्चे)`
+                          : `Combined View (All ${linkedSiblings.length})`}
+                      </span>
+                    </button>
+
+                    <div className="inline-flex items-center rounded-xl bg-black/25 border border-white/20 p-0.5">
+                      <button
+                        type="button"
+                        onClick={() => handleStepSibling(-1)}
+                        className="px-2 py-1 rounded-lg hover:bg-white/15 text-[11px] font-black text-amber-200 cursor-pointer"
+                        title={lang === 'hi' ? 'पिछला बच्चा' : 'Previous Child'}
+                      >
+                        ◀ {lang === 'hi' ? 'पिछला' : 'Prev'}
+                      </button>
+                      <span className="px-2 text-[10px] font-mono font-black text-white">
+                        {siblingViewMode === 'COMBINED'
+                          ? `ALL (${linkedSiblings.length})`
+                          : `${currentSiblingIdx + 1}/${linkedSiblings.length}`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleStepSibling(1)}
+                        className="px-2 py-1 rounded-lg hover:bg-white/15 text-[11px] font-black text-amber-200 cursor-pointer"
+                        title={lang === 'hi' ? 'अगला बच्चा' : 'Next Child'}
+                      >
+                        {lang === 'hi' ? 'अगला' : 'Next'} ▶
+                      </button>
+                    </div>
                   </div>
+                </div>
+
+                {/* Individual Child Quick-Switch Pills */}
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/15">
+                  {linkedSiblings.map((sib) => {
+                    const isSelected =
+                      siblingViewMode === 'INDIVIDUAL' && sib.id === currentStudent.id;
+                    const sibPhoto = resolveMediaUri(
+                      sib.photoUrl,
+                      mediaCache,
+                      undefined,
+                      sib.id || sib.admissionNo
+                    );
+                    return (
+                      <button
+                        key={sib.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSiblingId(sib.id);
+                          setSiblingViewMode('INDIVIDUAL');
+                        }}
+                        className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-left transition-all cursor-pointer border-2 ${
+                          isSelected
+                            ? 'bg-amber-400 text-slate-950 border-white font-black shadow-lg scale-[1.02]'
+                            : 'bg-white/10 hover:bg-white/20 text-white border-white/20 font-bold'
+                        }`}
+                      >
+                        {sibPhoto ? (
+                          <img
+                            src={sibPhoto}
+                            alt={sib.firstName}
+                            className="w-8 h-8 rounded-full object-cover border border-slate-900/30 bg-white shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div
+                            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${
+                              isSelected
+                                ? 'bg-[#0B1D51] text-amber-300'
+                                : 'bg-amber-400 text-slate-950'
+                            }`}
+                          >
+                            {(sib.firstName || 'S')[0].toUpperCase()}
+                          </div>
+                        )}
+                        <div className="leading-tight">
+                          <div className="text-xs font-black">
+                            {sib.firstName} {sib.lastName}
+                          </div>
+                          <div
+                            className={`text-[10px] font-mono ${
+                              isSelected ? 'text-slate-800 font-extrabold' : 'text-amber-200'
+                            }`}
+                          >
+                            {sib.className}-{sib.section} · ID: {sib.admissionNo}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
+            {/* COMBINED FAMILY VIEW vs INDIVIDUAL CHILD DASHBOARD */}
+            {linkedSiblings.length > 1 && siblingViewMode === 'COMBINED' ? (
+              <CombinedSiblingsDashboard
+                lang={lang}
+                activeSession={activeSession}
+                siblings={linkedSiblings}
+                studentsData={studentsData}
+                coreDirectory={coreDirectory}
+                financeData={financeData}
+                academicOps={academicOps}
+                mediaCache={mediaCache}
+                schoolLogo={schoolLogo}
+                onSelectChild={(studentId, targetTab) => {
+                  setSelectedSiblingId(studentId);
+                  setSiblingViewMode('INDIVIDUAL');
+                  if (targetTab) {
+                    setActiveTab(targetTab);
+                    setExpandedMenuId(targetTab);
+                  }
+                }}
+              />
+            ) : (
+              <>
             {/* TOP MAIN PAGE HERO: Left = Student Profile Photo & Complete Profile Info | Right = Official School Notice Board in BOTH Hindi & English */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
               {/* LEFT COLUMN (5 Cols): Student Profile Photo + Complete Profile Information */}
@@ -3601,6 +3676,8 @@ export const StudentPortalView: React.FC = () => {
                   </div>
                 </div>
               </div>
+            )}
+              </>
             )}
           </>
         )}

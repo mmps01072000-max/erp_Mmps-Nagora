@@ -54,6 +54,7 @@ import {
   UserRole,
 } from '../types/erp';
 import { compressImageToDataUri, generateId, todayIso } from '../lib/mediaUtils';
+import { getLinkedSiblingsForStudent, getPrimarySiblingMobile } from '../lib/siblingUtils';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS } from '../lib/academicAutoGenerators';
 import { loadModuleFromIndexedDb, saveModuleToIndexedDb } from '../lib/unlimitedLocalDb';
 import {
@@ -3305,11 +3306,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (matchedStudent || matchedStuCred) {
-          // If siblings share the same mobile number, check if any linked credential has a custom password
-          const customCred = matchedStuCreds.find(
-            (c) => c.password && !isLegacyAutoPassword(c.password)
+          // Resolve ALL transitively linked siblings (same 10-digit mobile OR manual sibling familyId)
+          // so logging in with ANY sibling's mobile/ID shares the synced family password & dashboard!
+          const familySiblings = matchedStudent
+            ? getLinkedSiblingsForStudent(matchedStudent, allStudents)
+            : [];
+          const familySiblingIds = new Set(familySiblings.map((s) => s.id));
+          if (matchedStudent) familySiblingIds.add(matchedStudent.id);
+
+          const familyCreds = studentCreds.filter(
+            (c) =>
+              familySiblingIds.has(c.entityId) ||
+              matchedStuCreds.some((mc) => mc.id === c.id)
           );
-          const credForStu = customCred || matchedStuCred;
+
+          // If any sibling in this family has a custom password, strictly validate against the latest custom password
+          const customCreds = familyCreds
+            .filter((c) => c.password && !isLegacyAutoPassword(c.password))
+            .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+          const credForStu = customCreds[0] || matchedStuCred || familyCreds[0];
 
           const isValidPin = matchesPortalPassword(cleanPin, credForStu?.password);
 
@@ -3320,7 +3335,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             return;
           }
 
-          const stuMobile10 = normalizeMobile10(matchedStudent?.guardianPhone);
+          const stuMobile10 =
+            normalizeMobile10(matchedStudent?.guardianPhone) ||
+            getPrimarySiblingMobile(matchedStudent, familySiblings);
           const loginHandle =
             (stuMobile10.length === 10 ? stuMobile10 : '') ||
             credForStu?.username ||

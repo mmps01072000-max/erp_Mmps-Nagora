@@ -1,0 +1,858 @@
+import React, { useMemo, useRef } from 'react';
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  CalendarCheck,
+  Download,
+  FileCheck2,
+  GraduationCap,
+  IndianRupee,
+  Printer,
+  User as UserIcon,
+  Users,
+} from 'lucide-react';
+import {
+  AcademicOpsPayload,
+  CoreDirectoryPayload,
+  FeeRecord,
+  FinanceDataPayload,
+  Language,
+  MediaDoc,
+  Student,
+  StudentsDataPayload,
+} from '../../types/erp';
+import {
+  DEFAULT_SCHOOL_CREST,
+  formatCurrency,
+  formatDateDMY,
+  resolveMediaUri,
+} from '../../lib/mediaUtils';
+import { DEFAULT_MP_SCHOOL_HOLIDAYS, isSundayOrHoliday } from '../../lib/academicAutoGenerators';
+import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { getPrimarySiblingMobile, normalizeValidFamilyId } from '../../lib/siblingUtils';
+
+interface CombinedSiblingsDashboardProps {
+  lang: Language;
+  activeSession: string;
+  siblings: Student[];
+  studentsData: StudentsDataPayload;
+  coreDirectory: CoreDirectoryPayload;
+  financeData: FinanceDataPayload;
+  academicOps: AcademicOpsPayload;
+  mediaCache: Record<string, MediaDoc>;
+  schoolLogo?: string;
+  onSelectChild: (studentId: string, targetTab?: string) => void;
+}
+
+interface ChildSummaryRow {
+  student: Student;
+  photo: string;
+  villageName: string;
+  annualClassFee: number;
+  previousDues: number;
+  discount: number;
+  netPayableTotal: number;
+  totalPaid: number;
+  balanceDue: number;
+  attendancePct: number;
+  attendancePresent: number;
+  attendanceAbsent: number;
+  attendanceTotal: number;
+  latestExamTitle: string;
+  latestExamPct: number | null;
+  latestExamGrade: string;
+  homeworkCount: number;
+  receipts: Array<{
+    record: FeeRecord;
+    studentPaidAmount: number;
+    childName: string;
+    childClass: string;
+  }>;
+}
+
+function getGradeLabel(pct: number): string {
+  if (pct >= 91) return 'A+';
+  if (pct >= 81) return 'A';
+  if (pct >= 71) return 'B+';
+  if (pct >= 61) return 'B';
+  if (pct >= 51) return 'C+';
+  if (pct >= 41) return 'C';
+  if (pct >= 33) return 'D';
+  return 'E';
+}
+
+export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps> = ({
+  lang,
+  activeSession,
+  siblings,
+  studentsData,
+  coreDirectory,
+  financeData,
+  academicOps,
+  mediaCache,
+  schoolLogo,
+  onSelectChild,
+}) => {
+  const statementRef = useRef<HTMLDivElement>(null);
+
+  const primaryMobile = useMemo(
+    () => getPrimarySiblingMobile(siblings[0], siblings),
+    [siblings]
+  );
+  const sharedFamilyId = useMemo(
+    () =>
+      siblings.map((s) => normalizeValidFamilyId(s.familyId)).find(Boolean) || '',
+    [siblings]
+  );
+
+  const childRows = useMemo<ChildSummaryRow[]>(() => {
+    const schoolHolidays =
+      academicOps.holidays && academicOps.holidays.length > 0
+        ? academicOps.holidays
+        : DEFAULT_MP_SCHOOL_HOLIDAYS;
+
+    return siblings.map((stu) => {
+      const stuId = stu.id;
+      const photo =
+        resolveMediaUri(stu.photoUrl, mediaCache, undefined, stu.id || stu.admissionNo) || '';
+
+      // 1. Attendance calculation (same rule as individual dashboard)
+      const attRecs = academicOps.studentAttendance.filter(
+        (r) => r.studentId === stuId && !isSundayOrHoliday(r.date, schoolHolidays).isOff
+      );
+      const attTotal = attRecs.length;
+      const attPresent = attRecs.filter(
+        (r) => r.status === 'PRESENT' || r.status === 'LATE'
+      ).length;
+      const attAbsent = attRecs.filter((r) => r.status === 'ABSENT').length;
+      const attendancePct =
+        attTotal > 0 ? Math.round((attPresent / attTotal) * 1000) / 10 : 0;
+
+      // 2. Fee calculation (same non-double-counting rule as individual dashboard)
+      const villageName =
+        studentsData.studentRouteMap?.[stuId] ||
+        stu.villageCategory ||
+        stu.busRouteId ||
+        'Nagora';
+      const matchedGroup = coreDirectory.routeFeeGroups?.find(
+        (g) => g.name.trim().toLowerCase() === villageName.trim().toLowerCase()
+      );
+      const matrixFee = matchedGroup?.classFees?.[stu.className] || 0;
+      const structureFee =
+        financeData.feeStructures.find(
+          (fs) => fs.className.trim().toLowerCase() === stu.className.trim().toLowerCase()
+        )?.totalAnnualFee || 0;
+      const customFee = studentsData.studentCustomFees?.[stuId] || 0;
+      const annualClassFee =
+        customFee > 0 ? customFee : matrixFee > 0 ? matrixFee : structureFee;
+      const previousDues = Number(studentsData.studentPreviousDues?.[stuId] || 0);
+      const concessionDiscount =
+        stu.isFeeConcession && stu.concessionPercent > 0
+          ? Math.round((annualClassFee * stu.concessionPercent) / 100)
+          : 0;
+      const manualDiscount = Number(studentsData.studentDiscounts?.[stuId] || 0);
+      const discount = Math.max(concessionDiscount, manualDiscount);
+
+      const seenRecordIds = new Set<string>();
+      const seenSiblingGroupIds = new Set<string>();
+      const cleanStuAdm = (stu.admissionNo || '').trim().toLowerCase();
+      const receipts: ChildSummaryRow['receipts'] = [];
+      let totalReceiptDiscounts = 0;
+      let totalReceiptOther = 0;
+
+      financeData.feeRecords.forEach((rec) => {
+        const recAdm = (rec.admissionNo || '').trim().toLowerCase();
+        const isDirect =
+          rec.studentId === stuId || (cleanStuAdm.length > 0 && recAdm === cleanStuAdm);
+        if (isDirect) {
+          seenRecordIds.add(rec.id);
+          if (rec.siblingGroupId) seenSiblingGroupIds.add(rec.siblingGroupId);
+          totalReceiptDiscounts += Number(rec.discountAmount || 0);
+          totalReceiptOther += Number(rec.otherAmount || 0);
+          receipts.push({
+            record: rec,
+            studentPaidAmount: Number(rec.amount || 0),
+            childName: `${stu.firstName} ${stu.lastName}`.trim(),
+            childClass: `${stu.className}-${stu.section}`,
+          });
+        }
+      });
+
+      financeData.feeRecords.forEach((rec) => {
+        if (seenRecordIds.has(rec.id)) return;
+        if (rec.siblingGroupId && seenSiblingGroupIds.has(rec.siblingGroupId)) return;
+        if (
+          rec.isSiblingCombined &&
+          Array.isArray(rec.siblingItems) &&
+          rec.siblingItems.length > 0
+        ) {
+          const sibItem = rec.siblingItems.find(
+            (item) =>
+              item.studentId === stuId ||
+              (cleanStuAdm.length > 0 &&
+                (item.admissionNo || '').trim().toLowerCase() === cleanStuAdm)
+          );
+          if (sibItem) {
+            seenRecordIds.add(rec.id);
+            if (rec.siblingGroupId) seenSiblingGroupIds.add(rec.siblingGroupId);
+            totalReceiptDiscounts += Number(sibItem.discountAmount || 0);
+            totalReceiptOther += Number(sibItem.otherAmount || 0);
+            receipts.push({
+              record: rec,
+              studentPaidAmount: Number(sibItem.paidNowAmount ?? sibItem.netAmount ?? 0),
+              childName: `${stu.firstName} ${stu.lastName}`.trim(),
+              childClass: `${stu.className}-${stu.section}`,
+            });
+          }
+        }
+      });
+
+      const totalPaid = receipts.reduce((sum, r) => sum + r.studentPaidAmount, 0);
+      const totalEffectiveDiscount = discount + totalReceiptDiscounts;
+      const netPayableTotal = Math.max(
+        0,
+        annualClassFee + previousDues + totalReceiptOther - totalEffectiveDiscount
+      );
+      const balanceDue = Math.max(0, netPayableTotal - totalPaid);
+
+      // 3. Latest Exam Result %
+      const matchingExams = academicOps.exams.filter(
+        (ex) =>
+          ex.className.trim().toLowerCase() === stu.className.trim().toLowerCase() ||
+          ex.className === 'ALL'
+      );
+      const latestExam = matchingExams[matchingExams.length - 1] || null;
+      let latestExamPct: number | null = null;
+      let latestExamGrade = '—';
+      if (latestExam) {
+        const marks = academicOps.examMarks.filter(
+          (m) => m.examId === latestExam.id && m.studentId === stuId
+        );
+        if (marks.length > 0) {
+          const totMax = marks.reduce((s, m) => s + Number(m.maxMarks || 100), 0);
+          const totObt = marks.reduce((s, m) => s + Number(m.obtainedMarks || 0), 0);
+          if (totMax > 0) {
+            latestExamPct = Math.round((totObt / totMax) * 1000) / 10;
+            latestExamGrade = getGradeLabel(latestExamPct);
+          }
+        }
+      }
+
+      // 4. Homework count for this child's class
+      const homeworkCount = (coreDirectory.homework || []).filter(
+        (hw) =>
+          hw.className.trim().toLowerCase() === stu.className.trim().toLowerCase() ||
+          hw.className === 'ALL'
+      ).length;
+
+      return {
+        student: stu,
+        photo,
+        villageName,
+        annualClassFee,
+        previousDues,
+        discount: totalEffectiveDiscount,
+        netPayableTotal,
+        totalPaid,
+        balanceDue,
+        attendancePct,
+        attendancePresent: attPresent,
+        attendanceAbsent: attAbsent,
+        attendanceTotal: attTotal,
+        latestExamTitle: latestExam?.name || '—',
+        latestExamPct,
+        latestExamGrade,
+        homeworkCount,
+        receipts,
+      };
+    });
+  }, [siblings, academicOps, studentsData, coreDirectory, financeData, mediaCache]);
+
+  const familyTotals = useMemo(() => {
+    const totalNetPayable = childRows.reduce((s, r) => s + r.netPayableTotal, 0);
+    const totalPaid = childRows.reduce((s, r) => s + r.totalPaid, 0);
+    const totalPending = childRows.reduce((s, r) => s + r.balanceDue, 0);
+    const totalPresent = childRows.reduce((s, r) => s + r.attendancePresent, 0);
+    const totalDays = childRows.reduce((s, r) => s + r.attendanceTotal, 0);
+    const avgAttendance =
+      totalDays > 0 ? Math.round((totalPresent / totalDays) * 1000) / 10 : 0;
+    const totalHomework = childRows.reduce((s, r) => s + r.homeworkCount, 0);
+
+    const allReceipts = childRows
+      .flatMap((r) => r.receipts)
+      .sort((a, b) => (b.record.paymentDate || '').localeCompare(a.record.paymentDate || ''));
+
+    return {
+      totalNetPayable,
+      totalPaid,
+      totalPending,
+      totalPresent,
+      totalDays,
+      avgAttendance,
+      totalHomework,
+      allReceipts,
+    };
+  }, [childRows]);
+
+  // Combined Homework across all siblings' classes
+  const combinedHomeworks = useMemo(() => {
+    const classSet = new Map<string, string[]>();
+    siblings.forEach((s) => {
+      const key = s.className.trim().toLowerCase();
+      const existing = classSet.get(key) || [];
+      existing.push(s.firstName);
+      classSet.set(key, existing);
+    });
+
+    return (coreDirectory.homework || [])
+      .filter(
+        (hw) =>
+          hw.className === 'ALL' || classSet.has(hw.className.trim().toLowerCase())
+      )
+      .sort((a, b) => (b.assignedDate || '').localeCompare(a.assignedDate || ''))
+      .slice(0, 12)
+      .map((hw) => ({
+        hw,
+        childNames:
+          hw.className === 'ALL'
+            ? siblings.map((s) => s.firstName)
+            : classSet.get(hw.className.trim().toLowerCase()) || [],
+      }));
+  }, [coreDirectory.homework, siblings]);
+
+  // Combined Exam Schedules across all siblings' classes
+  const combinedExamSchedules = useMemo(() => {
+    const classMap = new Map<string, Student[]>();
+    siblings.forEach((s) => {
+      const key = s.className.trim().toLowerCase();
+      const arr = classMap.get(key) || [];
+      arr.push(s);
+      classMap.set(key, arr);
+    });
+
+    const examById = new Map(academicOps.exams.map((ex) => [ex.id, ex]));
+    return (academicOps.examSchedules || [])
+      .filter((sch) => classMap.has(sch.className.trim().toLowerCase()))
+      .sort((a, b) => (a.examDate || '').localeCompare(b.examDate || ''))
+      .slice(0, 16)
+      .map((sch) => ({
+        sch,
+        examTitle: examById.get(sch.examId)?.name || 'Exam',
+        studentsForClass: classMap.get(sch.className.trim().toLowerCase()) || [],
+      }));
+  }, [academicOps.examSchedules, academicOps.exams, siblings]);
+
+  return (
+    <div className="space-y-6">
+      {/* Combined Printable Area */}
+      <div ref={statementRef} className="space-y-5">
+        {/* Combined Family Banner */}
+        <div className="bg-gradient-to-br from-[#061236] via-[#0B1D51] to-[#132C7A] text-white rounded-2xl p-5 shadow-lg border-2 border-amber-400">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <img
+                src={schoolLogo || DEFAULT_SCHOOL_CREST}
+                alt="School Logo"
+                className="w-12 h-12 rounded-xl object-contain bg-white p-1 border-2 border-amber-400 shrink-0"
+              />
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
+                    {lang === 'hi'
+                      ? `👨‍👩‍👧‍👦 संयुक्त परिवार डैशबोर्ड (${siblings.length} भाई-बहन)`
+                      : `👨‍👩‍👧‍👦 Combined Family Dashboard (${siblings.length} Siblings)`}
+                  </span>
+                  {sharedFamilyId && (
+                    <span className="px-2 py-0.5 rounded bg-white/15 text-[10px] font-mono font-bold text-amber-200">
+                      Family ID: {sharedFamilyId}
+                    </span>
+                  )}
+                  {primaryMobile && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500/20 border border-emerald-300/30 text-[10px] font-mono font-bold text-emerald-200">
+                      📱 Login Mobile: {primaryMobile}
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-lg sm:text-xl font-black text-white mt-1">
+                  {lang === 'hi'
+                    ? `सभी ${siblings.length} बच्चों की संयुक्त स्थिति (Combined Sibling Overview)`
+                    : `Combined Summary for All ${siblings.length} Linked Children`}
+                </h2>
+                <p className="text-xs text-blue-100">
+                  {lang === 'hi'
+                    ? `सत्र ${activeSession} · एक ही लॉगिन पर सभी बच्चों की संयुक्त फीस, उपस्थिति, परीक्षा व गृहकार्य स्थिति`
+                    : `Session ${activeSession} · Unified family fees, attendance, exams & homework on one login`}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 no-print">
+              <button
+                type="button"
+                onClick={() =>
+                  printElementWithStyles(
+                    statementRef.current,
+                    `Combined_Family_Report_${primaryMobile || sharedFamilyId || 'Siblings'}`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer shadow"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'संयुक्त रिपोर्ट प्रिंट' : 'Print Family Report'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void saveElementToPdf(
+                    statementRef.current,
+                    `Combined_Family_Report_${primaryMobile || sharedFamilyId || 'Siblings'}`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-bold cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>PDF</span>
+              </button>
+            </div>
+          </div>
+
+          {/* 4 Combined Family KPI Cards */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mt-4 pt-4 border-t border-white/15">
+            <div className="bg-white/10 rounded-xl p-3 border border-white/10">
+              <span className="text-[11px] font-bold text-blue-200 flex items-center gap-1">
+                <Users className="w-3.5 h-3.5 text-amber-300" />
+                <span>{lang === 'hi' ? 'कुल जुड़े बच्चे' : 'Linked Children'}</span>
+              </span>
+              <div className="text-xl sm:text-2xl font-black text-white mt-1">
+                {siblings.length} {lang === 'hi' ? 'बच्चे' : 'Students'}
+              </div>
+              <div className="text-[10px] text-amber-200 truncate mt-0.5">
+                {siblings.map((s) => `${s.firstName} (${s.className})`).join(' · ')}
+              </div>
+            </div>
+
+            <div className="bg-white/10 rounded-xl p-3 border border-white/10">
+              <span className="text-[11px] font-bold text-emerald-200 flex items-center gap-1">
+                <CalendarCheck className="w-3.5 h-3.5 text-emerald-300" />
+                <span>{lang === 'hi' ? 'परिवार औसत उपस्थिति' : 'Combined Attendance'}</span>
+              </span>
+              <div className="text-xl sm:text-2xl font-black font-mono text-emerald-300 mt-1">
+                {familyTotals.avgAttendance}%
+              </div>
+              <div className="text-[10px] text-blue-100 mt-0.5">
+                {familyTotals.totalPresent} / {familyTotals.totalDays}{' '}
+                {lang === 'hi' ? 'कार्यदिवस उपस्थित' : 'days present'}
+              </div>
+            </div>
+
+            <div className="bg-white/10 rounded-xl p-3 border border-white/10">
+              <span className="text-[11px] font-bold text-amber-200 flex items-center gap-1">
+                <IndianRupee className="w-3.5 h-3.5 text-amber-300" />
+                <span>{lang === 'hi' ? 'संयुक्त कुल जमा फीस' : 'Combined Paid Fees'}</span>
+              </span>
+              <div className="text-xl sm:text-2xl font-black font-mono text-emerald-300 mt-1">
+                {formatCurrency(familyTotals.totalPaid)}
+              </div>
+              <div className="text-[10px] text-blue-100 mt-0.5">
+                {lang === 'hi' ? 'कुल देय:' : 'Total Payable:'}{' '}
+                <strong className="font-mono">{formatCurrency(familyTotals.totalNetPayable)}</strong>
+              </div>
+            </div>
+
+            <div className="bg-rose-500/20 rounded-xl p-3 border border-rose-300/40">
+              <span className="text-[11px] font-bold text-rose-200 flex items-center gap-1">
+                <IndianRupee className="w-3.5 h-3.5 text-rose-300" />
+                <span>{lang === 'hi' ? 'संयुक्त शेष बकाया' : 'Combined Balance Due'}</span>
+              </span>
+              <div className="text-xl sm:text-2xl font-black font-mono text-amber-300 mt-1">
+                {formatCurrency(familyTotals.totalPending)}
+              </div>
+              <div className="text-[10px] text-rose-100 mt-0.5">
+                {familyTotals.totalPending === 0
+                  ? lang === 'hi'
+                    ? '✅ सभी बच्चों की फीस पूर्ण जमा!'
+                    : '✅ All siblings fully paid!'
+                  : lang === 'hi'
+                  ? `सभी ${siblings.length} बच्चों का कुल बकाया`
+                  : `Total pending across ${siblings.length} children`}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* All Siblings Side-by-Side Cards (Click any child to open their full individual dashboard) */}
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm sm:text-base font-black text-[#0B1D51] flex items-center gap-2">
+              <GraduationCap className="w-5 h-5 text-[#D90429]" />
+              <span>
+                {lang === 'hi'
+                  ? 'प्रत्येक बच्चे का तुलनात्मक विवरण (क्लिक करके अलग डैशबोर्ड खोलें)'
+                  : 'All Siblings Side-by-Side (Click Any Child for Full Dashboard)'}
+              </span>
+            </h3>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {childRows.map((row) => (
+              <div
+                key={row.student.id}
+                className="bg-white rounded-2xl border-2 border-blue-200 hover:border-[#0018A8] p-4 shadow-xs transition-all flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-start gap-3.5">
+                  {row.photo ? (
+                    <img
+                      src={row.photo}
+                      alt={row.student.firstName}
+                      className="w-16 h-18 rounded-xl object-cover border-2 border-[#0018A8] shrink-0 bg-slate-50"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <div className="w-16 h-18 rounded-xl bg-gradient-to-br from-[#0B1D51] to-[#0018A8] text-amber-300 font-black text-xl flex flex-col items-center justify-center shrink-0">
+                      <UserIcon className="w-6 h-6" />
+                    </div>
+                  )}
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className="text-base font-black text-[#0B1D51] truncate">
+                        {row.student.firstName} {row.student.lastName}
+                      </h4>
+                      <span className="px-2 py-0.5 rounded-md bg-blue-100 text-[#0018A8] text-[11px] font-black shrink-0">
+                        {row.student.className}-{row.student.section}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 font-mono mt-0.5">
+                      Adm: {row.student.admissionNo} · Roll: {row.student.rollNo || '—'} · {row.villageName}
+                    </p>
+
+                    {/* 3 Mini Metric Boxes */}
+                    <div className="grid grid-cols-3 gap-2 mt-2.5 text-center">
+                      <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-200">
+                        <div className="text-[10px] font-bold text-emerald-700">
+                          {lang === 'hi' ? 'उपस्थिति' : 'Attendance'}
+                        </div>
+                        <div className="text-sm font-black font-mono text-emerald-900">
+                          {row.attendancePct}%
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-lg bg-blue-50 border border-blue-200">
+                        <div className="text-[10px] font-bold text-blue-700">
+                          {lang === 'hi' ? 'जमा फीस' : 'Paid Fee'}
+                        </div>
+                        <div className="text-xs sm:text-sm font-black font-mono text-blue-950">
+                          {formatCurrency(row.totalPaid)}
+                        </div>
+                      </div>
+                      <div
+                        className={`p-2 rounded-lg border ${
+                          row.balanceDue > 0
+                            ? 'bg-rose-50 border-rose-200'
+                            : 'bg-emerald-50 border-emerald-200'
+                        }`}
+                      >
+                        <div
+                          className={`text-[10px] font-bold ${
+                            row.balanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'
+                          }`}
+                        >
+                          {lang === 'hi' ? 'शेष बकाया' : 'Balance'}
+                        </div>
+                        <div
+                          className={`text-xs sm:text-sm font-black font-mono ${
+                            row.balanceDue > 0 ? 'text-rose-900' : 'text-emerald-900'
+                          }`}
+                        >
+                          {formatCurrency(row.balanceDue)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-[11px] text-slate-600">
+                      <span>
+                        🏆 {lang === 'hi' ? 'नवीनतम रिजल्ट:' : 'Latest Result:'}{' '}
+                        <strong className="text-[#0B1D51]">
+                          {row.latestExamPct !== null
+                            ? `${row.latestExamPct}% (${row.latestExamGrade})`
+                            : lang === 'hi'
+                            ? 'अंक प्रतीक्षित'
+                            : 'Pending'}
+                        </strong>
+                      </span>
+                      <span>
+                        📚 {lang === 'hi' ? 'गृहकार्य:' : 'Homework:'}{' '}
+                        <strong className="text-[#0018A8]">{row.homeworkCount}</strong>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Direct Jump Buttons to this Child's Individual Modules */}
+                <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-1.5 no-print">
+                  <div className="flex flex-wrap items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => onSelectChild(row.student.id, 'student_attendance')}
+                      className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-[10px] font-bold cursor-pointer"
+                    >
+                      📅 {lang === 'hi' ? 'उपस्थिति' : 'Attendance'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectChild(row.student.id, 'student_fees')}
+                      className="px-2 py-1 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-900 text-[10px] font-bold cursor-pointer"
+                    >
+                      💰 {lang === 'hi' ? 'फीस' : 'Fees'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectChild(row.student.id, 'student_admit_card')}
+                      className="px-2 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-[10px] font-bold cursor-pointer"
+                    >
+                      🎫 {lang === 'hi' ? 'प्रवेश पत्र' : 'Admit Card'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSelectChild(row.student.id, 'student_report_card')}
+                      className="px-2 py-1 rounded-lg bg-purple-50 hover:bg-purple-100 text-purple-800 text-[10px] font-bold cursor-pointer"
+                    >
+                      🏆 {lang === 'hi' ? 'रिजल्ट' : 'Result'}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onSelectChild(row.student.id, 'student_overview')}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-[11px] font-black cursor-pointer"
+                  >
+                    <span>{lang === 'hi' ? 'पूरा डैशबोर्ड' : 'Full Dashboard'}</span>
+                    <ArrowRight className="w-3 h-3" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Combined Family Fee Breakdown Table */}
+        <div className="bg-white rounded-2xl border-2 border-slate-200 p-4 sm:p-5 shadow-xs space-y-3">
+          <h3 className="text-sm sm:text-base font-black text-[#0B1D51] flex items-center gap-2">
+            <IndianRupee className="w-4 h-4 text-[#D90429]" />
+            <span>
+              {lang === 'hi'
+                ? 'संयुक्त परिवार फीस तालिका (Combined Family Fee Ledger)'
+                : 'Combined Family Fee Breakdown Table'}
+            </span>
+          </h3>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#0B1D51] text-white text-left">
+                  <th className="p-2.5 rounded-tl-lg">{lang === 'hi' ? 'विद्यार्थी' : 'Student'}</th>
+                  <th className="p-2.5">{lang === 'hi' ? 'कक्षा' : 'Class'}</th>
+                  <th className="p-2.5 text-right">{lang === 'hi' ? 'वार्षिक फीस' : 'Annual Fee'}</th>
+                  <th className="p-2.5 text-right">{lang === 'hi' ? 'पिछला बकाया' : 'Prev Dues'}</th>
+                  <th className="p-2.5 text-right">{lang === 'hi' ? 'छूट' : 'Discount'}</th>
+                  <th className="p-2.5 text-right">{lang === 'hi' ? 'कुल देय' : 'Net Payable'}</th>
+                  <th className="p-2.5 text-right">{lang === 'hi' ? 'जमा' : 'Paid'}</th>
+                  <th className="p-2.5 text-right rounded-tr-lg">{lang === 'hi' ? 'शेष बकाया' : 'Balance'}</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200">
+                {childRows.map((row) => (
+                  <tr key={row.student.id} className="hover:bg-slate-50">
+                    <td className="p-2.5 font-extrabold text-slate-900">
+                      {row.student.firstName} {row.student.lastName}
+                    </td>
+                    <td className="p-2.5 text-slate-600 font-semibold">
+                      {row.student.className}-{row.student.section}
+                    </td>
+                    <td className="p-2.5 text-right font-mono">{formatCurrency(row.annualClassFee)}</td>
+                    <td className="p-2.5 text-right font-mono">{formatCurrency(row.previousDues)}</td>
+                    <td className="p-2.5 text-right font-mono text-emerald-700">
+                      -{formatCurrency(row.discount)}
+                    </td>
+                    <td className="p-2.5 text-right font-mono font-bold text-slate-900">
+                      {formatCurrency(row.netPayableTotal)}
+                    </td>
+                    <td className="p-2.5 text-right font-mono font-bold text-emerald-700">
+                      {formatCurrency(row.totalPaid)}
+                    </td>
+                    <td
+                      className={`p-2.5 text-right font-mono font-black ${
+                        row.balanceDue > 0 ? 'text-rose-700' : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatCurrency(row.balanceDue)}
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-amber-50 font-black text-[#0B1D51] border-t-2 border-[#0B1D51]">
+                  <td className="p-2.5" colSpan={5}>
+                    {lang === 'hi'
+                      ? `कुल परिवार योग (${siblings.length} भाई-बहन)`
+                      : `FAMILY GRAND TOTAL (${siblings.length} Siblings)`}
+                  </td>
+                  <td className="p-2.5 text-right font-mono">
+                    {formatCurrency(familyTotals.totalNetPayable)}
+                  </td>
+                  <td className="p-2.5 text-right font-mono text-emerald-700">
+                    {formatCurrency(familyTotals.totalPaid)}
+                  </td>
+                  <td className="p-2.5 text-right font-mono text-rose-700">
+                    {formatCurrency(familyTotals.totalPending)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* Combined Family Receipts History */}
+          {familyTotals.allReceipts.length > 0 && (
+            <div className="pt-3 border-t border-slate-200 space-y-2">
+              <h4 className="text-xs font-black text-slate-800">
+                {lang === 'hi'
+                  ? `🧾 सभी बच्चों की जमा रसीदें (${familyTotals.allReceipts.length})`
+                  : `🧾 Combined Fee Receipts History (${familyTotals.allReceipts.length})`}
+              </h4>
+              <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead className="bg-slate-100 text-slate-700 sticky top-0">
+                    <tr>
+                      <th className="p-2 text-left">{lang === 'hi' ? 'दिनांक' : 'Date'}</th>
+                      <th className="p-2 text-left">{lang === 'hi' ? 'रसीद क्र.' : 'Receipt No'}</th>
+                      <th className="p-2 text-left">{lang === 'hi' ? 'बच्चा / कक्षा' : 'Child / Class'}</th>
+                      <th className="p-2 text-left">{lang === 'hi' ? 'माध्यम' : 'Mode'}</th>
+                      <th className="p-2 text-right">{lang === 'hi' ? 'जमा राशि' : 'Paid'}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {familyTotals.allReceipts.map((item, idx) => (
+                      <tr key={`${item.record.id}_${item.childName}_${idx}`}>
+                        <td className="p-2 font-mono">{formatDateDMY(item.record.paymentDate)}</td>
+                        <td className="p-2 font-mono font-bold text-[#0018A8]">
+                          {item.record.receiptNo}
+                        </td>
+                        <td className="p-2 font-bold text-slate-800">
+                          {item.childName}{' '}
+                          <span className="text-[10px] text-slate-500 font-normal">
+                            ({item.childClass})
+                          </span>
+                        </td>
+                        <td className="p-2 text-slate-600">{item.record.paymentMode}</td>
+                        <td className="p-2 text-right font-mono font-black text-emerald-700">
+                          {formatCurrency(item.studentPaidAmount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Combined Homework & Exam Timetable Feed Across All Siblings */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 no-print">
+        {/* Combined Homework */}
+        <div className="bg-white rounded-2xl border-2 border-emerald-200 p-4 shadow-xs space-y-3">
+          <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
+            <BookOpen className="w-4 h-4 text-emerald-700" />
+            <span>
+              {lang === 'hi'
+                ? `📚 सभी बच्चों का संयुक्त गृहकार्य (${combinedHomeworks.length})`
+                : `📚 Combined Homework Feed (${combinedHomeworks.length})`}
+            </span>
+          </h3>
+          {combinedHomeworks.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">
+              {lang === 'hi'
+                ? 'अभी किसी भी बच्चे की कक्षा का गृहकार्य दर्ज नहीं है।'
+                : 'No homework assigned yet for linked children.'}
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {combinedHomeworks.map(({ hw, childNames }) => (
+                <div
+                  key={hw.id}
+                  className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs space-y-1"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-black text-slate-900">
+                      {hw.subject}: {hw.title}
+                    </span>
+                    <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-amber-300 text-[10px] font-bold">
+                      {childNames.join(', ')} ({hw.className})
+                    </span>
+                  </div>
+                  <p className="text-slate-700">{hw.description}</p>
+                  <div className="text-[10px] text-slate-500 font-mono">
+                    {lang === 'hi' ? 'अंतिम तिथि:' : 'Due:'} {formatDateDMY(hw.dueDate)}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Combined Exam Schedule */}
+        <div className="bg-white rounded-2xl border-2 border-indigo-200 p-4 shadow-xs space-y-3">
+          <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
+            <FileCheck2 className="w-4 h-4 text-indigo-700" />
+            <span>
+              {lang === 'hi'
+                ? `🗓️ सभी बच्चों की परीक्षा समय-सारणी (${combinedExamSchedules.length})`
+                : `🗓️ Combined Exam Time-Table (${combinedExamSchedules.length})`}
+            </span>
+          </h3>
+          {combinedExamSchedules.length === 0 ? (
+            <p className="text-xs text-slate-500 py-4 text-center">
+              {lang === 'hi'
+                ? 'अभी कोई आगामी परीक्षा समय-सारणी दर्ज नहीं है।'
+                : 'No upcoming exam schedules found for linked children.'}
+            </p>
+          ) : (
+            <div className="space-y-2 max-h-72 overflow-y-auto">
+              {combinedExamSchedules.map(({ sch, examTitle, studentsForClass }) => (
+                <div
+                  key={sch.id}
+                  className="p-2.5 rounded-xl bg-indigo-50/60 border border-indigo-200 text-xs flex flex-wrap items-center justify-between gap-2"
+                >
+                  <div>
+                    <div className="font-black text-[#0B1D51]">
+                      {sch.subject}{' '}
+                      <span className="text-[10px] font-semibold text-slate-500">
+                        ({examTitle})
+                      </span>
+                    </div>
+                    <div className="text-[11px] font-mono text-indigo-900">
+                      📅 {formatDateDMY(sch.examDate)}{' '}
+                      {sch.startTime ? `· ⏰ ${sch.startTime}${sch.endTime ? ` - ${sch.endTime}` : ''}` : ''}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {studentsForClass.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => onSelectChild(s.id, 'student_admit_card')}
+                        className="px-2 py-0.5 rounded bg-indigo-700 hover:bg-indigo-800 text-white text-[10px] font-bold cursor-pointer inline-flex items-center gap-1"
+                      >
+                        <Award className="w-3 h-3 text-amber-300" />
+                        <span>
+                          {s.firstName} ({s.className})
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

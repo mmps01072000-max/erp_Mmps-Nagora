@@ -9,6 +9,7 @@ import {
   UserRole,
 } from '../../types/erp';
 import { sanitizeMobile10 } from '../../lib/validationUtils';
+import { getLinkedSiblingsForStudent, getPrimarySiblingMobile } from '../../lib/siblingUtils';
 import {
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
@@ -438,11 +439,13 @@ export const AdminCenterView: React.FC = () => {
 
       studentsData.students.forEach((s) => {
         if (s.status === 'INACTIVE') return;
+        const sibs = getLinkedSiblingsForStudent(s, studentsData.students);
+        const primaryMob = getPrimarySiblingMobile(s, sibs) || s.guardianPhone;
         upsertCred(
           'STUDENT',
           s.id,
           `${s.firstName} ${s.lastName}`.trim(),
-          s.guardianPhone,
+          primaryMob,
           s.admissionNo || `STU${s.id.slice(-4)}`,
           `${s.className}-${s.section}`
         );
