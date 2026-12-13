@@ -3217,10 +3217,35 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      // Ensure latest server data is loaded if local state is still empty
+      // Ensure latest server data is loaded if local state is empty OR doesn't yet contain the entered Student/Teacher mobile
+      const initialStudents = latestStateRef.current.studentsData.students;
+      const initialTeachers = latestStateRef.current.coreDirectory.teachers;
+      const normalizeMobile10Pre = (raw?: string): string => {
+        const digits = (raw || '').replace(/\D/g, '');
+        return digits.length >= 10 ? digits.slice(-10) : digits;
+      };
+      const preDigits = normalizeMobile10Pre(loginIdInput);
+      const needsCloudRefreshForStudent =
+        portalMode === 'STUDENT' &&
+        (initialStudents.length === 0 ||
+          (preDigits.length === 10 &&
+            !initialStudents.some(
+              (s) =>
+                s.status !== 'INACTIVE' &&
+                normalizeMobile10Pre(s.guardianPhone) === preDigits
+            )));
+      const needsCloudRefreshForTeacher =
+        portalMode === 'TEACHER' &&
+        (initialTeachers.length === 0 ||
+          (preDigits.length === 10 &&
+            !initialTeachers.some(
+              (t) => t.isActive !== false && normalizeMobile10Pre(t.phone) === preDigits
+            )));
+
       if (
-        latestStateRef.current.studentsData.students.length === 0 &&
-        latestStateRef.current.coreDirectory.teachers.length === 0
+        (initialStudents.length === 0 && initialTeachers.length === 0) ||
+        needsCloudRefreshForStudent ||
+        needsCloudRefreshForTeacher
       ) {
         await loadFromWebsiteServerDb(activeSchoolIdRef.current);
       }
@@ -3291,6 +3316,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           allStudents.find((s) => {
             if (s.status === 'INACTIVE') return false;
             if (matchedStuCreds.some((c) => c.entityId === s.id)) return true;
+            if (cleanDigits.length === 10) return false;
             const adm = (s.admissionNo || '').trim().toLowerCase();
             return Boolean(adm && adm === cleanId);
           });

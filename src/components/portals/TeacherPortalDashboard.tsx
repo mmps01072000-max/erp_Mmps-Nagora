@@ -126,13 +126,12 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     return () => window.removeEventListener('erp:select-subtab', handler);
   }, []);
 
-  // Resolve logged-in Teacher record
+  // Resolve logged-in Teacher record strictly by unique ID / Mobile / Username / Employee ID / Email (never by name alone)
   const currentTeacher = useMemo(() => {
     const list = coreDirectory.teachers;
     const entityId = (member?.entityId || '').trim();
     const loginId = (member?.loginId || member?.authEmailKey || '').trim().toLowerCase();
     const loginDigits = sanitizeMobile10(loginId);
-    const dispName = (member?.displayName || user?.displayName || '').trim().toLowerCase();
 
     return (
       list.find((t) => entityId && t.id === entityId) ||
@@ -140,10 +139,9 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       list.find((t) => loginId && (t.loginUsername || '').trim().toLowerCase() === loginId) ||
       list.find((t) => loginId && (t.employeeId || '').trim().toLowerCase() === loginId) ||
       list.find((t) => loginId && (t.email || '').trim().toLowerCase() === loginId) ||
-      list.find((t) => dispName && t.name.trim().toLowerCase() === dispName) ||
       null
     );
-  }, [coreDirectory.teachers, member, user]);
+  }, [coreDirectory.teachers, member]);
 
   const teacherPhoto = resolveMediaUri(
     currentTeacher?.photoUrl || member?.photoUrl,

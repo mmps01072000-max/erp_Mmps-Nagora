@@ -62,6 +62,25 @@ export interface SupabaseWriteResult {
   errorMessage?: string;
 }
 
+function isTransientSupabaseNetworkError(msg?: string): boolean {
+  const low = (msg || '').toLowerCase();
+  return (
+    low.includes('failed to fetch') ||
+    low.includes('load failed') ||
+    low.includes('network') ||
+    low.includes('timeout') ||
+    low.includes('57014') ||
+    low.includes('502') ||
+    low.includes('503') ||
+    low.includes('504') ||
+    low.includes('abort')
+  );
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function readModuleFromSupabase(
   targetSchoolId: string,
   moduleId: ModuleId,
@@ -73,73 +92,92 @@ export async function readModuleFromSupabase(
   }
 
   const docId = getSupabaseModuleDocId(targetSchoolId, moduleId);
-  try {
-    // Fast metadata check for large modules (like academic_ops) when local IndexedDB already has data
-    if (knownUpdatedAtMs > 0 && moduleId === 'academic_ops') {
-      const metaRes = await client
+  const maxAttempts = 3;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      // Fast metadata check for large modules (like academic_ops) when local IndexedDB already has data
+      if (knownUpdatedAtMs > 0 && moduleId === 'academic_ops') {
+        const metaRes = await client
+          .from('mmps_erp_modules')
+          .select('updated_at_ms')
+          .eq('doc_id', docId)
+          .maybeSingle();
+
+        if (metaRes.error) {
+          if (attempt < maxAttempts && isTransientSupabaseNetworkError(metaRes.error.message)) {
+            await waitMs(500 * attempt);
+            continue;
+          }
+          return {
+            reachable: false,
+            exists: false,
+            updatedAtMs: 0,
+            errorMessage: metaRes.error.message,
+          };
+        }
+        if (!metaRes.data) {
+          return { reachable: true, exists: false, updatedAtMs: 0 };
+        }
+        const remoteTs = Number(metaRes.data.updated_at_ms || 0);
+        if (remoteTs > 0 && remoteTs === knownUpdatedAtMs) {
+          return {
+            reachable: true,
+            exists: true,
+            unchanged: true,
+            updatedAtMs: remoteTs,
+          };
+        }
+      }
+
+      const { data, error } = await client
         .from('mmps_erp_modules')
-        .select('updated_at_ms')
+        .select('payload, updated_at_ms')
         .eq('doc_id', docId)
         .maybeSingle();
 
-      if (metaRes.error) {
+      if (error) {
+        if (attempt < maxAttempts && isTransientSupabaseNetworkError(error.message)) {
+          await waitMs(600 * attempt);
+          continue;
+        }
         return {
           reachable: false,
           exists: false,
           updatedAtMs: 0,
-          errorMessage: metaRes.error.message,
+          errorMessage: error.message,
         };
       }
-      if (!metaRes.data) {
+
+      if (!data || !data.payload || typeof data.payload !== 'object') {
         return { reachable: true, exists: false, updatedAtMs: 0 };
       }
-      const remoteTs = Number(metaRes.data.updated_at_ms || 0);
-      if (remoteTs > 0 && remoteTs === knownUpdatedAtMs) {
-        return {
-          reachable: true,
-          exists: true,
-          unchanged: true,
-          updatedAtMs: remoteTs,
-        };
+
+      const payloadObj = data.payload as Record<string, unknown>;
+      const updatedAtMs = Number(data.updated_at_ms || 1);
+      return {
+        reachable: true,
+        exists: true,
+        data: payloadObj,
+        serializedJson: JSON.stringify(payloadObj),
+        updatedAtMs,
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (attempt < maxAttempts && isTransientSupabaseNetworkError(msg)) {
+        await waitMs(600 * attempt);
+        continue;
       }
-    }
-
-    const { data, error } = await client
-      .from('mmps_erp_modules')
-      .select('payload, updated_at_ms')
-      .eq('doc_id', docId)
-      .maybeSingle();
-
-    if (error) {
       return {
         reachable: false,
         exists: false,
         updatedAtMs: 0,
-        errorMessage: error.message,
+        errorMessage: msg,
       };
     }
-
-    if (!data || !data.payload || typeof data.payload !== 'object') {
-      return { reachable: true, exists: false, updatedAtMs: 0 };
-    }
-
-    const payloadObj = data.payload as Record<string, unknown>;
-    const updatedAtMs = Number(data.updated_at_ms || 1);
-    return {
-      reachable: true,
-      exists: true,
-      data: payloadObj,
-      serializedJson: JSON.stringify(payloadObj),
-      updatedAtMs,
-    };
-  } catch (err) {
-    return {
-      reachable: false,
-      exists: false,
-      updatedAtMs: 0,
-      errorMessage: err instanceof Error ? err.message : String(err),
-    };
   }
+
+  return { reachable: false, exists: false, updatedAtMs: 0, errorMessage: 'Network retry exhausted' };
 }
 
 /**
@@ -180,38 +218,70 @@ export async function writeModuleToSupabase(
 
   const cleanSchool = (targetSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
   const docId = getSupabaseModuleDocId(cleanSchool, moduleId);
+  const maxAttempts = 3;
+
+  let payload: Record<string, unknown>;
   try {
-    const payload = JSON.parse(serializedJson) as Record<string, unknown>;
-    const { error } = await client.from('mmps_erp_modules').upsert(
-      {
-        doc_id: docId,
-        school_id: cleanSchool,
-        module_id: moduleId,
-        payload,
-        updated_at_ms: updatedAtMs,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'doc_id' }
-    );
-
-    if (error) {
-      return {
-        ok: false,
-        updatedAtMs,
-        isOfflineError: typeof navigator !== 'undefined' && !navigator.onLine,
-        errorMessage: error.message,
-      };
-    }
-
-    return { ok: true, updatedAtMs };
+    payload = JSON.parse(serializedJson) as Record<string, unknown>;
   } catch (err) {
     return {
       ok: false,
       updatedAtMs,
-      isOfflineError: typeof navigator !== 'undefined' && !navigator.onLine,
       errorMessage: err instanceof Error ? err.message : String(err),
     };
   }
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const { error } = await client.from('mmps_erp_modules').upsert(
+        {
+          doc_id: docId,
+          school_id: cleanSchool,
+          module_id: moduleId,
+          payload,
+          updated_at_ms: updatedAtMs,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'doc_id' }
+      );
+
+      if (error) {
+        const isTransient = isTransientSupabaseNetworkError(error.message);
+        if (attempt < maxAttempts && isTransient) {
+          await waitMs(700 * attempt);
+          continue;
+        }
+        return {
+          ok: false,
+          updatedAtMs,
+          isOfflineError: (typeof navigator !== 'undefined' && !navigator.onLine) || isTransient,
+          errorMessage: error.message,
+        };
+      }
+
+      return { ok: true, updatedAtMs };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isTransient = isTransientSupabaseNetworkError(msg);
+      if (attempt < maxAttempts && isTransient) {
+        await waitMs(700 * attempt);
+        continue;
+      }
+      return {
+        ok: false,
+        updatedAtMs,
+        isOfflineError: (typeof navigator !== 'undefined' && !navigator.onLine) || isTransient,
+        errorMessage: msg,
+      };
+    }
+  }
+
+  return {
+    ok: false,
+    updatedAtMs,
+    isOfflineError: true,
+    errorMessage: 'Network retry exhausted',
+  };
 }
 
 export async function readAuxiliaryDocFromSupabase<T>(docId: string): Promise<T | null> {

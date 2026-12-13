@@ -225,6 +225,8 @@ export const StudentPortalView: React.FC = () => {
     updateAccessControl,
     uploadMediaPhoto,
     signOut,
+    syncStatus,
+    reconnectAndPullSync,
   } = useErp();
 
   const idCardRef = useRef<HTMLDivElement>(null);
@@ -286,7 +288,8 @@ export const StudentPortalView: React.FC = () => {
     return () => window.removeEventListener('popstate', onPopState);
   }, [allowedStudentTabs]);
 
-  // Resolve the logged-in base Student record
+  // Resolve the logged-in base Student record STRICTLY by unique entityId, exact 10-digit Mobile,
+  // or exact Admission No — NEVER by student name (multiple students share identical names like "AAYAT PATEL"!)
   const baseStudent = useMemo(() => {
     const list = studentsData.students;
     if (list.length === 0) return null;
@@ -294,21 +297,31 @@ export const StudentPortalView: React.FC = () => {
     const entityId = (member?.entityId || '').trim();
     const loginId = (member?.loginId || member?.authEmailKey || '').trim().toLowerCase();
     const loginDigits = sanitizeMobile10(loginId);
-    const dispName = (member?.displayName || user?.displayName || '').trim().toLowerCase();
 
     return (
       list.find((s) => entityId && s.id === entityId) ||
-      list.find((s) => loginDigits.length === 10 && sanitizeMobile10(s.guardianPhone) === loginDigits) ||
-      list.find((s) => loginId && s.admissionNo.trim().toLowerCase() === loginId) ||
-      list.find((s) => loginId && `stu${s.id.slice(-4)}`.toLowerCase() === loginId) ||
       list.find(
         (s) =>
-          dispName &&
-          `${s.firstName} ${s.lastName}`.trim().toLowerCase() === dispName
+          s.status !== 'INACTIVE' &&
+          loginDigits.length === 10 &&
+          sanitizeMobile10(s.guardianPhone) === loginDigits
       ) ||
+      (loginDigits.length !== 10
+        ? list.find((s) => loginId && s.admissionNo.trim().toLowerCase() === loginId) ||
+          list.find((s) => loginId && `stu${s.id.slice(-4)}`.toLowerCase() === loginId)
+        : undefined) ||
       null
     );
-  }, [studentsData.students, member, user]);
+  }, [studentsData.students, member]);
+
+  // If the logged-in student's record isn't in local cache yet (e.g., slow mobile sync), pull fresh Cloud data once
+  const autoSyncedMissingStudentRef = useRef<boolean>(false);
+  useEffect(() => {
+    if (!baseStudent && member?.role === 'STUDENT' && !autoSyncedMissingStudentRef.current) {
+      autoSyncedMissingStudentRef.current = true;
+      void reconnectAndPullSync();
+    }
+  }, [baseStudent, member?.role, reconnectAndPullSync]);
 
   // Strictly detect ALL transitively linked siblings by Manual Sibling Family Group ID (familyId)
   // OR exact 10-digit Guardian Mobile Number — NEVER by Father Name or Village
@@ -1521,17 +1534,37 @@ export const StudentPortalView: React.FC = () => {
         <main className="mmps-scroll-2d flex-1 min-h-0 w-full overflow-x-auto overflow-y-auto">
           <div className="max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-5">
         {!currentStudent ? (
-          <div className="bg-white border-2 border-amber-300 rounded-2xl p-8 text-center space-y-3 shadow-sm">
+          <div className="bg-white border-2 border-amber-300 rounded-2xl p-8 text-center space-y-4 shadow-sm">
             <h2 className="text-lg font-extrabold text-[#0B1D51]">
-              {lang === 'hi'
-                ? 'छात्र रिकॉर्ड लिंक नहीं मिला (Student Record Not Linked)'
-                : 'Student Profile Not Found'}
+              {syncStatus === 'syncing'
+                ? lang === 'hi'
+                  ? '⏳ Cloud से छात्र रिकॉर्ड लोड हो रहा है...'
+                  : '⏳ Syncing Student Record from Cloud...'
+                : lang === 'hi'
+                ? 'छात्र रिकॉर्ड अभी इस डिवाइस में सिंक नहीं हुआ है'
+                : 'Student Profile Not Synced Yet'}
             </h2>
             <p className="text-xs text-slate-600 max-w-lg mx-auto">
               {lang === 'hi'
-                ? `आपकी लॉगिन आईडी (${displayLoginId}) से कोई छात्र रिकॉर्ड मैच नहीं हुआ। कृपया सुपर एडमिन से "Auto-Generate Student Logins" या आपका सही Admission No लिंक करवाएं।`
-                : `No student record matched Login ID (${displayLoginId}). Please ask Super Admin to link your Admission Number.`}
+                ? `आपकी लॉगिन आईडी (${displayLoginId}) के लिए ताज़ा छात्र डेटा Cloud से लोड किया जा रहा है। कृपया नीचे "Cloud से रिफ्रेश करें" बटन दबाएँ।`
+                : `Fetching latest record for Login ID (${displayLoginId}) from Cloud. Please click Refresh below.`}
             </p>
+            <div className="flex items-center justify-center gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => void reconnectAndPullSync()}
+                className="px-4 py-2 rounded-xl bg-[#0B1D51] hover:bg-indigo-900 text-white text-xs font-black shadow cursor-pointer"
+              >
+                {lang === 'hi' ? '🔄 Cloud से रिफ्रेश करें' : '🔄 Refresh from Cloud'}
+              </button>
+              <button
+                type="button"
+                onClick={signOut}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow cursor-pointer"
+              >
+                {lang === 'hi' ? 'लॉगआउट' : 'Logout'}
+              </button>
+            </div>
           </div>
         ) : (
           <>
