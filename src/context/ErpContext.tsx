@@ -902,13 +902,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           let resolvedPhotoUrl = saved.photoUrl;
           let resolvedRoleOrClass = saved.roleOrClass;
 
-          const matchedCred = latestStateRef.current.accessControl.credentials.find(
-            (c) =>
-              `staff_${c.id}` === saved.uid ||
-              `stu_${c.id}` === saved.uid ||
-              c.username.trim().toLowerCase() === (saved.loginId || '').toLowerCase() ||
-              `${c.username.trim().toLowerCase()}@mmps.local` === saved.email.toLowerCase()
-          );
+          const matchedCred =
+            latestStateRef.current.accessControl.credentials.find(
+              (c) =>
+                (saved.entityId && c.entityId === saved.entityId) ||
+                `staff_${c.id}` === saved.uid ||
+                `stu_${c.id}` === saved.uid
+            ) ||
+            latestStateRef.current.accessControl.credentials.find(
+              (c) =>
+                c.username.trim().toLowerCase() === (saved.loginId || '').toLowerCase() ||
+                `${c.username.trim().toLowerCase()}@mmps.local` === saved.email.toLowerCase()
+            );
           if (matchedCred) {
             resolvedLoginId = matchedCred.username;
             resolvedRoleOrClass = matchedCred.roleOrClass;
@@ -3040,16 +3045,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   // Keep logged-in member role, entityId, photoUrl & loginId enriched once server data loads
+  // CRITICAL: Match strictly by unique entityId / credential ID / exact Admission No — NEVER by student/teacher name!
   useEffect(() => {
     if (!member || member.role === 'SUPER_ADMIN') return;
     const rawId = (member.loginId || member.authEmailKey || '').trim().toLowerCase();
-    const matchedCred = accessControl.credentials.find(
-      (c) =>
-        `staff_${c.id}` === member.userId ||
-        `stu_${c.id}` === member.userId ||
-        c.username.trim().toLowerCase() === rawId ||
-        `${c.username.trim().toLowerCase()}@mmps.local` === (member.email || '').toLowerCase()
-    );
+    const matchedCred =
+      accessControl.credentials.find(
+        (c) =>
+          (member.entityId && c.entityId === member.entityId) ||
+          `staff_${c.id}` === member.userId ||
+          `stu_${c.id}` === member.userId
+      ) ||
+      accessControl.credentials.find(
+        (c) =>
+          c.username.trim().toLowerCase() === rawId ||
+          `${c.username.trim().toLowerCase()}@mmps.local` === (member.email || '').toLowerCase()
+      );
     if (matchedCred) {
       let desiredRole: UserRole = member.role;
       let desiredEntityId = matchedCred.entityId;
@@ -3058,12 +3069,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (matchedCred.entityType === 'STUDENT') {
         desiredRole = 'STUDENT';
-        const stu = studentsData.students.find(
-          (s) =>
-            s.id === matchedCred.entityId ||
-            s.admissionNo.trim().toLowerCase() === matchedCred.username.trim().toLowerCase() ||
-            `${s.firstName} ${s.lastName}`.trim().toLowerCase() === matchedCred.name.trim().toLowerCase()
-        );
+        const credUserLower = matchedCred.username.trim().toLowerCase();
+        const stu =
+          studentsData.students.find((s) => matchedCred.entityId && s.id === matchedCred.entityId) ||
+          studentsData.students.find(
+            (s) => credUserLower && s.admissionNo.trim().toLowerCase() === credUserLower
+          );
         if (stu) {
           desiredEntityId = stu.id;
           desiredPhoto = stu.photoUrl || desiredPhoto;
@@ -3076,12 +3087,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } else {
           desiredRole = 'TEACHER';
         }
-        const tch = coreDirectory.teachers.find(
-          (tItem) =>
-            tItem.id === matchedCred.entityId ||
-            (tItem.loginUsername || '').trim().toLowerCase() === matchedCred.username.trim().toLowerCase() ||
-            tItem.name.trim().toLowerCase() === matchedCred.name.trim().toLowerCase()
-        );
+        const credUserLower = matchedCred.username.trim().toLowerCase();
+        const tch =
+          coreDirectory.teachers.find((tItem) => matchedCred.entityId && tItem.id === matchedCred.entityId) ||
+          coreDirectory.teachers.find(
+            (tItem) =>
+              credUserLower && (tItem.loginUsername || '').trim().toLowerCase() === credUserLower
+          );
         if (tch) {
           desiredEntityId = tch.id;
           desiredPhoto = tch.photoUrl || desiredPhoto;

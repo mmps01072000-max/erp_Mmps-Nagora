@@ -44,7 +44,10 @@ import {
   sanitizeMobile10,
   sanitizeSssm9,
 } from '../../lib/validationUtils';
-import { getLinkedSiblingsForStudent } from '../../lib/siblingUtils';
+import {
+  extractValid10DigitMobile,
+  getLinkedSiblingsForStudent,
+} from '../../lib/siblingUtils';
 import { CombinedSiblingsDashboard } from './CombinedSiblingsDashboard';
 import {
   DEFAULT_SCHOOL_CREST,
@@ -1786,7 +1789,7 @@ export const StudentPortalView: React.FC = () => {
                         <span>
                           {lang === 'hi' ? 'लॉगिन ID (मोबाइल):' : 'Login ID (Mobile):'}{' '}
                           <strong className="font-mono text-white">
-                            {sanitizeMobile10(currentStudent.guardianPhone) || currentStudent.admissionNo}
+                            {extractValid10DigitMobile(currentStudent.guardianPhone) || currentStudent.admissionNo}
                           </strong>
                         </span>
                       </div>
@@ -3745,7 +3748,7 @@ export const StudentPortalView: React.FC = () => {
                       <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
                         लॉगिन मोबाइल नंबर:{' '}
                         <strong className="font-mono">
-                          {sanitizeMobile10(currentStudent.guardianPhone) || currentStudent.admissionNo}
+                          {extractValid10DigitMobile(currentStudent.guardianPhone) || currentStudent.admissionNo}
                         </strong>
                         {' · '}नया पासवर्ड कम से कम 6 अक्षरों का रखें।
                       </div>
