@@ -40,6 +40,7 @@ import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { printElementWithStyles } from '../../lib/printUtils';
 import { SHARED_APP_URL } from '../../lib/firebase';
 import { PWAInstallButton } from '../PWAControls';
+import { dispatchModuleSubTab } from '../Layout';
 
 interface DashboardViewProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -1791,23 +1792,39 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           </h2>
           <span className="text-[11px] text-slate-500">Direct module shortcuts</span>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2.5">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-9 gap-2.5">
           {[
-            { tab: 'students' as ActiveTab, label: t(lang, 'newAdmission'), icon: UserPlus, accent: 'bg-[#D90429]' },
-            { tab: 'finance' as ActiveTab, label: t(lang, 'collectFee'), icon: IndianRupee, accent: 'bg-[#0018A8]' },
-            { tab: 'attendance' as ActiveTab, label: t(lang, 'markAttendance'), icon: CalendarCheck, accent: 'bg-emerald-700' },
-            { tab: 'exams' as ActiveTab, label: t(lang, 'navExams'), icon: Award, accent: 'bg-[#0B1D51]' },
-            { tab: 'documents' as ActiveTab, label: t(lang, 'navDocuments'), icon: Printer, accent: 'bg-[#D90429]' },
-            { tab: 'faculty' as ActiveTab, label: t(lang, 'navFaculty'), icon: Briefcase, accent: 'bg-[#0018A8]' },
-            { tab: 'academics' as ActiveTab, label: t(lang, 'navAcademics'), icon: BookOpen, accent: 'bg-[#0B1D51]' },
-            { tab: 'operations' as ActiveTab, label: t(lang, 'publishNotice'), icon: Megaphone, accent: 'bg-amber-700' },
+            { id: 'students', tab: 'students' as ActiveTab, label: t(lang, 'newAdmission'), icon: UserPlus, accent: 'bg-[#D90429]' },
+            { id: 'finance', tab: 'finance' as ActiveTab, label: t(lang, 'collectFee'), icon: IndianRupee, accent: 'bg-[#0018A8]' },
+            { id: 'attendance', tab: 'attendance' as ActiveTab, label: t(lang, 'markAttendance'), icon: CalendarCheck, accent: 'bg-emerald-700' },
+            { id: 'exams', tab: 'exams' as ActiveTab, label: t(lang, 'navExams'), icon: Award, accent: 'bg-[#0B1D51]' },
+            {
+              id: 'homework_shortcut',
+              tab: 'academics' as ActiveTab,
+              subTab: 'homework',
+              label: lang === 'hi' ? 'गृहकार्य (PDF/Word/JPG)' : 'Homework (PDF/Word/JPG)',
+              icon: BookOpen,
+              accent: 'bg-amber-600',
+            },
+            { id: 'documents', tab: 'documents' as ActiveTab, label: t(lang, 'navDocuments'), icon: Printer, accent: 'bg-[#D90429]' },
+            { id: 'faculty', tab: 'faculty' as ActiveTab, label: t(lang, 'navFaculty'), icon: Briefcase, accent: 'bg-[#0018A8]' },
+            { id: 'academics', tab: 'academics' as ActiveTab, label: t(lang, 'navAcademics'), icon: BookOpen, accent: 'bg-[#0B1D51]' },
+            { id: 'operations', tab: 'operations' as ActiveTab, label: t(lang, 'publishNotice'), icon: Megaphone, accent: 'bg-amber-700' },
           ].map((item) => {
             const Icon = item.icon;
             return (
               <button
-                key={item.tab}
+                key={item.id}
                 type="button"
-                onClick={() => onNavigate(item.tab)}
+                onClick={() => {
+                  if (item.subTab) {
+                    dispatchModuleSubTab(item.tab, item.subTab);
+                    onNavigate(item.tab);
+                    setTimeout(() => dispatchModuleSubTab(item.tab, item.subTab!), 40);
+                  } else {
+                    onNavigate(item.tab);
+                  }
+                }}
                 className="flex items-center gap-2.5 p-2.5 rounded-lg border border-slate-200 hover:border-[#0018A8] hover:bg-slate-50 text-left transition-colors cursor-pointer"
               >
                 <div

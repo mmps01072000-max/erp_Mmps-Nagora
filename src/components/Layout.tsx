@@ -48,6 +48,11 @@ export interface SubTabSelectEventDetail {
 
 export function dispatchModuleSubTab(tab: ActiveTab, subTab: string) {
   if (typeof window !== 'undefined') {
+    try {
+      sessionStorage.setItem('mmps_pending_subtab', JSON.stringify({ tab, subTab }));
+    } catch {
+      // Ignore storage quota
+    }
     window.dispatchEvent(
       new CustomEvent<SubTabSelectEventDetail>('erp:select-subtab', {
         detail: { tab, subTab },
@@ -727,6 +732,36 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                       );
                     })}
                   </div>
+                )}
+
+                {/* Dedicated 1-Click Homework (PDF / Word / JPG) Direct Menu Item right below Classes & Timetable */}
+                {item.id === 'academics' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('academics');
+                      setActiveSubTabs((prev) => ({ ...prev, academics: 'homework' }));
+                      dispatchModuleSubTab('academics', 'homework');
+                      setTimeout(() => dispatchModuleSubTab('academics', 'homework'), 40);
+                      setMobileNavOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs transition-all text-left cursor-pointer ${
+                      activeTab === 'academics' && activeSubTabs.academics === 'homework'
+                        ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white font-extrabold shadow-md ring-1 ring-white/40'
+                        : 'bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 hover:text-white font-bold border border-amber-300/25'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-7 h-7 rounded-lg bg-amber-400/25 text-amber-200 flex items-center justify-center shrink-0">
+                        <BookOpen className="w-4 h-4 shrink-0" />
+                      </span>
+                      <span className="truncate">
+                        {lang === 'hi'
+                          ? 'गृहकार्य (PDF / Word / JPG)'
+                          : 'Homework (PDF / Word / JPG)'}
+                      </span>
+                    </span>
+                  </button>
                 )}
               </div>
             );

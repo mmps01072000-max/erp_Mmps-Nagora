@@ -55,12 +55,31 @@ export const AcademicsView: React.FC = () => {
     user,
   } = useErp();
 
-  const [subTab, setSubTab] = useState<AcademicsSubTab>('sessions');
+  const [subTab, setSubTab] = useState<AcademicsSubTab>(() => {
+    try {
+      const raw = sessionStorage.getItem('mmps_pending_subtab');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { tab?: string; subTab?: string };
+        if (parsed?.tab === 'academics' && parsed?.subTab) {
+          sessionStorage.removeItem('mmps_pending_subtab');
+          return parsed.subTab as AcademicsSubTab;
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return 'sessions';
+  });
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
       if (custom.detail?.tab === 'academics' && custom.detail?.subTab) {
+        try {
+          sessionStorage.removeItem('mmps_pending_subtab');
+        } catch {
+          // Ignore
+        }
         setSubTab(custom.detail.subTab as AcademicsSubTab);
       }
     };
