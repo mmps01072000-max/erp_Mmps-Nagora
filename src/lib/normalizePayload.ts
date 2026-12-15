@@ -237,17 +237,45 @@ export function normalizeCoreDirectory(
   });
 
   const seenHw = new Set<string>();
-  const homework = asArray<Record<string, unknown>>(raw.homework, []).map((obj, idx) => ({
-    ...obj,
-    id: ensureUniqueId(obj.id ?? obj.homeworkId, 'hw', idx, seenHw),
-    className: String(obj.className ?? obj.class ?? 'Class 1'),
-    section: String(obj.section ?? 'A'),
-    subject: String(obj.subject ?? 'General'),
-    title: String(obj.title ?? 'Homework'),
-    description: String(obj.description ?? obj.content ?? ''),
-    dueDate: String(obj.dueDate ?? ''),
-    assignedDate: String(obj.assignedDate ?? obj.date ?? ''),
-  }));
+  const homework = asArray<Record<string, unknown>>(raw.homework, []).map((obj, idx) => {
+    const rawAttachments = Array.isArray(obj.attachments)
+      ? obj.attachments
+          .filter((a): a is Record<string, unknown> => Boolean(a && typeof a === 'object'))
+          .map((a, aIdx) => {
+            const rawFt = String(a.fileType ?? '').toUpperCase();
+            const fileType: 'PDF' | 'WORD' | 'IMAGE' =
+              rawFt === 'PDF' || rawFt === 'WORD' || rawFt === 'IMAGE'
+                ? rawFt
+                : String(a.mimeType ?? '').includes('pdf') || String(a.name ?? '').toLowerCase().endsWith('.pdf')
+                ? 'PDF'
+                : String(a.mimeType ?? '').startsWith('image/')
+                ? 'IMAGE'
+                : 'WORD';
+            return {
+              id: String(a.id ?? `att_${idx}_${aIdx}`),
+              name: String(a.name ?? `Attachment_${aIdx + 1}`),
+              fileType,
+              mimeType: String(a.mimeType ?? 'application/octet-stream'),
+              sizeBytes: Number(a.sizeBytes ?? 0),
+              url: String(a.url ?? ''),
+            };
+          })
+          .filter((a) => Boolean(a.url))
+      : [];
+
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id ?? obj.homeworkId, 'hw', idx, seenHw),
+      className: String(obj.className ?? obj.class ?? 'Class 1'),
+      section: String(obj.section ?? 'ALL'),
+      subject: String(obj.subject ?? 'General'),
+      title: String(obj.title ?? 'Homework'),
+      description: String(obj.description ?? obj.content ?? ''),
+      dueDate: String(obj.dueDate ?? ''),
+      assignedDate: String(obj.assignedDate ?? obj.date ?? ''),
+      attachments: rawAttachments.length > 0 ? rawAttachments : undefined,
+    };
+  });
 
   const seenRte = new Set<string>();
   const transportRoutes = asArray<Record<string, unknown>>(raw.transportRoutes, []).map((obj, idx) => ({

@@ -124,7 +124,7 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'sessions', labelHi: '1. शैक्षणिक सत्र मास्टर (Academic Sessions)', labelEn: '1. Academic Sessions & Roll-Over' },
     { id: 'classes', labelHi: '2. कक्षाएं, वर्ग एवं विषय', labelEn: '2. Classes, Sections & Subjects' },
     { id: 'timetable', labelHi: '3. साप्ताहिक समय-सारणी (Timetable)', labelEn: '3. Weekly Class Timetable' },
-    { id: 'homework', labelHi: '4. दैनिक गृहकार्य (Homework)', labelEn: '4. Daily Homework Diary' },
+    { id: 'homework', labelHi: '4. गृहकार्य (PDF / Word / JPG)', labelEn: '4. Homework (PDF / Word / JPG)' },
     { id: 'syllabus', labelHi: '5. पाठ्यक्रम ट्रैकर (Syllabus Tracker)', labelEn: '5. Syllabus & Lesson Planner' },
     { id: 'ptm', labelHi: '6. PTM एवं शैक्षणिक कैलेंडर', labelEn: '6. PTM & Academic Events' },
   ],

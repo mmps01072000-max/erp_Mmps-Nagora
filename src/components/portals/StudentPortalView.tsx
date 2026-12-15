@@ -49,6 +49,7 @@ import {
   getLinkedSiblingsForStudent,
 } from '../../lib/siblingUtils';
 import { CombinedSiblingsDashboard } from './CombinedSiblingsDashboard';
+import { HomeworkAttachmentList } from '../HomeworkAttachmentList';
 import {
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
@@ -3369,20 +3370,29 @@ export const StudentPortalView: React.FC = () => {
                         {classHomework.map((hw) => (
                           <div
                             key={hw.id}
-                            className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1"
+                            className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5"
                           >
-                            <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
                               <span className="px-2 py-0.5 rounded bg-[#0018A8] text-white text-[11px] font-bold">
                                 {hw.subject}
                               </span>
                               <span className="text-[11px] font-mono text-slate-500">
-                                Date: {hw.assignedDate} · Due: {hw.dueDate || '—'}
+                                {formatDateDMY(hw.assignedDate)} · Due: {formatDateDMY(hw.dueDate)}
                               </span>
                             </div>
-                            <h4 className="text-xs font-extrabold text-slate-900">{hw.title}</h4>
-                            <p className="text-xs text-slate-700 leading-relaxed">
-                              {hw.description}
-                            </p>
+                            <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">{hw.title}</h4>
+                            {hw.description && (
+                              <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
+                                {hw.description}
+                              </p>
+                            )}
+                            {hw.attachments && hw.attachments.length > 0 && (
+                              <HomeworkAttachmentList
+                                attachments={hw.attachments}
+                                lang={lang}
+                                homeworkTitle={`${hw.subject}: ${hw.title}`}
+                              />
+                            )}
                           </div>
                         ))}
                       </div>

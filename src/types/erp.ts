@@ -105,6 +105,18 @@ export interface Notice {
   videoUrl?: string;
 }
 
+export type HomeworkAttachmentType = 'PDF' | 'WORD' | 'IMAGE';
+
+export interface HomeworkAttachment {
+  id: string;
+  name: string;
+  fileType: HomeworkAttachmentType;
+  mimeType: string;
+  sizeBytes: number;
+  /** Stored as 'cloud_media:<mediaId>' in Supabase/Firestore media table or direct data URI */
+  url: string;
+}
+
 export interface HomeworkItem {
   id: string;
   className: string;
@@ -115,6 +127,7 @@ export interface HomeworkItem {
   dueDate: string;
   assignedDate: string;
   teacherName?: string;
+  attachments?: HomeworkAttachment[];
 }
 
 export interface TransportRoute {
@@ -723,7 +736,7 @@ export interface AccessControlPayload {
 export interface MediaDoc {
   schoolId: string;
   mediaId: string;
-  entityType: 'STUDENT' | 'TEACHER' | 'SCHOOL_LOGO';
+  entityType: 'STUDENT' | 'TEACHER' | 'SCHOOL_LOGO' | 'HOMEWORK_FILE';
   entityKey: string;
   dataUri: string;
   memberUids?: string[];

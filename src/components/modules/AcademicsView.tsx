@@ -13,12 +13,18 @@ import {
   MessageCircle,
   ClipboardCheck,
   Users,
+  Upload,
+  FileText,
+  FileImage,
+  Paperclip,
+  Loader2,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
-import { PtmEventItem, SyllabusItem, TimetableEntry } from '../../types/erp';
-import { formatDateDMY, generateId, todayIso } from '../../lib/mediaUtils';
+import { HomeworkAttachment, HomeworkItem, PtmEventItem, SyllabusItem, TimetableEntry } from '../../types/erp';
+import { formatDateDMY, formatFileSize, generateId, todayIso } from '../../lib/mediaUtils';
 import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
+import { HomeworkAttachmentList } from '../HomeworkAttachmentList';
 
 const DAYS: TimetableEntry['day'][] = [
   'Monday',
@@ -44,6 +50,8 @@ export const AcademicsView: React.FC = () => {
     updateStudentsData,
     updateFinanceData,
     updateAcademicOps,
+    uploadHomeworkFile,
+    deleteCloudAttachment,
     user,
   } = useErp();
 
@@ -108,14 +116,21 @@ export const AcademicsView: React.FC = () => {
   const [ttSubject, setTtSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
   const [ttTeacher, setTtTeacher] = useState('');
 
-  // 4. Homework State
+  // 4. Homework State (Class-wise PDF / Word / JPG Images)
   const [editingHwId, setEditingHwId] = useState<string | null>(null);
   const [hwClass, setHwClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
-  const [hwSection, setHwSection] = useState('A');
+  const [hwSection, setHwSection] = useState('ALL');
+  const [hwMultiClassMode, setHwMultiClassMode] = useState(false);
+  const [hwSelectedClasses, setHwSelectedClasses] = useState<string[]>([]);
   const [hwSubject, setHwSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
   const [hwTitle, setHwTitle] = useState('');
   const [hwDesc, setHwDesc] = useState('');
   const [hwDueDate, setHwDueDate] = useState(todayIso());
+  const [hwAttachments, setHwAttachments] = useState<HomeworkAttachment[]>([]);
+  const [hwUploading, setHwUploading] = useState(false);
+  const [hwUploadError, setHwUploadError] = useState<string | null>(null);
+  const [hwSuccessMsg, setHwSuccessMsg] = useState<string | null>(null);
+  const [hwFilterClass, setHwFilterClass] = useState<string>('ALL');
 
   // 5. Syllabus & Lesson Planner State
   const [editingSylId, setEditingSylId] = useState<string | null>(null);
@@ -308,35 +323,152 @@ export const AcademicsView: React.FC = () => {
     setEditingTtId(null);
   };
 
-  const handleSaveHomework = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!hwTitle.trim()) return;
-    const hwId = editingHwId || generateId('hw');
-    const existing = coreDirectory.homework.find((x) => x.id === hwId);
-    const hwObj = {
-      id: hwId,
-      className: hwClass,
-      section: hwSection,
-      subject: hwSubject,
-      title: hwTitle.trim(),
-      description: hwDesc.trim(),
-      dueDate: hwDueDate,
-      assignedDate: existing?.assignedDate || todayIso(),
-      teacherName: existing?.teacherName || user?.displayName || 'Teacher',
-    };
-    updateCoreDirectory((prev) => {
-      const exists = prev.homework.some((x) => x.id === hwId);
-      return {
-        ...prev,
-        homework: exists
-          ? prev.homework.map((x) => (x.id === hwId ? hwObj : x))
-          : [hwObj, ...prev.homework],
-      };
-    });
+  const handleHomeworkFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = '';
+    if (files.length === 0) return;
+
+    setHwUploadError(null);
+    setHwSuccessMsg(null);
+    setHwUploading(true);
+    try {
+      const uploaded: HomeworkAttachment[] = [];
+      for (const file of files) {
+        const att = await uploadHomeworkFile(`hw_${hwClass}`, file);
+        uploaded.push(att);
+      }
+      setHwAttachments((prev) => [...prev, ...uploaded]);
+      if (!hwTitle.trim() && uploaded[0]?.name) {
+        const cleanName = uploaded[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
+        if (cleanName) setHwTitle(cleanName);
+      }
+    } catch (err) {
+      setHwUploadError(
+        err instanceof Error
+          ? err.message
+          : lang === 'hi'
+          ? 'फाइल अपलोड करने में समस्या आई। कृपया पुनः प्रयास करें।'
+          : 'Failed to upload file. Please retry.'
+      );
+    } finally {
+      setHwUploading(false);
+    }
+  };
+
+  const handleRemoveDraftAttachment = (att: HomeworkAttachment) => {
+    setHwAttachments((prev) => prev.filter((x) => x.id !== att.id));
+    // Only delete from cloud if no already-saved homework references this URL
+    const usedInSaved = coreDirectory.homework.some((hw) =>
+      (hw.attachments || []).some((a) => a.url === att.url)
+    );
+    if (!usedInSaved) {
+      void deleteCloudAttachment(att.url);
+    }
+  };
+
+  const resetHomeworkForm = () => {
     setEditingHwId(null);
     setHwTitle('');
     setHwDesc('');
+    setHwAttachments([]);
+    setHwUploadError(null);
+    setHwMultiClassMode(false);
+    setHwSelectedClasses([]);
   };
+
+  const handleSaveHomework = (e: React.FormEvent) => {
+    e.preventDefault();
+    const resolvedTitle =
+      hwTitle.trim() ||
+      (hwAttachments[0]?.name
+        ? hwAttachments[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
+        : '');
+    if (!resolvedTitle && hwAttachments.length === 0) return;
+
+    const finalTitle = resolvedTitle || `${hwSubject} Homework`;
+
+    if (editingHwId) {
+      const existing = coreDirectory.homework.find((x) => x.id === editingHwId);
+      const hwObj: HomeworkItem = {
+        id: editingHwId,
+        className: hwClass,
+        section: hwSection,
+        subject: hwSubject,
+        title: finalTitle,
+        description: hwDesc.trim(),
+        dueDate: hwDueDate,
+        assignedDate: existing?.assignedDate || todayIso(),
+        teacherName: existing?.teacherName || user?.displayName || 'Admin',
+        attachments: hwAttachments.length > 0 ? hwAttachments : undefined,
+      };
+      updateCoreDirectory((prev) => ({
+        ...prev,
+        homework: prev.homework.map((x) => (x.id === editingHwId ? hwObj : x)),
+      }));
+      setHwSuccessMsg(
+        lang === 'hi'
+          ? `गृहकार्य (${hwClass}) सफलतापूर्वक अपडेट हो गया।`
+          : `Homework updated for ${hwClass}.`
+      );
+      resetHomeworkForm();
+      return;
+    }
+
+    const targetClasses =
+      hwMultiClassMode && hwSelectedClasses.length > 0 ? hwSelectedClasses : [hwClass];
+    const assignedDate = todayIso();
+    const authorName = user?.displayName || 'Admin';
+
+    const newItems: HomeworkItem[] = targetClasses.map((clsName) => ({
+      id: generateId('hw'),
+      className: clsName,
+      section: hwSection,
+      subject: hwSubject,
+      title: finalTitle,
+      description: hwDesc.trim(),
+      dueDate: hwDueDate,
+      assignedDate,
+      teacherName: authorName,
+      attachments: hwAttachments.length > 0 ? [...hwAttachments] : undefined,
+    }));
+
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      homework: [...newItems, ...prev.homework],
+    }));
+
+    setHwSuccessMsg(
+      lang === 'hi'
+        ? `${targetClasses.join(', ')} के लिए गृहकार्य (${hwAttachments.length} फाइल) क्लाउड पर प्रकाशित हो गया!`
+        : `Homework published for ${targetClasses.join(', ')} (${hwAttachments.length} file${hwAttachments.length === 1 ? '' : 's'}).`
+    );
+    resetHomeworkForm();
+  };
+
+  const handleDeleteHomework = (hw: HomeworkItem) => {
+    const remaining = coreDirectory.homework.filter((x) => x.id !== hw.id);
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      homework: prev.homework.filter((x) => x.id !== hw.id),
+    }));
+    // Clean up cloud attachment files that are no longer used by any other homework
+    (hw.attachments || []).forEach((att) => {
+      const stillReferenced = remaining.some((other) =>
+        (other.attachments || []).some((a) => a.url === att.url)
+      );
+      if (!stillReferenced) {
+        void deleteCloudAttachment(att.url);
+      }
+    });
+  };
+
+  const filteredHomeworkList = useMemo(() => {
+    const list = coreDirectory.homework || [];
+    if (hwFilterClass === 'ALL') return list;
+    return list.filter(
+      (hw) => hw.className.trim().toLowerCase() === hwFilterClass.trim().toLowerCase()
+    );
+  }, [coreDirectory.homework, hwFilterClass]);
 
   const handleSaveSyllabus = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1236,110 +1368,534 @@ export const AcademicsView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 4: Homework */}
+      {/* SubTab 4: Homework (Class-wise PDF / Word / JPG Images) */}
       {subTab === 'homework' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form onSubmit={handleSaveHomework} className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <BookOpen className="w-4 h-4 text-[#0F2744]" />
-                <span>{editingHwId ? 'Edit Homework' : 'Assign Class Homework'}</span>
+          <form
+            onSubmit={handleSaveHomework}
+            className="lg:col-span-5 bg-white border-2 border-amber-200 rounded-2xl p-5 space-y-3.5 shadow-xs"
+          >
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h2 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#0018A8]" />
+                <span>
+                  {editingHwId
+                    ? lang === 'hi'
+                      ? 'गृहकार्य अपडेट करें (Edit Homework)'
+                      : 'Edit Homework'
+                    : lang === 'hi'
+                    ? 'कक्षा अनुसार गृहकार्य भेजें (PDF / Word / JPG)'
+                    : 'Assign Class Homework (PDF / Word / JPG)'}
+                </span>
               </h2>
               {editingHwId && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setEditingHwId(null);
-                    setHwTitle('');
-                    setHwDesc('');
-                  }}
-                  className="text-xs text-slate-500 hover:underline cursor-pointer"
+                  onClick={resetHomeworkForm}
+                  className="text-xs font-bold text-rose-600 hover:underline cursor-pointer"
                 >
-                  Cancel Edit
+                  {lang === 'hi' ? 'रद्द करें' : 'Cancel Edit'}
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <select value={hwClass} onChange={(e) => setHwClass(e.target.value)} className="h-9 px-2.5 text-xs border border-slate-200 rounded-lg bg-white">
-                {coreDirectory.classes.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-              </select>
-              <select value={hwSection} onChange={(e) => setHwSection(e.target.value)} className="h-9 px-2.5 text-xs border border-slate-200 rounded-lg bg-white">
-                {coreDirectory.sections.map((s) => <option key={s.id} value={s.name}>Section {s.name}</option>)}
-              </select>
+
+            {hwSuccessMsg && (
+              <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
+                <span>✓ {hwSuccessMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setHwSuccessMsg(null)}
+                  className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {/* Class & Section Selection */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-[11px] font-extrabold text-slate-700">
+                  {lang === 'hi' ? '1. कक्षा और सेक्शन चुनें (Select Class)' : '1. Select Class & Section'}
+                </label>
+                {!editingHwId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHwMultiClassMode((prev) => {
+                        const next = !prev;
+                        if (next && hwSelectedClasses.length === 0) {
+                          setHwSelectedClasses([hwClass]);
+                        }
+                        return next;
+                      });
+                    }}
+                    className={`text-[10px] font-extrabold px-2 py-0.5 rounded-md border cursor-pointer transition-colors ${
+                      hwMultiClassMode
+                        ? 'bg-[#0018A8] text-white border-[#0018A8]'
+                        : 'bg-slate-50 text-slate-700 border-slate-300 hover:bg-blue-50'
+                    }`}
+                  >
+                    {hwMultiClassMode
+                      ? lang === 'hi'
+                        ? '✓ एक से अधिक कक्षाएं चालू'
+                        : '✓ Multi-Class Active'
+                      : lang === 'hi'
+                      ? '+ एक से अधिक कक्षाएं चुनें'
+                      : '+ Select Multiple Classes'}
+                  </button>
+                )}
+              </div>
+
+              {hwMultiClassMode && !editingHwId ? (
+                <div className="p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+                  <div className="flex items-center justify-between text-[10px] font-bold text-blue-900">
+                    <span>
+                      {lang === 'hi'
+                        ? `चुनी गई कक्षाएं: ${hwSelectedClasses.length}`
+                        : `Selected Classes: ${hwSelectedClasses.length}`}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHwSelectedClasses(coreDirectory.classes.map((c) => c.name))
+                        }
+                        className="underline cursor-pointer"
+                      >
+                        {lang === 'hi' ? 'सभी चुनें' : 'Select All'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHwSelectedClasses([])}
+                        className="underline text-rose-700 cursor-pointer"
+                      >
+                        {lang === 'hi' ? 'हटाएँ' : 'Clear'}
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {coreDirectory.classes.map((c) => {
+                      const active = hwSelectedClasses.includes(c.name);
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() =>
+                            setHwSelectedClasses((prev) =>
+                              prev.includes(c.name)
+                                ? prev.filter((x) => x !== c.name)
+                                : [...prev, c.name]
+                            )
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-[#0018A8] text-white border-[#0018A8]'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-blue-50'
+                          }`}
+                        >
+                          {c.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={hwClass}
+                    onChange={(e) => setHwClass(e.target.value)}
+                    className="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-900"
+                  >
+                    {coreDirectory.classes.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    value={hwSection}
+                    onChange={(e) => setHwSection(e.target.value)}
+                    className="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-900"
+                  >
+                    <option value="ALL">
+                      {lang === 'hi' ? 'सभी सेक्शन (All Sections)' : 'All Sections'}
+                    </option>
+                    {coreDirectory.sections.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        Section {s.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {hwMultiClassMode && !editingHwId && (
+                <select
+                  value={hwSection}
+                  onChange={(e) => setHwSection(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-900"
+                >
+                  <option value="ALL">
+                    {lang === 'hi' ? 'सभी सेक्शन (All Sections)' : 'All Sections'}
+                  </option>
+                  {coreDirectory.sections.map((s) => (
+                    <option key={s.id} value={s.name}>
+                      Section {s.name}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
+
+            {/* Subject & Due Date */}
             <div className="grid grid-cols-2 gap-2">
-              <select value={hwSubject} onChange={(e) => setHwSubject(e.target.value)} className="h-9 px-2.5 text-xs border border-slate-200 rounded-lg bg-white">
-                {coreDirectory.subjects.map((sub) => <option key={sub.id} value={sub.name}>{sub.name}</option>)}
-              </select>
-              <input type="date" value={hwDueDate} onChange={(e) => setHwDueDate(e.target.value)} className="h-9 px-2.5 text-xs font-mono border border-slate-200 rounded-lg" />
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                  {lang === 'hi' ? 'विषय (Subject)' : 'Subject'}
+                </label>
+                <select
+                  value={hwSubject}
+                  onChange={(e) => setHwSubject(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white"
+                >
+                  <option value="All Subjects">
+                    {lang === 'hi' ? 'सभी विषय (All Subjects)' : 'All Subjects'}
+                  </option>
+                  {coreDirectory.subjects.map((sub) => (
+                    <option key={sub.id} value={sub.name}>
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold text-slate-600 mb-1">
+                  {lang === 'hi' ? 'जमा करने की अंतिम तिथि (Due Date)' : 'Due Date'}
+                </label>
+                <input
+                  type="date"
+                  value={hwDueDate}
+                  onChange={(e) => setHwDueDate(e.target.value)}
+                  className="w-full h-9 px-2.5 text-xs font-mono border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
+
+            {/* Title & Description */}
             <input
-              required
+              required={hwAttachments.length === 0}
               value={hwTitle}
               onChange={(e) => setHwTitle(e.target.value)}
-              placeholder="Homework Title / Chapter"
-              className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg"
+              placeholder={
+                lang === 'hi'
+                  ? 'गृहकार्य शीर्षक / पाठ का नाम (फाइल अपलोड करने पर अपने-आप भर जाएगा)'
+                  : 'Homework Title / Chapter (auto-fills from uploaded file)'
+              }
+              className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
             />
             <textarea
-              rows={3}
+              rows={2}
               value={hwDesc}
               onChange={(e) => setHwDesc(e.target.value)}
-              placeholder="Instructions & exercises..."
-              className="w-full p-3 text-xs border border-slate-200 rounded-lg"
+              placeholder={
+                lang === 'hi'
+                  ? 'अतिरिक्त निर्देश / प्रश्न संख्या लिखें (वैकल्पिक)...'
+                  : 'Instructions & exercises (optional)...'
+              }
+              className="w-full p-2.5 text-xs border border-slate-300 rounded-lg"
             />
-            <button type="submit" className="w-full py-2.5 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer flex items-center justify-center gap-1.5">
-              <Plus className="w-3.5 h-3.5" />
-              <span>{editingHwId ? 'Update Homework' : 'Publish Homework'}</span>
+
+            {/* PDF / Word / JPG Multi-File Upload Box */}
+            <div className="rounded-xl border-2 border-dashed border-blue-300 bg-blue-50/40 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#0B1D51] flex items-center gap-1.5">
+                  <Paperclip className="w-3.5 h-3.5 text-[#0018A8]" />
+                  <span>
+                    {lang === 'hi'
+                      ? '2. गृहकार्य फाइल अपलोड करें (PDF / Word / JPG)'
+                      : '2. Attach Homework Files (PDF / Word / JPG)'}
+                  </span>
+                </span>
+                <span className="text-[10px] font-semibold text-slate-500">Max 5 MB</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                <label className="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white border border-rose-200 hover:bg-rose-50 text-rose-700 cursor-pointer transition-colors text-center">
+                  <FileText className="w-4 h-4" />
+                  <span className="text-[11px] font-extrabold">PDF चुनें</span>
+                  <span className="text-[9px] text-slate-500">.pdf</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept=".pdf,application/pdf"
+                    disabled={hwUploading}
+                    onChange={(e) => void handleHomeworkFilesChange(e)}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white border border-blue-200 hover:bg-blue-50 text-blue-700 cursor-pointer transition-colors text-center">
+                  <FileText className="w-4 h-4" />
+                  <span className="text-[11px] font-extrabold">Word फाइल</span>
+                  <span className="text-[9px] text-slate-500">.doc / .docx</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    disabled={hwUploading}
+                    onChange={(e) => void handleHomeworkFilesChange(e)}
+                    className="hidden"
+                  />
+                </label>
+
+                <label className="flex flex-col items-center justify-center gap-1 py-2.5 px-2 rounded-xl bg-white border border-emerald-200 hover:bg-emerald-50 text-emerald-700 cursor-pointer transition-colors text-center">
+                  <FileImage className="w-4 h-4" />
+                  <span className="text-[11px] font-extrabold">JPG / फोटो</span>
+                  <span className="text-[9px] text-slate-500">.jpg / .png</span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/jpg,image/png,image/webp,image/*"
+                    disabled={hwUploading}
+                    onChange={(e) => void handleHomeworkFilesChange(e)}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <label className="w-full py-2 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-[11px] font-bold text-slate-700 flex items-center justify-center gap-1.5 cursor-pointer">
+                {hwUploading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0018A8]" />
+                    <span>
+                      {lang === 'hi'
+                        ? 'फाइल क्लाउड पर अपलोड हो रही है...'
+                        : 'Uploading files to Cloud...'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-3.5 h-3.5 text-[#0018A8]" />
+                    <span>
+                      {lang === 'hi'
+                        ? 'या एक साथ कई PDF / Word / JPG फाइलें चुनें'
+                        : 'Or select multiple PDF / Word / JPG files at once'}
+                    </span>
+                  </>
+                )}
+                <input
+                  type="file"
+                  multiple
+                  accept=".pdf,.doc,.docx,image/*,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                  disabled={hwUploading}
+                  onChange={(e) => void handleHomeworkFilesChange(e)}
+                  className="hidden"
+                />
+              </label>
+
+              {hwUploadError && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-rose-50 border border-rose-200 text-[11px] font-bold text-rose-700">
+                  {hwUploadError}
+                </div>
+              )}
+
+              {/* Attached Draft Files List */}
+              {hwAttachments.length > 0 && (
+                <div className="space-y-1.5 pt-1">
+                  <p className="text-[10px] font-extrabold text-emerald-800">
+                    {lang === 'hi'
+                      ? `✓ जुड़ी हुई फाइलें (${hwAttachments.length}):`
+                      : `✓ Attached Files (${hwAttachments.length}):`}
+                  </p>
+                  {hwAttachments.map((att) => (
+                    <div
+                      key={att.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[9px] font-black text-white shrink-0 ${
+                            att.fileType === 'PDF'
+                              ? 'bg-rose-600'
+                              : att.fileType === 'WORD'
+                              ? 'bg-blue-700'
+                              : 'bg-emerald-600'
+                          }`}
+                        >
+                          {att.fileType}
+                        </span>
+                        <span className="font-bold text-slate-800 truncate" title={att.name}>
+                          {att.name}
+                        </span>
+                        {att.sizeBytes > 0 && (
+                          <span className="text-[10px] text-slate-400 shrink-0">
+                            ({formatFileSize(att.sizeBytes)})
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveDraftAttachment(att)}
+                        className="p-1 rounded hover:bg-rose-50 text-rose-600 cursor-pointer shrink-0"
+                        title={lang === 'hi' ? 'फाइल हटाएँ' : 'Remove file'}
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={hwUploading || (hwMultiClassMode && !editingHwId && hwSelectedClasses.length === 0)}
+              className="w-full py-2.5 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+            >
+              <Plus className="w-4 h-4" />
+              <span>
+                {editingHwId
+                  ? lang === 'hi'
+                    ? 'गृहकार्य अपडेट करें'
+                    : 'Update Homework'
+                  : hwMultiClassMode && hwSelectedClasses.length > 1
+                  ? lang === 'hi'
+                    ? `${hwSelectedClasses.length} कक्षाओं के लिए गृहकार्य पब्लिश करें`
+                    : `Publish Homework to ${hwSelectedClasses.length} Classes`
+                  : lang === 'hi'
+                  ? `${hwClass} के लिए गृहकार्य पब्लिश करें`
+                  : `Publish Homework for ${hwClass}`}
+              </span>
             </button>
           </form>
 
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-            {coreDirectory.homework.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">No homework assigned yet.</div>
-            ) : (
-              coreDirectory.homework.map((hw) => (
-                <div key={hw.id} className="p-4 flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">{hw.title}</p>
-                    <p className="text-xs text-slate-600 mt-1">{hw.description}</p>
-                    <p className="text-[11px] text-slate-500 font-mono mt-1.5">
-                      {hw.className}-{hw.section} · {hw.subject} · Due: {formatDateDMY(hw.dueDate)}
-                    </p>
-                  </div>
-                  <div className="inline-flex items-center gap-1">
-                    <button
-                      type="button"
-                      title="Edit Homework"
-                      onClick={() => {
-                        setEditingHwId(hw.id);
-                        setHwClass(hw.className);
-                        setHwSection(hw.section);
-                        setHwSubject(hw.subject);
-                        setHwTitle(hw.title);
-                        setHwDesc(hw.description);
-                        setHwDueDate(hw.dueDate);
-                      }}
-                      className="text-[#0018A8] p-1.5 hover:bg-blue-50 rounded cursor-pointer"
-                    >
-                      <Edit2 className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Delete Homework"
-                      onClick={() =>
-                        updateCoreDirectory((prev) => ({
-                          ...prev,
-                          homework: prev.homework.filter((x) => x.id !== hw.id),
-                        }))
-                      }
-                      className="text-red-600 p-1.5 hover:bg-red-50 rounded cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+          {/* Right Panel: Class-Wise Published Homework List */}
+          <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-xs">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-[#0018A8]" />
+                <h3 className="text-xs sm:text-sm font-black text-[#0B1D51]">
+                  {lang === 'hi'
+                    ? `प्रकाशित गृहकार्य सूची (${filteredHomeworkList.length})`
+                    : `Published Homework (${filteredHomeworkList.length})`}
+                </h3>
+              </div>
+              <select
+                value={hwFilterClass}
+                onChange={(e) => setHwFilterClass(e.target.value)}
+                className="h-8 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-800"
+              >
+                <option value="ALL">
+                  {lang === 'hi'
+                    ? `सभी कक्षाएं (${coreDirectory.homework.length})`
+                    : `All Classes (${coreDirectory.homework.length})`}
+                </option>
+                {coreDirectory.classes.map((c) => {
+                  const count = coreDirectory.homework.filter(
+                    (h) => h.className.trim().toLowerCase() === c.name.trim().toLowerCase()
+                  ).length;
+                  return (
+                    <option key={c.id} value={c.name}>
+                      {c.name} ({count})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            <div className="divide-y divide-slate-100">
+              {filteredHomeworkList.length === 0 ? (
+                <div className="p-10 text-center space-y-1.5">
+                  <p className="text-sm font-bold text-slate-600">
+                    {lang === 'hi'
+                      ? 'इस कक्षा के लिए अभी कोई गृहकार्य अपलोड नहीं है।'
+                      : 'No homework assigned for this class yet.'}
+                  </p>
+                  <p className="text-xs text-slate-400">
+                    {lang === 'hi'
+                      ? 'बाईं ओर से कक्षा चुनकर PDF, Word या JPG फोटो अपलोड करें — वह सीधे उस कक्षा के Student Portal में दिखने लगेगा।'
+                      : 'Select a class on the left and upload PDF, Word, or JPG files — students will see it immediately in their portal.'}
+                  </p>
                 </div>
-              ))
-            )}
+              ) : (
+                filteredHomeworkList.map((hw) => {
+                  const attCount = hw.attachments?.length || 0;
+                  return (
+                    <div key={hw.id} className="p-4 space-y-2 hover:bg-slate-50/60 transition-colors">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="space-y-1 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="px-2 py-0.5 rounded-md bg-[#0B1D51] text-amber-300 text-[10px] font-extrabold">
+                              {hw.className}
+                              {hw.section && hw.section !== 'ALL' ? ` - ${hw.section}` : ' (All Sec)'}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-900 text-[10px] font-extrabold">
+                              {hw.subject}
+                            </span>
+                            {attCount > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-extrabold inline-flex items-center gap-1">
+                                <Paperclip className="w-2.5 h-2.5" />
+                                {attCount} {lang === 'hi' ? 'फाइल' : attCount === 1 ? 'File' : 'Files'}
+                              </span>
+                            )}
+                            <span className="text-[10px] font-mono text-slate-500">
+                              {formatDateDMY(hw.assignedDate)} · Due: {formatDateDMY(hw.dueDate)}
+                            </span>
+                          </div>
+                          <p className="text-sm font-extrabold text-slate-900">{hw.title}</p>
+                          {hw.description && (
+                            <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">
+                              {hw.description}
+                            </p>
+                          )}
+                        </div>
+
+                        <div className="inline-flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            title={lang === 'hi' ? 'संपादित करें' : 'Edit Homework'}
+                            onClick={() => {
+                              setEditingHwId(hw.id);
+                              setHwMultiClassMode(false);
+                              setHwClass(hw.className);
+                              setHwSection(hw.section || 'ALL');
+                              setHwSubject(hw.subject);
+                              setHwTitle(hw.title);
+                              setHwDesc(hw.description);
+                              setHwDueDate(hw.dueDate);
+                              setHwAttachments(hw.attachments ? [...hw.attachments] : []);
+                              setHwUploadError(null);
+                              setHwSuccessMsg(null);
+                            }}
+                            className="text-[#0018A8] p-1.5 hover:bg-blue-50 rounded-lg cursor-pointer"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            title={lang === 'hi' ? 'हटाएँ' : 'Delete Homework'}
+                            onClick={() => handleDeleteHomework(hw)}
+                            className="text-rose-600 p-1.5 hover:bg-rose-50 rounded-lg cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Attachments Preview / Download / Share */}
+                      {attCount > 0 && (
+                        <HomeworkAttachmentList
+                          attachments={hw.attachments}
+                          lang={lang}
+                          homeworkTitle={`${hw.className} - ${hw.subject}: ${hw.title}`}
+                        />
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
           </div>
         </div>
       )}

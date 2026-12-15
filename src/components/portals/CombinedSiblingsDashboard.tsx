@@ -31,6 +31,7 @@ import {
 import { DEFAULT_MP_SCHOOL_HOLIDAYS, isSundayOrHoliday } from '../../lib/academicAutoGenerators';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
 import { getPrimarySiblingMobile, normalizeValidFamilyId } from '../../lib/siblingUtils';
+import { HomeworkAttachmentList } from '../HomeworkAttachmentList';
 
 interface CombinedSiblingsDashboardProps {
   lang: Language;
@@ -773,11 +774,11 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
                 : 'No homework assigned yet for linked children.'}
             </p>
           ) : (
-            <div className="space-y-2 max-h-72 overflow-y-auto">
+            <div className="space-y-2.5 max-h-96 overflow-y-auto">
               {combinedHomeworks.map(({ hw, childNames }) => (
                 <div
                   key={hw.id}
-                  className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs space-y-1"
+                  className="p-3 rounded-xl bg-emerald-50/60 border border-emerald-200 text-xs space-y-1.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
                     <span className="font-black text-slate-900">
@@ -787,10 +788,18 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
                       {childNames.join(', ')} ({hw.className})
                     </span>
                   </div>
-                  <p className="text-slate-700">{hw.description}</p>
+                  {hw.description && <p className="text-slate-700 whitespace-pre-line">{hw.description}</p>}
                   <div className="text-[10px] text-slate-500 font-mono">
                     {lang === 'hi' ? 'अंतिम तिथि:' : 'Due:'} {formatDateDMY(hw.dueDate)}
                   </div>
+                  {hw.attachments && hw.attachments.length > 0 && (
+                    <HomeworkAttachmentList
+                      attachments={hw.attachments}
+                      lang={lang}
+                      homeworkTitle={`${hw.className} - ${hw.subject}: ${hw.title}`}
+                      compact
+                    />
+                  )}
                 </div>
               ))}
             </div>

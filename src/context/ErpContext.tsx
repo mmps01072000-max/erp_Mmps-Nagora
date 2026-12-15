@@ -45,6 +45,7 @@ import {
   DEFAULT_PORTAL_PASSWORD,
   DEFAULT_PORTAL_PERMISSIONS,
   FinanceDataPayload,
+  HomeworkAttachment,
   Language,
   MediaDoc,
   MemberDoc,
@@ -53,7 +54,14 @@ import {
   StudentsDataPayload,
   UserRole,
 } from '../types/erp';
-import { compressImageToDataUri, generateId, todayIso } from '../lib/mediaUtils';
+import {
+  compressDocumentImageToDataUri,
+  compressImageToDataUri,
+  detectHomeworkFileType,
+  generateId,
+  readFileAsDataUri,
+  todayIso,
+} from '../lib/mediaUtils';
 import { getLinkedSiblingsForStudent, getPrimarySiblingMobile } from '../lib/siblingUtils';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS } from '../lib/academicAutoGenerators';
 import { loadModuleFromIndexedDb, saveModuleToIndexedDb } from '../lib/unlimitedLocalDb';
@@ -64,6 +72,8 @@ import {
   writeModuleToFirestore,
 } from '../lib/cloudSyncUtils';
 import {
+  deleteMediaFromSupabase,
+  fetchMediaByIdFromSupabase,
   isSupabaseEnabled,
   loadMediaFromSupabase,
   readModuleTimestampFromSupabase,
@@ -429,6 +439,9 @@ interface ErpContextValue {
     entityKey: string,
     file: File
   ) => Promise<string>;
+  uploadHomeworkFile: (entityKey: string, file: File) => Promise<HomeworkAttachment>;
+  resolveCloudAttachmentUri: (url: string) => Promise<string | null>;
+  deleteCloudAttachment: (url: string) => Promise<void>;
   addAuthorizedEmail: (email: string, role: UserRole, displayName?: string) => Promise<void>;
   toggleAuthorizedEmail: (docId: string, isActive: boolean) => Promise<void>;
   updateAuthorizedEmailRole: (docId: string, role: UserRole) => Promise<void>;
@@ -2556,6 +2569,164 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [user, schoolMemberUids]
   );
 
+  const uploadHomeworkFile = useCallback(
+    async (entityKey: string, file: File): Promise<HomeworkAttachment> => {
+      if (!user) throw new Error('Not authenticated');
+      const detected = detectHomeworkFileType(file);
+      if (!detected) {
+        throw new Error('केवल PDF, Word (.doc/.docx) या JPG/PNG इमेज फाइल ही अपलोड की जा सकती है।');
+      }
+
+      const MAX_DOC_BYTES = 5 * 1024 * 1024; // 5 MB limit for PDF / Word
+      if (detected.fileType !== 'IMAGE' && file.size > MAX_DOC_BYTES) {
+        throw new Error('फाइल 5 MB से बड़ी है। कृपया 5 MB से छोटी PDF या Word फाइल चुनें।');
+      }
+
+      const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+      let dataUri: string;
+      let finalMime = detected.mimeType;
+      let finalSize = file.size;
+
+      if (detected.fileType === 'IMAGE') {
+        dataUri = await compressDocumentImageToDataUri(file, 280 * 1024, 1400);
+        finalMime = 'image/jpeg';
+        const commaIdx = dataUri.indexOf(',');
+        finalSize = commaIdx >= 0 ? Math.ceil(((dataUri.length - commaIdx - 1) * 3) / 4) : file.size;
+      } else {
+        dataUri = await readFileAsDataUri(file);
+        if (!dataUri.startsWith('data:')) {
+          throw new Error('फाइल पढ़ने में समस्या आई। कृपया पुनः प्रयास करें।');
+        }
+      }
+
+      const mediaId = generateId('hwf');
+      const now = new Date().toISOString();
+      const memberUids = Array.from(new Set([...schoolMemberUids, user.uid]));
+
+      const docData: MediaDoc = {
+        schoolId: targetSchoolId,
+        mediaId,
+        entityType: 'HOMEWORK_FILE',
+        entityKey: entityKey || mediaId,
+        dataUri,
+        memberUids,
+        updatedByUid: user.uid,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      // Cache in memory immediately so preview/download works instantaneously on uploader's device
+      setMediaCache((prev) => ({ ...prev, [mediaId]: docData }));
+
+      let savedToCloud = false;
+      if (isSupabaseEnabled()) {
+        savedToCloud = await saveMediaToSupabase(docData);
+      } else if (dataUri.length <= 850000) {
+        try {
+          await setDoc(doc(db, 'schools', SCHOOL_ID, 'media', mediaId), docData, { merge: true });
+          savedToCloud = true;
+        } catch {
+          savedToCloud = false;
+        }
+      }
+
+      // Also save to Express Server DB when running in AI Studio dev environment
+      try {
+        await fetch('/api/web-erp-db', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            schoolId: targetSchoolId,
+            mediaItem: { mediaId, doc: docData },
+          }),
+        });
+      } catch {
+        // Ignore if offline or static hosting
+      }
+
+      if (!savedToCloud && dataUri.length > 220000) {
+        throw new Error(
+          'क्लाउड पर फाइल अपलोड नहीं हो सकी। कृपया इंटरनेट कनेक्शन जांचकर पुनः प्रयास करें।'
+        );
+      }
+
+      return {
+        id: mediaId,
+        name: file.name,
+        fileType: detected.fileType,
+        mimeType: finalMime,
+        sizeBytes: finalSize,
+        url: savedToCloud ? `cloud_media:${mediaId}` : dataUri,
+      };
+    },
+    [user, schoolMemberUids]
+  );
+
+  const resolveCloudAttachmentUri = useCallback(
+    async (url: string): Promise<string | null> => {
+      if (!url) return null;
+      if (url.startsWith('data:') || url.startsWith('http://') || url.startsWith('https://')) {
+        return url;
+      }
+      if (!url.startsWith('cloud_media:')) return null;
+      const mediaId = url.slice('cloud_media:'.length).trim();
+      if (!mediaId) return null;
+
+      // 1) Check in-memory mediaCache first
+      const cached = mediaCache[mediaId];
+      if (cached?.dataUri) return cached.dataUri;
+
+      // 2) Fetch on-demand from Supabase mmps_erp_media
+      if (isSupabaseEnabled()) {
+        const fetched = await fetchMediaByIdFromSupabase(mediaId);
+        if (fetched?.dataUri) {
+          setMediaCache((prev) => ({ ...prev, [mediaId]: fetched }));
+          return fetched.dataUri;
+        }
+      }
+
+      // 3) Fallback: Firestore media subcollection
+      try {
+        const snap = await getDoc(doc(db, 'schools', SCHOOL_ID, 'media', mediaId));
+        if (snap.exists()) {
+          const data = snap.data() as MediaDoc;
+          if (data?.dataUri) {
+            setMediaCache((prev) => ({ ...prev, [mediaId]: data }));
+            return data.dataUri;
+          }
+        }
+      } catch {
+        // Ignore fallback failure
+      }
+
+      return null;
+    },
+    [mediaCache]
+  );
+
+  const deleteCloudAttachment = useCallback(async (url: string): Promise<void> => {
+    if (!url || !url.startsWith('cloud_media:')) return;
+    const mediaId = url.slice('cloud_media:'.length).trim();
+    if (!mediaId) return;
+
+    setMediaCache((prev) => {
+      if (!(mediaId in prev)) return prev;
+      const next = { ...prev };
+      delete next[mediaId];
+      return next;
+    });
+
+    if (isSupabaseEnabled()) {
+      await deleteMediaFromSupabase(mediaId);
+    } else {
+      try {
+        await deleteDoc(doc(db, 'schools', SCHOOL_ID, 'media', mediaId));
+      } catch {
+        // Ignore cleanup failure
+      }
+    }
+  }, []);
+
   // Auto-hydrate any legacy cloud_media:* or entityKey-matched photos directly into studentsData and coreDirectory.teachers
   useEffect(() => {
     const mediaValues = Object.values(mediaCache || {});
@@ -3813,6 +3984,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updateAcademicOps,
         updateAccessControl,
         uploadMediaPhoto,
+        uploadHomeworkFile,
+        resolveCloudAttachmentUri,
+        deleteCloudAttachment,
         addAuthorizedEmail,
         toggleAuthorizedEmail,
         updateAuthorizedEmailRole,

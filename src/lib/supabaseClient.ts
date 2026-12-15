@@ -332,18 +332,84 @@ export async function writeAuxiliaryDocToSupabase(
 export async function saveMediaToSupabase(mediaDoc: MediaDoc): Promise<boolean> {
   const client = getSupabaseClient();
   if (!client) return false;
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const { error } = await client.from('mmps_erp_media').upsert(
+        {
+          media_id: mediaDoc.mediaId,
+          school_id: mediaDoc.schoolId || SCHOOL_ID,
+          entity_type: mediaDoc.entityType || 'STUDENT',
+          entity_key: mediaDoc.entityKey || '',
+          data_uri: mediaDoc.dataUri,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: 'media_id' }
+      );
+      if (!error) return true;
+      if (!isTransientSupabaseNetworkError(error.message) || attempt === maxAttempts) {
+        return false;
+      }
+      await waitMs(attempt * 500);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!isTransientSupabaseNetworkError(msg) || attempt === maxAttempts) {
+        return false;
+      }
+      await waitMs(attempt * 500);
+    }
+  }
+  return false;
+}
+
+export async function fetchMediaByIdFromSupabase(mediaId: string): Promise<MediaDoc | null> {
+  const client = getSupabaseClient();
+  if (!client || !mediaId) return null;
+  const maxAttempts = 3;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      const { data, error } = await client
+        .from('mmps_erp_media')
+        .select('media_id, school_id, entity_type, entity_key, data_uri, updated_at')
+        .eq('media_id', mediaId)
+        .maybeSingle();
+
+      if (error) {
+        if (isTransientSupabaseNetworkError(error.message) && attempt < maxAttempts) {
+          await waitMs(attempt * 400);
+          continue;
+        }
+        return null;
+      }
+      if (!data?.media_id || !data?.data_uri) return null;
+      return {
+        mediaId: data.media_id,
+        schoolId: data.school_id || SCHOOL_ID,
+        entityType: (data.entity_type as MediaDoc['entityType']) || 'HOMEWORK_FILE',
+        entityKey: data.entity_key || '',
+        dataUri: data.data_uri,
+        memberUids: [],
+        updatedByUid: 'supabase',
+        createdAt: data.updated_at || new Date().toISOString(),
+        updatedAt: data.updated_at || new Date().toISOString(),
+      };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isTransientSupabaseNetworkError(msg) && attempt < maxAttempts) {
+        await waitMs(attempt * 400);
+        continue;
+      }
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function deleteMediaFromSupabase(mediaId: string): Promise<boolean> {
+  const client = getSupabaseClient();
+  if (!client || !mediaId) return false;
   try {
-    const { error } = await client.from('mmps_erp_media').upsert(
-      {
-        media_id: mediaDoc.mediaId,
-        school_id: mediaDoc.schoolId || SCHOOL_ID,
-        entity_type: mediaDoc.entityType || 'STUDENT',
-        entity_key: mediaDoc.entityKey || '',
-        data_uri: mediaDoc.dataUri,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'media_id' }
-    );
+    const { error } = await client.from('mmps_erp_media').delete().eq('media_id', mediaId);
     return !error;
   } catch {
     return false;
@@ -360,7 +426,8 @@ export async function loadMediaFromSupabase(
     const { data, error } = await client
       .from('mmps_erp_media')
       .select('media_id, school_id, entity_type, entity_key, data_uri, updated_at')
-      .eq('school_id', cleanSchool);
+      .eq('school_id', cleanSchool)
+      .neq('entity_type', 'HOMEWORK_FILE');
 
     if (error || !Array.isArray(data)) return {};
     const out: Record<string, MediaDoc> = {};

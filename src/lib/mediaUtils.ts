@@ -229,3 +229,135 @@ export function generateId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
+/**
+ * High-legibility compression for Homework worksheet/notebook photos (up to 1400px, ~280KB)
+ * so text in photographs remains crisp on mobile & desktop screens.
+ */
+export async function compressDocumentImageToDataUri(
+  file: File,
+  maxBytes = 280 * 1024,
+  initialMaxDim = 1400
+): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read image file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable'));
+          return;
+        }
+
+        let maxDim = initialMaxDim;
+        let quality = 0.86;
+
+        const attemptEncode = (): string => {
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          return canvas.toDataURL('image/jpeg', quality);
+        };
+
+        let result = attemptEncode();
+        const base64Size = (uri: string) => {
+          const idx = uri.indexOf(',');
+          return idx >= 0 ? Math.ceil(((uri.length - idx - 1) * 3) / 4) : uri.length;
+        };
+
+        while (base64Size(result) > maxBytes && quality > 0.42) {
+          quality -= 0.1;
+          result = attemptEncode();
+        }
+        while (base64Size(result) > maxBytes && maxDim > 720) {
+          maxDim = Math.round(maxDim * 0.82);
+          result = attemptEncode();
+        }
+
+        resolve(result);
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export function readFileAsDataUri(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Failed to read file'));
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.readAsDataURL(file);
+  });
+}
+
+export function detectHomeworkFileType(file: File): {
+  fileType: 'PDF' | 'WORD' | 'IMAGE';
+  mimeType: string;
+} | null {
+  const name = (file.name || '').toLowerCase();
+  const mime = (file.type || '').toLowerCase();
+
+  if (mime === 'application/pdf' || name.endsWith('.pdf')) {
+    return { fileType: 'PDF', mimeType: 'application/pdf' };
+  }
+  if (
+    mime === 'application/msword' ||
+    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' ||
+    name.endsWith('.doc') ||
+    name.endsWith('.docx')
+  ) {
+    const resolvedMime = name.endsWith('.doc')
+      ? 'application/msword'
+      : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    return { fileType: 'WORD', mimeType: mime || resolvedMime };
+  }
+  if (
+    mime.startsWith('image/') ||
+    name.endsWith('.jpg') ||
+    name.endsWith('.jpeg') ||
+    name.endsWith('.png') ||
+    name.endsWith('.webp')
+  ) {
+    return { fileType: 'IMAGE', mimeType: mime || 'image/jpeg' };
+  }
+  return null;
+}
+
+export function formatFileSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export function dataUriToFile(dataUri: string, fileName: string, fallbackMime = 'application/octet-stream'): File {
+  const parts = dataUri.split(',');
+  const header = parts[0] || '';
+  const base64 = parts[1] || '';
+  const mimeMatch = header.match(/data:([^;]+);/i);
+  const mime = mimeMatch ? mimeMatch[1] : fallbackMime;
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new File([bytes], fileName, { type: mime });
+}
+
+
