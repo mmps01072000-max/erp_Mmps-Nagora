@@ -124,6 +124,10 @@ export interface HomeworkItem {
   subject: string;
   title: string;
   description: string;
+  /** Direct Hindi homework text (copy/paste friendly) */
+  textHi?: string;
+  /** Direct English homework text (copy/paste friendly) */
+  textEn?: string;
   dueDate: string;
   assignedDate: string;
   teacherName?: string;

@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
+  Copy,
   Download,
   Eye,
   FileImage,
@@ -24,6 +26,181 @@ interface PreviewState {
   resolvedUrl: string;
   blobUrl?: string;
 }
+
+export async function copyTextSafe(text: string): Promise<boolean> {
+  if (!text) return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback below for iframe / older mobile WebViews
+  }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+interface HomeworkTextDisplayProps {
+  textHi?: string;
+  textEn?: string;
+  description?: string;
+  lang: Language;
+  compact?: boolean;
+}
+
+export const HomeworkTextDisplay: React.FC<HomeworkTextDisplayProps> = ({
+  textHi,
+  textEn,
+  description,
+  lang,
+  compact = false,
+}) => {
+  const [copiedKey, setCopiedKey] = useState<'hi' | 'en' | 'all' | null>(null);
+
+  const cleanHi = (textHi || '').trim();
+  const cleanEn = (textEn || '').trim();
+  const cleanDesc = (description || '').trim();
+
+  const triggerCopy = async (key: 'hi' | 'en' | 'all', content: string) => {
+    const ok = await copyTextSafe(content);
+    if (ok) {
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 1800);
+    }
+  };
+
+  if (!cleanHi && !cleanEn) {
+    if (!cleanDesc) return null;
+    return (
+      <div className="flex items-start justify-between gap-2 bg-white/80 border border-slate-200 rounded-xl px-3 py-2">
+        <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line flex-1 select-text">
+          {cleanDesc}
+        </p>
+        <button
+          type="button"
+          onClick={() => void triggerCopy('all', cleanDesc)}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold shrink-0 cursor-pointer"
+          title={lang === 'hi' ? 'टेक्स्ट कॉपी करें' : 'Copy text'}
+        >
+          {copiedKey === 'all' ? (
+            <>
+              <Check className="w-3 h-3 text-emerald-600" />
+              <span className="text-emerald-700">{lang === 'hi' ? 'कॉपी हुआ' : 'Copied'}</span>
+            </>
+          ) : (
+            <>
+              <Copy className="w-3 h-3" />
+              <span>{lang === 'hi' ? 'कॉपी' : 'Copy'}</span>
+            </>
+          )}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className={compact ? 'space-y-1.5' : 'space-y-2'}>
+      {cleanHi && (
+        <div className="rounded-xl bg-amber-50/70 border border-amber-200 px-3 py-2 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black text-amber-900 uppercase tracking-wide">
+              🇮🇳 हिन्दी गृहकार्य (Hindi Text)
+            </span>
+            <button
+              type="button"
+              onClick={() => void triggerCopy('hi', cleanHi)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-[10px] font-extrabold cursor-pointer"
+            >
+              {copiedKey === 'hi' ? (
+                <>
+                  <Check className="w-3 h-3 text-emerald-600" />
+                  <span className="text-emerald-700">कॉपी हुआ</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" />
+                  <span>कॉपी करें</span>
+                </>
+              )}
+            </button>
+          </div>
+          <p className="text-xs sm:text-[13px] text-slate-900 leading-relaxed whitespace-pre-line select-text">
+            {cleanHi}
+          </p>
+        </div>
+      )}
+
+      {cleanEn && (
+        <div className="rounded-xl bg-blue-50/60 border border-blue-200 px-3 py-2 space-y-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] font-black text-blue-900 uppercase tracking-wide">
+              🇬🇧 English Homework Text
+            </span>
+            <button
+              type="button"
+              onClick={() => void triggerCopy('en', cleanEn)}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-blue-300 hover:bg-blue-100 text-blue-900 text-[10px] font-extrabold cursor-pointer"
+            >
+              {copiedKey === 'en' ? (
+                <>
+                  <Check className="w-3 h-3 text-emerald-600" />
+                  <span className="text-emerald-700">Copied</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3 h-3" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+          <p className="text-xs sm:text-[13px] text-slate-900 leading-relaxed whitespace-pre-line select-text">
+            {cleanEn}
+          </p>
+        </div>
+      )}
+
+      {cleanHi && cleanEn && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => void triggerCopy('all', `${cleanHi}\n\n${cleanEn}`)}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white text-[10px] font-bold cursor-pointer"
+          >
+            {copiedKey === 'all' ? (
+              <>
+                <Check className="w-3 h-3 text-emerald-300" />
+                <span>{lang === 'hi' ? 'दोनों कॉपी हुए' : 'Both Copied'}</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3" />
+                <span>
+                  {lang === 'hi'
+                    ? 'हिन्दी + English दोनों कॉपी करें'
+                    : 'Copy Both (Hindi + English)'}
+                </span>
+              </>
+            )}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
 
 export const HomeworkAttachmentList: React.FC<HomeworkAttachmentListProps> = ({
   attachments,

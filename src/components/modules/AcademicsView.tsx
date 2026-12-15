@@ -18,13 +18,16 @@ import {
   FileImage,
   Paperclip,
   Loader2,
+  Copy,
+  ClipboardPaste,
+  Check,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { HomeworkAttachment, HomeworkItem, PtmEventItem, SyllabusItem, TimetableEntry } from '../../types/erp';
 import { formatDateDMY, formatFileSize, generateId, todayIso } from '../../lib/mediaUtils';
 import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
-import { HomeworkAttachmentList } from '../HomeworkAttachmentList';
+import { copyTextSafe, HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
 
 const DAYS: TimetableEntry['day'][] = [
   'Monday',
@@ -143,12 +146,16 @@ export const AcademicsView: React.FC = () => {
   const [hwSelectedClasses, setHwSelectedClasses] = useState<string[]>([]);
   const [hwSubject, setHwSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
   const [hwTitle, setHwTitle] = useState('');
+  const [hwTextHi, setHwTextHi] = useState('');
+  const [hwTextEn, setHwTextEn] = useState('');
   const [hwDesc, setHwDesc] = useState('');
   const [hwDueDate, setHwDueDate] = useState(todayIso());
   const [hwAttachments, setHwAttachments] = useState<HomeworkAttachment[]>([]);
   const [hwUploading, setHwUploading] = useState(false);
   const [hwUploadError, setHwUploadError] = useState<string | null>(null);
   const [hwSuccessMsg, setHwSuccessMsg] = useState<string | null>(null);
+  const [hwClipboardHint, setHwClipboardHint] = useState<string | null>(null);
+  const [hwCopiedBox, setHwCopiedBox] = useState<'hi' | 'en' | null>(null);
   const [hwFilterClass, setHwFilterClass] = useState<string>('ALL');
 
   // 5. Syllabus & Lesson Planner State
@@ -385,26 +392,83 @@ export const AcademicsView: React.FC = () => {
     }
   };
 
+  const handlePasteHomeworkText = async (target: 'hi' | 'en') => {
+    setHwClipboardHint(null);
+    try {
+      if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim()) {
+          if (target === 'hi') {
+            setHwTextHi((prev) => (prev.trim() ? `${prev}\n${clip}` : clip));
+          } else {
+            setHwTextEn((prev) => (prev.trim() ? `${prev}\n${clip}` : clip));
+          }
+          return;
+        }
+      }
+      setHwClipboardHint(
+        lang === 'hi'
+          ? 'सीधे बॉक्स पर टैप करके Paste (Ctrl+V / Long-Press → Paste) करें।'
+          : 'Tap inside the box and use Paste (Ctrl+V / Long-Press → Paste).'
+      );
+    } catch {
+      setHwClipboardHint(
+        lang === 'hi'
+          ? 'ब्राउज़र अनुमति के कारण कृपया सीधे बॉक्स में टैप करके Paste (Ctrl+V / Long-Press → Paste) करें।'
+          : 'Browser blocked auto-paste — tap inside the box and press Ctrl+V or Long-Press → Paste.'
+      );
+    }
+  };
+
+  const handleCopyDraftText = async (target: 'hi' | 'en') => {
+    const content = target === 'hi' ? hwTextHi.trim() : hwTextEn.trim();
+    if (!content) return;
+    const ok = await copyTextSafe(content);
+    if (ok) {
+      setHwCopiedBox(target);
+      setTimeout(() => setHwCopiedBox((prev) => (prev === target ? null : prev)), 1600);
+    }
+  };
+
   const resetHomeworkForm = () => {
     setEditingHwId(null);
     setHwTitle('');
+    setHwTextHi('');
+    setHwTextEn('');
     setHwDesc('');
     setHwAttachments([]);
     setHwUploadError(null);
+    setHwClipboardHint(null);
     setHwMultiClassMode(false);
     setHwSelectedClasses([]);
   };
 
   const handleSaveHomework = (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanHi = hwTextHi.trim();
+    const cleanEn = hwTextEn.trim();
+    const cleanLegacyDesc = hwDesc.trim();
+    const firstTextLine = (cleanHi || cleanEn || cleanLegacyDesc)
+      .split('\n')
+      .map((l) => l.trim())
+      .find(Boolean);
+
     const resolvedTitle =
       hwTitle.trim() ||
       (hwAttachments[0]?.name
         ? hwAttachments[0].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim()
-        : '');
-    if (!resolvedTitle && hwAttachments.length === 0) return;
+        : '') ||
+      (firstTextLine ? firstTextLine.slice(0, 72) : '');
+
+    if (!resolvedTitle && hwAttachments.length === 0 && !cleanHi && !cleanEn && !cleanLegacyDesc) {
+      return;
+    }
 
     const finalTitle = resolvedTitle || `${hwSubject} Homework`;
+    const combinedDesc =
+      cleanLegacyDesc ||
+      [cleanHi, cleanEn].filter(Boolean).join('\n\n') ||
+      '';
 
     if (editingHwId) {
       const existing = coreDirectory.homework.find((x) => x.id === editingHwId);
@@ -414,7 +478,9 @@ export const AcademicsView: React.FC = () => {
         section: hwSection,
         subject: hwSubject,
         title: finalTitle,
-        description: hwDesc.trim(),
+        description: combinedDesc,
+        textHi: cleanHi || undefined,
+        textEn: cleanEn || undefined,
         dueDate: hwDueDate,
         assignedDate: existing?.assignedDate || todayIso(),
         teacherName: existing?.teacherName || user?.displayName || 'Admin',
@@ -444,7 +510,9 @@ export const AcademicsView: React.FC = () => {
       section: hwSection,
       subject: hwSubject,
       title: finalTitle,
-      description: hwDesc.trim(),
+      description: combinedDesc,
+      textHi: cleanHi || undefined,
+      textEn: cleanEn || undefined,
       dueDate: hwDueDate,
       assignedDate,
       teacherName: authorName,
@@ -1601,29 +1669,133 @@ export const AcademicsView: React.FC = () => {
               </div>
             </div>
 
-            {/* Title & Description */}
+            {/* Title */}
             <input
-              required={hwAttachments.length === 0}
+              required={hwAttachments.length === 0 && !hwTextHi.trim() && !hwTextEn.trim()}
               value={hwTitle}
               onChange={(e) => setHwTitle(e.target.value)}
               placeholder={
                 lang === 'hi'
-                  ? 'गृहकार्य शीर्षक / पाठ का नाम (फाइल अपलोड करने पर अपने-आप भर जाएगा)'
-                  : 'Homework Title / Chapter (auto-fills from uploaded file)'
+                  ? 'गृहकार्य शीर्षक / पाठ का नाम (टेक्स्ट या फाइल डालने पर अपने-आप भर जाएगा)'
+                  : 'Homework Title / Chapter (auto-fills from text or file)'
               }
-              className="w-full h-9 px-3 text-xs border border-slate-300 rounded-lg"
+              className="w-full h-9 px-3 text-xs font-semibold border border-slate-300 rounded-lg"
             />
-            <textarea
-              rows={2}
-              value={hwDesc}
-              onChange={(e) => setHwDesc(e.target.value)}
-              placeholder={
-                lang === 'hi'
-                  ? 'अतिरिक्त निर्देश / प्रश्न संख्या लिखें (वैकल्पिक)...'
-                  : 'Instructions & exercises (optional)...'
-              }
-              className="w-full p-2.5 text-xs border border-slate-300 rounded-lg"
-            />
+
+            {/* Direct Bilingual Text (Hindi & English Copy/Paste Boxes) */}
+            <div className="rounded-xl border border-amber-200 bg-amber-50/40 p-3 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-extrabold text-[#0B1D51]">
+                  {lang === 'hi'
+                    ? '2. गृहकार्य टेक्स्ट (हिन्दी / English — सीधा Copy / Paste करें)'
+                    : '2. Direct Homework Text (Hindi & English Copy / Paste)'}
+                </span>
+              </div>
+
+              {hwClipboardHint && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-300 text-[11px] font-semibold text-amber-950">
+                  {hwClipboardHint}
+                </div>
+              )}
+
+              {/* Hindi Text Box */}
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <label className="text-[11px] font-extrabold text-amber-900">
+                    🇮🇳 हिन्दी टेक्स्ट (Hindi Homework Text)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handlePasteHomeworkText('hi')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-extrabold cursor-pointer"
+                    >
+                      <ClipboardPaste className="w-3 h-3" />
+                      <span>पेस्ट (Paste)</span>
+                    </button>
+                    {hwTextHi.trim() && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyDraftText('hi')}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-amber-300 hover:bg-amber-100 text-amber-900 text-[10px] font-bold cursor-pointer"
+                        >
+                          {hwCopiedBox === 'hi' ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>{hwCopiedBox === 'hi' ? 'कॉपी हुआ' : 'कॉपी'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHwTextHi('')}
+                          className="px-1.5 py-0.5 rounded-md bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 text-[10px] font-bold cursor-pointer"
+                        >
+                          साफ़
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <textarea
+                  rows={3}
+                  value={hwTextHi}
+                  onChange={(e) => setHwTextHi(e.target.value)}
+                  placeholder="यहाँ हिन्दी गृहकार्य टाइप करें या WhatsApp / नोट्स से सीधा Copy करके Paste करें..."
+                  className="w-full p-2.5 text-xs bg-white border border-amber-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-400"
+                />
+              </div>
+
+              {/* English Text Box */}
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <label className="text-[11px] font-extrabold text-blue-900">
+                    🇬🇧 English Text (English Homework Text)
+                  </label>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handlePasteHomeworkText('en')}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0018A8] hover:bg-[#0B1D51] text-white text-[10px] font-extrabold cursor-pointer"
+                    >
+                      <ClipboardPaste className="w-3 h-3" />
+                      <span>Paste</span>
+                    </button>
+                    {hwTextEn.trim() && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyDraftText('en')}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-blue-300 hover:bg-blue-100 text-blue-900 text-[10px] font-bold cursor-pointer"
+                        >
+                          {hwCopiedBox === 'en' ? (
+                            <Check className="w-3 h-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>{hwCopiedBox === 'en' ? 'Copied' : 'Copy'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setHwTextEn('')}
+                          className="px-1.5 py-0.5 rounded-md bg-white border border-rose-200 hover:bg-rose-50 text-rose-600 text-[10px] font-bold cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+                <textarea
+                  rows={3}
+                  value={hwTextEn}
+                  onChange={(e) => setHwTextEn(e.target.value)}
+                  placeholder="Type or directly Copy & Paste English homework instructions, questions, or notes here..."
+                  className="w-full p-2.5 text-xs bg-white border border-blue-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                />
+              </div>
+            </div>
 
             {/* PDF / Word / JPG Multi-File Upload Box */}
             <div className="rounded-xl border-2 border-dashed border-blue-300 bg-blue-50/40 p-3.5 space-y-2.5">
@@ -1632,8 +1804,8 @@ export const AcademicsView: React.FC = () => {
                   <Paperclip className="w-3.5 h-3.5 text-[#0018A8]" />
                   <span>
                     {lang === 'hi'
-                      ? '2. गृहकार्य फाइल अपलोड करें (PDF / Word / JPG)'
-                      : '2. Attach Homework Files (PDF / Word / JPG)'}
+                      ? '3. गृहकार्य फाइल अपलोड करें (PDF / Word / JPG — वैकल्पिक)'
+                      : '3. Attach Homework Files (PDF / Word / JPG — Optional)'}
                   </span>
                 </span>
                 <span className="text-[10px] font-semibold text-slate-500">Max 5 MB</span>
@@ -1863,11 +2035,6 @@ export const AcademicsView: React.FC = () => {
                             </span>
                           </div>
                           <p className="text-sm font-extrabold text-slate-900">{hw.title}</p>
-                          {hw.description && (
-                            <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">
-                              {hw.description}
-                            </p>
-                          )}
                         </div>
 
                         <div className="inline-flex items-center gap-1 shrink-0">
@@ -1881,10 +2048,13 @@ export const AcademicsView: React.FC = () => {
                               setHwSection(hw.section || 'ALL');
                               setHwSubject(hw.subject);
                               setHwTitle(hw.title);
-                              setHwDesc(hw.description);
+                              setHwTextHi(hw.textHi || '');
+                              setHwTextEn(hw.textEn || (!hw.textHi ? hw.description || '' : ''));
+                              setHwDesc('');
                               setHwDueDate(hw.dueDate);
                               setHwAttachments(hw.attachments ? [...hw.attachments] : []);
                               setHwUploadError(null);
+                              setHwClipboardHint(null);
                               setHwSuccessMsg(null);
                             }}
                             className="text-[#0018A8] p-1.5 hover:bg-blue-50 rounded-lg cursor-pointer"
@@ -1901,6 +2071,14 @@ export const AcademicsView: React.FC = () => {
                           </button>
                         </div>
                       </div>
+
+                      {/* Bilingual Hindi & English Homework Text with 1-click Copy */}
+                      <HomeworkTextDisplay
+                        textHi={hw.textHi}
+                        textEn={hw.textEn}
+                        description={hw.description}
+                        lang={lang}
+                      />
 
                       {/* Attachments Preview / Download / Share */}
                       {attCount > 0 && (

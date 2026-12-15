@@ -31,7 +31,7 @@ import {
 import { DEFAULT_MP_SCHOOL_HOLIDAYS, isSundayOrHoliday } from '../../lib/academicAutoGenerators';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
 import { getPrimarySiblingMobile, normalizeValidFamilyId } from '../../lib/siblingUtils';
-import { HomeworkAttachmentList } from '../HomeworkAttachmentList';
+import { HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
 
 interface CombinedSiblingsDashboardProps {
   lang: Language;
@@ -788,7 +788,13 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
                       {childNames.join(', ')} ({hw.className})
                     </span>
                   </div>
-                  {hw.description && <p className="text-slate-700 whitespace-pre-line">{hw.description}</p>}
+                  <HomeworkTextDisplay
+                    textHi={hw.textHi}
+                    textEn={hw.textEn}
+                    description={hw.description}
+                    lang={lang}
+                    compact
+                  />
                   <div className="text-[10px] text-slate-500 font-mono">
                     {lang === 'hi' ? 'अंतिम तिथि:' : 'Due:'} {formatDateDMY(hw.dueDate)}
                   </div>

@@ -49,7 +49,7 @@ import {
   getLinkedSiblingsForStudent,
 } from '../../lib/siblingUtils';
 import { CombinedSiblingsDashboard } from './CombinedSiblingsDashboard';
-import { HomeworkAttachmentList } from '../HomeworkAttachmentList';
+import { HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
 import {
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
@@ -3381,11 +3381,12 @@ export const StudentPortalView: React.FC = () => {
                               </span>
                             </div>
                             <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">{hw.title}</h4>
-                            {hw.description && (
-                              <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-line">
-                                {hw.description}
-                              </p>
-                            )}
+                            <HomeworkTextDisplay
+                              textHi={hw.textHi}
+                              textEn={hw.textEn}
+                              description={hw.description}
+                              lang={lang}
+                            />
                             {hw.attachments && hw.attachments.length > 0 && (
                               <HomeworkAttachmentList
                                 attachments={hw.attachments}

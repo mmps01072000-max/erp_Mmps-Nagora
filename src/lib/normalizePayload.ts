@@ -271,6 +271,8 @@ export function normalizeCoreDirectory(
       subject: String(obj.subject ?? 'General'),
       title: String(obj.title ?? 'Homework'),
       description: String(obj.description ?? obj.content ?? ''),
+      textHi: typeof obj.textHi === 'string' && obj.textHi.trim() ? obj.textHi : undefined,
+      textEn: typeof obj.textEn === 'string' && obj.textEn.trim() ? obj.textEn : undefined,
       dueDate: String(obj.dueDate ?? ''),
       assignedDate: String(obj.assignedDate ?? obj.date ?? ''),
       attachments: rawAttachments.length > 0 ? rawAttachments : undefined,
