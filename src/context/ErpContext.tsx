@@ -1005,6 +1005,54 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
+  // Fetches and CRDT-merges the authoritative Cloud delete/edit ledger for a module BEFORE any conflict merge,
+  // guaranteeing that a stale/offline device NEVER resurrects records deleted on another device!
+  const syncModuleLedgersFromCloud = useCallback(
+    async (targetSchoolId: string, moduleId: ModuleId) => {
+      if (storageModeRef.current === 'LOCAL_UNLIMITED' || quotaWritePausedRef.current) return;
+      try {
+        if (moduleId === 'students_data') {
+          const remote = await loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
+            targetSchoolId,
+            'students'
+          );
+          studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, remote);
+        } else if (moduleId === 'finance_data') {
+          const remote = await loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
+            targetSchoolId,
+            'finance'
+          );
+          feeLedgerRef.current = mergeLedgers(feeLedgerRef.current, remote);
+        } else if (moduleId === 'core_directory') {
+          const remote = await loadAtomicLedgerFromCloud<CoreDirectoryPayload['notices'][number]>(
+            targetSchoolId,
+            'notices'
+          );
+          noticeLedgerRef.current = mergeLedgers(noticeLedgerRef.current, remote);
+        } else if (moduleId === 'academic_ops') {
+          const [remExams, remSched, remMarks] = await Promise.all([
+            loadAtomicLedgerFromCloud<AcademicOpsPayload['exams'][number]>(targetSchoolId, 'exams'),
+            loadAtomicLedgerFromCloud<NonNullable<AcademicOpsPayload['examSchedules']>[number]>(
+              targetSchoolId,
+              'exam_schedules'
+            ),
+            loadAtomicLedgerFromCloud<AcademicOpsPayload['examMarks'][number]>(
+              targetSchoolId,
+              'exam_marks'
+            ),
+          ]);
+          examLedgerRef.current = mergeLedgers(examLedgerRef.current, remExams);
+          examScheduleLedgerRef.current = mergeLedgers(examScheduleLedgerRef.current, remSched);
+          examMarkLedgerRef.current = mergeLedgers(examMarkLedgerRef.current, remMarks);
+        }
+        refreshLedgerStats();
+      } catch {
+        // Keep local ledgers intact if offline
+      }
+    },
+    [refreshLedgerStats]
+  );
+
   // Helper to apply a single normalized module into React state + local IndexedDB/localStorage
   const applySingleModuleToState = useCallback(
     (
@@ -1212,7 +1260,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const knownRemoteTs = lastKnownCloudTsRef.current[hashKey] || 0;
         const latestRemoteTs = await readModuleTimestampFromSupabase(targetSchoolId, moduleId);
         if (latestRemoteTs && latestRemoteTs > knownRemoteTs) {
-          const freshCloud = await readModuleFromFirestore(targetSchoolId, moduleId, true, 0);
+          // Pull latest Cloud delete/edit ledgers FIRST so deleted exams/students/fees NEVER resurrect during merge!
+          const [freshCloud] = await Promise.all([
+            readModuleFromFirestore(targetSchoolId, moduleId, true, 0),
+            syncModuleLedgersFromCloud(targetSchoolId, moduleId),
+          ]);
           if (freshCloud.exists && freshCloud.data && mergePayloadRef.current) {
             const merged = mergePayloadRef.current(
               moduleId,
@@ -1287,7 +1339,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatePendingCounter();
       return false;
     },
-    [applySingleModuleToState, updatePendingCounter]
+    [applySingleModuleToState, syncModuleLedgersFromCloud, updatePendingCounter]
   );
 
   // Safe record-level union merge between Cloud and Local payloads so an offline device
@@ -1506,9 +1558,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setSyncStatus('syncing');
     for (const item of pendingEntries) {
-      // Read latest Cloud doc first and safe-union merge before pushing so stale offline caches never lose Cloud records
+      // Read latest Cloud doc AND Cloud delete ledgers first so stale offline caches never resurrect deleted records
       let payloadToPush = item.data as Record<string, unknown>;
-      const cloudCheck = await readModuleFromFirestore(item.schoolId, item.moduleId, true);
+      const [cloudCheck] = await Promise.all([
+        readModuleFromFirestore(item.schoolId, item.moduleId, true),
+        syncModuleLedgersFromCloud(item.schoolId, item.moduleId),
+      ]);
       if (cloudCheck.exists && cloudCheck.data) {
         payloadToPush = mergeCloudAndLocalPayload(
           item.moduleId,
@@ -1521,7 +1576,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const nextTs = Math.max(Date.now(), item.updatedAtMs, (cloudCheck.updatedAtMs || 0) + 1);
       await pushModuleUpdate(item.moduleId, payloadToPush, item.schoolId, nextTs, true);
     }
-  }, [mergeCloudAndLocalPayload, pushModuleUpdate, updatePendingCounter]);
+  }, [mergeCloudAndLocalPayload, pushModuleUpdate, syncModuleLedgersFromCloud, updatePendingCounter]);
 
   // Authoritative Cloud-First Startup & Sync Loader with Strict Monotonic Timestamp Protection
   // GUARANTEES: Older Express JSON or static index.html snapshots can NEVER overwrite newer Cloud or Local edits!
@@ -2046,22 +2101,29 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
 
-        lastKnownCloudTsRef.current[hashKey] = Math.max(
-          lastKnownCloudTsRef.current[hashKey] || 0,
-          updatedAtMs
-        );
-        applySingleModuleToState(mId, payload, targetSchoolId, updatedAtMs, false);
-        if (dirtyLocalModulesRef.current.size === 0) {
-          setSyncStatus('connected');
-          setSyncError(null);
-          setLastSyncedAt(
-            `Supabase 24×7 Live ✓ · ${new Date().toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            })}`
+        void (async () => {
+          await syncModuleLedgersFromCloud(targetSchoolId, mId);
+          if (dirtyLocalModulesRef.current.has(hashKey)) return;
+          const latestCurrentTs = moduleTimestampsRef.current[hashKey] || 0;
+          if (updatedAtMs < latestCurrentTs) return;
+
+          lastKnownCloudTsRef.current[hashKey] = Math.max(
+            lastKnownCloudTsRef.current[hashKey] || 0,
+            updatedAtMs
           );
-        }
+          applySingleModuleToState(mId, payload, targetSchoolId, updatedAtMs, false);
+          if (dirtyLocalModulesRef.current.size === 0) {
+            setSyncStatus('connected');
+            setSyncError(null);
+            setLastSyncedAt(
+              `Supabase 24×7 Live ✓ · ${new Date().toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+                second: '2-digit',
+              })}`
+            );
+          }
+        })();
       });
     }
 
@@ -2130,7 +2192,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => {
       unsubs.forEach((u) => u());
     };
-  }, [activeSchoolId, applySingleModuleToState, storageMode]);
+  }, [activeSchoolId, applySingleModuleToState, storageMode, syncModuleLedgersFromCloud]);
 
   const scheduleModulePush = useCallback(
     <T extends object>(moduleId: ModuleId, nextData: T) => {

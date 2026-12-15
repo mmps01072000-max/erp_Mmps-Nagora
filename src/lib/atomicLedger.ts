@@ -372,13 +372,21 @@ export function mergeRecordsWithLedger<T extends { id: string }>(
 
   for (const [id, entry] of Object.entries(ledger)) {
     if (!entry || typeof entry.updatedAtMs !== 'number') continue;
-    // Apply ledger entry if it is newer than or equal to the module snapshot (or if missing from base)
+
+    // CRITICAL PERMANENT TOMBSTONE RULE:
+    // Because `ledger` is already CRDT-merged per record ID (only a strictly newer per-record write
+    // can flip isDeleted back to false), a module-level baseTimestampMs (which changes on unrelated
+    // edits like attendance/leave) MUST NEVER override an explicit isDeleted: true tombstone!
+    if (entry.isDeleted) {
+      byId.delete(id);
+      continue;
+    }
+
+    // Apply active ledger record if it is newer than or equal to the module snapshot (or if missing from base)
     const entryBeatsBase = entry.updatedAtMs >= baseTimestampMs || !byId.has(id);
     if (!entryBeatsBase) continue;
 
-    if (entry.isDeleted) {
-      byId.delete(id);
-    } else if (entry.record) {
+    if (entry.record) {
       if (!byId.has(id)) {
         order.push(id);
       }
