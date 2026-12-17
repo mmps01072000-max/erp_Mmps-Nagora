@@ -34,7 +34,14 @@ import {
   DEFAULT_PORTAL_PERMISSIONS,
   Notice,
 } from '../../types/erp';
-import { sanitizeMobile10 } from '../../lib/validationUtils';
+import {
+  isValidAadhaar12,
+  isValidMobile10,
+  isValidSssm9,
+  sanitizeAadhaar12,
+  sanitizeMobile10,
+  sanitizeSssm9,
+} from '../../lib/validationUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { dispatchModuleSubTab, MODULE_SUB_MENUS, SubTabSelectEventDetail } from '../Layout';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
@@ -167,27 +174,73 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
 
   const [teacherModalMode, setTeacherModalMode] = useState<'NONE' | 'PROFILE' | 'PASSWORD'>('NONE');
   const [editTeacherName, setEditTeacherName] = useState('');
+  const [editTeacherFatherHusband, setEditTeacherFatherHusband] = useState('');
+  const [editTeacherMother, setEditTeacherMother] = useState('');
+  const [editTeacherDob, setEditTeacherDob] = useState('');
+  const [editTeacherSamagra, setEditTeacherSamagra] = useState('');
+  const [editTeacherAadhar, setEditTeacherAadhar] = useState('');
   const [editTeacherEmail, setEditTeacherEmail] = useState('');
+  const [editTeacherPhone, setEditTeacherPhone] = useState('');
   const [editTeacherQual, setEditTeacherQual] = useState('');
+  const [teacherProfileErr, setTeacherProfileErr] = useState<string | null>(null);
   const [teacherProfileMsg, setTeacherProfileMsg] = useState<string | null>(null);
 
+  const [pwdResetMethod, setPwdResetMethod] = useState<'OTP' | 'CURRENT'>('OTP');
+  const [otpMobileInput, setOtpMobileInput] = useState('');
+  const [generatedOtpCode, setGeneratedOtpCode] = useState<string | null>(null);
+  const [generatedOtpExpiry, setGeneratedOtpExpiry] = useState<number>(0);
+  const [otpResendCooldown, setOtpResendCooldown] = useState<number>(0);
+  const [otpEnteredCode, setOtpEnteredCode] = useState('');
   const [curTeacherPwd, setCurTeacherPwd] = useState('');
   const [newTeacherPwd, setNewTeacherPwd] = useState('');
   const [confirmTeacherPwd, setConfirmTeacherPwd] = useState('');
   const [teacherPwdMsg, setTeacherPwdMsg] = useState<string | null>(null);
   const [teacherPwdErr, setTeacherPwdErr] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (otpResendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setOtpResendCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [otpResendCooldown]);
+
+  const registeredTeacherMobile10 = useMemo(() => {
+    const fromPhone = sanitizeMobile10(currentTeacher?.phone || '');
+    if (fromPhone.length === 10) return fromPhone;
+    const fromLogin = sanitizeMobile10(currentTeacher?.loginUsername || '');
+    if (fromLogin.length === 10) return fromLogin;
+    return '';
+  }, [currentTeacher]);
+
+  const maskedTeacherMobile = registeredTeacherMobile10
+    ? `${registeredTeacherMobile10.slice(0, 2)}******${registeredTeacherMobile10.slice(-2)}`
+    : '';
+
   const openTeacherProfileEditor = () => {
     if (!canEditTeacherProfile || !currentTeacher) return;
     setEditTeacherName(currentTeacher.name || '');
+    setEditTeacherFatherHusband(currentTeacher.fatherOrHusbandName || '');
+    setEditTeacherMother(currentTeacher.motherName || '');
+    setEditTeacherDob(currentTeacher.dob || '');
+    setEditTeacherSamagra(sanitizeSssm9(currentTeacher.samagraId || ''));
+    setEditTeacherAadhar(sanitizeAadhaar12(currentTeacher.aadharNo || ''));
     setEditTeacherEmail(currentTeacher.email || '');
+    setEditTeacherPhone(sanitizeMobile10(currentTeacher.phone || ''));
     setEditTeacherQual(currentTeacher.qualification || '');
+    setTeacherProfileErr(null);
     setTeacherProfileMsg(null);
     setTeacherModalMode('PROFILE');
   };
 
   const openTeacherPasswordEditor = () => {
     if (!canChangeTeacherPassword || !currentTeacher) return;
+    setPwdResetMethod('OTP');
+    setOtpMobileInput('');
+    setGeneratedOtpCode(null);
+    setGeneratedOtpExpiry(0);
+    setOtpResendCooldown(0);
+    setOtpEnteredCode('');
     setCurTeacherPwd('');
     setNewTeacherPwd('');
     setConfirmTeacherPwd('');
@@ -198,10 +251,58 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
 
   const handleSaveTeacherProfile = (e: React.FormEvent) => {
     e.preventDefault();
+    setTeacherProfileErr(null);
+    setTeacherProfileMsg(null);
     if (!canEditTeacherProfile || !currentTeacher) return;
-    const cleanName = editTeacherName.trim() || currentTeacher.name;
+
+    const cleanName = editTeacherName.trim();
+    if (!cleanName) {
+      setTeacherProfileErr('कृपया पूरा नाम (Full Name) दर्ज करें।');
+      return;
+    }
+
+    const cleanPhone10 = sanitizeMobile10(editTeacherPhone);
+    if (!isValidMobile10(cleanPhone10)) {
+      setTeacherProfileErr(
+        `त्रुटि: मोबाइल नंबर ठीक 10 अंकों का वैध भारतीय नंबर होना चाहिए (अभी ${cleanPhone10.length} अंक हैं)।`
+      );
+      return;
+    }
+
+    // Ensure no OTHER teacher already uses this 10-digit mobile number
+    const duplicatePhoneTeacher = coreDirectory.teachers.find(
+      (t) => t.id !== currentTeacher.id && sanitizeMobile10(t.phone) === cleanPhone10
+    );
+    if (duplicatePhoneTeacher) {
+      setTeacherProfileErr(
+        `यह मोबाइल नंबर (${cleanPhone10}) पहले से दूसरे शिक्षक (${duplicatePhoneTeacher.name}) के खाते में दर्ज है।`
+      );
+      return;
+    }
+
+    const cleanSamagra = sanitizeSssm9(editTeacherSamagra);
+    if (cleanSamagra && !isValidSssm9(cleanSamagra)) {
+      setTeacherProfileErr(
+        `त्रुटि: समग्र आईडी (Samagra ID) ठीक 9 अंकों की होनी चाहिए (अभी ${cleanSamagra.length} अंक हैं)।`
+      );
+      return;
+    }
+
+    const cleanAadhar = sanitizeAadhaar12(editTeacherAadhar);
+    if (cleanAadhar && !isValidAadhaar12(cleanAadhar)) {
+      setTeacherProfileErr(
+        `त्रुटि: आधार कार्ड नंबर (Aadhaar No.) ठीक 12 अंकों का होना चाहिए (अभी ${cleanAadhar.length} अंक हैं)।`
+      );
+      return;
+    }
+
+    const cleanFatherHusband = editTeacherFatherHusband.trim();
+    const cleanMother = editTeacherMother.trim();
+    const cleanDob = editTeacherDob.trim();
     const cleanEmail = editTeacherEmail.trim();
     const cleanQual = editTeacherQual.trim();
+    const phoneChanged = cleanPhone10 !== sanitizeMobile10(currentTeacher.phone || '');
+    const nowIso = new Date().toISOString();
 
     updateCoreDirectory((prev) => ({
       ...prev,
@@ -210,30 +311,98 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           ? {
               ...t,
               name: cleanName,
+              fatherOrHusbandName: cleanFatherHusband,
+              motherName: cleanMother,
+              dob: cleanDob,
+              samagraId: cleanSamagra,
+              aadharNo: cleanAadhar,
               email: cleanEmail,
+              phone: cleanPhone10,
               qualification: cleanQual,
+              loginUsername: cleanPhone10,
             }
           : t
       ),
     }));
 
-    if (cleanName !== currentTeacher.name) {
-      updateAccessControl((prev) => ({
-        ...prev,
-        credentials: prev.credentials.map((c) =>
-          c.entityType === 'TEACHER' && c.entityId === currentTeacher.id
-            ? { ...c, name: cleanName, updatedAt: new Date().toISOString() }
-            : c
-        ),
-      }));
+    if (cleanName !== currentTeacher.name || phoneChanged) {
+      updateAccessControl((prev) => {
+        const idx = prev.credentials.findIndex(
+          (c) => c.entityType === 'TEACHER' && c.entityId === currentTeacher.id
+        );
+        const nextCreds = [...prev.credentials];
+        if (idx >= 0) {
+          nextCreds[idx] = {
+            ...nextCreds[idx],
+            name: cleanName,
+            username: cleanPhone10,
+            updatedAt: nowIso,
+          };
+        } else {
+          nextCreds.unshift({
+            id: generateId('cred'),
+            entityType: 'TEACHER',
+            entityId: currentTeacher.id,
+            name: cleanName,
+            username: cleanPhone10,
+            password: currentTeacher.loginPassword || DEFAULT_PORTAL_PASSWORD,
+            roleOrClass: currentTeacher.designation || 'TEACHER',
+            isActive: true,
+            updatedAt: nowIso,
+          });
+        }
+        return { ...prev, credentials: nextCreds, updatedAt: nowIso };
+      });
     }
 
     setTeacherProfileMsg(
-      lang === 'hi'
+      phoneChanged
+        ? lang === 'hi'
+          ? `✅ आपकी शिक्षक प्रोफाइल अपडेट हो गई है! आपका नया लॉगिन मोबाइल नंबर अब ${cleanPhone10} है।`
+          : `✅ Profile updated! Your new Login Mobile Number is now ${cleanPhone10}.`
+        : lang === 'hi'
         ? '✅ आपकी शिक्षक प्रोफाइल सफलतापूर्वक अपडेट हो गई है!'
         : '✅ Your faculty profile has been updated!'
     );
   };
+
+  const handleSendTeacherOtp = () => {
+    setTeacherPwdErr(null);
+    setTeacherPwdMsg(null);
+    if (!canChangeTeacherPassword || !currentTeacher) {
+      setTeacherPwdErr('Super Admin द्वारा पासवर्ड बदलने की अनुमति बंद है।');
+      return;
+    }
+    if (!registeredTeacherMobile10) {
+      setTeacherPwdErr(
+        'आपके प्रोफाइल में 10 अंकों का रजिस्टर्ड मोबाइल नंबर दर्ज नहीं है। कृपया पहले "प्रोफाइल बदलें" से मोबाइल नंबर अपडेट करें।'
+      );
+      return;
+    }
+    const enteredMob = sanitizeMobile10(otpMobileInput);
+    if (!isValidMobile10(enteredMob)) {
+      setTeacherPwdErr('कृपया अपना सही 10 अंकों का रजिस्टर्ड मोबाइल नंबर दर्ज करें।');
+      return;
+    }
+    if (enteredMob !== registeredTeacherMobile10) {
+      setTeacherPwdErr(
+        `दर्ज किया गया मोबाइल नंबर आपके रजिस्टर्ड मोबाइल (${maskedTeacherMobile}) से मेल नहीं खाता।`
+      );
+      return;
+    }
+
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setGeneratedOtpCode(code);
+    setGeneratedOtpExpiry(Date.now() + 5 * 60 * 1000);
+    setOtpResendCooldown(30);
+    setOtpEnteredCode('');
+  };
+
+  const teacherOtpWhatsAppUrl = useMemo(() => {
+    if (!generatedOtpCode || !registeredTeacherMobile10 || !currentTeacher) return null;
+    const msg = `Madani Memorial Public School ERP\nशिक्षक पासवर्ड वेरिफिकेशन कोड (OTP): ${generatedOtpCode}\nशिक्षक: ${currentTeacher.name}\nयह कोड 5 मिनट तक मान्य है। इसे किसी के साथ साझा न करें।`;
+    return buildWhatsAppUrl(registeredTeacherMobile10, msg);
+  }, [generatedOtpCode, registeredTeacherMobile10, currentTeacher]);
 
   const handleChangeTeacherPassword = (e: React.FormEvent) => {
     e.preventDefault();
@@ -244,7 +413,6 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       return;
     }
 
-    const enteredCur = curTeacherPwd.trim();
     const enteredNew = newTeacherPwd.trim();
     const enteredConfirm = confirmTeacherPwd.trim();
 
@@ -257,28 +425,45 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       return;
     }
 
-    const mob10 = sanitizeMobile10(currentTeacher.phone);
-    const existingCred = accessControl.credentials.find(
-      (c) =>
-        c.entityType === 'TEACHER' &&
-        (c.entityId === currentTeacher.id ||
-          (mob10.length === 10 && sanitizeMobile10(c.username) === mob10))
-    );
-    const isLegacyOrDefault = (pwd?: string) => {
-      if (!pwd || !pwd.trim()) return true;
-      const t = pwd.trim();
-      return t === DEFAULT_PORTAL_PASSWORD || /^MMPS@\d{4}$/i.test(t);
-    };
-    const expectedPwd = existingCred?.password || currentTeacher.loginPassword || '';
-    const curValid =
-      (expectedPwd && enteredCur === expectedPwd.trim()) ||
-      (isLegacyOrDefault(expectedPwd) && enteredCur === DEFAULT_PORTAL_PASSWORD);
+    const mob10 = registeredTeacherMobile10;
 
-    if (!curValid) {
-      setTeacherPwdErr(
-        `वर्तमान पासवर्ड सही नहीं है। (यदि पहले नहीं बदला है, तो डिफ़ॉल्ट पासवर्ड ${DEFAULT_PORTAL_PASSWORD} डालें)`
+    if (pwdResetMethod === 'OTP') {
+      if (!generatedOtpCode) {
+        setTeacherPwdErr('कृपया पहले रजिस्टर्ड मोबाइल नंबर दर्ज कर 6 अंकों का वेरिफिकेशन कोड प्राप्त करें।');
+        return;
+      }
+      if (Date.now() > generatedOtpExpiry) {
+        setTeacherPwdErr('वेरिफिकेशन कोड की समय-सीमा (5 मिनट) समाप्त हो गई है। कृपया नया कोड प्राप्त करें।');
+        return;
+      }
+      if (otpEnteredCode.trim() !== generatedOtpCode) {
+        setTeacherPwdErr('वेरिफिकेशन कोड (OTP) गलत है। कृपया सही 6 अंकों का कोड दर्ज करें।');
+        return;
+      }
+    } else {
+      const enteredCur = curTeacherPwd.trim();
+      const existingCred = accessControl.credentials.find(
+        (c) =>
+          c.entityType === 'TEACHER' &&
+          (c.entityId === currentTeacher.id ||
+            (mob10.length === 10 && sanitizeMobile10(c.username) === mob10))
       );
-      return;
+      const isLegacyOrDefault = (pwd?: string) => {
+        if (!pwd || !pwd.trim()) return true;
+        const t = pwd.trim();
+        return t === DEFAULT_PORTAL_PASSWORD || /^MMPS@\d{4}$/i.test(t);
+      };
+      const expectedPwd = existingCred?.password || currentTeacher.loginPassword || '';
+      const curValid =
+        (expectedPwd && enteredCur === expectedPwd.trim()) ||
+        (isLegacyOrDefault(expectedPwd) && enteredCur === DEFAULT_PORTAL_PASSWORD);
+
+      if (!curValid) {
+        setTeacherPwdErr(
+          `वर्तमान पासवर्ड सही नहीं है। यदि पासवर्ड भूल गए हैं, तो ऊपर "📱 मोबाइल वेरिफिकेशन कोड (OTP)" विकल्प चुनें।`
+        );
+        return;
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -325,6 +510,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       ),
     }));
 
+    setGeneratedOtpCode(null);
+    setOtpEnteredCode('');
     setCurTeacherPwd('');
     setNewTeacherPwd('');
     setConfirmTeacherPwd('');
@@ -709,6 +896,36 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                     {currentTeacher?.employeeId || displayLoginId}
                   </strong>
                 </div>
+                {currentTeacher?.fatherOrHusbandName && (
+                  <div>
+                    <span className="text-blue-300">पिता / पति:</span>{' '}
+                    <strong className="text-white">{currentTeacher.fatherOrHusbandName}</strong>
+                  </div>
+                )}
+                {currentTeacher?.motherName && (
+                  <div>
+                    <span className="text-blue-300">माता का नाम:</span>{' '}
+                    <strong className="text-white">{currentTeacher.motherName}</strong>
+                  </div>
+                )}
+                {currentTeacher?.dob && (
+                  <div>
+                    <span className="text-blue-300">जन्मतिथि / DOB:</span>{' '}
+                    <strong className="font-mono text-white">{currentTeacher.dob}</strong>
+                  </div>
+                )}
+                {currentTeacher?.samagraId && (
+                  <div>
+                    <span className="text-blue-300">समग्र आईडी:</span>{' '}
+                    <strong className="font-mono text-amber-200">{currentTeacher.samagraId}</strong>
+                  </div>
+                )}
+                {currentTeacher?.aadharNo && (
+                  <div>
+                    <span className="text-blue-300">आधार नंबर:</span>{' '}
+                    <strong className="font-mono text-white">{currentTeacher.aadharNo}</strong>
+                  </div>
+                )}
                 <div>
                   <span className="text-blue-300">योग्यता / Qual:</span>{' '}
                   <strong className="text-white">
@@ -721,6 +938,12 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                     {currentTeacher?.phone || 'Registered'}
                   </strong>
                 </div>
+                {currentTeacher?.email && (
+                  <div className="sm:col-span-2 truncate">
+                    <span className="text-blue-300">ईमेल / Email:</span>{' '}
+                    <strong className="text-white">{currentTeacher.email}</strong>
+                  </div>
+                )}
                 <div className="sm:col-span-2">
                   <span className="text-blue-300">विषय / Subjects:</span>{' '}
                   <strong className="text-white">
@@ -815,8 +1038,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           {/* Teacher Self-Service Profile Edit / Password Change Modal */}
           {teacherModalMode !== 'NONE' && currentTeacher && (
             <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4 text-slate-900">
-              <div className="w-full max-w-md bg-white rounded-2xl border-2 border-[#0B1D51] shadow-2xl overflow-hidden">
-                <div className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white px-5 py-3.5 flex items-center justify-between">
+              <div className="w-full max-w-lg max-h-[92vh] bg-white rounded-2xl border-2 border-[#0B1D51] shadow-2xl overflow-hidden flex flex-col">
+                <div className="bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-white px-5 py-3.5 flex items-center justify-between shrink-0">
                   <h4 className="text-sm font-black flex items-center gap-2">
                     {teacherModalMode === 'PROFILE' ? (
                       <>
@@ -826,7 +1049,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                     ) : (
                       <>
                         <KeyRound className="w-4 h-4 text-emerald-300" />
-                        <span>{lang === 'hi' ? 'शिक्षक पासवर्ड बदलें' : 'Change Faculty Password'}</span>
+                        <span>{lang === 'hi' ? 'शिक्षक पासवर्ड बदलें / रीसेट करें' : 'Change / Reset Faculty Password'}</span>
                       </>
                     )}
                   </h4>
@@ -840,46 +1063,167 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                 </div>
 
                 {teacherModalMode === 'PROFILE' && canEditTeacherProfile && (
-                  <form onSubmit={handleSaveTeacherProfile} className="p-5 space-y-3 text-xs">
+                  <form
+                    onSubmit={handleSaveTeacherProfile}
+                    className="p-5 space-y-3 text-xs overflow-y-auto flex-1"
+                  >
                     <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-[#0B1D51] font-semibold">
-                      कर्मचारी कोड ({currentTeacher.employeeId || displayLoginId}), पदनाम ({currentTeacher.designation || 'Teacher'}), वेतन और रजिस्टर्ड मोबाइल नंबर ({currentTeacher.phone}) केवल एडमिन द्वारा बदले जा सकते हैं।
+                      कर्मचारी कोड ({currentTeacher.employeeId || displayLoginId}) व पदनाम ({currentTeacher.designation || 'Teacher'}) एडमिन द्वारा नियंत्रित हैं। नीचे अपना नाम, पिता/पति/माता का नाम, समग्र आईडी, आधार, जन्मतिथि, ईमेल व मोबाइल नंबर अपडेट कर सकते हैं।
                     </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">पूरा नाम (Full Name) *</label>
-                      <input
-                        required
-                        type="text"
-                        value={editTeacherName}
-                        onChange={(e) => setEditTeacherName(e.target.value)}
-                        className="w-full h-9 px-3 border border-slate-300 rounded-lg"
-                      />
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="sm:col-span-2">
+                        <label className="block font-bold text-slate-700 mb-1">
+                          पूरा नाम (Full Name) *
+                        </label>
+                        <input
+                          required
+                          type="text"
+                          value={editTeacherName}
+                          onChange={(e) => setEditTeacherName(e.target.value)}
+                          placeholder="शिक्षक का पूरा नाम"
+                          className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          पिता / पति का नाम (Father&apos;s / Husband&apos;s Name)
+                        </label>
+                        <input
+                          type="text"
+                          value={editTeacherFatherHusband}
+                          onChange={(e) => setEditTeacherFatherHusband(e.target.value)}
+                          placeholder="Father's / Husband's Name"
+                          className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          माता का नाम (Mother&apos;s Name)
+                        </label>
+                        <input
+                          type="text"
+                          value={editTeacherMother}
+                          onChange={(e) => setEditTeacherMother(e.target.value)}
+                          placeholder="Mother's Name"
+                          className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          जन्मतिथि (Date of Birth)
+                        </label>
+                        <input
+                          type="date"
+                          value={editTeacherDob}
+                          onChange={(e) => setEditTeacherDob(e.target.value)}
+                          className="w-full h-9 px-3 border border-slate-300 rounded-lg font-mono"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          रजिस्टर्ड मोबाइल नंबर (10 Digits) *
+                        </label>
+                        <input
+                          required
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          value={editTeacherPhone}
+                          onChange={(e) => setEditTeacherPhone(sanitizeMobile10(e.target.value))}
+                          placeholder="10-digit Mobile No."
+                          className={`w-full h-9 px-3 font-mono border rounded-lg ${
+                            editTeacherPhone && !isValidMobile10(editTeacherPhone)
+                              ? 'border-rose-500 bg-rose-50'
+                              : 'border-slate-300'
+                          }`}
+                        />
+                        <span className="text-[10px] text-slate-500 block mt-0.5">
+                          बदलने पर यही नया लॉगिन मोबाइल नंबर बन जाएगा
+                        </span>
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          समग्र आईडी (Samagra ID — 9 अंक)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={9}
+                          value={editTeacherSamagra}
+                          onChange={(e) => setEditTeacherSamagra(sanitizeSssm9(e.target.value))}
+                          placeholder="9-digit Samagra ID"
+                          className={`w-full h-9 px-3 font-mono border rounded-lg ${
+                            editTeacherSamagra && !isValidSssm9(editTeacherSamagra)
+                              ? 'border-rose-500 bg-rose-50'
+                              : 'border-slate-300'
+                          }`}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          आधार कार्ड नंबर (Aadhaar No. — 12 अंक)
+                        </label>
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={12}
+                          value={editTeacherAadhar}
+                          onChange={(e) => setEditTeacherAadhar(sanitizeAadhaar12(e.target.value))}
+                          placeholder="12-digit Aadhaar Number"
+                          className={`w-full h-9 px-3 font-mono border rounded-lg ${
+                            editTeacherAadhar && !isValidAadhaar12(editTeacherAadhar)
+                              ? 'border-rose-500 bg-rose-50'
+                              : 'border-slate-300'
+                          }`}
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          ईमेल आईडी (Email ID)
+                        </label>
+                        <input
+                          type="email"
+                          value={editTeacherEmail}
+                          onChange={(e) => setEditTeacherEmail(e.target.value)}
+                          placeholder="teacher@example.com"
+                          className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">
+                          योग्यता (Qualification)
+                        </label>
+                        <input
+                          type="text"
+                          value={editTeacherQual}
+                          onChange={(e) => setEditTeacherQual(e.target.value)}
+                          placeholder="e.g. M.Sc., B.Ed."
+                          className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">योग्यता (Qualification)</label>
-                      <input
-                        type="text"
-                        value={editTeacherQual}
-                        onChange={(e) => setEditTeacherQual(e.target.value)}
-                        placeholder="e.g. M.Sc., B.Ed."
-                        className="w-full h-9 px-3 border border-slate-300 rounded-lg"
-                      />
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">ईमेल (Email Address)</label>
-                      <input
-                        type="email"
-                        value={editTeacherEmail}
-                        onChange={(e) => setEditTeacherEmail(e.target.value)}
-                        placeholder="teacher@example.com"
-                        className="w-full h-9 px-3 border border-slate-300 rounded-lg"
-                      />
-                    </div>
+
+                    {teacherProfileErr && (
+                      <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
+                        ⚠️ {teacherProfileErr}
+                      </div>
+                    )}
                     {teacherProfileMsg && (
                       <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
                         {teacherProfileMsg}
                       </div>
                     )}
-                    <div className="flex items-center justify-end gap-2 pt-2">
+
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                       <button
                         type="button"
                         onClick={() => setTeacherModalMode('NONE')}
@@ -898,27 +1242,153 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                 )}
 
                 {teacherModalMode === 'PASSWORD' && canChangeTeacherPassword && (
-                  <form onSubmit={handleChangeTeacherPassword} className="p-5 space-y-3 text-xs">
-                    <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
-                      लॉगिन मोबाइल नंबर:{' '}
-                      <strong className="font-mono">
-                        {sanitizeMobile10(currentTeacher.phone) || displayLoginId}
-                      </strong>
-                      {' · '}नया पासवर्ड कम से कम 6 अक्षरों का रखें।
+                  <form
+                    onSubmit={handleChangeTeacherPassword}
+                    className="p-5 space-y-3 text-xs overflow-y-auto flex-1"
+                  >
+                    {/* Method Switcher: Registered Mobile Verification Code (Default) vs Current Password */}
+                    <div className="grid grid-cols-2 gap-1.5 p-1 bg-slate-100 border border-slate-200 rounded-xl">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPwdResetMethod('OTP');
+                          setTeacherPwdErr(null);
+                          setTeacherPwdMsg(null);
+                        }}
+                        className={`py-2 px-2 rounded-lg font-extrabold cursor-pointer transition-all ${
+                          pwdResetMethod === 'OTP'
+                            ? 'bg-[#0018A8] text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        📱 मोबाइल वेरिफिकेशन कोड
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPwdResetMethod('CURRENT');
+                          setTeacherPwdErr(null);
+                          setTeacherPwdMsg(null);
+                        }}
+                        className={`py-2 px-2 rounded-lg font-extrabold cursor-pointer transition-all ${
+                          pwdResetMethod === 'CURRENT'
+                            ? 'bg-[#0B1D51] text-white shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        🔒 पुराने पासवर्ड से
+                      </button>
                     </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">
-                        वर्तमान पासवर्ड (Current Password) *
-                      </label>
-                      <input
-                        required
-                        type="password"
-                        value={curTeacherPwd}
-                        onChange={(e) => setCurTeacherPwd(e.target.value)}
-                        placeholder={`डिफ़ॉल्ट: ${DEFAULT_PORTAL_PASSWORD}`}
-                        className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
-                      />
-                    </div>
+
+                    {pwdResetMethod === 'OTP' ? (
+                      <>
+                        <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-[#0B1D51] font-semibold">
+                          पुराना पासवर्ड भूल गए हों तो भी कोई बात नहीं — अपने रजिस्टर्ड मोबाइल नंबर (
+                          <strong className="font-mono">
+                            {maskedTeacherMobile || 'अपडेट करें'}
+                          </strong>
+                          ) पर 6 अंकों का वेरिफिकेशन कोड प्राप्त कर नया पासवर्ड सेट करें।
+                        </div>
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            1. रजिस्टर्ड मोबाइल नंबर पुष्टि करें (Confirm 10-Digit Mobile) *
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              type="tel"
+                              inputMode="numeric"
+                              maxLength={10}
+                              value={otpMobileInput}
+                              onChange={(e) => setOtpMobileInput(sanitizeMobile10(e.target.value))}
+                              placeholder="10 अंकों का रजिस्टर्ड मोबाइल डालें"
+                              className="flex-1 h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                            />
+                            <button
+                              type="button"
+                              disabled={otpResendCooldown > 0}
+                              onClick={handleSendTeacherOtp}
+                              className="px-3 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-extrabold cursor-pointer shrink-0"
+                            >
+                              {otpResendCooldown > 0
+                                ? `पुनः भेजें (${otpResendCooldown}s)`
+                                : generatedOtpCode
+                                ? 'नया कोड भेजें'
+                                : 'कोड भेजें (Send OTP)'}
+                            </button>
+                          </div>
+                        </div>
+
+                        {generatedOtpCode && (
+                          <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="font-extrabold text-emerald-900">
+                                ✅ रजिस्टर्ड मोबाइल सत्यापित — 6 अंकों का वेरिफिकेशन कोड:
+                              </span>
+                              <span className="px-3 py-1 rounded-lg bg-white border-2 border-emerald-600 font-mono text-base font-black tracking-widest text-emerald-800">
+                                {generatedOtpCode}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-emerald-800">
+                              <span>यह कोड 5 मिनट तक मान्य है।</span>
+                              {teacherOtpWhatsAppUrl && (
+                                <a
+                                  href={teacherOtpWhatsAppUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+                                >
+                                  <Send className="w-3 h-3" />
+                                  <span>WhatsApp पर कोड भेजें</span>
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            2. 6 अंकों का वेरिफिकेशन कोड दर्ज करें (Enter 6-Digit Code) *
+                          </label>
+                          <input
+                            required
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={otpEnteredCode}
+                            onChange={(e) =>
+                              setOtpEnteredCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                            }
+                            placeholder="6-digit Verification Code"
+                            className="w-full h-9 px-3 font-mono tracking-widest border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <div className="p-2.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 font-semibold">
+                          लॉगिन मोबाइल नंबर:{' '}
+                          <strong className="font-mono">
+                            {registeredTeacherMobile10 || displayLoginId}
+                          </strong>
+                          {' · '}नया पासवर्ड कम से कम 6 अक्षरों का रखें।
+                        </div>
+                        <div>
+                          <label className="block font-bold text-slate-700 mb-1">
+                            वर्तमान पासवर्ड (Current Password) *
+                          </label>
+                          <input
+                            required
+                            type="password"
+                            value={curTeacherPwd}
+                            onChange={(e) => setCurTeacherPwd(e.target.value)}
+                            placeholder={`डिफ़ॉल्ट: ${DEFAULT_PORTAL_PASSWORD}`}
+                            className="w-full h-9 px-3 font-mono border border-slate-300 rounded-lg"
+                          />
+                        </div>
+                      </>
+                    )}
+
                     <div>
                       <label className="block font-bold text-slate-700 mb-1">
                         नया पासवर्ड (New Password) *
@@ -955,7 +1425,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                         {teacherPwdMsg}
                       </div>
                     )}
-                    <div className="flex items-center justify-end gap-2 pt-2">
+                    <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
                       <button
                         type="button"
                         onClick={() => setTeacherModalMode('NONE')}

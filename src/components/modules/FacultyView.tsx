@@ -3,7 +3,14 @@ import { UserPlus, Camera, Trash2, Edit2, KeyRound, X } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { DEFAULT_PORTAL_PASSWORD, Teacher } from '../../types/erp';
 import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
-import { sanitizeMobile10, isValidMobile10 } from '../../lib/validationUtils';
+import {
+  sanitizeMobile10,
+  isValidMobile10,
+  sanitizeSssm9,
+  isValidSssm9,
+  sanitizeAadhaar12,
+  isValidAadhaar12,
+} from '../../lib/validationUtils';
 import { t } from '../../lib/i18n';
 
 export const FacultyView: React.FC = () => {
@@ -19,6 +26,11 @@ export const FacultyView: React.FC = () => {
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState('');
+  const [fatherOrHusbandName, setFatherOrHusbandName] = useState('');
+  const [motherName, setMotherName] = useState('');
+  const [dob, setDob] = useState('');
+  const [samagraId, setSamagraId] = useState('');
+  const [aadharNo, setAadharNo] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [designation, setDesignation] = useState('Assistant Teacher');
@@ -37,6 +49,11 @@ export const FacultyView: React.FC = () => {
   const openNew = () => {
     setEditingId(null);
     setName('');
+    setFatherOrHusbandName('');
+    setMotherName('');
+    setDob('');
+    setSamagraId('');
+    setAadharNo('');
     setPhone('');
     setEmail('');
     setDesignation('Assistant Teacher');
@@ -53,6 +70,11 @@ export const FacultyView: React.FC = () => {
   const openEdit = (tch: Teacher) => {
     setEditingId(tch.id);
     setName(tch.name);
+    setFatherOrHusbandName(tch.fatherOrHusbandName || '');
+    setMotherName(tch.motherName || '');
+    setDob(tch.dob || '');
+    setSamagraId(sanitizeSssm9(tch.samagraId || ''));
+    setAadharNo(sanitizeAadhaar12(tch.aadharNo || ''));
     setPhone(tch.phone);
     setEmail(tch.email || '');
     setDesignation(tch.designation || 'Assistant Teacher');
@@ -177,6 +199,20 @@ export const FacultyView: React.FC = () => {
       );
       return;
     }
+    const cleanSamagra = sanitizeSssm9(samagraId);
+    if (cleanSamagra && !isValidSssm9(cleanSamagra)) {
+      setNoticeText(
+        `⚠️ समग्र आईडी ठीक 9 अंकों की होनी चाहिए (अभी ${cleanSamagra.length} अंक हैं)।`
+      );
+      return;
+    }
+    const cleanAadhar = sanitizeAadhaar12(aadharNo);
+    if (cleanAadhar && !isValidAadhaar12(cleanAadhar)) {
+      setNoticeText(
+        `⚠️ आधार कार्ड नंबर ठीक 12 अंकों का होना चाहिए (अभी ${cleanAadhar.length} अंक हैं)।`
+      );
+      return;
+    }
     const id = editingId || generateId('tch');
     const existing = coreDirectory.teachers.find((x) => x.id === id);
     const cleanPhone10 = sanitizeMobile10(phone);
@@ -194,7 +230,12 @@ export const FacultyView: React.FC = () => {
       id,
       employeeId: existing?.employeeId || `EMP-${String(coreDirectory.teachers.length + 1).padStart(3, '0')}`,
       name: name.trim(),
-      phone: phone.trim(),
+      fatherOrHusbandName: fatherOrHusbandName.trim(),
+      motherName: motherName.trim(),
+      dob: dob.trim(),
+      samagraId: cleanSamagra,
+      aadharNo: cleanAadhar,
+      phone: cleanPhone10,
       email: email.trim(),
       designation,
       qualification: qualification.trim(),
@@ -415,8 +456,77 @@ export const FacultyView: React.FC = () => {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs text-slate-600 mb-1">Full Name *</label>
+                  <label className="block text-xs text-slate-600 mb-1">Full Name (पूरा नाम) *</label>
                   <input required value={name} onChange={(e) => setName(e.target.value)} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">
+                    Father&apos;s / Husband&apos;s Name (पिता / पति का नाम)
+                  </label>
+                  <input
+                    value={fatherOrHusbandName}
+                    onChange={(e) => setFatherOrHusbandName(e.target.value)}
+                    placeholder="Father's / Husband's Name"
+                    className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">
+                    Mother&apos;s Name (माता का नाम)
+                  </label>
+                  <input
+                    value={motherName}
+                    onChange={(e) => setMotherName(e.target.value)}
+                    placeholder="Mother's Name"
+                    className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">
+                    Date of Birth (जन्मतिथि)
+                  </label>
+                  <input
+                    type="date"
+                    value={dob}
+                    onChange={(e) => setDob(e.target.value)}
+                    className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">
+                    Samagra ID (समग्र आईडी — 9 अंक)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={9}
+                    placeholder="9-digit Samagra ID"
+                    value={samagraId}
+                    onChange={(e) => setSamagraId(sanitizeSssm9(e.target.value))}
+                    className={`w-full h-9 px-3 text-xs font-mono border rounded-lg ${
+                      samagraId && !isValidSssm9(samagraId)
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-600 mb-1">
+                    Aadhaar Card No. (आधार नंबर — 12 अंक)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    placeholder="12-digit Aadhaar No."
+                    value={aadharNo}
+                    onChange={(e) => setAadharNo(sanitizeAadhaar12(e.target.value))}
+                    className={`w-full h-9 px-3 text-xs font-mono border rounded-lg ${
+                      aadharNo && !isValidAadhaar12(aadharNo)
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
+                  />
                 </div>
                 <div>
                   <label className="block text-xs text-slate-600 mb-1">
@@ -438,8 +548,8 @@ export const FacultyView: React.FC = () => {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-600 mb-1">Email</label>
-                  <input value={email} onChange={(e) => setEmail(e.target.value)} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                  <label className="block text-xs text-slate-600 mb-1">Email (ईमेल आईडी)</label>
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
                 </div>
                 <div>
                   <label className="block text-xs text-slate-600 mb-1">Designation</label>

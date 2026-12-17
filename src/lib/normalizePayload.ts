@@ -202,7 +202,13 @@ export function normalizeCoreDirectory(
       ...obj,
       id: ensureUniqueId(obj.id ?? obj.teacherId ?? obj.employeeId, 'tch', idx, seenTch),
       name,
+      fatherOrHusbandName: String(obj.fatherOrHusbandName ?? obj.fatherName ?? obj.husbandName ?? ''),
+      motherName: String(obj.motherName ?? ''),
+      samagraId: String(obj.samagraId ?? obj.sssmId ?? ''),
+      aadharNo: String(obj.aadharNo ?? obj.aadhaarNo ?? ''),
+      dob: String(obj.dob ?? obj.dateOfBirth ?? ''),
       phone: String(obj.phone ?? obj.mobile ?? ''),
+      email: String(obj.email ?? ''),
       designation: String(obj.designation ?? obj.role ?? 'Teacher'),
       subjects: Array.isArray(obj.subjects)
         ? obj.subjects.map(String)

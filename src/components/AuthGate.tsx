@@ -41,10 +41,11 @@ import {
   setBrowserRoute,
 } from '../lib/routeUtils';
 import { PWAInstallButton } from './PWAControls';
-import { AdmissionRequest, Notice } from '../types/erp';
+import { AdmissionRequest, DEFAULT_PORTAL_PERMISSIONS, Notice } from '../types/erp';
 import { OfficialSchoolNoticeCard } from './OfficialSchoolNoticeCard';
 import { getMergedWebsiteConfig, WEBSITE_THEMES } from '../lib/websiteThemeUtils';
 import { isValidMobile10, sanitizeMobile10 } from '../lib/validationUtils';
+import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 
 const DEFAULT_PUBLIC_NOTICES: Notice[] = [
   {
@@ -88,8 +89,11 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     coreDirectory,
     studentsData,
     financeData,
+    accessControl,
     mediaCache,
+    updateCoreDirectory,
     updateStudentsData,
+    updateAccessControl,
     signInWithIdPin,
     resetSuperAdminPin,
     signOut,
@@ -118,6 +122,32 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [resetEmailVerify, setResetEmailVerify] = useState(SUPER_ADMIN_EMAIL);
   const [newResetPin, setNewResetPin] = useState('');
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+
+  // Teacher Login Forgot Password via Registered Mobile 6-Digit Verification Code
+  const [showTeacherOtpReset, setShowTeacherOtpReset] = useState(false);
+  const [tchResetMobile, setTchResetMobile] = useState('');
+  const [tchResetTeacherId, setTchResetTeacherId] = useState<string | null>(null);
+  const [tchResetTeacherName, setTchResetTeacherName] = useState('');
+  const [tchResetOtpCode, setTchResetOtpCode] = useState<string | null>(null);
+  const [tchResetOtpExpiry, setTchResetOtpExpiry] = useState<number>(0);
+  const [tchResetCooldown, setTchResetCooldown] = useState<number>(0);
+  const [tchResetOtpInput, setTchResetOtpInput] = useState('');
+  const [tchResetNewPwd, setTchResetNewPwd] = useState('');
+  const [tchResetConfirmPwd, setTchResetConfirmPwd] = useState('');
+  const [tchResetErr, setTchResetErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (tchResetCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setTchResetCooldown((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [tchResetCooldown]);
+
+  const allowTeacherSelfPwdReset = Boolean(
+    (accessControl?.portalPermissions || DEFAULT_PORTAL_PERMISSIONS).allowTeacherPasswordChange ??
+      DEFAULT_PORTAL_PERMISSIONS.allowTeacherPasswordChange
+  );
 
   // Sync browser Back/Forward with Website vs Login Screen
   useEffect(() => {
@@ -280,6 +310,126 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       lang === 'hi'
         ? 'सुपर एडमिन पिन सफलतापूर्वक रीसेट हो गया है! अब लॉगिन बटन दबाएं।'
         : 'Super Admin PIN reset successfully! Click Login to continue.'
+    );
+  };
+
+  const handleSendTeacherLoginOtp = () => {
+    setTchResetErr(null);
+    if (!allowTeacherSelfPwdReset) {
+      setTchResetErr('Super Admin द्वारा शिक्षक पासवर्ड रीसेट की अनुमति बंद है।');
+      return;
+    }
+    const mob10 = sanitizeMobile10(tchResetMobile);
+    if (!isValidMobile10(mob10)) {
+      setTchResetErr('कृपया अपना सही 10 अंकों का रजिस्टर्ड मोबाइल नंबर दर्ज करें।');
+      return;
+    }
+    const matchedTeacher = coreDirectory.teachers.find(
+      (tch) =>
+        sanitizeMobile10(tch.phone) === mob10 ||
+        sanitizeMobile10(tch.loginUsername || '') === mob10
+    );
+    if (!matchedTeacher) {
+      setTchResetErr(
+        `मोबाइल नंबर ${mob10} किसी भी रजिस्टर्ड शिक्षक के खाते से मेल नहीं खाता।`
+      );
+      return;
+    }
+    const code = String(Math.floor(100000 + Math.random() * 900000));
+    setTchResetTeacherId(matchedTeacher.id);
+    setTchResetTeacherName(matchedTeacher.name);
+    setTchResetOtpCode(code);
+    setTchResetOtpExpiry(Date.now() + 5 * 60 * 1000);
+    setTchResetCooldown(30);
+    setTchResetOtpInput('');
+  };
+
+  const handleTeacherOtpResetSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setTchResetErr(null);
+    if (!allowTeacherSelfPwdReset) {
+      setTchResetErr('Super Admin द्वारा शिक्षक पासवर्ड रीसेट की अनुमति बंद है।');
+      return;
+    }
+    const mob10 = sanitizeMobile10(tchResetMobile);
+    if (!tchResetOtpCode || !tchResetTeacherId) {
+      setTchResetErr('कृपया पहले रजिस्टर्ड मोबाइल नंबर डालकर 6 अंकों का वेरिफिकेशन कोड प्राप्त करें।');
+      return;
+    }
+    if (Date.now() > tchResetOtpExpiry) {
+      setTchResetErr('वेरिफिकेशन कोड की समय-सीमा (5 मिनट) समाप्त हो गई है। कृपया नया कोड प्राप्त करें।');
+      return;
+    }
+    if (tchResetOtpInput.trim() !== tchResetOtpCode) {
+      setTchResetErr('वेरिफिकेशन कोड (OTP) गलत है। कृपया सही 6 अंकों का कोड दर्ज करें।');
+      return;
+    }
+    const nextPwd = tchResetNewPwd.trim();
+    if (nextPwd.length < 6) {
+      setTchResetErr('नया पासवर्ड कम से कम 6 अक्षरों (characters) का होना चाहिए।');
+      return;
+    }
+    if (nextPwd !== tchResetConfirmPwd.trim()) {
+      setTchResetErr('नया पासवर्ड और कन्फर्म पासवर्ड मेल नहीं खा रहे हैं।');
+      return;
+    }
+
+    const matchedTeacher = coreDirectory.teachers.find((tch) => tch.id === tchResetTeacherId);
+    if (!matchedTeacher) {
+      setTchResetErr('शिक्षक रिकॉर्ड नहीं मिला। कृपया पुनः प्रयास करें।');
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    updateAccessControl((prev) => {
+      const idx = prev.credentials.findIndex(
+        (c) => c.entityType === 'TEACHER' && c.entityId === matchedTeacher.id
+      );
+      const nextCreds = [...prev.credentials];
+      if (idx >= 0) {
+        nextCreds[idx] = {
+          ...nextCreds[idx],
+          username: mob10,
+          password: nextPwd,
+          isActive: true,
+          updatedAt: nowIso,
+        };
+      } else {
+        nextCreds.unshift({
+          id: generateId('cred'),
+          entityType: 'TEACHER',
+          entityId: matchedTeacher.id,
+          name: matchedTeacher.name,
+          username: mob10,
+          password: nextPwd,
+          roleOrClass: matchedTeacher.designation || 'TEACHER',
+          isActive: true,
+          updatedAt: nowIso,
+        });
+      }
+      return { ...prev, credentials: nextCreds, updatedAt: nowIso };
+    });
+
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: prev.teachers.map((tch) =>
+        tch.id === matchedTeacher.id
+          ? { ...tch, loginUsername: mob10, loginPassword: nextPwd }
+          : tch
+      ),
+    }));
+
+    setLoginId(mob10);
+    setPinCode(nextPwd);
+    setShowTeacherOtpReset(false);
+    setTchResetOtpCode(null);
+    setTchResetOtpInput('');
+    setTchResetNewPwd('');
+    setTchResetConfirmPwd('');
+    setResetNotice(
+      lang === 'hi'
+        ? `✅ ${matchedTeacher.name} का नया पासवर्ड सेट हो गया है! अब लॉगिन बटन दबाएं।`
+        : `✅ New password set for ${matchedTeacher.name}! Click Login to continue.`
     );
   };
 
@@ -1744,6 +1894,8 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     setPortalLoginMode('STUDENT');
                     setLoginId('');
                     setPinCode('');
+                    setShowPinReset(false);
+                    setShowTeacherOtpReset(false);
                     setBrowserRoute('/login/student');
                   }}
                   className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
@@ -1760,6 +1912,8 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     setPortalLoginMode('TEACHER');
                     setLoginId('');
                     setPinCode('');
+                    setShowPinReset(false);
+                    setShowTeacherOtpReset(false);
                     setBrowserRoute('/login/teacher');
                   }}
                   className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
@@ -1776,6 +1930,8 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     setPortalLoginMode('ADMIN');
                     setLoginId('');
                     setPinCode('');
+                    setShowPinReset(false);
+                    setShowTeacherOtpReset(false);
                     setBrowserRoute('/login/admin');
                   }}
                   className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
@@ -1881,6 +2037,30 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           : 'Forgot / Reset PIN?'}
                       </button>
                     )}
+                    {portalLoginMode === 'TEACHER' && allowTeacherSelfPwdReset && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowTeacherOtpReset((prev) => !prev);
+                          setTchResetMobile(sanitizeMobile10(loginId));
+                          setTchResetOtpCode(null);
+                          setTchResetOtpInput('');
+                          setTchResetNewPwd('');
+                          setTchResetConfirmPwd('');
+                          setTchResetErr(null);
+                          setResetNotice(null);
+                        }}
+                        className="text-[11px] font-bold text-[#0018A8] hover:underline cursor-pointer"
+                      >
+                        {showTeacherOtpReset
+                          ? lang === 'hi'
+                            ? 'बंद करें (Close)'
+                            : 'Close Reset'
+                          : lang === 'hi'
+                          ? 'पासवर्ड भूल गए? मोबाइल कोड से बदलें'
+                          : 'Forgot Password? Reset via Mobile Code'}
+                      </button>
+                    )}
                   </div>
                   <div className="relative">
                     <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -1929,7 +2109,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </button>
               </form>
 
-              {showPinReset && (
+              {showPinReset && portalLoginMode === 'ADMIN' && (
                 <form
                   onSubmit={handlePinResetSubmit}
                   className="mt-4 p-4 rounded-xl bg-slate-50 border border-blue-200 space-y-3"
@@ -1973,6 +2153,139 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     className="w-full h-9 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
                   >
                     {lang === 'hi' ? 'नया पिन सेव करें (Save New PIN)' : 'Save New Super Admin PIN'}
+                  </button>
+                </form>
+              )}
+
+              {showTeacherOtpReset && portalLoginMode === 'TEACHER' && allowTeacherSelfPwdReset && (
+                <form
+                  onSubmit={handleTeacherOtpResetSubmit}
+                  className="mt-4 p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-extrabold text-[#0B1D51]">
+                      📱 शिक्षक पासवर्ड रीसेट (मोबाइल वेरिफिकेशन कोड)
+                    </span>
+                    <span className="text-[10px] font-mono text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded font-bold">
+                      6-DIGIT OTP
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      1. रजिस्टर्ड 10 अंकों का मोबाइल नंबर *
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        value={tchResetMobile}
+                        onChange={(e) => setTchResetMobile(sanitizeMobile10(e.target.value))}
+                        placeholder="10-digit Registered Mobile"
+                        className="flex-1 h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={tchResetCooldown > 0}
+                        onClick={handleSendTeacherLoginOtp}
+                        className="px-3 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer shrink-0"
+                      >
+                        {tchResetCooldown > 0
+                          ? `पुनः (${tchResetCooldown}s)`
+                          : tchResetOtpCode
+                          ? 'नया कोड'
+                          : 'कोड भेजें'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {tchResetOtpCode && (
+                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 space-y-1.5">
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="font-bold text-emerald-900">
+                          ✅ {tchResetTeacherName} — वेरिफिकेशन कोड:
+                        </span>
+                        <span className="px-2.5 py-0.5 rounded-lg bg-white border-2 border-emerald-600 font-mono text-sm font-black tracking-widest text-emerald-800">
+                          {tchResetOtpCode}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-emerald-800">
+                        <span>5 मिनट तक मान्य</span>
+                        <a
+                          href={buildWhatsAppUrl(
+                            tchResetMobile,
+                            `Madani Memorial Public School ERP\nशिक्षक पासवर्ड वेरिफिकेशन कोड (OTP): ${tchResetOtpCode}\nशिक्षक: ${tchResetTeacherName}\nयह कोड 5 मिनट तक मान्य है।`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>WhatsApp पर भेजें</span>
+                        </a>
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                      2. 6 अंकों का वेरिफिकेशन कोड डालें *
+                    </label>
+                    <input
+                      required
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={tchResetOtpInput}
+                      onChange={(e) =>
+                        setTchResetOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                      }
+                      placeholder="6-digit Code"
+                      className="w-full h-9 px-3 text-xs font-mono tracking-widest border border-slate-300 rounded-lg bg-white"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        3. नया पासवर्ड (6+ अक्षर) *
+                      </label>
+                      <input
+                        required
+                        type="password"
+                        value={tchResetNewPwd}
+                        onChange={(e) => setTchResetNewPwd(e.target.value)}
+                        placeholder="New Password"
+                        className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        कन्फर्म पासवर्ड *
+                      </label>
+                      <input
+                        required
+                        type="password"
+                        value={tchResetConfirmPwd}
+                        onChange={(e) => setTchResetConfirmPwd(e.target.value)}
+                        placeholder="Confirm Password"
+                        className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                  </div>
+
+                  {tchResetErr && (
+                    <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
+                      ⚠️ {tchResetErr}
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full h-9 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    🔑 वेरिफाई कर नया पासवर्ड सेव करें
                   </button>
                 </form>
               )}

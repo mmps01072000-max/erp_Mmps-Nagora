@@ -65,6 +65,11 @@ export interface Teacher {
   id: string;
   employeeId?: string;
   name: string;
+  fatherOrHusbandName?: string;
+  motherName?: string;
+  samagraId?: string;
+  aadharNo?: string;
+  dob?: string;
   phone: string;
   email?: string;
   designation?: string;
