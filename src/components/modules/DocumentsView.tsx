@@ -283,8 +283,34 @@ export const DocumentsView: React.FC = () => {
     financeData,
     mediaCache,
     updateCoreDirectory,
+    updateStudentsData,
     uploadMediaPhoto,
   } = useErp();
+
+  const [docOldDuesSavedId, setDocOldDuesSavedId] = useState<string | null>(null);
+  const [showBulkOldDuesPanel, setShowBulkOldDuesPanel] = useState(false);
+
+  const handleSaveStudentOldDues = (studentId: string, rawVal: number) => {
+    const cleanAmt = Math.max(0, Math.round(Number(rawVal) || 0));
+    const currentAmt = Number(studentsData.studentPreviousDues?.[studentId] || 0);
+    if (cleanAmt === currentAmt) return;
+    updateStudentsData((prev) => {
+      const nextMap = { ...(prev.studentPreviousDues || {}) };
+      if (cleanAmt > 0) {
+        nextMap[studentId] = cleanAmt;
+      } else {
+        delete nextMap[studentId];
+      }
+      return {
+        ...prev,
+        studentPreviousDues: nextMap,
+      };
+    });
+    setDocOldDuesSavedId(studentId);
+    setTimeout(() => {
+      setDocOldDuesSavedId((prev) => (prev === studentId ? null : prev));
+    }, 1800);
+  };
 
   const logoSrc: string = resolveDocumentLogo(coreDirectory.settings, mediaCache);
 
@@ -1569,11 +1595,11 @@ export const DocumentsView: React.FC = () => {
                     {formatCurrency(feeStats.annualFee)}
                   </td>
                 </tr>
-                <tr>
-                  <td className="border border-slate-300 px-3 py-2 font-semibold">
-                    Previous Session Dues (पिछला बकाया)
+                <tr className="bg-amber-50/70">
+                  <td className="border border-slate-300 px-3 py-2 font-semibold text-amber-950">
+                    Old / Previous Session Dues (पिछला बकाया)
                   </td>
-                  <td className="border border-slate-300 px-3 py-2 text-right font-mono">
+                  <td className="border border-slate-300 px-3 py-2 text-right font-mono font-bold text-amber-900">
                     {formatCurrency(feeStats.prevDues)}
                   </td>
                 </tr>
@@ -2292,17 +2318,25 @@ export const DocumentsView: React.FC = () => {
                           Father: <strong>{s.fatherName || '—'}</strong> · Village:{' '}
                           <strong className="text-[#0018A8]">{getStudentVillage(s)}</strong>
                         </div>
-                        <div className="grid grid-cols-3 gap-1.5 pt-1 text-center font-mono text-[10px]">
+                        <div className="grid grid-cols-4 gap-1 pt-1 text-center font-mono text-[9.5px]">
                           <div className="bg-blue-50 border border-blue-200 p-1 rounded-lg">
-                            <span className="block text-[8.5px] text-blue-700 font-bold">
+                            <span className="block text-[8px] text-blue-700 font-bold">
                               Annual
                             </span>
                             <strong className="text-[#0B1D51]">
                               {formatCurrency(st.annualFee)}
                             </strong>
                           </div>
+                          <div className="bg-amber-50 border border-amber-300 p-1 rounded-lg">
+                            <span className="block text-[8px] text-amber-800 font-bold">
+                              Old Dues
+                            </span>
+                            <strong className="text-amber-900">
+                              {formatCurrency(st.prevDues)}
+                            </strong>
+                          </div>
                           <div className="bg-emerald-50 border border-emerald-200 p-1 rounded-lg">
-                            <span className="block text-[8.5px] text-emerald-700 font-bold">
+                            <span className="block text-[8px] text-emerald-700 font-bold">
                               Paid
                             </span>
                             <strong className="text-emerald-800">
@@ -2310,7 +2344,7 @@ export const DocumentsView: React.FC = () => {
                             </strong>
                           </div>
                           <div className="bg-rose-50 border border-rose-300 p-1 rounded-lg">
-                            <span className="block text-[8.5px] text-rose-700 font-bold">Due</span>
+                            <span className="block text-[8px] text-rose-700 font-bold">Due</span>
                             <strong className="text-[#D90429]">
                               {formatCurrency(st.pendingFee)}
                             </strong>
@@ -3080,16 +3114,74 @@ export const DocumentsView: React.FC = () => {
               )}
 
               {selectedTemplateId === 'fee_demand' && (
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Last Due Date
-                  </label>
-                  <input
-                    type="date"
-                    value={feeDueDate}
-                    onChange={(e) => setFeeDueDate(e.target.value)}
-                    className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg"
-                  />
+                <div className="space-y-2.5">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                      Last Due Date
+                    </label>
+                    <input
+                      type="date"
+                      value={feeDueDate}
+                      onChange={(e) => setFeeDueDate(e.target.value)}
+                      className="w-full h-8 px-2.5 text-xs border border-slate-200 rounded-lg"
+                    />
+                  </div>
+                  {selectedStudent && (
+                    <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 space-y-1.5">
+                      <div className="flex items-center justify-between gap-1">
+                        <label className="text-[11px] font-extrabold text-amber-950">
+                          💰 Old Dues / पिछला बकाया (₹)
+                        </label>
+                        {docOldDuesSavedId === selectedStudent.id && (
+                          <span className="text-[10px] font-black text-emerald-700">✓ Saved</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="number"
+                          min={0}
+                          id={`studio-old-dues-${selectedStudent.id}`}
+                          key={`studio_old_dues_${selectedStudent.id}_${Number(studentsData.studentPreviousDues?.[selectedStudent.id] || 0)}`}
+                          defaultValue={Number(
+                            studentsData.studentPreviousDues?.[selectedStudent.id] || 0
+                          )}
+                          onBlur={(e) =>
+                            handleSaveStudentOldDues(
+                              selectedStudent.id,
+                              Number(e.target.value || 0)
+                            )
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') e.currentTarget.blur();
+                          }}
+                          placeholder="0"
+                          className="flex-1 h-8 px-2.5 text-xs font-extrabold border border-amber-400 rounded-lg bg-white text-amber-950"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const el = document.getElementById(
+                              `studio-old-dues-${selectedStudent.id}`
+                            ) as HTMLInputElement | null;
+                            if (el) {
+                              handleSaveStudentOldDues(
+                                selectedStudent.id,
+                                Number(el.value || 0)
+                              );
+                            }
+                          }}
+                          className="h-8 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer"
+                        >
+                          Save
+                        </button>
+                      </div>
+                      <p className="text-[10px] text-amber-800">
+                        {lang === 'hi'
+                          ? 'यहाँ राशि सेव करते ही Demand Receipt और Finance रिकॉर्ड में अपने-आप जुड़ जाएगी।'
+                          : 'Saved directly to student ledger & updated live on this Demand Receipt.'}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -4155,15 +4247,28 @@ export const DocumentsView: React.FC = () => {
             )}
 
             {bulkFormat === 'BULK_FEE_SLIPS' && (
-              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 h-9 px-2">
-                <input
-                  type="checkbox"
-                  checked={bulkOnlyPendingFees}
-                  onChange={(e) => setBulkOnlyPendingFees(e.target.checked)}
-                  className="accent-[#D90429]"
-                />
-                <span>Pending Dues Only</span>
-              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 h-9 px-2">
+                  <input
+                    type="checkbox"
+                    checked={bulkOnlyPendingFees}
+                    onChange={(e) => setBulkOnlyPendingFees(e.target.checked)}
+                    className="accent-[#D90429]"
+                  />
+                  <span>Pending Dues Only</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowBulkOldDuesPanel((prev) => !prev)}
+                  className={`h-9 px-3 rounded-lg border text-xs font-extrabold cursor-pointer transition-colors ${
+                    showBulkOldDuesPanel
+                      ? 'bg-amber-600 text-white border-amber-700'
+                      : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                  }`}
+                >
+                  💰 {lang === 'hi' ? 'Old Dues (पिछला बकाया) जोड़ें' : 'Add / Edit Old Dues'}
+                </button>
+              </div>
             )}
 
             {bulkFormat !== 'BULK_ATTENDANCE_REGISTER' && (
@@ -4252,6 +4357,76 @@ export const DocumentsView: React.FC = () => {
               <span>Save to PDF ({bulkStudents.length})</span>
             </button>
           </div>
+
+          {/* Quick Class-Wise Old Dues Editor for Bulk Fee Demand Slips */}
+          {bulkFormat === 'BULK_FEE_SLIPS' && showBulkOldDuesPanel && (
+            <div className="bg-amber-50/80 border-2 border-amber-300 rounded-xl p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-black text-amber-950">
+                    💰 {lang === 'hi' ? 'छात्रवार पिछला बकाया जोड़ें / एडिट करें (Old Dues ₹)' : 'Quick Class-Wise Old Dues Editor (₹)'}
+                  </h4>
+                  <p className="text-[11px] text-amber-800">
+                    {lang === 'hi'
+                      ? 'राशि दर्ज कर Enter दबाएँ या बाहर क्लिक करें — तुरंत Demand Slips में जुड़ जाएगी।'
+                      : 'Enter Old Dues amount and press Enter or click outside — updates all Demand Slips live.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowBulkOldDuesPanel(false)}
+                  className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 text-xs font-bold cursor-pointer"
+                >
+                  {lang === 'hi' ? 'बंद करें' : 'Close'}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-60 overflow-y-auto pr-1">
+                {activeStudents
+                  .filter(
+                    (s) =>
+                      (bulkClassFilter === 'ALL' || s.className === bulkClassFilter) &&
+                      (bulkVillageFilter === 'ALL' || getStudentVillage(s) === bulkVillageFilter)
+                  )
+                  .map((s) => {
+                    const prevAmt = Number(studentsData.studentPreviousDues?.[s.id] || 0);
+                    return (
+                      <div
+                        key={s.id}
+                        className="flex items-center justify-between gap-2 bg-white border border-amber-200 rounded-lg px-2.5 py-1.5 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <p className="font-extrabold text-slate-900 truncate">
+                            {s.firstName} {s.lastName}
+                          </p>
+                          <p className="text-[10px] text-slate-500 truncate">
+                            {s.className}-{s.section} · {s.fatherName || '—'}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <input
+                            type="number"
+                            min={0}
+                            key={`bulk_slip_dues_${s.id}_${prevAmt}`}
+                            defaultValue={prevAmt}
+                            onBlur={(e) =>
+                              handleSaveStudentOldDues(s.id, Number(e.target.value || 0))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') e.currentTarget.blur();
+                            }}
+                            placeholder="0"
+                            className="w-20 h-7 px-2 rounded border border-amber-300 bg-amber-50/50 text-xs font-black text-amber-950"
+                          />
+                          {docOldDuesSavedId === s.id && (
+                            <span className="text-[10px] font-black text-emerald-700">✓</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
 
           {/* Live Pro Customizer Bar inside Tab 2 (Bulk Print Studio) */}
           <div className="bg-gradient-to-r from-indigo-50 via-white to-amber-50 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-center gap-3 text-xs">

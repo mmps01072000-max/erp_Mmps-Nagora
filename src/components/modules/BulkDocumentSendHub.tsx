@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Award,
@@ -208,6 +208,7 @@ export const BulkDocumentSendHub: React.FC = () => {
     financeData,
     academicOps,
     mediaCache,
+    updateStudentsData,
   } = useErp();
 
   const settings = coreDirectory.settings;
@@ -245,6 +246,32 @@ export const BulkDocumentSendHub: React.FC = () => {
     dt.setDate(dt.getDate() + 10);
     return dt.toISOString().slice(0, 10);
   });
+  const [oldDuesSavedId, setOldDuesSavedId] = useState<string | null>(null);
+
+  const handleUpdateOldDues = useCallback(
+    (studentId: string, rawVal: number) => {
+      const cleanAmt = Math.max(0, Math.round(Number(rawVal) || 0));
+      const existing = Number(studentsData.studentPreviousDues?.[studentId] || 0);
+      if (cleanAmt === existing) return;
+      updateStudentsData((prev) => {
+        const nextMap = { ...(prev.studentPreviousDues || {}) };
+        if (cleanAmt > 0) {
+          nextMap[studentId] = cleanAmt;
+        } else {
+          delete nextMap[studentId];
+        }
+        return {
+          ...prev,
+          studentPreviousDues: nextMap,
+        };
+      });
+      setOldDuesSavedId(studentId);
+      setTimeout(() => {
+        setOldDuesSavedId((prev) => (prev === studentId ? null : prev));
+      }, 1800);
+    },
+    [studentsData.studentPreviousDues, updateStudentsData]
+  );
   const [customNoteLine, setCustomNoteLine] = useState<string>('');
 
   // Exam selection (for Admit Card & Report Card)
@@ -1472,11 +1499,11 @@ export const BulkDocumentSendHub: React.FC = () => {
                     {formatCurrency(snap.annualFee)}
                   </td>
                 </tr>
-                <tr className="bg-slate-50">
-                  <td className="border border-slate-300 px-3 py-1.5 font-bold">
-                    2. पिछला शेष बकाया (Previous Session Dues)
+                <tr className="bg-amber-50/70">
+                  <td className="border border-slate-300 px-3 py-1.5 font-bold text-amber-950">
+                    2. पिछला शेष बकाया (Old / Previous Session Dues)
                   </td>
-                  <td className="border border-slate-300 px-3 py-1.5 text-right font-extrabold">
+                  <td className="border border-slate-300 px-3 py-1.5 text-right font-extrabold text-amber-900">
                     {formatCurrency(snap.previousDues)}
                   </td>
                 </tr>
@@ -2389,16 +2416,53 @@ export const BulkDocumentSendHub: React.FC = () => {
                         )}
                       </div>
                       {/* Contextual metric badge */}
-                      <div className="text-[10px] font-extrabold mt-0.5">
+                      <div className="text-[10px] font-extrabold mt-0.5 space-y-1">
                         {docType === 'FEE_DEMAND' && (
-                          <span
-                            className={
-                              snap.pendingBalance > 0 ? 'text-rose-700' : 'text-emerald-700'
-                            }
-                          >
-                            बकाया (Pending): {formatCurrency(snap.pendingBalance)} | जमा:{' '}
-                            {formatCurrency(snap.totalPaid)}
-                          </span>
+                          <>
+                            <div
+                              className={
+                                snap.pendingBalance > 0 ? 'text-rose-700' : 'text-emerald-700'
+                              }
+                            >
+                              बकाया (Pending): {formatCurrency(snap.pendingBalance)} | Old Dues:{' '}
+                              {formatCurrency(snap.previousDues)} | जमा:{' '}
+                              {formatCurrency(snap.totalPaid)}
+                            </div>
+                            <div
+                              className="flex items-center gap-1.5 flex-wrap pt-0.5"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <span className="text-[10px] font-bold text-amber-800">
+                                Old Dues (₹):
+                              </span>
+                              <input
+                                type="number"
+                                min={0}
+                                key={`bulk_old_dues_${stuId}_${snap.previousDues}`}
+                                defaultValue={snap.previousDues}
+                                onBlur={(e) =>
+                                  handleUpdateOldDues(stuId, Number(e.target.value || 0))
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') {
+                                    e.currentTarget.blur();
+                                  }
+                                }}
+                                placeholder="0"
+                                className="w-20 h-6 px-1.5 rounded border border-amber-300 bg-amber-50/70 text-[11px] font-extrabold text-amber-950 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                                title={
+                                  lang === 'hi'
+                                    ? 'पिछला बकाया (Old Dues ₹) लिखकर बाहर क्लिक करें या Enter दबाएँ'
+                                    : 'Enter Old Dues (₹) and press Enter or click outside to save'
+                                }
+                              />
+                              {oldDuesSavedId === stuId && (
+                                <span className="text-[10px] font-black text-emerald-700">
+                                  ✓ Saved
+                                </span>
+                              )}
+                            </div>
+                          </>
                         )}
                         {docType === 'FEE_RECEIPT' && (
                           <span className="text-emerald-700">
@@ -2553,6 +2617,57 @@ export const BulkDocumentSendHub: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Direct Old Dues Quick Add / Edit Bar inside Fee Demand Receipt Preview */}
+            {docType === 'FEE_DEMAND' && previewSnapshot && (
+              <div className="mb-3 p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-extrabold text-amber-950">
+                  💰 {lang === 'hi' ? 'पिछला बकाया जोड़ें / बदलें (Add / Edit Old Dues ₹):' : 'Add / Edit Old Dues (₹):'}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={0}
+                    key={`preview_old_dues_${previewSnapshot.student.id}_${previewSnapshot.previousDues}`}
+                    defaultValue={previewSnapshot.previousDues}
+                    id={`preview-old-dues-input-${previewSnapshot.student.id}`}
+                    onBlur={(e) =>
+                      handleUpdateOldDues(
+                        previewSnapshot.student.id,
+                        Number(e.target.value || 0)
+                      )
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.currentTarget.blur();
+                      }
+                    }}
+                    placeholder="0"
+                    className="w-28 h-8 px-2.5 rounded-lg border border-amber-400 bg-white text-xs font-black text-amber-950 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const el = document.getElementById(
+                        `preview-old-dues-input-${previewSnapshot.student.id}`
+                      ) as HTMLInputElement | null;
+                      if (el) {
+                        handleUpdateOldDues(
+                          previewSnapshot.student.id,
+                          Number(el.value || 0)
+                        );
+                      }
+                    }}
+                    className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-extrabold cursor-pointer"
+                  >
+                    {lang === 'hi' ? 'सेव करें' : 'Save'}
+                  </button>
+                  {oldDuesSavedId === previewSnapshot.student.id && (
+                    <span className="text-[11px] font-black text-emerald-700">✓ Saved</span>
+                  )}
+                </div>
+              </div>
+            )}
 
             {previewSnapshot ? (
               <div ref={previewCardRef} className="overflow-x-auto">
