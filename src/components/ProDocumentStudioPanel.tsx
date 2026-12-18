@@ -54,6 +54,7 @@ import {
   CustomTransferCertificateRenderer,
 } from './CustomDocumentRenderers';
 import {
+  DEFAULT_SCHOOL_CREST,
   generateId,
   resolveDocumentLogo,
   resolveMediaUri,
@@ -214,6 +215,8 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
   const [newColLabelEn, setNewColLabelEn] = useState('');
   const [newColLabelHi, setNewColLabelHi] = useState('');
   const [newColDefault, setNewColDefault] = useState('');
+  const [newCoLabel, setNewCoLabel] = useState('');
+  const [newCoGrade, setNewCoGrade] = useState('A+');
 
   const previewRef = useRef<HTMLDivElement | null>(null);
 
@@ -286,7 +289,12 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
     }
     const tpl = PRO_DOC_TEMPLATES.find((t) => t.id === tplId);
     if (!tpl) return;
-    updateActiveDesign(tpl.patch);
+    // Preserve 2-color banner header if currently active so school logo+name stays crisp
+    const patchToApply =
+      activeDesign.headerLayout === 'BANNER_2COLOR'
+        ? { ...tpl.patch, headerLayout: 'BANNER_2COLOR' as const, headerBgColor: '#FFFFFF' }
+        : tpl.patch;
+    updateActiveDesign(patchToApply);
     showToast(
       lang === 'hi'
         ? `"${tpl.nameHi}" टेम्पलेट लागू हो गया — सेव करने के लिए 'डिज़ाइन सेव करें' दबाएँ।`
@@ -471,6 +479,21 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
     setNewColLabelEn('');
     setNewColLabelHi('');
     setNewColDefault('');
+  };
+
+  const handleAddCustomCoScholastic = () => {
+    if (!newCoLabel.trim()) return;
+    const item = {
+      id: generateId('co'),
+      label: newCoLabel.trim(),
+      grade: newCoGrade.trim() || 'A',
+      visible: true,
+    };
+    updateActiveDesign({
+      coScholasticRows: [...store.reportCard.coScholasticRows, item],
+    });
+    setNewCoLabel('');
+    setNewCoGrade('A+');
   };
 
   const studentDisplayName = (st: Student) =>
@@ -966,28 +989,53 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                   </div>
                 </div>
 
-                {/* MP Govt Statutory Controls (for Report Card & TC) */}
+                {/* MP Govt Statutory Controls (Displayed Cleanly Below School Name — No Top Boxes) */}
                 {(target === 'report_card' || target === 'tc') && (
                   <div className="space-y-2.5 pt-3 border-t border-slate-200">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="text-xs font-extrabold text-slate-800">
                         {lang === 'hi'
-                          ? 'म.प्र. शासन आधिकारिक विवरण (U-DISE / मान्यता / बोर्ड)'
-                          : 'MP Govt Statutory Details (U-DISE / Recognition / Rules)'}
+                          ? 'स्कूल नाम के नीचे विवरण (U-DISE / मान्यता / जिला)'
+                          : 'Below School Name Details (U-DISE / Recognition / District)'}
                       </h4>
-                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={
-                            target === 'report_card'
-                              ? Boolean(store.reportCard.mpGovtMode)
-                              : Boolean(store.tc.mpGovtMode)
-                          }
-                          onChange={(e) => updateActiveDesign({ mpGovtMode: e.target.checked })}
-                          className="w-3.5 h-3.5 accent-[#0B1D51]"
-                        />
-                        <span>MP Header Strip</span>
-                      </label>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={
+                              target === 'report_card'
+                                ? store.reportCard.showBoardHeaderLine !== false
+                                : store.tc.showBoardHeaderLine !== false
+                            }
+                            onChange={(e) =>
+                              updateActiveDesign({
+                                mpGovtMode: true,
+                                showBoardHeaderLine: e.target.checked,
+                              })
+                            }
+                            className="w-3.5 h-3.5 accent-[#0B1D51]"
+                          />
+                          <span>{lang === 'hi' ? 'बोर्ड लाइन' : 'Board Line'}</span>
+                        </label>
+                        <label className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={
+                              target === 'report_card'
+                                ? store.reportCard.showUdiseLine !== false
+                                : store.tc.showUdiseLine !== false
+                            }
+                            onChange={(e) =>
+                              updateActiveDesign({
+                                mpGovtMode: true,
+                                showUdiseLine: e.target.checked,
+                              })
+                            }
+                            className="w-3.5 h-3.5 accent-[#0B1D51]"
+                          />
+                          <span>{lang === 'hi' ? 'U-DISE / मान्यता' : 'U-DISE Line'}</span>
+                        </label>
+                      </div>
                     </div>
 
                     <input
@@ -998,7 +1046,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                           : store.tc.boardHeaderLine) || ''
                       }
                       onChange={(e) => updateActiveDesign({ boardHeaderLine: e.target.value })}
-                      placeholder="Board / Govt Dept Header Line"
+                      placeholder="Board / Govt Dept Recognition Line (shown below address)"
                       className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                     />
 
@@ -1513,9 +1561,20 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                     className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold"
                   />
 
-                  <label className="block text-[11px] font-bold text-slate-700">
-                    {lang === 'hi' ? 'सब-हेडिंग (पता / UDISE / मान्यता)' : 'Sub-Heading (Address / Affiliation / UDISE)'}
-                  </label>
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-[11px] font-bold text-slate-700">
+                      {lang === 'hi' ? 'सब-हेडिंग (स्कूल पता / स्थान)' : 'Sub-Heading (School Address)'}
+                    </label>
+                    <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={activeDesign.showSubHeading !== false}
+                        onChange={(e) => updateActiveDesign({ showSubHeading: e.target.checked })}
+                        className="w-3.5 h-3.5 accent-[#0B1D51]"
+                      />
+                      <span>{lang === 'hi' ? 'दिखाएँ' : 'Show'}</span>
+                    </label>
+                  </div>
                   <input
                     type="text"
                     value={activeDesign.subHeading}
@@ -1545,16 +1604,24 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Header Layout & Logo */}
+                {/* Header Layout, 2-Color Banner & Watermark Crest Note */}
                 <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2.5">
                   <div className="grid grid-cols-2 gap-2">
                     <div>
                       <label className="block text-[11px] font-bold text-slate-700 mb-1">Header Layout</label>
                       <select
                         value={activeDesign.headerLayout}
-                        onChange={(e) => updateActiveDesign({ headerLayout: e.target.value })}
+                        onChange={(e) => {
+                          const layout = e.target.value;
+                          updateActiveDesign(
+                            layout === 'BANNER_2COLOR'
+                              ? { headerLayout: layout, headerBgColor: '#FFFFFF' }
+                              : { headerLayout: layout }
+                          );
+                        }}
                         className="w-full px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
                       >
+                        <option value="BANNER_2COLOR">2-Color Logo + School Name (Recommended)</option>
                         <option value="LEFT_LOGO">Logo Left + Text</option>
                         <option value="CENTER_LOGO">Logo Top Center</option>
                         <option value="DUAL_LOGO">Dual Crest (Left & Right)</option>
@@ -1563,7 +1630,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                     </div>
                     <div className="flex flex-col justify-between">
                       <label className="flex items-center justify-between text-[11px] font-bold text-slate-700 cursor-pointer">
-                        <span>Show School Logo</span>
+                        <span>{activeDesign.headerLayout === 'BANNER_2COLOR' ? 'Show 2-Color Banner' : 'Show School Logo'}</span>
                         <input
                           type="checkbox"
                           checked={activeDesign.showLogo}
@@ -1573,7 +1640,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                       </label>
                       <label className="inline-flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-[11px] font-bold text-slate-800 cursor-pointer">
                         <Upload className="w-3 h-3" />
-                        <span>{lang === 'hi' ? 'कस्टम लोगो' : 'Custom Logo'}</span>
+                        <span>{lang === 'hi' ? 'कस्टम बैनर/लोगो' : 'Upload Banner/Logo'}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1584,20 +1651,53 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                     </div>
                   </div>
 
-                  <div>
-                    <div className="flex justify-between text-[11px] font-bold text-slate-600">
-                      <span>{lang === 'hi' ? 'लोगो साइज (Logo Size)' : 'Logo Size'}</span>
-                      <span className="font-mono tabular-nums">{activeDesign.logoSize}px</span>
+                  {activeDesign.headerLayout === 'BANNER_2COLOR' ? (
+                    <div className="space-y-2">
+                      <div>
+                        <div className="flex justify-between text-[11px] font-bold text-slate-600">
+                          <span>{lang === 'hi' ? '2-कलर बैनर ऊँचाई (Banner Height)' : '2-Color Banner Height'}</span>
+                          <span className="font-mono tabular-nums">{activeDesign.bannerHeightPx || (target === 'id_card' ? 38 : 74)}px</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={28}
+                          max={128}
+                          value={activeDesign.bannerHeightPx || (target === 'id_card' ? 38 : 74)}
+                          onChange={(e) => updateActiveDesign({ bannerHeightPx: Number(e.target.value) })}
+                          className="w-full accent-[#0B1D51]"
+                        />
+                      </div>
+                      <label className="flex items-center justify-between text-[11px] font-semibold text-slate-700 cursor-pointer">
+                        <span>{lang === 'hi' ? 'सफेद बैकग्राउंड ट्रांसपेरेंट ब्लेंड' : 'Blend White Background Seamlessly'}</span>
+                        <input
+                          type="checkbox"
+                          checked={activeDesign.bannerTransparentBlend !== false}
+                          onChange={(e) => updateActiveDesign({ bannerTransparentBlend: e.target.checked })}
+                          className="w-3.5 h-3.5 accent-[#0B1D51]"
+                        />
+                      </label>
+                      <p className="text-[10.5px] text-slate-600 leading-snug bg-white px-2 py-1.5 rounded border border-slate-200">
+                        {lang === 'hi'
+                          ? 'नोट: ऊपर 2-कलर लोगो + स्कूल नाम बैनर दिखाई देता है और गोल स्कूल लोगो केवल डॉक्यूमेंट के बीच में वॉटरमार्क के रूप में रहता है।'
+                          : 'Note: The 2-color Logo + School Name banner appears in the header, while the rounded crest logo stays strictly in the center as watermark.'}
+                      </p>
                     </div>
-                    <input
-                      type="range"
-                      min={26}
-                      max={105}
-                      value={activeDesign.logoSize}
-                      onChange={(e) => updateActiveDesign({ logoSize: Number(e.target.value) })}
-                      className="w-full accent-[#0B1D51]"
-                    />
-                  </div>
+                  ) : (
+                    <div>
+                      <div className="flex justify-between text-[11px] font-bold text-slate-600">
+                        <span>{lang === 'hi' ? 'लोगो साइज (Logo Size)' : 'Logo Size'}</span>
+                        <span className="font-mono tabular-nums">{activeDesign.logoSize}px</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={26}
+                        max={105}
+                        value={activeDesign.logoSize}
+                        onChange={(e) => updateActiveDesign({ logoSize: Number(e.target.value) })}
+                        className="w-full accent-[#0B1D51]"
+                      />
+                    </div>
+                  )}
                 </div>
 
                 {/* Typography & Font Sizes */}
@@ -1753,71 +1853,139 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                 )}
 
                 {target === 'tc' && (
-                  <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-wrap items-center gap-3">
-                    <select
-                      value={store.tc.layoutColumns}
-                      onChange={(e) => updateActiveDesign({ layoutColumns: Number(e.target.value) as 1 | 2 })}
-                      className="px-2.5 py-1 rounded border border-slate-300 text-xs font-semibold bg-white"
-                    >
-                      <option value={1}>1-Column Official Table</option>
-                      <option value={2}>2-Column Compact Grid</option>
-                    </select>
-                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={store.tc.showRowNumbers}
-                        onChange={(e) => updateActiveDesign({ showRowNumbers: e.target.checked })}
-                      />
-                      <span>Row Numbers (1, 2, 3...)</span>
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={store.tc.showStudentPhoto}
-                        onChange={(e) => updateActiveDesign({ showStudentPhoto: e.target.checked })}
-                      />
-                      <span>Student Photo</span>
-                    </label>
-                    <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={store.tc.showDeclarationNote}
-                        onChange={(e) => updateActiveDesign({ showDeclarationNote: e.target.checked })}
-                      />
-                      <span>Declaration Box</span>
-                    </label>
+                  <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2.5">
+                    <div className="flex flex-wrap items-center gap-3">
+                      <select
+                        value={store.tc.layoutColumns}
+                        onChange={(e) => updateActiveDesign({ layoutColumns: Number(e.target.value) as 1 | 2 })}
+                        className="px-2.5 py-1 rounded border border-slate-300 text-xs font-semibold bg-white"
+                      >
+                        <option value={1}>1-Column Official Table</option>
+                        <option value={2}>2-Column Compact Grid</option>
+                      </select>
+                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={store.tc.showRowNumbers}
+                          onChange={(e) => updateActiveDesign({ showRowNumbers: e.target.checked })}
+                        />
+                        <span>Row Numbers (1, 2, 3...)</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={store.tc.showStudentPhoto}
+                          onChange={(e) => updateActiveDesign({ showStudentPhoto: e.target.checked })}
+                        />
+                        <span>Student Photo</span>
+                      </label>
+                      <label className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={store.tc.showDeclarationNote}
+                          onChange={(e) => updateActiveDesign({ showDeclarationNote: e.target.checked })}
+                        />
+                        <span>Declaration Box</span>
+                      </label>
+                    </div>
+                    {store.tc.showStudentPhoto && (
+                      <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                        <div>
+                          <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                            <span>{lang === 'hi' ? 'फोटो चौड़ाई (Photo W)' : 'Photo Width'}</span>
+                            <span className="font-mono tabular-nums">{store.tc.photoWidthPx || 98}px</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={72}
+                            max={140}
+                            value={store.tc.photoWidthPx || 98}
+                            onChange={(e) => updateActiveDesign({ photoWidthPx: Number(e.target.value) })}
+                            className="w-full accent-[#0B1D51]"
+                          />
+                        </div>
+                        <div>
+                          <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                            <span>{lang === 'hi' ? 'फोटो ऊँचाई (Photo H)' : 'Photo Height'}</span>
+                            <span className="font-mono tabular-nums">{store.tc.photoHeightPx || 120}px</span>
+                          </div>
+                          <input
+                            type="range"
+                            min={88}
+                            max={168}
+                            value={store.tc.photoHeightPx || 120}
+                            onChange={(e) => updateActiveDesign({ photoHeightPx: Number(e.target.value) })}
+                            className="w-full accent-[#0B1D51]"
+                          />
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
                 {/* Report Card Marks Table Columns Builder */}
                 {target === 'report_card' && (
                   <div className="space-y-2.5">
-                    <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 flex flex-wrap gap-3">
-                      <select
-                        value={store.reportCard.studentInfoColumns}
-                        onChange={(e) => updateActiveDesign({ studentInfoColumns: Number(e.target.value) as 2 | 3 })}
-                        className="px-2 py-1 rounded border border-slate-300 text-xs font-semibold bg-white"
-                      >
-                        <option value={2}>Student Info: 2 Columns</option>
-                        <option value={3}>Student Info: 3 Columns</option>
-                      </select>
-                      {[
-                        { key: 'showStudentPhoto', label: 'Photo' },
-                        { key: 'showAttendanceSummary', label: 'Attendance' },
-                        { key: 'showRankAndDivision', label: 'Rank/Div' },
-                        { key: 'showCoScholastic', label: 'Co-Scholastic' },
-                        { key: 'showRemarksBox', label: 'Remarks' },
-                        { key: 'showGradingScale', label: 'Grade Scale' },
-                      ].map((opt) => (
-                        <label key={opt.key} className="inline-flex items-center gap-1 text-xs font-semibold cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={Boolean((store.reportCard as unknown as Record<string, boolean>)[opt.key])}
-                            onChange={(e) => updateActiveDesign({ [opt.key]: e.target.checked })}
-                          />
-                          <span>{opt.label}</span>
-                        </label>
-                      ))}
+                    <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2.5">
+                      <div className="flex flex-wrap gap-3">
+                        <select
+                          value={store.reportCard.studentInfoColumns}
+                          onChange={(e) => updateActiveDesign({ studentInfoColumns: Number(e.target.value) as 2 | 3 })}
+                          className="px-2 py-1 rounded border border-slate-300 text-xs font-semibold bg-white"
+                        >
+                          <option value={2}>Student Info: 2 Columns</option>
+                          <option value={3}>Student Info: 3 Columns</option>
+                        </select>
+                        {[
+                          { key: 'showStudentPhoto', label: 'Photo' },
+                          { key: 'showAttendanceSummary', label: 'Attendance' },
+                          { key: 'showRankAndDivision', label: 'Rank/Div' },
+                          { key: 'showCoScholastic', label: 'Co-Scholastic' },
+                          { key: 'showRemarksBox', label: 'Remarks' },
+                          { key: 'showGradingScale', label: 'Grade Scale' },
+                        ].map((opt) => (
+                          <label key={opt.key} className="inline-flex items-center gap-1 text-xs font-semibold cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={Boolean((store.reportCard as unknown as Record<string, boolean>)[opt.key])}
+                              onChange={(e) => updateActiveDesign({ [opt.key]: e.target.checked })}
+                            />
+                            <span>{opt.label}</span>
+                          </label>
+                        ))}
+                      </div>
+                      {store.reportCard.showStudentPhoto && (
+                        <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-200">
+                          <div>
+                            <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                              <span>{lang === 'hi' ? 'फोटो चौड़ाई (Photo W)' : 'Photo Width'}</span>
+                              <span className="font-mono tabular-nums">{store.reportCard.photoWidthPx || 102}px</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={74}
+                              max={144}
+                              value={store.reportCard.photoWidthPx || 102}
+                              onChange={(e) => updateActiveDesign({ photoWidthPx: Number(e.target.value) })}
+                              className="w-full accent-[#0B1D51]"
+                            />
+                          </div>
+                          <div>
+                            <div className="flex justify-between text-[11px] font-bold text-slate-700">
+                              <span>{lang === 'hi' ? 'फोटो ऊँचाई (Photo H)' : 'Photo Height'}</span>
+                              <span className="font-mono tabular-nums">{store.reportCard.photoHeightPx || 124}px</span>
+                            </div>
+                            <input
+                              type="range"
+                              min={90}
+                              max={170}
+                              value={store.reportCard.photoHeightPx || 124}
+                              onChange={(e) => updateActiveDesign({ photoHeightPx: Number(e.target.value) })}
+                              className="w-full accent-[#0B1D51]"
+                            />
+                          </div>
+                        </div>
+                      )}
                     </div>
 
                     <div>
@@ -1949,87 +2117,160 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                   </div>
                 )}
 
-                {/* Rows Builder (Works for ID Card rows, Report Card Student Info rows, and TC rows!) */}
+                {/* Rows Builder — Show/Hide, Reorder, Rename EN/HI, AND Direct Value Edit/Override for EVERY Point! */}
                 <div className="pt-2 border-t border-slate-100">
-                  <h4 className="text-xs font-extrabold text-slate-800 mb-1.5">
-                    {target === 'id_card'
-                      ? lang === 'hi'
-                        ? 'ID कार्ड फ़ील्ड व रो (Show/Hide, क्रम व नाम बदलें)'
-                        : 'ID Card Rows (Show/Hide, Reorder, Rename)'
-                      : target === 'report_card'
-                      ? lang === 'hi'
-                        ? 'छात्र परिचय फ़ील्ड (Student Info Rows)'
-                        : 'Student Info Rows'
-                      : lang === 'hi'
-                      ? 'TC रजिस्टर रो (Show/Hide, क्रम व नाम बदलें)'
-                      : 'TC Particulars Rows (Show/Hide, Reorder, Rename)'}
-                  </h4>
+                  <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
+                    <h4 className="text-xs font-extrabold text-slate-800">
+                      {target === 'id_card'
+                        ? lang === 'hi'
+                          ? 'ID कार्ड हर बिंदु (Show/Hide/Edit)'
+                          : 'ID Card Points (Show / Hide / Edit)'
+                        : target === 'report_card'
+                        ? lang === 'hi'
+                          ? 'छात्र परिचय हर बिंदु (Show/Hide/Edit)'
+                          : 'Student Info Points (Show / Hide / Edit)'
+                        : lang === 'hi'
+                        ? 'TC के सभी बिंदु (Show/Hide/Edit व मान बदलें)'
+                        : 'All TC Points (Show / Hide / Edit Labels & Values)'}
+                    </h4>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRowsArray(getRowsArray().map((r) => ({ ...r, visible: true })))
+                        }
+                        className="px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        {lang === 'hi' ? 'सभी दिखाएँ' : 'Show All'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setRowsArray(getRowsArray().map((r) => ({ ...r, visible: false })))
+                        }
+                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 text-[10px] font-bold cursor-pointer"
+                      >
+                        {lang === 'hi' ? 'सभी छुपाएँ' : 'Hide All'}
+                      </button>
+                    </div>
+                  </div>
 
                   <div className="space-y-1.5">
                     {getRowsArray().map((row, idx) => (
                       <div
                         key={row.id}
-                        className="flex items-center gap-1.5 p-1.5 rounded-lg border border-slate-200 bg-white"
+                        className={`p-1.5 rounded-lg border space-y-1.5 transition-colors ${
+                          row.visible
+                            ? 'border-slate-200 bg-white'
+                            : 'border-slate-200 bg-slate-50 opacity-70'
+                        }`}
                       >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = getRowsArray().map((r) =>
-                              r.id === row.id ? { ...r, visible: !r.visible } : r
-                            );
-                            setRowsArray(next);
-                          }}
-                          className={`p-1 rounded cursor-pointer ${row.visible ? 'text-emerald-700 bg-emerald-50' : 'text-slate-400 bg-slate-100'}`}
-                        >
-                          {row.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-                        </button>
-                        <input
-                          type="text"
-                          value={row.labelEn}
-                          onChange={(e) => {
-                            const next = getRowsArray().map((r) =>
-                              r.id === row.id ? { ...r, labelEn: e.target.value } : r
-                            );
-                            setRowsArray(next);
-                          }}
-                          className="flex-1 min-w-0 px-1.5 py-1 rounded border border-slate-200 text-[11px] font-semibold"
-                          placeholder="English Label"
-                        />
-                        <input
-                          type="text"
-                          value={row.labelHi}
-                          onChange={(e) => {
-                            const next = getRowsArray().map((r) =>
-                              r.id === row.id ? { ...r, labelHi: e.target.value } : r
-                            );
-                            setRowsArray(next);
-                          }}
-                          className="flex-1 min-w-0 px-1.5 py-1 rounded border border-slate-200 text-[11px]"
-                          placeholder="हिन्दी लेबल"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setRowsArray(moveItem(getRowsArray(), idx, -1))}
-                          className="p-1 rounded hover:bg-slate-100 text-slate-600 cursor-pointer"
-                        >
-                          <ArrowUp className="w-3 h-3" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRowsArray(moveItem(getRowsArray(), idx, 1))}
-                          className="p-1 rounded hover:bg-slate-100 text-slate-600 cursor-pointer"
-                        >
-                          <ArrowDown className="w-3 h-3" />
-                        </button>
-                        {row.isCustom && (
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-[10px] font-mono font-bold text-slate-400 w-5 text-center shrink-0">
+                            {idx + 1}.
+                          </span>
                           <button
                             type="button"
-                            onClick={() => setRowsArray(getRowsArray().filter((r) => r.id !== row.id))}
-                            className="p-1 rounded hover:bg-red-50 text-red-600 cursor-pointer"
+                            onClick={() => {
+                              const next = getRowsArray().map((r) =>
+                                r.id === row.id ? { ...r, visible: !r.visible } : r
+                              );
+                              setRowsArray(next);
+                            }}
+                            title={row.visible ? 'Hide this point' : 'Show this point'}
+                            className={`p-1 rounded cursor-pointer shrink-0 ${
+                              row.visible
+                                ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                                : 'text-slate-400 bg-slate-100 border border-slate-200'
+                            }`}
                           >
-                            <Trash2 className="w-3 h-3" />
+                            {row.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
                           </button>
-                        )}
+                          <input
+                            type="text"
+                            value={row.labelEn}
+                            onChange={(e) => {
+                              const next = getRowsArray().map((r) =>
+                                r.id === row.id ? { ...r, labelEn: e.target.value } : r
+                              );
+                              setRowsArray(next);
+                            }}
+                            className="flex-1 min-w-0 px-1.5 py-1 rounded border border-slate-200 text-[11px] font-semibold bg-white"
+                            placeholder="English Label"
+                          />
+                          <input
+                            type="text"
+                            value={row.labelHi}
+                            onChange={(e) => {
+                              const next = getRowsArray().map((r) =>
+                                r.id === row.id ? { ...r, labelHi: e.target.value } : r
+                              );
+                              setRowsArray(next);
+                            }}
+                            className="flex-1 min-w-0 px-1.5 py-1 rounded border border-slate-200 text-[11px] bg-white"
+                            placeholder="हिन्दी लेबल"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setRowsArray(moveItem(getRowsArray(), idx, -1))}
+                            className="p-1 rounded hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
+                            title="Move Up"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRowsArray(moveItem(getRowsArray(), idx, 1))}
+                            className="p-1 rounded hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
+                            title="Move Down"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                          {row.isCustom && (
+                            <button
+                              type="button"
+                              onClick={() => setRowsArray(getRowsArray().filter((r) => r.id !== row.id))}
+                              className="p-1 rounded hover:bg-red-50 text-red-600 cursor-pointer shrink-0"
+                              title="Delete custom point"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Direct Printed Value Edit / Override */}
+                        <div className="flex items-center gap-1.5 pl-6">
+                          <input
+                            type="text"
+                            value={row.customValue || ''}
+                            onChange={(e) => {
+                              const next = getRowsArray().map((r) =>
+                                r.id === row.id ? { ...r, customValue: e.target.value } : r
+                              );
+                              setRowsArray(next);
+                            }}
+                            className="flex-1 px-2 py-0.5 rounded border border-slate-200 bg-slate-50 focus:bg-white text-[10.5px] text-slate-800"
+                            placeholder={
+                              lang === 'hi'
+                                ? 'ऑटो छात्र डेटा (सीधे बदलने के लिए यहाँ लिखें...)'
+                                : 'Auto student data (type here to directly edit printed value...)'
+                            }
+                          />
+                          {row.customValue && row.customValue.trim() !== '' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = getRowsArray().map((r) =>
+                                  r.id === row.id ? { ...r, customValue: '' } : r
+                                );
+                                setRowsArray(next);
+                              }}
+                              className="px-1.5 py-0.5 rounded text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 hover:bg-amber-100 cursor-pointer shrink-0"
+                            >
+                              Auto
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -2037,7 +2278,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                   {/* Add Custom Row */}
                   <div className="mt-2 p-2.5 rounded-lg bg-slate-50 border border-dashed border-slate-300 space-y-1.5">
                     <div className="text-[11px] font-bold text-slate-700">
-                      {lang === 'hi' ? '+ नई कस्टम रो जोड़ें (Add Custom Row)' : '+ Add Custom Row'}
+                      {lang === 'hi' ? '+ नया कस्टम बिंदु जोड़ें (Add Custom Point)' : '+ Add Custom Point'}
                     </div>
                     <div className="grid grid-cols-3 gap-1.5">
                       <input
@@ -2073,6 +2314,125 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                     </div>
                   </div>
                 </div>
+
+                {/* Report Card Co-Scholastic Points Show/Hide/Edit Builder */}
+                {target === 'report_card' && (
+                  <div className="pt-3 border-t border-slate-200 space-y-2">
+                    <h4 className="text-xs font-extrabold text-slate-800">
+                      {lang === 'hi'
+                        ? 'सह-शैक्षणिक मूल्यांकन बिंदु (Co-Scholastic Show/Hide/Edit)'
+                        : 'Co-Scholastic Points (Show / Hide / Edit Label & Grade)'}
+                    </h4>
+                    <div className="space-y-1.5">
+                      {store.reportCard.coScholasticRows.map((cs, idx) => (
+                        <div
+                          key={cs.id}
+                          className={`flex items-center gap-1.5 p-1.5 rounded-lg border ${
+                            cs.visible ? 'border-slate-200 bg-white' : 'border-slate-200 bg-slate-50 opacity-70'
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const next = store.reportCard.coScholasticRows.map((item) =>
+                                item.id === cs.id ? { ...item, visible: !item.visible } : item
+                              );
+                              updateActiveDesign({ coScholasticRows: next });
+                            }}
+                            className={`p-1 rounded cursor-pointer shrink-0 ${
+                              cs.visible
+                                ? 'text-emerald-700 bg-emerald-50 border border-emerald-200'
+                                : 'text-slate-400 bg-slate-100 border border-slate-200'
+                            }`}
+                          >
+                            {cs.visible ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                          </button>
+                          <input
+                            type="text"
+                            value={cs.label}
+                            onChange={(e) => {
+                              const next = store.reportCard.coScholasticRows.map((item) =>
+                                item.id === cs.id ? { ...item, label: e.target.value } : item
+                              );
+                              updateActiveDesign({ coScholasticRows: next });
+                            }}
+                            className="flex-1 min-w-0 px-1.5 py-1 rounded border border-slate-200 text-[11px] font-semibold bg-white"
+                            placeholder="Co-Scholastic Point"
+                          />
+                          <input
+                            type="text"
+                            value={cs.grade}
+                            onChange={(e) => {
+                              const next = store.reportCard.coScholasticRows.map((item) =>
+                                item.id === cs.id ? { ...item, grade: e.target.value } : item
+                              );
+                              updateActiveDesign({ coScholasticRows: next });
+                            }}
+                            className="w-14 px-1.5 py-1 rounded border border-slate-200 text-[11px] font-bold text-center bg-white"
+                            placeholder="A+"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveDesign({
+                                coScholasticRows: moveItem(store.reportCard.coScholasticRows, idx, -1),
+                              })
+                            }
+                            className="p-1 rounded hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
+                          >
+                            <ArrowUp className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveDesign({
+                                coScholasticRows: moveItem(store.reportCard.coScholasticRows, idx, 1),
+                              })
+                            }
+                            className="p-1 rounded hover:bg-slate-100 text-slate-600 cursor-pointer shrink-0"
+                          >
+                            <ArrowDown className="w-3 h-3" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateActiveDesign({
+                                coScholasticRows: store.reportCard.coScholasticRows.filter((item) => item.id !== cs.id),
+                              })
+                            }
+                            className="p-1 rounded hover:bg-red-50 text-red-600 cursor-pointer shrink-0"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="p-2 rounded-lg bg-slate-50 border border-dashed border-slate-300 flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={newCoLabel}
+                        onChange={(e) => setNewCoLabel(e.target.value)}
+                        placeholder={lang === 'hi' ? 'नया सह-शैक्षणिक बिंदु जोड़ें...' : 'Add Co-Scholastic point...'}
+                        className="flex-1 px-2 py-1 rounded border border-slate-300 text-xs bg-white"
+                      />
+                      <input
+                        type="text"
+                        value={newCoGrade}
+                        onChange={(e) => setNewCoGrade(e.target.value)}
+                        placeholder="A+"
+                        className="w-14 px-2 py-1 rounded border border-slate-300 text-xs font-bold text-center bg-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomCoScholastic}
+                        className="px-2 py-1 rounded bg-[#0B1D51] text-white text-xs font-bold cursor-pointer shrink-0"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -2263,6 +2623,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                     student={activeStudent}
                     studentPhotoUrl={getStudentPhoto(activeStudent)}
                     schoolLogoUrl={schoolLogoUrl}
+                    headerBannerUrl={DEFAULT_SCHOOL_CREST}
                     principalSignatureUrl={principalSigUrl}
                     principalSealUrl={principalSealUrl}
                     busRouteName={getBusRoute(activeStudent)}
@@ -2289,6 +2650,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                         student={st}
                         studentPhotoUrl={getStudentPhoto(st)}
                         schoolLogoUrl={schoolLogoUrl}
+                        headerBannerUrl={DEFAULT_SCHOOL_CREST}
                         principalSignatureUrl={principalSigUrl}
                         principalSealUrl={principalSealUrl}
                         busRouteName={getBusRoute(st)}
@@ -2304,6 +2666,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                     student={activeStudent}
                     studentPhotoUrl={getStudentPhoto(activeStudent)}
                     schoolLogoUrl={schoolLogoUrl}
+                    headerBannerUrl={DEFAULT_SCHOOL_CREST}
                     principalSignatureUrl={principalSigUrl}
                     principalSealUrl={principalSealUrl}
                     examName={activeExam?.name || 'Annual Examination'}
@@ -2320,6 +2683,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                     student={activeStudent}
                     studentPhotoUrl={getStudentPhoto(activeStudent)}
                     schoolLogoUrl={schoolLogoUrl}
+                    headerBannerUrl={DEFAULT_SCHOOL_CREST}
                     principalSignatureUrl={principalSigUrl}
                     principalSealUrl={principalSealUrl}
                     tcMeta={{

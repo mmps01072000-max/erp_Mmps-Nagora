@@ -9,7 +9,7 @@ import {
   Student,
   TcStudioDesign,
 } from '../types/erp';
-import { formatDateDMY } from '../lib/mediaUtils';
+import { DEFAULT_SCHOOL_CREST, formatDateDMY } from '../lib/mediaUtils';
 import {
   formatBilingualLabel,
   getBorderFrameCss,
@@ -67,67 +67,15 @@ function computeGradeFromPct(
   return { grade: 'E', remark: 'Needs Improvement' };
 }
 
-function renderMpGovtStatutoryStrip(opts: {
+interface HeaderSubMeta {
+  enabled?: boolean;
+  showBoardHeaderLine?: boolean;
   boardHeaderLine?: string;
+  showUdiseLine?: boolean;
   udiseCode?: string;
   recognitionNo?: string;
   districtBlock?: string;
   mediumLabel?: string;
-  primaryColor: string;
-  accentColor: string;
-  borderColor: string;
-}) {
-  if (!opts.boardHeaderLine && !opts.udiseCode && !opts.recognitionNo && !opts.districtBlock) {
-    return null;
-  }
-  return (
-    <div style={{ position: 'relative', zIndex: 2, marginBottom: '6px' }}>
-      {opts.boardHeaderLine && (
-        <div
-          style={{
-            textAlign: 'center',
-            fontSize: '10px',
-            fontWeight: 800,
-            color: opts.primaryColor,
-            backgroundColor: `${opts.accentColor}18`,
-            border: `1px solid ${opts.accentColor}88`,
-            padding: '3px 8px',
-            borderRadius: '3px',
-            marginBottom: '4px',
-          }}
-        >
-          {opts.boardHeaderLine}
-        </div>
-      )}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
-          border: `1px solid ${opts.borderColor}`,
-          backgroundColor: 'rgba(255,255,255,0.9)',
-          fontSize: '9.5px',
-          lineHeight: 1.3,
-        }}
-      >
-        <div style={{ padding: '3px 6px', borderRight: `1px solid ${opts.borderColor}` }}>
-          <strong style={{ color: opts.primaryColor }}>U-DISE Code:</strong>{' '}
-          <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{opts.udiseCode || '____________'}</span>
-        </div>
-        <div style={{ padding: '3px 6px', borderRight: `1px solid ${opts.borderColor}` }}>
-          <strong style={{ color: opts.primaryColor }}>मान्यता क्र. / Recog.:</strong>{' '}
-          <span style={{ fontWeight: 700 }}>{opts.recognitionNo || 'MP Govt Recog.'}</span>
-        </div>
-        <div style={{ padding: '3px 6px', borderRight: `1px solid ${opts.borderColor}` }}>
-          <strong style={{ color: opts.primaryColor }}>जिला / ब्लॉक:</strong>{' '}
-          <span style={{ fontWeight: 700 }}>{opts.districtBlock || 'धार / बदनावर'}</span>
-        </div>
-        <div style={{ padding: '3px 6px' }}>
-          <strong style={{ color: opts.primaryColor }}>माध्यम / Medium:</strong>{' '}
-          <span style={{ fontWeight: 700 }}>{opts.mediumLabel || 'Hindi / English'}</span>
-        </div>
-      </div>
-    </div>
-  );
 }
 
 function buildBgStyle(design: ProDocSharedDesign): React.CSSProperties {
@@ -224,27 +172,170 @@ function renderBgOverlays(design: ProDocSharedDesign, resolvedLogo: string) {
   );
 }
 
+function renderBelowNameMetaLines(
+  design: ProDocSharedDesign,
+  compact: boolean,
+  subMeta?: HeaderSubMeta
+) {
+  const isBannerLight =
+    design.headerLayout === 'BANNER_2COLOR' &&
+    (!design.headerBgColor ||
+      design.headerBgColor.toUpperCase() === '#FFFFFF' ||
+      design.headerBgColor.toUpperCase() === '#FFF' ||
+      design.headerBgColor.toUpperCase() === '#FFFCF5');
+
+  const subColor = isBannerLight ? '#334155' : design.headerSubTextColor;
+  const accentTextColor = isBannerLight ? design.primaryColor : design.headerTextColor;
+
+  const statutoryItems: Array<{ label: string; value: string; mono?: boolean }> = [];
+  if (subMeta?.enabled && subMeta.showUdiseLine !== false) {
+    if (subMeta.udiseCode) {
+      statutoryItems.push({ label: 'U-DISE', value: subMeta.udiseCode, mono: true });
+    }
+    if (subMeta.recognitionNo) {
+      statutoryItems.push({ label: 'मान्यता क्र.', value: subMeta.recognitionNo });
+    }
+    if (subMeta.districtBlock) {
+      statutoryItems.push({ label: 'जिला/ब्लॉक', value: subMeta.districtBlock });
+    }
+    if (subMeta.mediumLabel) {
+      statutoryItems.push({ label: 'माध्यम', value: subMeta.mediumLabel });
+    }
+  }
+
+  const showAddress = design.showSubHeading !== false && Boolean(design.subHeading?.trim());
+  const showBoard =
+    Boolean(subMeta?.enabled) &&
+    subMeta?.showBoardHeaderLine !== false &&
+    Boolean(subMeta?.boardHeaderLine?.trim());
+
+  if (!showAddress && !showBoard && statutoryItems.length === 0) return null;
+
+  return (
+    <div style={{ textAlign: 'center', width: '100%', marginTop: compact ? '2px' : '4px' }}>
+      {showAddress && (
+        <div
+          style={{
+            fontSize: `${Math.max(compact ? 7.5 : 9.5, Math.round(design.bodyFontSize * (compact ? 0.8 : 0.88)))}px`,
+            fontWeight: 700,
+            color: subColor,
+            lineHeight: 1.3,
+          }}
+        >
+          {design.subHeading}
+        </div>
+      )}
+      {showBoard && (
+        <div
+          style={{
+            fontSize: `${Math.max(8.5, Math.round(design.bodyFontSize * 0.82))}px`,
+            fontWeight: 800,
+            color: accentTextColor,
+            marginTop: '2px',
+            lineHeight: 1.25,
+            opacity: 0.92,
+          }}
+        >
+          {subMeta?.boardHeaderLine}
+        </div>
+      )}
+      {statutoryItems.length > 0 && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: '4px 10px',
+            marginTop: '3px',
+            fontSize: `${Math.max(8.5, Math.round(design.bodyFontSize * 0.82))}px`,
+            color: subColor,
+            lineHeight: 1.3,
+          }}
+        >
+          {statutoryItems.map((item, idx) => (
+            <React.Fragment key={item.label}>
+              {idx > 0 && <span style={{ color: design.accentColor, fontWeight: 900 }}>·</span>}
+              <span>
+                <strong style={{ color: accentTextColor }}>{item.label}:</strong>{' '}
+                <span style={{ fontWeight: 700, fontFamily: item.mono ? 'monospace' : 'inherit' }}>
+                  {item.value}
+                </span>
+              </span>
+            </React.Fragment>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function renderDocumentHeader(
   design: ProDocSharedDesign,
-  resolvedLogo: string,
-  compact = false
+  headerBannerUrl: string,
+  roundedCrestUrl: string,
+  compact = false,
+  subMeta?: HeaderSubMeta
 ) {
-  const logoEl = design.showLogo && resolvedLogo ? (
-    <img
-      src={resolvedLogo}
-      alt="School Logo"
-      style={{
-        width: `${design.logoSize}px`,
-        height: `${design.logoSize}px`,
-        objectFit: 'contain',
-        backgroundColor: '#FFFFFF',
-        borderRadius: '8px',
-        padding: compact ? '2px' : '4px',
-        border: `1.5px solid ${design.accentColor}`,
-        flexShrink: 0,
-      }}
-    />
-  ) : null;
+  // Recommended 2-Color Logo + School Name Banner mode (no circular crest in header — rounded logo stays ONLY as center watermark)
+  if (design.headerLayout === 'BANNER_2COLOR') {
+    const bannerSrc = design.customLogoUrl || headerBannerUrl || DEFAULT_SCHOOL_CREST;
+    const bannerHeight = design.bannerHeightPx || (compact ? 38 : 74);
+    const blendTransparent = design.bannerTransparentBlend !== false;
+
+    return (
+      <div
+        style={{
+          backgroundColor: design.headerBgColor || '#FFFFFF',
+          padding: compact ? '6px 8px 5px' : '8px 14px 8px',
+          borderBottom: `2.5px solid ${design.accentColor}`,
+          borderRadius: compact
+            ? `${Math.max(0, design.borderRadius - 4)}px ${Math.max(0, design.borderRadius - 4)}px 0 0`
+            : '4px',
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          justifyContent: 'center',
+          position: 'relative',
+          zIndex: 2,
+        }}
+      >
+        {design.showLogo && bannerSrc && (
+          <img
+            src={bannerSrc}
+            alt={design.schoolNameEn || 'School Banner'}
+            style={{
+              height: `${bannerHeight}px`,
+              maxWidth: '100%',
+              objectFit: 'contain',
+              display: 'block',
+              mixBlendMode: blendTransparent ? 'multiply' : 'normal',
+            }}
+          />
+        )}
+        {renderBelowNameMetaLines(design, compact, subMeta)}
+      </div>
+    );
+  }
+
+  const crestSrc = design.customLogoUrl || roundedCrestUrl;
+  const logoEl =
+    design.showLogo && crestSrc ? (
+      <img
+        src={crestSrc}
+        alt="School Logo"
+        style={{
+          width: `${design.logoSize}px`,
+          height: `${design.logoSize}px`,
+          objectFit: 'contain',
+          backgroundColor: '#FFFFFF',
+          borderRadius: '8px',
+          padding: compact ? '2px' : '4px',
+          border: `1.5px solid ${design.accentColor}`,
+          flexShrink: 0,
+        }}
+      />
+    ) : null;
 
   const schoolHeading = (
     <div style={{ flex: 1, minWidth: 0, textAlign: design.headerLayout === 'LEFT_LOGO' ? 'left' : 'center' }}>
@@ -274,18 +365,7 @@ function renderDocumentHeader(
           {design.schoolNameHi}
         </div>
       )}
-      {design.subHeading && (
-        <div
-          style={{
-            fontSize: `${Math.max(7.5, Math.round(design.bodyFontSize * 0.82))}px`,
-            color: design.headerSubTextColor,
-            marginTop: '2px',
-            lineHeight: 1.25,
-          }}
-        >
-          {design.subHeading}
-        </div>
-      )}
+      {renderBelowNameMetaLines(design, compact, subMeta)}
     </div>
   );
 
@@ -295,7 +375,9 @@ function renderDocumentHeader(
         backgroundColor: design.headerBgColor,
         padding: compact ? '7px 9px' : '12px 16px',
         borderBottom: `2.5px solid ${design.accentColor}`,
-        borderRadius: compact ? `${Math.max(0, design.borderRadius - 4)}px ${Math.max(0, design.borderRadius - 4)}px 0 0` : '4px',
+        borderRadius: compact
+          ? `${Math.max(0, design.borderRadius - 4)}px ${Math.max(0, design.borderRadius - 4)}px 0 0`
+          : '4px',
         display: 'flex',
         flexDirection: design.headerLayout === 'CENTER_LOGO' ? 'column' : 'row',
         alignItems: 'center',
@@ -320,6 +402,7 @@ export interface CustomIdCardProps {
   student: Student;
   studentPhotoUrl?: string;
   schoolLogoUrl: string;
+  headerBannerUrl?: string;
   principalSignatureUrl?: string;
   principalSealUrl?: string;
   busRouteName?: string;
@@ -331,12 +414,13 @@ export const CustomIdCardRenderer: React.FC<CustomIdCardProps> = ({
   student,
   studentPhotoUrl,
   schoolLogoUrl,
+  headerBannerUrl,
   principalSignatureUrl,
   principalSealUrl,
   busRouteName,
   session,
 }) => {
-  const resolvedLogo = design.customLogoUrl || schoolLogoUrl;
+  const resolvedBanner = headerBannerUrl || DEFAULT_SCHOOL_CREST;
   const resolvedSig = design.customSignatureUrl || principalSignatureUrl || '';
   const isHorizontal = design.orientation === 'HORIZONTAL';
   const widthPx = Math.round(design.cardWidthMm * 3.78);
@@ -402,10 +486,11 @@ export const CustomIdCardRenderer: React.FC<CustomIdCardProps> = ({
         ),
       }}
     >
-      {renderBgOverlays(design, resolvedLogo)}
+      {/* Center Watermark strictly uses the Rounded School Crest Logo */}
+      {renderBgOverlays(design, schoolLogoUrl)}
 
-      {/* Header */}
-      {renderDocumentHeader(design, resolvedLogo, true)}
+      {/* Header (2-Color Logo + School Name Banner by default) */}
+      {renderDocumentHeader(design, resolvedBanner, schoolLogoUrl, true)}
 
       {/* Document Title Strip */}
       <div
@@ -654,6 +739,7 @@ export interface CustomReportCardProps {
   student: Student;
   studentPhotoUrl?: string;
   schoolLogoUrl: string;
+  headerBannerUrl?: string;
   principalSignatureUrl?: string;
   principalSealUrl?: string;
   examName: string;
@@ -669,6 +755,7 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
   student,
   studentPhotoUrl,
   schoolLogoUrl,
+  headerBannerUrl,
   principalSignatureUrl,
   principalSealUrl,
   examName,
@@ -677,7 +764,7 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
   attendanceSummary,
   classRank,
 }) => {
-  const resolvedLogo = design.customLogoUrl || schoolLogoUrl;
+  const resolvedBanner = headerBannerUrl || DEFAULT_SCHOOL_CREST;
   const resolvedSig = design.customSignatureUrl || principalSignatureUrl || '';
   const isLandscape = design.paperOrientation === 'LANDSCAPE';
 
@@ -766,23 +853,20 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
         ),
       }}
     >
-      {renderBgOverlays(design, resolvedLogo)}
+      {/* Center Watermark strictly uses the Rounded School Crest Logo */}
+      {renderBgOverlays(design, schoolLogoUrl)}
 
-      {/* MP Govt Statutory Recognition Header if enabled */}
-      {design.mpGovtMode &&
-        renderMpGovtStatutoryStrip({
-          boardHeaderLine: design.boardHeaderLine,
-          udiseCode: design.udiseCode,
-          recognitionNo: design.recognitionNo,
-          districtBlock: design.districtBlock,
-          mediumLabel: design.mediumLabel,
-          primaryColor: design.primaryColor,
-          accentColor: design.accentColor,
-          borderColor: design.tableBorderColor,
-        })}
-
-      {/* Header */}
-      {renderDocumentHeader(design, resolvedLogo, false)}
+      {/* Header (2-Color Logo + School Name Banner + U-DISE/Recognition inline directly below school name) */}
+      {renderDocumentHeader(design, resolvedBanner, schoolLogoUrl, false, {
+        enabled: design.mpGovtMode !== false,
+        showBoardHeaderLine: design.showBoardHeaderLine,
+        boardHeaderLine: design.boardHeaderLine,
+        showUdiseLine: design.showUdiseLine,
+        udiseCode: design.udiseCode,
+        recognitionNo: design.recognitionNo,
+        districtBlock: design.districtBlock,
+        mediumLabel: design.mediumLabel,
+      })}
 
       {/* Report Card Title Banner */}
       <div
@@ -820,12 +904,12 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
         </div>
       </div>
 
-      {/* Student Profile Grid + Optional Photo */}
+      {/* Student Profile Grid + Generous Passport Photo Box */}
       <div
         style={{
           display: 'flex',
-          gap: '12px',
-          alignItems: 'stretch',
+          gap: '14px',
+          alignItems: 'center',
           marginBottom: '12px',
           position: 'relative',
           zIndex: 2,
@@ -836,15 +920,15 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
             flex: 1,
             display: 'grid',
             gridTemplateColumns: `repeat(${design.studentInfoColumns}, minmax(0, 1fr))`,
-            gap: '5px 12px',
-            padding: '9px 12px',
+            gap: '6px 14px',
+            padding: '10px 13px',
             border: `1.5px solid ${design.tableBorderColor}`,
-            backgroundColor: 'rgba(255,255,255,0.82)',
+            backgroundColor: 'rgba(255,255,255,0.86)',
             borderRadius: '4px',
           }}
         >
           {visibleInfoRows.map((row) => (
-            <div key={row.id} style={{ fontSize: `${design.bodyFontSize}px`, lineHeight: 1.35 }}>
+            <div key={row.id} style={{ fontSize: `${design.bodyFontSize}px`, lineHeight: 1.38 }}>
               <span style={{ fontWeight: 700, color: design.primaryColor }}>
                 {formatBilingualLabel(row.labelEn, row.labelHi, design.docLang)}:{' '}
               </span>
@@ -856,25 +940,55 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
         {design.showStudentPhoto && (
           <div
             style={{
-              width: '86px',
-              minHeight: '96px',
+              width: `${design.photoWidthPx || 102}px`,
+              height: `${design.photoHeightPx || 124}px`,
               border: `2px solid ${design.primaryColor}`,
               borderRadius: '6px',
-              overflow: 'hidden',
-              backgroundColor: '#F1F5F9',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
+              padding: '3px',
+              backgroundColor: '#FFFFFF',
+              boxSizing: 'border-box',
               flexShrink: 0,
+              display: 'flex',
+              flexDirection: 'column',
             }}
           >
-            {studentPhotoUrl ? (
-              <img src={studentPhotoUrl} alt={getStudentFullName(student)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            ) : (
-              <span style={{ fontSize: '10px', fontWeight: 700, color: '#64748B', textAlign: 'center' }}>
-                Student Photo
-              </span>
-            )}
+            <div
+              style={{
+                flex: 1,
+                width: '100%',
+                border: `1px dashed ${design.accentColor}`,
+                borderRadius: '3px',
+                overflow: 'hidden',
+                backgroundColor: '#F8FAFC',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              {studentPhotoUrl ? (
+                <img
+                  src={studentPhotoUrl}
+                  alt={getStudentFullName(student)}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
+              ) : (
+                <span
+                  style={{
+                    fontSize: '9.5px',
+                    fontWeight: 700,
+                    color: '#64748B',
+                    textAlign: 'center',
+                    padding: '4px',
+                    lineHeight: 1.35,
+                  }}
+                >
+                  छात्र फोटो
+                  <br />
+                  Passport Photo
+                </span>
+              )}
+            </div>
           </div>
         )}
       </div>
@@ -1209,6 +1323,7 @@ export interface CustomTcProps {
   student: Student;
   studentPhotoUrl?: string;
   schoolLogoUrl: string;
+  headerBannerUrl?: string;
   principalSignatureUrl?: string;
   principalSealUrl?: string;
   tcMeta: {
@@ -1236,12 +1351,13 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
   student,
   studentPhotoUrl,
   schoolLogoUrl,
+  headerBannerUrl,
   principalSignatureUrl,
   principalSealUrl,
   tcMeta,
   session,
 }) => {
-  const resolvedLogo = design.customLogoUrl || schoolLogoUrl;
+  const resolvedBanner = headerBannerUrl || DEFAULT_SCHOOL_CREST;
   const resolvedSig = design.customSignatureUrl || principalSignatureUrl || '';
   const isLandscape = design.paperOrientation === 'LANDSCAPE';
   const visibleRows = design.rows.filter((r) => r.visible);
@@ -1329,103 +1445,154 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
         ),
       }}
     >
-      {renderBgOverlays(design, resolvedLogo)}
+      {/* Center Watermark strictly uses the Rounded School Crest Logo */}
+      {renderBgOverlays(design, schoolLogoUrl)}
 
-      {/* MP Govt Statutory Recognition Header if enabled */}
-      {design.mpGovtMode &&
-        renderMpGovtStatutoryStrip({
-          boardHeaderLine: design.boardHeaderLine,
-          udiseCode: design.udiseCode,
-          recognitionNo: design.recognitionNo,
-          districtBlock: design.districtBlock,
-          mediumLabel: design.mediumLabel,
-          primaryColor: design.primaryColor,
-          accentColor: design.accentColor,
-          borderColor: design.tableBorderColor,
-        })}
+      {/* Header (2-Color Logo + School Name Banner + U-DISE/Recognition inline directly below school name) */}
+      {renderDocumentHeader(design, resolvedBanner, schoolLogoUrl, false, {
+        enabled: design.mpGovtMode !== false,
+        showBoardHeaderLine: design.showBoardHeaderLine,
+        boardHeaderLine: design.boardHeaderLine,
+        showUdiseLine: design.showUdiseLine,
+        udiseCode: design.udiseCode,
+        recognitionNo: design.recognitionNo,
+        districtBlock: design.districtBlock,
+        mediumLabel: design.mediumLabel,
+      })}
 
-      {/* Header */}
-      {renderDocumentHeader(design, resolvedLogo, false)}
-
-      {/* Title & Serial Strip */}
+      {/* Centered TC Document Title Banner */}
       <div
         style={{
           marginTop: '8px',
           marginBottom: '8px',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: '10px',
+          textAlign: 'center',
           position: 'relative',
           zIndex: 2,
         }}
       >
-        <div style={{ fontSize: `${Math.max(9.5, design.bodyFontSize - 0.5)}px`, fontWeight: 700, lineHeight: 1.35 }}>
+        <div
+          style={{
+            display: 'inline-block',
+            backgroundColor: design.primaryColor,
+            color: '#FFFFFF',
+            padding: '5px 22px',
+            borderRadius: '4px',
+            fontSize: `${design.titleFontSize}px`,
+            fontWeight: 900,
+            letterSpacing: '0.06em',
+          }}
+        >
+          {formatBilingualLabel(design.docTitleEn, design.docTitleHi, design.docLang)}
+        </div>
+      </div>
+
+      {/* Registration Strip + Dedicated Spacious Student Passport Photo Column */}
+      <div
+        style={{
+          marginBottom: '10px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '14px',
+          position: 'relative',
+          zIndex: 2,
+        }}
+      >
+        <div
+          style={{
+            flex: 1,
+            display: 'grid',
+            gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+            gap: '5px 14px',
+            padding: '9px 12px',
+            border: `1px solid ${design.tableBorderColor}`,
+            borderRadius: '4px',
+            backgroundColor: 'rgba(255,255,255,0.88)',
+            fontSize: `${Math.max(9.5, design.bodyFontSize - 0.5)}px`,
+            fontWeight: 700,
+            lineHeight: 1.4,
+          }}
+        >
           <div>
-            {design.bookNo && (
-              <>
-                <strong>पुस्तक क्र. / Book No.:</strong> {design.bookNo} ·{' '}
-              </>
-            )}
-            <strong>TC क्र.:</strong> <span style={{ color: design.primaryColor }}>{tcMeta.tcNo}</span>
+            <strong style={{ color: design.primaryColor }}>पुस्तक क्र. / Book No.:</strong>{' '}
+            <span>{design.bookNo || '01'}</span>
           </div>
           <div>
-            <strong>दाखिल-खारिज / Scholar No.:</strong> {student.admissionNo || '—'}
+            <strong style={{ color: design.primaryColor }}>TC क्रमांक / TC No.:</strong>{' '}
+            <span style={{ color: design.primaryColor, fontWeight: 900 }}>{tcMeta.tcNo}</span>
           </div>
-          {student.sssmId && (
-            <div>
-              <strong>समग्र आईडी / Samagra ID:</strong> <span style={{ fontFamily: 'monospace' }}>{student.sssmId}</span>
-            </div>
-          )}
+          <div>
+            <strong style={{ color: design.primaryColor }}>दाखिल-खारिज / Scholar No.:</strong>{' '}
+            <span>{student.admissionNo || '—'}</span>
+          </div>
+          <div>
+            <strong style={{ color: design.primaryColor }}>जारी दिनांक / Issue Date:</strong>{' '}
+            <span>{formatDateDMY(tcMeta.issueDate)}</span>
+          </div>
+          <div>
+            <strong style={{ color: design.primaryColor }}>समग्र आईडी / Samagra ID:</strong>{' '}
+            <span style={{ fontFamily: 'monospace' }}>{student.sssmId || '—'}</span>
+          </div>
+          <div>
+            <strong style={{ color: design.primaryColor }}>शैक्षणिक सत्र / Session:</strong>{' '}
+            <span>{session}</span>
+          </div>
         </div>
 
-        <div style={{ textAlign: 'center' }}>
+        {design.showStudentPhoto && (
           <div
             style={{
-              backgroundColor: design.primaryColor,
-              color: '#FFFFFF',
-              padding: '5px 18px',
-              borderRadius: '4px',
-              fontSize: `${design.titleFontSize}px`,
-              fontWeight: 900,
-              letterSpacing: '0.06em',
+              width: `${design.photoWidthPx || 98}px`,
+              height: `${design.photoHeightPx || 120}px`,
+              border: `2px solid ${design.primaryColor}`,
+              borderRadius: '6px',
+              padding: '3px',
+              backgroundColor: '#FFFFFF',
+              boxSizing: 'border-box',
+              flexShrink: 0,
+              display: 'flex',
+              flexDirection: 'column',
             }}
           >
-            {formatBilingualLabel(design.docTitleEn, design.docTitleHi, design.docLang)}
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div style={{ fontSize: `${design.bodyFontSize}px`, textAlign: 'right', fontWeight: 700 }}>
-            <div>
-              <strong>Issue Date:</strong> {formatDateDMY(tcMeta.issueDate)}
-            </div>
-            <div>
-              <strong>Session:</strong> {session}
-            </div>
-          </div>
-          {design.showStudentPhoto && (
             <div
               style={{
-                width: '62px',
-                height: '72px',
-                border: `1.5px solid ${design.primaryColor}`,
-                borderRadius: '4px',
+                flex: 1,
+                width: '100%',
+                border: `1px dashed ${design.accentColor}`,
+                borderRadius: '3px',
                 overflow: 'hidden',
-                backgroundColor: '#F1F5F9',
+                backgroundColor: '#F8FAFC',
                 display: 'flex',
+                flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
               }}
             >
               {studentPhotoUrl ? (
-                <img src={studentPhotoUrl} alt={getStudentFullName(student)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                <img
+                  src={studentPhotoUrl}
+                  alt={getStudentFullName(student)}
+                  style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                />
               ) : (
-                <span style={{ fontSize: '9px', color: '#64748B', textAlign: 'center' }}>Photo</span>
+                <span
+                  style={{
+                    fontSize: '9.5px',
+                    fontWeight: 700,
+                    color: '#64748B',
+                    textAlign: 'center',
+                    padding: '4px',
+                    lineHeight: 1.35,
+                  }}
+                >
+                  छात्र फोटो
+                  <br />
+                  Passport Photo
+                </span>
               )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* TC Rows Table / 2-Column Grid */}

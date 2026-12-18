@@ -13,7 +13,7 @@ export const DEFAULT_PRINT_STUDIO_CONFIG: PrintStudioConfig = {
   headerLayout: 'CENTERED',
   showLogo: true,
   logoSize: 'MD',
-  logoBannerMode: 'CREST_AND_BANNER',
+  logoBannerMode: 'BANNER_ONLY',
   logoZoomPct: 100,
   bannerZoomPct: 100,
   headerLogoOpacity: 1,

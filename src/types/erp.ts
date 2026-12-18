@@ -1006,17 +1006,20 @@ export interface ProDocSharedDesign {
   borderWidth: number;
   borderRadius: number;
   pagePadding: number;
-  headerLayout: 'LEFT_LOGO' | 'CENTER_LOGO' | 'DUAL_LOGO' | 'BANNER_STRIP';
+  headerLayout: 'BANNER_2COLOR' | 'LEFT_LOGO' | 'CENTER_LOGO' | 'DUAL_LOGO' | 'BANNER_STRIP';
   headerBgColor: string;
   headerTextColor: string;
   headerSubTextColor: string;
   schoolNameEn: string;
   schoolNameHi: string;
   subHeading: string;
+  showSubHeading?: boolean;
   docTitleEn: string;
   docTitleHi: string;
   showLogo: boolean;
   logoSize: number;
+  bannerHeightPx?: number;
+  bannerTransparentBlend?: boolean;
   customLogoUrl: string;
   showWatermark: boolean;
   watermarkMode: 'LOGO' | 'TEXT' | 'BOTH';
@@ -1069,6 +1072,8 @@ export interface ReportCardStudioDesign extends ProDocSharedDesign {
   coScholasticRows: Array<{ id: string; label: string; grade: string; visible: boolean }>;
   // MP Government / RSKMP / MPBSE Official Format Metadata
   mpGovtMode?: boolean;
+  showBoardHeaderLine?: boolean;
+  showUdiseLine?: boolean;
   boardHeaderLine?: string;
   udiseCode?: string;
   recognitionNo?: string;
@@ -1076,6 +1081,8 @@ export interface ReportCardStudioDesign extends ProDocSharedDesign {
   mediumLabel?: string;
   gradingSystem?: 'MP_RSKMP' | 'CBSE_9PT';
   promotedToClass?: string;
+  photoWidthPx?: number;
+  photoHeightPx?: number;
 }
 
 export interface TcStudioDesign extends ProDocSharedDesign {
@@ -1091,6 +1098,8 @@ export interface TcStudioDesign extends ProDocSharedDesign {
   rows: ProDocFieldRow[];
   // MP Government / Shiksha Portal Official TC Metadata
   mpGovtMode?: boolean;
+  showBoardHeaderLine?: boolean;
+  showUdiseLine?: boolean;
   boardHeaderLine?: string;
   udiseCode?: string;
   recognitionNo?: string;
@@ -1098,6 +1107,8 @@ export interface TcStudioDesign extends ProDocSharedDesign {
   mediumLabel?: string;
   bookNo?: string;
   showBeoCountersign?: boolean;
+  photoWidthPx?: number;
+  photoHeightPx?: number;
 }
 
 export interface ProDocumentStudioPreset {
