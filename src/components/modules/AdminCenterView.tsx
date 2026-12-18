@@ -33,6 +33,7 @@ const ALL_MODULES = [
   'academics',
   'operations',
   'documents',
+  'mp_registers',
   'reports',
   'admin',
 ];

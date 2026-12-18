@@ -326,8 +326,8 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
     { role: 'CLERK', label: 'Office Clerk', description: 'Admissions, ID cards, certificates & student records' },
   ],
   permissions: {
-    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'schools', 'admin'],
-    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'admin'],
+    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'mp_registers', 'reports', 'schools', 'admin'],
+    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'mp_registers', 'reports', 'admin'],
     TEACHER: ['dashboard', 'attendance', 'exams', 'academics', 'operations'],
     STUDENT: [
       'student_overview',
@@ -338,7 +338,7 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
       'student_homework',
     ],
     ACCOUNTANT: ['dashboard', 'students', 'finance', 'accounts', 'reports'],
-    CLERK: ['dashboard', 'students', 'attendance', 'exams', 'operations', 'documents'],
+    CLERK: ['dashboard', 'students', 'attendance', 'exams', 'operations', 'documents', 'mp_registers'],
   },
   credentials: [],
   portalPermissions: { ...DEFAULT_PORTAL_PERMISSIONS },

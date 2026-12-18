@@ -1138,6 +1138,7 @@ export type ActiveTab =
   | 'academics'
   | 'operations'
   | 'documents'
+  | 'mp_registers'
   | 'reports'
   | 'website'
   | 'schools'

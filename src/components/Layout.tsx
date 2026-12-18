@@ -32,6 +32,7 @@ import {
   CheckCircle2,
   MessageCircle,
   Wallet,
+  Landmark,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
@@ -158,6 +159,15 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'register', labelHi: '7. जारी प्रमाणपत्र रजिस्टर', labelEn: '7. Issued Document Register' },
     { id: 'bulk_send', labelHi: '8. बल्क PDF/JPEG भेजें (WhatsApp)', labelEn: '8. Bulk Send PDF / JPEG Hub' },
   ],
+  mp_registers: [
+    { id: 'scholar_register', labelHi: '1. दाखिल-खारिज पंजी (Scholar Reg.)', labelEn: '1. Scholar Register (Panjika-01)' },
+    { id: 'tc_register', labelHi: '2. TC निर्गमन पंजी (TC Issue Reg.)', labelEn: '2. TC Issue Register (Panjika-02)' },
+    { id: 'samagra_scholarship', labelHi: '3. समग्र व छात्रवृत्ति पंजी (Shiksha Portal)', labelEn: '3. Samagra & Scholarship Reg.' },
+    { id: 'udise_enrollment_prapatra', labelHi: '4. U-DISE+ नामांकन प्रपत्र (जाति/लिंग)', labelEn: '4. U-DISE+ Enrollment Matrix' },
+    { id: 'rte_reimbursement_prapatra', labelHi: '5. RTE 25% प्रवेश व प्रतिपूर्ति प्रपत्र', labelEn: '5. RTE 25% Reimbursement Form' },
+    { id: 'result_goswara_prapatra', labelHi: '6. वार्षिक परीक्षाफल RSKMP गोश्वारा', labelEn: '6. RSKMP Annual Result Goswara' },
+    { id: 'school_inspection_prapatra', labelHi: '7. BEO/DEO शाला निरीक्षण प्रपत्र', labelEn: '7. BEO/DEO Inspection Proforma' },
+  ],
   reports: [
     { id: 'ENROLLMENT_CATEGORY', labelHi: '1. नामांकन व जाति वर्ग (SC/ST/OBC/Gen)', labelEn: '1. Class & Category Matrix' },
     { id: 'FEE_DUES_COLLECTION', labelHi: '2. बकाया शुल्क (Fee Dues) सूची', labelEn: '2. Fee Dues & Defaulters' },
@@ -242,6 +252,15 @@ const MODULE_VISUAL_THEMES: Record<
     accentBorder: 'border-emerald-200/90',
     badgeLabelEn: 'A-to-Z School Income, Expense & P&L Ledger',
     badgeLabelHi: 'विद्यालय आय-व्यय खाता बही (A to Z पासबुक एवं लाभ-हानि)',
+  },
+  mp_registers: {
+    bgCanvas: 'bg-gradient-to-br from-amber-100/70 via-slate-50/85 to-blue-100/70',
+    activeNavGradient: 'bg-gradient-to-r from-[#B45309] via-[#0B1D51] to-[#1E3A8A]',
+    iconBadgeBg: 'bg-amber-500/20 text-amber-200',
+    topBannerGradient: 'from-[#0F2744] via-[#B45309] to-[#0B1D51]',
+    accentBorder: 'border-amber-200/90',
+    badgeLabelEn: 'M.P. Govt. Official School Registers & Inspection Prapatra (12-in-1)',
+    badgeLabelHi: 'म.प्र. शासन आधिकारिक स्कूल रजिस्टर एवं प्रपत्र केंद्र (12-in-1)',
   },
   exams: {
     bgCanvas: 'bg-gradient-to-br from-rose-100/75 via-amber-50/65 to-indigo-100/75',
@@ -559,6 +578,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           'academics',
           'operations',
           'documents',
+          'mp_registers',
           'reports',
           'schools',
           'admin',
@@ -590,6 +610,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     { id: 'academics', labelKey: 'navAcademics', icon: BookOpen },
     { id: 'operations', labelKey: 'navOperations', icon: Megaphone },
     { id: 'documents', labelKey: 'navDocuments', icon: Printer },
+    { id: 'mp_registers', labelKey: 'navMpRegisters', icon: Landmark },
     { id: 'reports', labelKey: 'navReports', icon: FileSpreadsheet },
     ...(userRole === 'SUPER_ADMIN'
       ? [
