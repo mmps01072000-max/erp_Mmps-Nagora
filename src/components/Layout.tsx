@@ -31,6 +31,7 @@ import {
   Bell,
   CheckCircle2,
   MessageCircle,
+  Wallet,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
@@ -116,6 +117,12 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'expenses', labelHi: '5. विद्यालय खर्च (Expenses)', labelEn: '5. School Expenses' },
     { id: 'salaries', labelHi: '6. स्टाफ वेतन (Payroll)', labelEn: '6. Staff Payroll' },
   ],
+  accounts: [
+    { id: 'passbook', labelHi: '1. संपूर्ण A-Z पासबुक (All Entries)', labelEn: '1. A-to-Z Combined Passbook' },
+    { id: 'income', labelHi: '2. कुल आय रजिस्टर (All Income)', labelEn: '2. All Income Register' },
+    { id: 'expense', labelHi: '3. कुल खर्च रजिस्टर (All Expenses)', labelEn: '3. All Expense Register' },
+    { id: 'monthly', labelHi: '4. मासिक लाभ-हानि व मद विश्लेषण', labelEn: '4. Monthly P&L & Category Breakdown' },
+  ],
   exams: [
     { id: 'exams', labelHi: '1. परीक्षा मास्टर (Exam Master)', labelEn: '1. Exam Master' },
     { id: 'datesheet', labelHi: '2. टाइम टेबल व प्रवेश पत्र (Admit Cards)', labelEn: '2. Date Sheet & Admit Cards' },
@@ -142,11 +149,14 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'inventory', labelHi: '6. स्टॉक एवं फर्नीचर रजिस्टर (Inventory)', labelEn: '6. School Inventory & Assets' },
   ],
   documents: [
-    { id: 'studio', labelHi: '1. रॉयल डॉक्यूमेंट स्टूडियो', labelEn: '1. Royal Document Studio' },
-    { id: 'bulk', labelHi: '2. कक्षावार बल्क जनरेटर', labelEn: '2. Bulk Class Generator' },
-    { id: 'templates', labelHi: '3. कस्टम टेम्पलेट बिल्डर', labelEn: '3. Custom Template Builder' },
-    { id: 'register', labelHi: '4. जारी प्रमाणपत्र रजिस्टर', labelEn: '4. Issued Document Register' },
-    { id: 'bulk_send', labelHi: '5. बल्क PDF/JPEG भेजें (WhatsApp)', labelEn: '5. Bulk Send PDF / JPEG Hub' },
+    { id: 'pro_id_card', labelHi: '1. प्रो ID Card डिज़ाइनर (Custom)', labelEn: '1. Pro ID Card Designer' },
+    { id: 'pro_report_card', labelHi: '2. प्रो Report Card डिज़ाइनर', labelEn: '2. Pro Report Card Designer' },
+    { id: 'pro_tc', labelHi: '3. प्रो TC डिज़ाइनर (Custom)', labelEn: '3. Pro TC Designer' },
+    { id: 'studio', labelHi: '4. सभी 16 प्रमाणपत्र व पत्र स्टूडियो', labelEn: '4. All 16 Certificates Studio' },
+    { id: 'bulk', labelHi: '5. कक्षावार बल्क जनरेटर', labelEn: '5. Bulk Class Generator' },
+    { id: 'templates', labelHi: '6. कस्टम टेम्पलेट बिल्डर', labelEn: '6. Custom Template Builder' },
+    { id: 'register', labelHi: '7. जारी प्रमाणपत्र रजिस्टर', labelEn: '7. Issued Document Register' },
+    { id: 'bulk_send', labelHi: '8. बल्क PDF/JPEG भेजें (WhatsApp)', labelEn: '8. Bulk Send PDF / JPEG Hub' },
   ],
   reports: [
     { id: 'ENROLLMENT_CATEGORY', labelHi: '1. नामांकन व जाति वर्ग (SC/ST/OBC/Gen)', labelEn: '1. Class & Category Matrix' },
@@ -223,6 +233,15 @@ const MODULE_VISUAL_THEMES: Record<
     accentBorder: 'border-amber-200/90',
     badgeLabelEn: 'Fees, Sibling Counter & Accounts',
     badgeLabelHi: 'शुल्क काउंटर, बकाया एवं खाता बही',
+  },
+  accounts: {
+    bgCanvas: 'bg-gradient-to-br from-emerald-100/75 via-slate-50/80 to-amber-100/70',
+    activeNavGradient: 'bg-gradient-to-r from-[#047857] via-[#0B1D51] to-[#B45309]',
+    iconBadgeBg: 'bg-emerald-500/20 text-emerald-200',
+    topBannerGradient: 'from-[#064E3B] via-[#0B1D51] to-[#B45309]',
+    accentBorder: 'border-emerald-200/90',
+    badgeLabelEn: 'A-to-Z School Income, Expense & P&L Ledger',
+    badgeLabelHi: 'विद्यालय आय-व्यय खाता बही (A to Z पासबुक एवं लाभ-हानि)',
   },
   exams: {
     bgCanvas: 'bg-gradient-to-br from-rose-100/75 via-amber-50/65 to-indigo-100/75',
@@ -534,6 +553,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           'students',
           'attendance',
           'finance',
+          'accounts',
           'exams',
           'faculty',
           'academics',
@@ -564,6 +584,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     { id: 'students', labelKey: 'navStudents', icon: Users },
     { id: 'attendance', labelKey: 'navAttendance', icon: CalendarCheck },
     { id: 'finance', labelKey: 'navFinance', icon: IndianRupee },
+    { id: 'accounts', labelKey: 'navAccounts', icon: Wallet },
     { id: 'exams', labelKey: 'navExams', icon: Award },
     { id: 'faculty', labelKey: 'navFaculty', icon: Briefcase },
     { id: 'academics', labelKey: 'navAcademics', icon: BookOpen },

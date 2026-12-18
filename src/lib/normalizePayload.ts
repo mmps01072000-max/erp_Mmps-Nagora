@@ -619,7 +619,25 @@ export function normalizeFinanceData(
     status: (obj.status as 'PAID' | 'PENDING') || 'PAID',
   }));
 
-  return stripUndefinedDeep({ feeRecords, feeStructures, expenses, salaries });
+  const seenInc = new Set<string>();
+  const incomeRecords = asArray<Record<string, unknown>>(raw.incomeRecords, []).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.voucherNo, 'inc', idx, seenInc),
+    voucherNo: String(obj.voucherNo ?? `INC-${idx + 1}`),
+    date: String(obj.date ?? ''),
+    category: String(obj.category ?? 'Other Income'),
+    title: String(obj.title ?? obj.description ?? 'School Income'),
+    payerName: String(obj.payerName ?? ''),
+    amount: Number(obj.amount ?? 0),
+    paymentMode: (['CASH', 'UPI', 'BANK_TRANSFER', 'CHEQUE'].includes(String(obj.paymentMode))
+      ? String(obj.paymentMode)
+      : 'CASH') as 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE',
+    remarks: obj.remarks ? String(obj.remarks) : '',
+    academicYear: obj.academicYear ? String(obj.academicYear) : undefined,
+    recordedBy: obj.recordedBy ? String(obj.recordedBy) : undefined,
+  }));
+
+  return stripUndefinedDeep({ feeRecords, feeStructures, expenses, salaries, incomeRecords });
 }
 
 export function normalizeAcademicOps(

@@ -299,6 +299,7 @@ export const DEFAULT_FINANCE_DATA: FinanceDataPayload = {
   feeStructures: [],
   expenses: [],
   salaries: [],
+  incomeRecords: [],
 };
 
 export const DEFAULT_ACADEMIC_OPS: AcademicOpsPayload = {
@@ -325,8 +326,8 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
     { role: 'CLERK', label: 'Office Clerk', description: 'Admissions, ID cards, certificates & student records' },
   ],
   permissions: {
-    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'schools', 'admin'],
-    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'admin'],
+    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'schools', 'admin'],
+    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'reports', 'admin'],
     TEACHER: ['dashboard', 'attendance', 'exams', 'academics', 'operations'],
     STUDENT: [
       'student_overview',
@@ -336,7 +337,7 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
       'student_report_card',
       'student_homework',
     ],
-    ACCOUNTANT: ['dashboard', 'students', 'finance', 'reports'],
+    ACCOUNTANT: ['dashboard', 'students', 'finance', 'accounts', 'reports'],
     CLERK: ['dashboard', 'students', 'attendance', 'exams', 'operations', 'documents'],
   },
   credentials: [],
@@ -1420,6 +1421,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           feeStructures: unionById(c.feeStructures || [], l.feeStructures || []),
           expenses: unionById(c.expenses || [], l.expenses || []),
           salaries: unionById(c.salaries || [], l.salaries || []),
+          incomeRecords: unionById(c.incomeRecords || [], l.incomeRecords || []),
         };
       }
 

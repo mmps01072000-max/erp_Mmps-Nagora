@@ -461,11 +461,26 @@ export interface SalaryRecord {
   status: 'PAID' | 'PENDING';
 }
 
+export interface SchoolIncomeRecord {
+  id: string;
+  voucherNo: string;
+  date: string; // YYYY-MM-DD
+  category: string;
+  title: string;
+  payerName: string;
+  amount: number;
+  paymentMode: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE';
+  remarks?: string;
+  academicYear?: string;
+  recordedBy?: string;
+}
+
 export interface FinanceDataPayload {
   feeRecords: FeeRecord[];
   feeStructures: FeeStructure[];
   expenses: ExpenseRecord[];
   salaries: SalaryRecord[];
+  incomeRecords?: SchoolIncomeRecord[];
 }
 
 export interface Exam {
@@ -921,12 +936,174 @@ export interface SchoolTenantDoc {
   createdAt: string;
 }
 
+export type ProDocTarget = 'id_card' | 'report_card' | 'tc';
+
+export type ProDocFontFamily =
+  | 'SANS_MODERN'
+  | 'SERIF_CLASSIC'
+  | 'DEVANAGARI_HINDI'
+  | 'FORMAL_TIMES'
+  | 'GEOMETRIC_CLEAN'
+  | 'ROYAL_BOOK';
+
+export type ProDocBgMode = 'SOLID' | 'GRADIENT' | 'IMAGE';
+
+export type ProDocPatternStyle =
+  | 'NONE'
+  | 'DOTS'
+  | 'GRID'
+  | 'DIAGONAL'
+  | 'ROYAL_CORNERS'
+  | 'GUILLOCHE';
+
+export type ProDocBorderFrame =
+  | 'DOUBLE_OFFICIAL'
+  | 'ORNAMENTAL_GOLD'
+  | 'MODERN_CLEAN'
+  | 'BOLD_SOLID'
+  | 'CLASSIC_LEDGER'
+  | 'NONE';
+
+export interface ProDocFieldRow {
+  id: string;
+  key: string;
+  labelEn: string;
+  labelHi: string;
+  visible: boolean;
+  customValue?: string;
+  isCustom?: boolean;
+}
+
+export interface ProReportColumn {
+  id: string;
+  key: string;
+  labelEn: string;
+  labelHi: string;
+  visible: boolean;
+  align: 'left' | 'center' | 'right';
+  widthPct?: number;
+  isCustom?: boolean;
+  customDefault?: string;
+}
+
+export interface ProDocSharedDesign {
+  templateId: string;
+  docLang: 'EN' | 'HI' | 'BILINGUAL';
+  bgMode: ProDocBgMode;
+  bgColor: string;
+  bgGradientFrom: string;
+  bgGradientTo: string;
+  bgGradientAngle: number;
+  bgImageUrl: string;
+  bgImageOpacity: number;
+  patternStyle: ProDocPatternStyle;
+  patternOpacity: number;
+  primaryColor: string;
+  accentColor: string;
+  textColor: string;
+  borderFrame: ProDocBorderFrame;
+  borderColor: string;
+  borderWidth: number;
+  borderRadius: number;
+  pagePadding: number;
+  headerLayout: 'LEFT_LOGO' | 'CENTER_LOGO' | 'DUAL_LOGO' | 'BANNER_STRIP';
+  headerBgColor: string;
+  headerTextColor: string;
+  headerSubTextColor: string;
+  schoolNameEn: string;
+  schoolNameHi: string;
+  subHeading: string;
+  docTitleEn: string;
+  docTitleHi: string;
+  showLogo: boolean;
+  logoSize: number;
+  customLogoUrl: string;
+  showWatermark: boolean;
+  watermarkMode: 'LOGO' | 'TEXT' | 'BOTH';
+  watermarkText: string;
+  watermarkOpacity: number;
+  watermarkSize: number;
+  fontFamily: ProDocFontFamily;
+  headingFontSize: number;
+  titleFontSize: number;
+  bodyFontSize: number;
+  rowPaddingY: number;
+  showQrCode: boolean;
+  showSchoolStamp: boolean;
+  leftSignLabel: string;
+  centerSignLabel: string;
+  rightSignLabel: string;
+  customSignatureUrl: string;
+  footerNote: string;
+}
+
+export interface IdCardStudioDesign extends ProDocSharedDesign {
+  orientation: 'VERTICAL' | 'HORIZONTAL';
+  cardWidthMm: number;
+  cardHeightMm: number;
+  photoShape: 'ROUNDED' | 'CIRCLE' | 'SQUARE';
+  photoSizePx: number;
+  photoBorderColor: string;
+  detailColumns: 1 | 2;
+  showBloodBadge: boolean;
+  showBarcodeStrip: boolean;
+  validUptoText: string;
+  rows: ProDocFieldRow[];
+}
+
+export interface ReportCardStudioDesign extends ProDocSharedDesign {
+  paperOrientation: 'PORTRAIT' | 'LANDSCAPE';
+  tableHeaderBg: string;
+  tableHeaderText: string;
+  tableStripeBg: string;
+  tableBorderColor: string;
+  studentInfoColumns: 2 | 3;
+  studentInfoRows: ProDocFieldRow[];
+  columns: ProReportColumn[];
+  showAttendanceSummary: boolean;
+  showCoScholastic: boolean;
+  showGradingScale: boolean;
+  showRankAndDivision: boolean;
+  showRemarksBox: boolean;
+  showStudentPhoto: boolean;
+  coScholasticRows: Array<{ id: string; label: string; grade: string; visible: boolean }>;
+}
+
+export interface TcStudioDesign extends ProDocSharedDesign {
+  paperOrientation: 'PORTRAIT' | 'LANDSCAPE';
+  layoutColumns: 1 | 2;
+  showRowNumbers: boolean;
+  tableBorderColor: string;
+  tableStripeBg: string;
+  showStudentPhoto: boolean;
+  showDeclarationNote: boolean;
+  declarationTextEn: string;
+  declarationTextHi: string;
+  rows: ProDocFieldRow[];
+}
+
+export interface ProDocumentStudioPreset {
+  id: string;
+  name: string;
+  target: ProDocTarget;
+  savedAt: string;
+  design: IdCardStudioDesign | ReportCardStudioDesign | TcStudioDesign;
+}
+
+export interface ProDocumentStudioStore {
+  idCard: IdCardStudioDesign;
+  reportCard: ReportCardStudioDesign;
+  tc: TcStudioDesign;
+  savedPresets: ProDocumentStudioPreset[];
+}
+
 export type ActiveTab =
   | 'dashboard'
   | 'smart_hub'
   | 'students'
   | 'attendance'
   | 'finance'
+  | 'accounts'
   | 'exams'
   | 'faculty'
   | 'academics'

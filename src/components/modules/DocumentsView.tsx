@@ -19,6 +19,7 @@ import {
   Sparkles,
   Copy,
   Send,
+  LayoutTemplate,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
@@ -65,8 +66,9 @@ import {
 } from '../DocumentPaperCanvas';
 import { PrintModal } from '../PrintModal';
 import { BulkDocumentSendHub } from './BulkDocumentSendHub';
+import { ProDocumentStudioPanel } from '../ProDocumentStudioPanel';
 
-type DocumentsSubTab = 'studio' | 'bulk' | 'bulk_send' | 'templates' | 'register';
+type DocumentsSubTab = 'pro_designer' | 'studio' | 'bulk' | 'bulk_send' | 'templates' | 'register';
 
 type BuiltinTemplateCategory = 'ALL' | 'CERTIFICATE' | 'LETTER' | 'STAFF' | 'CUSTOM';
 
@@ -398,13 +400,25 @@ export const DocumentsView: React.FC = () => {
   }, [coreDirectory.customTemplateConfigs]);
 
   // Top-level subtab
-  const [activeSubTab, setActiveSubTab] = useState<DocumentsSubTab>('studio');
+  const [activeSubTab, setActiveSubTab] = useState<DocumentsSubTab>('pro_designer');
+  const [proInitialTarget, setProInitialTarget] = useState<'id_card' | 'report_card' | 'tc'>('id_card');
 
   React.useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
       if (custom.detail?.tab === 'documents' && custom.detail?.subTab) {
-        setActiveSubTab(custom.detail.subTab as DocumentsSubTab);
+        if (custom.detail.subTab === 'pro_id_card') {
+          setProInitialTarget('id_card');
+          setActiveSubTab('pro_designer');
+        } else if (custom.detail.subTab === 'pro_report_card') {
+          setProInitialTarget('report_card');
+          setActiveSubTab('pro_designer');
+        } else if (custom.detail.subTab === 'pro_tc') {
+          setProInitialTarget('tc');
+          setActiveSubTab('pro_designer');
+        } else {
+          setActiveSubTab(custom.detail.subTab as DocumentsSubTab);
+        }
       }
     };
     window.addEventListener('erp:select-subtab', handler);
@@ -2595,9 +2609,16 @@ export const DocumentsView: React.FC = () => {
       <div className="flex flex-wrap items-center gap-1.5 p-2 bg-white/95 border-2 border-indigo-200/80 rounded-2xl shadow-sm">
         {[
           {
+            id: 'pro_designer' as DocumentsSubTab,
+            labelEn: '1. Pro Design Studio (ID Card / Report Card / TC)',
+            labelHi: '1. प्रो डिज़ाइन स्टूडियो (ID / Report Card / TC)',
+            icon: LayoutTemplate,
+            tone: 'bg-amber-50 text-amber-950 border-amber-300 hover:bg-amber-100',
+          },
+          {
             id: 'studio' as DocumentsSubTab,
-            labelEn: '1. Document Designer & Print',
-            labelHi: '1. डॉक्यूमेंट डिज़ाइनर व प्रिंट',
+            labelEn: '2. All 16 Official Certificates & Letters',
+            labelHi: '2. सभी 16 प्रमाणपत्र व पत्र स्टूडियो',
             icon: FileText,
             tone: 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100',
           },
@@ -2649,6 +2670,13 @@ export const DocumentsView: React.FC = () => {
           );
         })}
       </div>
+
+      {/* ================================================================= */}
+      {/* TAB 0: PRO DESIGN STUDIO (ID CARD / REPORT CARD / TC CUSTOMIZER)  */}
+      {/* ================================================================= */}
+      {activeSubTab === 'pro_designer' && (
+        <ProDocumentStudioPanel key={proInitialTarget} initialTarget={proInitialTarget} />
+      )}
 
       {/* ================================================================= */}
       {/* TAB 1: SINGLE DOCUMENT DESIGNER & LIVE STUDIO                     */}

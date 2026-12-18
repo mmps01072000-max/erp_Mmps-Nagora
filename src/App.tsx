@@ -6,6 +6,7 @@ import { DashboardView } from './components/modules/DashboardView';
 import { StudentsView } from './components/modules/StudentsView';
 import { AttendanceView } from './components/modules/AttendanceView';
 import { FinanceView } from './components/modules/FinanceView';
+import { SchoolAccountsView } from './components/modules/SchoolAccountsView';
 import { ExamsView } from './components/modules/ExamsView';
 import { FacultyView } from './components/modules/FacultyView';
 import { AcademicsView } from './components/modules/AcademicsView';
@@ -65,6 +66,7 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
   'students',
   'attendance',
   'finance',
+  'accounts',
   'exams',
   'faculty',
   'academics',
@@ -99,6 +101,7 @@ function ErpWorkspace() {
           'students',
           'attendance',
           'finance',
+          'accounts',
           'exams',
           'faculty',
           'academics',
@@ -145,6 +148,7 @@ function ErpWorkspace() {
       {activeTab === 'students' && allowedTabs.includes('students') && <StudentsView />}
       {activeTab === 'attendance' && allowedTabs.includes('attendance') && <AttendanceView />}
       {activeTab === 'finance' && allowedTabs.includes('finance') && <FinanceView />}
+      {activeTab === 'accounts' && allowedTabs.includes('accounts') && <SchoolAccountsView />}
       {activeTab === 'exams' && allowedTabs.includes('exams') && <ExamsView />}
       {activeTab === 'faculty' && allowedTabs.includes('faculty') && <FacultyView />}
       {activeTab === 'academics' && allowedTabs.includes('academics') && <AcademicsView />}

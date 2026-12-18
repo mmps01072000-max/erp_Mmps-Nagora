@@ -27,6 +27,7 @@ const ALL_MODULES = [
   'students',
   'attendance',
   'finance',
+  'accounts',
   'exams',
   'faculty',
   'academics',
