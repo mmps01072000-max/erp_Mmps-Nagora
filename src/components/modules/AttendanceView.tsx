@@ -14,6 +14,10 @@ import {
   Trash2,
   Sparkles,
   AlertTriangle,
+  Download,
+  FileDown,
+  Table2,
+  ListChecks,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { AttendanceStatus, HolidayCategory, SchoolHoliday } from '../../types/erp';
@@ -29,8 +33,20 @@ import {
   getWorkingDaysInRange,
   isSundayOrHoliday,
 } from '../../lib/academicAutoGenerators';
+import {
+  AttendanceRegisterRowItem,
+  exportMonthlyRegisterToExcel,
+  formatMonthLabel,
+  getMonthDayColumns,
+  nextCycleStatus,
+} from '../../lib/attendanceRegisterUtils';
+import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
 import { t } from '../../lib/i18n';
 import { PrintModal } from '../PrintModal';
+import {
+  MonthlyAttendanceRegisterTable,
+  RegisterBrushMode,
+} from '../MonthlyAttendanceRegisterTable';
 
 type AttendanceSubTab =
   | 'register'
@@ -66,24 +82,50 @@ export const AttendanceView: React.FC = () => {
   }, []);
 
   const [selectedDate, setSelectedDate] = useState(todayIso());
+  const [selectedMonth, setSelectedMonth] = useState(todayIso().slice(0, 7));
   const [selectedClass, setSelectedClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
   const [selectedSection, setSelectedSection] = useState('A');
 
-  // Draft states so clicking attendance options does NOT auto-save until "Save Changes" is clicked
-  const [studentDrafts, setStudentDrafts] = useState<Record<string, AttendanceStatus>>({});
-  const [teacherDrafts, setTeacherDrafts] = useState<Record<string, AttendanceStatus>>({});
+  // Register layout: Full-Month Day-by-Day (manual school register style) vs Single-Day quick list
+  const [registerViewStyle, setRegisterViewStyle] = useState<'MONTH_GRID' | 'SINGLE_DAY'>('MONTH_GRID');
+  const [brushMode, setBrushMode] = useState<RegisterBrushMode>('CYCLE');
+  const [monthlyReportEntity, setMonthlyReportEntity] = useState<'STUDENT' | 'STAFF'>('STUDENT');
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+
+  const printableMonthlyRef = useRef<HTMLDivElement | null>(null);
+  const printableStaffRegisterRef = useRef<HTMLDivElement | null>(null);
+  const printableStudentRegisterRef = useRef<HTMLDivElement | null>(null);
+
+  // Unified multi-day draft maps keyed by `${entityId}__${isoDate}` so full-month register & single-day view stay 100% synced
+  const [studentDrafts, setStudentDrafts] = useState<Record<string, AttendanceStatus | 'CLEAR'>>({});
+  const [teacherDrafts, setTeacherDrafts] = useState<Record<string, AttendanceStatus | 'CLEAR'>>({});
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
 
-  // Clear unsaved drafts when date, class, or section changes
+  const handleDateChange = (nextIso: string) => {
+    setSelectedDate(nextIso);
+    if (nextIso && nextIso.length >= 7) {
+      setSelectedMonth(nextIso.slice(0, 7));
+    }
+  };
+
+  const handleMonthChange = (nextYm: string) => {
+    setSelectedMonth(nextYm);
+    if (nextYm && !selectedDate.startsWith(nextYm)) {
+      const today = todayIso();
+      setSelectedDate(today.startsWith(nextYm) ? today : `${nextYm}-01`);
+    }
+  };
+
+  // Clear unsaved drafts when class, section, or month changes
   useEffect(() => {
     setStudentDrafts({});
     setSaveBanner(null);
-  }, [selectedDate, selectedClass, selectedSection]);
+  }, [selectedMonth, selectedClass, selectedSection]);
 
   useEffect(() => {
     setTeacherDrafts({});
     setSaveBanner(null);
-  }, [selectedDate]);
+  }, [selectedMonth]);
 
   const [qrInput, setQrInput] = useState('');
   const [qrMessage, setQrMessage] = useState<string | null>(null);
@@ -91,7 +133,6 @@ export const AttendanceView: React.FC = () => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
 
-  const [selectedMonth, setSelectedMonth] = useState(todayIso().slice(0, 7));
   const [showMonthlyPrint, setShowMonthlyPrint] = useState(false);
   const [showHolidayPrint, setShowHolidayPrint] = useState(false);
 
@@ -145,6 +186,22 @@ export const AttendanceView: React.FC = () => {
     );
   }, [studentsData.students, selectedClass, selectedSection]);
 
+  const studentMonthRecordsMap = useMemo(() => {
+    const map = new Map<string, AttendanceStatus>();
+    academicOps.studentAttendance
+      .filter((a) => a.date && a.date.startsWith(selectedMonth))
+      .forEach((a) => map.set(`${a.studentId}__${a.date}`, a.status));
+    return map;
+  }, [academicOps.studentAttendance, selectedMonth]);
+
+  const teacherMonthRecordsMap = useMemo(() => {
+    const map = new Map<string, AttendanceStatus>();
+    academicOps.teacherAttendance
+      .filter((a) => a.date && a.date.startsWith(selectedMonth))
+      .forEach((a) => map.set(`${a.teacherId}__${a.date}`, a.status));
+    return map;
+  }, [academicOps.teacherAttendance, selectedMonth]);
+
   const studentStatusMap = useMemo(() => {
     const map = new Map<string, AttendanceStatus>();
     academicOps.studentAttendance
@@ -164,23 +221,39 @@ export const AttendanceView: React.FC = () => {
   const pendingStudentCount = Object.keys(studentDrafts).length;
   const pendingTeacherCount = Object.keys(teacherDrafts).length;
 
-  // Stage student attendance in local draft
-  const stageStudentAttendance = (studentId: string, status: AttendanceStatus) => {
+  // Stage student attendance in local multi-day draft
+  const stageStudentAttendance = (
+    studentId: string,
+    status: AttendanceStatus | 'CLEAR',
+    targetDate: string = selectedDate
+  ) => {
     setSaveBanner(null);
     setStudentDrafts((prev) => ({
       ...prev,
-      [studentId]: status,
+      [`${studentId}__${targetDate}`]: status,
     }));
   };
 
-  const stageAllStudentsPresent = () => {
+  const handleStudentGridCellClick = (
+    studentId: string,
+    isoDate: string,
+    effectiveStatus?: AttendanceStatus
+  ) => {
+    const nextVal: AttendanceStatus | 'CLEAR' =
+      brushMode === 'CYCLE' ? nextCycleStatus(effectiveStatus) : brushMode;
+    stageStudentAttendance(studentId, nextVal, isoDate);
+  };
+
+  const stageAllStudentsPresent = (targetDate: string = selectedDate) => {
     if (classStudents.length === 0) return;
     setSaveBanner(null);
-    const nextDrafts: Record<string, AttendanceStatus> = { ...studentDrafts };
-    classStudents.forEach((s) => {
-      nextDrafts[s.id] = 'PRESENT';
+    setStudentDrafts((prev) => {
+      const nextDrafts = { ...prev };
+      classStudents.forEach((s) => {
+        nextDrafts[`${s.id}__${targetDate}`] = 'PRESENT';
+      });
+      return nextDrafts;
     });
-    setStudentDrafts(nextDrafts);
   };
 
   const handleSaveStudentAttendanceChanges = () => {
@@ -188,24 +261,36 @@ export const AttendanceView: React.FC = () => {
     if (entries.length === 0) {
       setSaveBanner(
         lang === 'hi'
-          ? 'कोई नया बदलाव नहीं है। कृपया पहले उपस्थिति चुनें।'
+          ? 'कोई नया बदलाव नहीं है। कृपया पहले रजिस्टर में उपस्थिति चुनें।'
           : 'No unsaved attendance changes selected.'
       );
       return;
     }
     const studentLookup = new Map(studentsData.students.map((s) => [s.id, s]));
+    const touchedDates = new Set<string>();
+
     updateAcademicOps((prev) => {
       const next = [...prev.studentAttendance];
-      entries.forEach(([studentId, status]) => {
+      entries.forEach(([compositeKey, statusOrClear]) => {
+        const sepIdx = compositeKey.lastIndexOf('__');
+        if (sepIdx <= 0) return;
+        const studentId = compositeKey.slice(0, sepIdx);
+        const dateStr = compositeKey.slice(sepIdx + 2);
+        touchedDates.add(dateStr);
+
+        const idx = next.findIndex((a) => a.studentId === studentId && a.date === dateStr);
+        if (statusOrClear === 'CLEAR') {
+          if (idx >= 0) next.splice(idx, 1);
+          return;
+        }
         const stu = studentLookup.get(studentId);
-        const idx = next.findIndex((a) => a.studentId === studentId && a.date === selectedDate);
         const record = {
           id: idx >= 0 ? next[idx].id : generateId('att'),
           studentId,
           className: stu?.className || selectedClass,
           section: stu?.section || selectedSection,
-          date: selectedDate,
-          status,
+          date: dateStr,
+          status: statusOrClear,
           markedAt: new Date().toLocaleTimeString(),
           markedBy: user?.email || 'Desktop ERP',
           method: 'REGISTER' as const,
@@ -218,8 +303,8 @@ export const AttendanceView: React.FC = () => {
     setStudentDrafts({});
     setSaveBanner(
       lang === 'hi'
-        ? `✓ ${entries.length} छात्रों की उपस्थिति (${selectedDate}) सफलतापूर्वक सहेज ली गई है!`
-        : `✓ Saved attendance changes for ${entries.length} students (${selectedDate})!`
+        ? `✓ ${entries.length} छात्र उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) सफलतापूर्वक सहेज ली गई हैं!`
+        : `✓ Saved ${entries.length} student attendance entries across ${touchedDates.size} day(s)!`
     );
   };
 
@@ -252,23 +337,39 @@ export const AttendanceView: React.FC = () => {
     });
   };
 
-  // Stage teacher attendance in local draft
-  const stageTeacherAttendance = (teacherId: string, status: AttendanceStatus) => {
+  // Stage teacher attendance in local multi-day draft
+  const stageTeacherAttendance = (
+    teacherId: string,
+    status: AttendanceStatus | 'CLEAR',
+    targetDate: string = selectedDate
+  ) => {
     setSaveBanner(null);
     setTeacherDrafts((prev) => ({
       ...prev,
-      [teacherId]: status,
+      [`${teacherId}__${targetDate}`]: status,
     }));
   };
 
-  const stageAllTeachersPresent = () => {
+  const handleTeacherGridCellClick = (
+    teacherId: string,
+    isoDate: string,
+    effectiveStatus?: AttendanceStatus
+  ) => {
+    const nextVal: AttendanceStatus | 'CLEAR' =
+      brushMode === 'CYCLE' ? nextCycleStatus(effectiveStatus) : brushMode;
+    stageTeacherAttendance(teacherId, nextVal, isoDate);
+  };
+
+  const stageAllTeachersPresent = (targetDate: string = selectedDate) => {
     if (coreDirectory.teachers.length === 0) return;
     setSaveBanner(null);
-    const nextDrafts: Record<string, AttendanceStatus> = { ...teacherDrafts };
-    coreDirectory.teachers.forEach((tch) => {
-      nextDrafts[tch.id] = 'PRESENT';
+    setTeacherDrafts((prev) => {
+      const nextDrafts = { ...prev };
+      coreDirectory.teachers.forEach((tch) => {
+        nextDrafts[`${tch.id}__${targetDate}`] = 'PRESENT';
+      });
+      return nextDrafts;
     });
-    setTeacherDrafts(nextDrafts);
   };
 
   const handleSaveTeacherAttendanceChanges = () => {
@@ -276,23 +377,35 @@ export const AttendanceView: React.FC = () => {
     if (entries.length === 0) {
       setSaveBanner(
         lang === 'hi'
-          ? 'कोई नया बदलाव नहीं है। कृपया पहले शिक्षक उपस्थिति चुनें।'
+          ? 'कोई नया बदलाव नहीं है। कृपया पहले स्टाफ रजिस्टर में उपस्थिति चुनें।'
           : 'No unsaved teacher attendance changes selected.'
       );
       return;
     }
     const teacherLookup = new Map(coreDirectory.teachers.map((tch) => [tch.id, tch]));
+    const touchedDates = new Set<string>();
+
     updateAcademicOps((prev) => {
       const next = [...prev.teacherAttendance];
-      entries.forEach(([teacherId, status]) => {
+      entries.forEach(([compositeKey, statusOrClear]) => {
+        const sepIdx = compositeKey.lastIndexOf('__');
+        if (sepIdx <= 0) return;
+        const teacherId = compositeKey.slice(0, sepIdx);
+        const dateStr = compositeKey.slice(sepIdx + 2);
+        touchedDates.add(dateStr);
+
+        const idx = next.findIndex((a) => a.teacherId === teacherId && a.date === dateStr);
+        if (statusOrClear === 'CLEAR') {
+          if (idx >= 0) next.splice(idx, 1);
+          return;
+        }
         const tch = teacherLookup.get(teacherId);
-        const idx = next.findIndex((a) => a.teacherId === teacherId && a.date === selectedDate);
         const rec = {
           id: idx >= 0 ? next[idx].id : generateId('tatt'),
           teacherId,
           teacherName: tch?.name || 'Teacher',
-          date: selectedDate,
-          status,
+          date: dateStr,
+          status: statusOrClear,
           checkInTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         };
         if (idx >= 0) next[idx] = rec;
@@ -303,8 +416,8 @@ export const AttendanceView: React.FC = () => {
     setTeacherDrafts({});
     setSaveBanner(
       lang === 'hi'
-        ? `✓ ${entries.length} शिक्षकों की उपस्थिति (${selectedDate}) सफलतापूर्वक सहेज ली गई है!`
-        : `✓ Saved attendance changes for ${entries.length} teachers (${selectedDate})!`
+        ? `✓ ${entries.length} शिक्षक/स्टाफ उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) सफलतापूर्वक सहेज ली गई हैं!`
+        : `✓ Saved ${entries.length} staff attendance entries across ${touchedDates.size} day(s)!`
     );
   };
 
@@ -506,29 +619,74 @@ export const AttendanceView: React.FC = () => {
     return getWorkingDaysInRange(firstIso, lastIso, holidays);
   }, [selectedMonth, holidays]);
 
-  const monthlySummary = useMemo(() => {
-    return classStudents.map((s) => {
-      // Only count working days (not Sundays or declared holidays)
-      const recs = academicOps.studentAttendance.filter(
-        (a) =>
-          a.studentId === s.id &&
-          a.date.startsWith(selectedMonth) &&
-          !isSundayOrHoliday(a.date, holidays).isOff
-      );
-      const present = recs.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
-      const absent = recs.filter((r) => r.status === 'ABSENT').length;
-      const leave = recs.filter((r) => r.status === 'LEAVE').length;
-      const total = recs.length;
-      return {
-        student: s,
-        present,
-        absent,
-        leave,
-        total,
-        pct: total > 0 ? Math.round((present / total) * 1000) / 10 : 0,
-      };
+  const monthDayCols = useMemo(
+    () => getMonthDayColumns(selectedMonth, holidays),
+    [selectedMonth, holidays]
+  );
+
+  const selectedMonthLabel = useMemo(() => formatMonthLabel(selectedMonth), [selectedMonth]);
+
+  const studentRegisterRows = useMemo<AttendanceRegisterRowItem[]>(() => {
+    return [...classStudents]
+      .sort((a, b) =>
+        String(a.rollNo || '').localeCompare(String(b.rollNo || ''), undefined, { numeric: true }) ||
+        `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`)
+      )
+      .map((s, idx) => ({
+        id: s.id,
+        code: String(s.rollNo || idx + 1),
+        name: `${s.firstName} ${s.lastName}`.trim(),
+        subLabel: s.fatherName ? `S/D/o ${s.fatherName}` : undefined,
+        extraLabel: s.admissionNo || undefined,
+      }));
+  }, [classStudents]);
+
+  const staffRegisterRows = useMemo<AttendanceRegisterRowItem[]>(() => {
+    return coreDirectory.teachers.map((tch, idx) => ({
+      id: tch.id,
+      code: tch.employeeId || `T-${idx + 1}`,
+      name: tch.name,
+      subLabel: tch.designation || 'Teacher',
+      extraLabel: tch.phone || undefined,
+    }));
+  }, [coreDirectory.teachers]);
+
+  const handleDownloadStudentRegisterExcel = () => {
+    exportMonthlyRegisterToExcel({
+      fileName: `MMPS_Student_Attendance_Register_${selectedClass.replace(/\s+/g, '_')}_${selectedSection}_${selectedMonth}`,
+      sheetName: `${selectedClass}-${selectedSection}_${selectedMonth}`,
+      mode: 'STUDENT',
+      rows: studentRegisterRows,
+      dayCols: monthDayCols,
+      recordsMap: studentMonthRecordsMap,
     });
-  }, [classStudents, academicOps.studentAttendance, selectedMonth, holidays]);
+  };
+
+  const handleDownloadStaffRegisterExcel = () => {
+    exportMonthlyRegisterToExcel({
+      fileName: `MMPS_Staff_Attendance_Register_${selectedMonth}`,
+      sheetName: `Staff_Register_${selectedMonth}`,
+      mode: 'STAFF',
+      rows: staffRegisterRows,
+      dayCols: monthDayCols,
+      recordsMap: teacherMonthRecordsMap,
+    });
+  };
+
+  const handlePrintRegisterElement = (el: HTMLElement | null, title: string) => {
+    if (!el) return;
+    printElementWithStyles(el, title, { orientation: 'LANDSCAPE', perPage: 1 });
+  };
+
+  const handleSaveRegisterPdf = async (el: HTMLElement | null, fileName: string) => {
+    if (!el || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await saveElementToPdf(el, fileName, { orientation: 'LANDSCAPE', perPage: 1 });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
 
   const schoolLogo = resolveDocumentLogo(coreDirectory.settings, mediaCache);
 
@@ -614,134 +772,244 @@ export const AttendanceView: React.FC = () => {
 
       {/* Filters for Register, QR, Teachers & Monthly */}
       {subTab !== 'holidays' && subTab !== 'auto_generator' && (
-        <div className="bg-white/95 border-2 border-emerald-200/80 rounded-xl p-4 flex flex-wrap items-center gap-3 shadow-xs">
-          {subTab !== 'monthly' && (
-            <div>
-              <label className="block text-[11px] font-medium text-slate-500 mb-1">Date</label>
-              <input
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg"
-              />
-            </div>
-          )}
-          {(subTab === 'register' || subTab === 'monthly') && (
-            <>
+        <div className="bg-white/95 border-2 border-emerald-200/80 rounded-xl p-4 space-y-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            {(subTab === 'register' || subTab === 'teachers' || subTab === 'monthly') && (
               <div>
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">Class</label>
-                <select
-                  value={selectedClass}
-                  onChange={(e) => setSelectedClass(e.target.value)}
-                  className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
-                >
-                  {coreDirectory.classes.map((c) => (
-                    <option key={c.id} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  माह (Month Register)
+                </label>
+                <input
+                  type="month"
+                  value={selectedMonth}
+                  onChange={(e) => handleMonthChange(e.target.value)}
+                  className="h-9 px-3 text-xs font-mono font-bold border border-emerald-300 bg-emerald-50/40 rounded-lg"
+                />
               </div>
-              <div>
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">Section</label>
-                <select
-                  value={selectedSection}
-                  onChange={(e) => setSelectedSection(e.target.value)}
-                  className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
-                >
-                  {coreDirectory.sections.map((sec) => (
-                    <option key={sec.id} value={sec.name}>
-                      Section {sec.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </>
-          )}
+            )}
 
-          {subTab === 'register' && (
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setSubTab('auto_generator')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-indigo-700 via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
-              >
-                <Wand2 className="w-3.5 h-3.5" />
-                <span>⚡ ऑटो 75%–90% उपस्थिति जोड़ें (Skip Sunday/Holiday)</span>
-              </button>
-              <button
-                type="button"
-                onClick={stageAllStudentsPresent}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? 'सभी उपस्थित चुनें (Select All Present)' : 'Select All Present'}</span>
-              </button>
-              {pendingStudentCount > 0 && (
+            {subTab !== 'monthly' && (
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  तारीख (Active Date)
+                </label>
+                <input
+                  type="date"
+                  value={selectedDate}
+                  onChange={(e) => handleDateChange(e.target.value)}
+                  className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg"
+                />
+              </div>
+            )}
+
+            {(subTab === 'register' || (subTab === 'monthly' && monthlyReportEntity === 'STUDENT')) && (
+              <>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Class</label>
+                  <select
+                    value={selectedClass}
+                    onChange={(e) => setSelectedClass(e.target.value)}
+                    className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
+                  >
+                    {coreDirectory.classes.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Section</label>
+                  <select
+                    value={selectedSection}
+                    onChange={(e) => setSelectedSection(e.target.value)}
+                    className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
+                  >
+                    {coreDirectory.sections.map((sec) => (
+                      <option key={sec.id} value={sec.name}>
+                        Section {sec.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
+
+            {/* Toggle Full-Month Register vs Single-Day List on Register & Staff tabs */}
+            {(subTab === 'register' || subTab === 'teachers') && (
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                  रजिस्टर व्यू (View Mode)
+                </label>
+                <div className="inline-flex items-center p-0.5 bg-slate-100 border border-slate-200 rounded-lg h-9">
+                  <button
+                    type="button"
+                    onClick={() => setRegisterViewStyle('MONTH_GRID')}
+                    className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-md text-xs font-extrabold cursor-pointer ${
+                      registerViewStyle === 'MONTH_GRID'
+                        ? 'bg-[#0B1D51] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Table2 className="w-3.5 h-3.5" />
+                    <span>पूरा माह रजिस्टर (1–31)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRegisterViewStyle('SINGLE_DAY')}
+                    className={`inline-flex items-center gap-1 px-2.5 h-8 rounded-md text-xs font-extrabold cursor-pointer ${
+                      registerViewStyle === 'SINGLE_DAY'
+                        ? 'bg-[#0B1D51] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <ListChecks className="w-3.5 h-3.5" />
+                    <span>एक दिन (Single Day)</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {subTab === 'register' && (
+              <div className="ml-auto flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setStudentDrafts({})}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                  onClick={() => setSubTab('auto_generator')}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-indigo-700 via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{lang === 'hi' ? 'रीसेट (Reset)' : 'Reset'}</span>
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>⚡ ऑटो 75%–90%</span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={handleSaveStudentAttendanceChanges}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
-                  pendingStudentCount > 0
-                    ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
-                    : 'bg-[#0018A8] hover:bg-[#0B1D51]'
-                }`}
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>
-                  {lang === 'hi'
-                    ? `उपस्थिति सहेजें (Save Changes${pendingStudentCount > 0 ? ` • ${pendingStudentCount}` : ''})`
-                    : `Save Attendance Changes${pendingStudentCount > 0 ? ` (${pendingStudentCount})` : ''}`}
-                </span>
-              </button>
-            </div>
-          )}
-
-          {subTab === 'teachers' && (
-            <div className="ml-auto flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={stageAllTeachersPresent}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
-              >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? 'सभी शिक्षक उपस्थित चुनें' : 'Select All Staff Present'}</span>
-              </button>
-              {pendingTeacherCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => setTeacherDrafts({})}
-                  className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                  onClick={() => stageAllStudentsPresent(selectedDate)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
                 >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{lang === 'hi' ? 'रीसेट (Reset)' : 'Reset'}</span>
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{selectedDate.slice(8)} तारीख सभी P</span>
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={handleSaveTeacherAttendanceChanges}
-                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
-                  pendingTeacherCount > 0
-                    ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
-                    : 'bg-[#0018A8] hover:bg-[#0B1D51]'
-                }`}
-              >
-                <Save className="w-3.5 h-3.5" />
-                <span>
-                  {lang === 'hi'
-                    ? `शिक्षक उपस्थिति सहेजें (Save Changes${pendingTeacherCount > 0 ? ` • ${pendingTeacherCount}` : ''})`
-                    : `Save Staff Attendance${pendingTeacherCount > 0 ? ` (${pendingTeacherCount})` : ''}`}
+                {pendingStudentCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setStudentDrafts({})}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>रीसेट</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSaveStudentAttendanceChanges}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
+                    pendingStudentCount > 0
+                      ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                      : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+                  }`}
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'hi'
+                      ? `उपस्थिति सहेजें${pendingStudentCount > 0 ? ` (${pendingStudentCount})` : ''}`
+                      : `Save Attendance${pendingStudentCount > 0 ? ` (${pendingStudentCount})` : ''}`}
+                  </span>
+                </button>
+              </div>
+            )}
+
+            {subTab === 'teachers' && (
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => stageAllTeachersPresent(selectedDate)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{selectedDate.slice(8)} तारीख सभी स्टाफ P</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadStaffRegisterExcel}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMonthlyReportEntity('STAFF');
+                    setShowMonthlyPrint(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0B1D51] hover:bg-slate-900 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print</span>
+                </button>
+                {pendingTeacherCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setTeacherDrafts({})}
+                    className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>रीसेट</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={handleSaveTeacherAttendanceChanges}
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
+                    pendingTeacherCount > 0
+                      ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
+                      : 'bg-[#0018A8] hover:bg-[#0B1D51]'
+                  }`}
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>
+                    {lang === 'hi'
+                      ? `स्टाफ उपस्थिति सहेजें${pendingTeacherCount > 0 ? ` (${pendingTeacherCount})` : ''}`
+                      : `Save Staff Attendance${pendingTeacherCount > 0 ? ` (${pendingTeacherCount})` : ''}`}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Fast Tap-to-Mark Paint Brush Bar when in Full-Month Register Grid mode */}
+          {(subTab === 'register' || subTab === 'teachers') && registerViewStyle === 'MONTH_GRID' && (
+            <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="font-extrabold text-[#0B1D51] mr-1">
+                  क्लिक मोड (Click Brush):
                 </span>
-              </button>
+                {(
+                  [
+                    ['CYCLE', '🔄 क्रमशः बदलें (P→A→L→Lt)', 'bg-[#0B1D51] text-white border-[#0B1D51]'],
+                    ['PRESENT', '✅ P (उपस्थित)', 'bg-emerald-700 text-white border-emerald-700'],
+                    ['ABSENT', '❌ A (अनुपस्थित)', 'bg-[#D90429] text-white border-[#D90429]'],
+                    ['LEAVE', '📘 L (अवकाश)', 'bg-sky-700 text-white border-sky-700'],
+                    ['LATE', '⏰ Lt (देरी)', 'bg-amber-600 text-white border-amber-600'],
+                    ['CLEAR', '🧹 हटाएं (Clear)', 'bg-slate-700 text-white border-slate-700'],
+                  ] as const
+                ).map(([modeKey, label, activeCls]) => (
+                  <button
+                    key={modeKey}
+                    type="button"
+                    onClick={() => setBrushMode(modeKey)}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-extrabold cursor-pointer transition-all ${
+                      brushMode === modeKey
+                        ? activeCls
+                        : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-[11px] font-bold text-emerald-800">
+                कार्य दिवस: {monthCalendarStats.workingDates.length} · रविवार: {monthCalendarStats.sundaysCount} · अवकाश: {monthCalendarStats.holidaysCount}
+              </span>
             </div>
           )}
         </div>
@@ -1198,86 +1466,159 @@ export const AttendanceView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 1: Daily Register */}
+      {/* SubTab 1: Student Attendance Register (Full-Month Day-by-Day 1–31 + Single Day) */}
       {subTab === 'register' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
           {classStudents.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
               No students enrolled in {selectedClass} - Section {selectedSection}.
             </div>
           ) : (
             <>
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
-                    <th className="py-3 px-4">Roll No</th>
-                    <th className="py-3 px-4">Student Name</th>
-                    <th className="py-3 px-4">Admission No</th>
-                    <th className="py-3 px-4 text-right">Attendance Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
-                  {classStudents.map((s) => {
-                    const isDraftModified = studentDrafts[s.id] !== undefined;
-                    const status = isDraftModified ? studentDrafts[s.id] : studentStatusMap.get(s.id);
-                    return (
-                      <tr
-                        key={s.id}
-                        className={isDraftModified ? 'bg-amber-50/70' : 'hover:bg-slate-50/60'}
+              {registerViewStyle === 'MONTH_GRID' ? (
+                <div className="p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-600">
+                      कक्षा <strong className="text-[#0B1D51]">{selectedClass} - {selectedSection}</strong> · माह{' '}
+                      <strong className="text-[#0018A8]">{selectedMonthLabel.hi} ({selectedMonthLabel.en})</strong> · किसी भी तारीख के बॉक्स पर क्लिक कर मैन्युअल रजिस्टर की तरह उपस्थिति लगाएं।
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleDownloadStudentRegisterExcel}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer"
                       >
-                        <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold">
-                          {s.rollNo || '—'}
-                        </td>
-                        <td className="py-2.5 px-4 font-medium text-slate-900">
-                          {s.firstName} {s.lastName}
-                          {isDraftModified && (
-                            <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
-                              {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-4 font-mono text-xs text-slate-500">{s.admissionNo}</td>
-                        <td className="py-2.5 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            {(
-                              [
-                                ['PRESENT', t(lang, 'present'), 'bg-emerald-700 text-white border-emerald-700'],
-                                ['ABSENT', t(lang, 'absent'), 'bg-red-600 text-white border-red-600'],
-                                ['LATE', t(lang, 'late'), 'bg-amber-600 text-white border-amber-600'],
-                                ['LEAVE', t(lang, 'leave'), 'bg-sky-700 text-white border-sky-700'],
-                              ] as const
-                            ).map(([st, lbl, activeCls]) => (
-                              <button
-                                key={st}
-                                type="button"
-                                onClick={() => stageStudentAttendance(s.id, st)}
-                                className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
-                                  status === st
-                                    ? activeCls
-                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                                }`}
-                              >
-                                {lbl}
-                              </button>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Excel डाउनलोड</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePrintRegisterElement(
+                            printableStudentRegisterRef.current,
+                            `Student_Attendance_Register_${selectedClass}_${selectedMonth}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>प्रिंट (A4 Landscape)</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf}
+                        onClick={() =>
+                          handleSaveRegisterPdf(
+                            printableStudentRegisterRef.current,
+                            `Student_Attendance_Register_${selectedClass}_${selectedMonth}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-60"
+                      >
+                        <FileDown className="w-3.5 h-3.5" />
+                        <span>{downloadingPdf ? 'PDF...' : 'PDF डाउनलोड'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div ref={printableStudentRegisterRef} className="bg-white">
+                    <MonthlyAttendanceRegisterTable
+                      mode="STUDENT"
+                      month={selectedMonth}
+                      holidays={holidays}
+                      rows={studentRegisterRows}
+                      recordsMap={studentMonthRecordsMap}
+                      draftsMap={studentDrafts}
+                      interactive
+                      activeDate={selectedDate}
+                      brushMode={brushMode}
+                      onCellClick={handleStudentGridCellClick}
+                      onMarkColumnAllPresent={(iso) => stageAllStudentsPresent(iso)}
+                      onSelectDateColumn={(iso) => setSelectedDate(iso)}
+                      titleText={`छात्र मासिक उपस्थिति रजिस्टर — ${selectedClass} (${selectedSection}) · ${selectedMonthLabel.hi}`}
+                      subtitleText="नीले बॉर्डर वाली तारीख वर्तमान चुनी हुई तारीख है · किसी भी दिन के ऊपर ✓P दबाकर पूरी कक्षा को एक साथ Present करें"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
+                      <th className="py-3 px-4">Roll No</th>
+                      <th className="py-3 px-4">Student Name</th>
+                      <th className="py-3 px-4">Admission No</th>
+                      <th className="py-3 px-4 text-right">Attendance Status ({selectedDate})</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {classStudents.map((s) => {
+                      const dKey = `${s.id}__${selectedDate}`;
+                      const isDraftModified = Object.prototype.hasOwnProperty.call(studentDrafts, dKey);
+                      const rawDraft = studentDrafts[dKey];
+                      const status = isDraftModified
+                        ? rawDraft === 'CLEAR'
+                          ? undefined
+                          : rawDraft
+                        : studentStatusMap.get(s.id);
+                      return (
+                        <tr
+                          key={s.id}
+                          className={isDraftModified ? 'bg-amber-50/70' : 'hover:bg-slate-50/60'}
+                        >
+                          <td className="py-2.5 px-4 font-mono tabular-nums text-xs font-semibold">
+                            {s.rollNo || '—'}
+                          </td>
+                          <td className="py-2.5 px-4 font-medium text-slate-900">
+                            {s.firstName} {s.lastName}
+                            {isDraftModified && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                                {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-4 font-mono text-xs text-slate-500">{s.admissionNo}</td>
+                          <td className="py-2.5 px-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {(
+                                [
+                                  ['PRESENT', t(lang, 'present'), 'bg-emerald-700 text-white border-emerald-700'],
+                                  ['ABSENT', t(lang, 'absent'), 'bg-red-600 text-white border-red-600'],
+                                  ['LATE', t(lang, 'late'), 'bg-amber-600 text-white border-amber-600'],
+                                  ['LEAVE', t(lang, 'leave'), 'bg-sky-700 text-white border-sky-700'],
+                                ] as const
+                              ).map(([st, lbl, activeCls]) => (
+                                <button
+                                  key={st}
+                                  type="button"
+                                  onClick={() => stageStudentAttendance(s.id, st, selectedDate)}
+                                  className={`px-2.5 py-1 rounded-md border text-xs font-medium transition-colors cursor-pointer ${
+                                    status === st
+                                      ? activeCls
+                                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {lbl}
+                                </button>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
 
               {/* Bottom Sticky Save Bar for Student Attendance */}
               <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs font-bold text-slate-700">
                   {pendingStudentCount > 0
                     ? lang === 'hi'
-                      ? `⚠️ ${pendingStudentCount} छात्रों की उपस्थिति चुनी गई है — सेव करने के लिए "उपस्थिति सहेजें (Save Changes)" बटन दबाएं।`
+                      ? `⚠️ ${pendingStudentCount} उपस्थिति प्रविष्टियाँ बदली गई हैं — सेव करने के लिए "उपस्थिति सहेजें (Save Changes)" बटन दबाएं।`
                       : `⚠️ ${pendingStudentCount} student attendance changes staged — click "Save Attendance Changes" to confirm.`
                     : lang === 'hi'
-                    ? 'उपस्थिति विकल्प चुनने के बाद यहाँ से सहेजें (Save Changes)।'
-                    : 'Click attendance options above, then click Save Changes here.'}
+                    ? 'रजिस्टर में किसी भी तारीख पर उपस्थिति दर्ज करने के बाद यहाँ से सहेजें (Save Changes)।'
+                    : 'Mark any dates in the register above, then click Save Changes here.'}
                 </span>
                 <div className="flex items-center gap-2">
                   {pendingStudentCount > 0 && (
@@ -1405,9 +1746,9 @@ export const AttendanceView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 3: Teacher Attendance */}
+      {/* SubTab 3: Teacher / Staff Attendance Register (Full-Month 1–31 + Single Day) */}
       {subTab === 'teachers' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-xs">
           {coreDirectory.teachers.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500 flex flex-col items-center gap-2">
               <Users className="w-6 h-6 text-slate-400" />
@@ -1415,68 +1756,141 @@ export const AttendanceView: React.FC = () => {
             </div>
           ) : (
             <>
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
-                    <th className="py-3 px-4">Faculty Name</th>
-                    <th className="py-3 px-4">Designation</th>
-                    <th className="py-3 px-4">Phone</th>
-                    <th className="py-3 px-4 text-right">Status ({selectedDate})</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-sm">
-                  {coreDirectory.teachers.map((tch) => {
-                    const isDraftModified = teacherDrafts[tch.id] !== undefined;
-                    const st = isDraftModified ? teacherDrafts[tch.id] : teacherStatusMap.get(tch.id);
-                    return (
-                      <tr
-                        key={tch.id}
-                        className={isDraftModified ? 'bg-amber-50/70' : 'hover:bg-slate-50/60'}
+              {registerViewStyle === 'MONTH_GRID' ? (
+                <div className="p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="text-xs font-bold text-slate-600">
+                      स्टाफ / शिक्षक उपस्थिति रजिस्टर · माह{' '}
+                      <strong className="text-[#0018A8]">{selectedMonthLabel.hi} ({selectedMonthLabel.en})</strong> · किसी भी तारीख के बॉक्स पर क्लिक कर उपस्थिति लगाएं।
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleDownloadStaffRegisterExcel}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer"
                       >
-                        <td className="py-2.5 px-4 font-semibold text-slate-900">
-                          {tch.name}
-                          {isDraftModified && (
-                            <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
-                              {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
-                            </span>
-                          )}
-                        </td>
-                        <td className="py-2.5 px-4 text-xs text-slate-600">{tch.designation || 'Teacher'}</td>
-                        <td className="py-2.5 px-4 font-mono text-xs text-slate-600">{tch.phone}</td>
-                        <td className="py-2.5 px-4 text-right">
-                          <div className="inline-flex items-center gap-1.5">
-                            {(['PRESENT', 'ABSENT', 'LATE', 'LEAVE'] as const).map((status) => (
-                              <button
-                                key={status}
-                                type="button"
-                                onClick={() => stageTeacherAttendance(tch.id, status)}
-                                className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer ${
-                                  st === status
-                                    ? 'bg-[#0F2744] text-white border-[#0F2744]'
-                                    : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                                }`}
-                              >
-                                {status}
-                              </button>
-                            ))}
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
+                        <Download className="w-3.5 h-3.5" />
+                        <span>स्टाफ Excel डाउनलोड</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handlePrintRegisterElement(
+                            printableStaffRegisterRef.current,
+                            `Staff_Attendance_Register_${selectedMonth}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>स्टाफ प्रिंट (Landscape)</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf}
+                        onClick={() =>
+                          handleSaveRegisterPdf(
+                            printableStaffRegisterRef.current,
+                            `Staff_Attendance_Register_${selectedMonth}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-60"
+                      >
+                        <FileDown className="w-3.5 h-3.5" />
+                        <span>{downloadingPdf ? 'PDF...' : 'स्टाफ PDF डाउनलोड'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div ref={printableStaffRegisterRef} className="bg-white">
+                    <MonthlyAttendanceRegisterTable
+                      mode="STAFF"
+                      month={selectedMonth}
+                      holidays={holidays}
+                      rows={staffRegisterRows}
+                      recordsMap={teacherMonthRecordsMap}
+                      draftsMap={teacherDrafts}
+                      interactive
+                      activeDate={selectedDate}
+                      brushMode={brushMode}
+                      onCellClick={handleTeacherGridCellClick}
+                      onMarkColumnAllPresent={(iso) => stageAllTeachersPresent(iso)}
+                      onSelectDateColumn={(iso) => setSelectedDate(iso)}
+                      titleText={`शिक्षक एवं स्टाफ मासिक उपस्थिति रजिस्टर — ${selectedMonthLabel.hi} (${selectedMonthLabel.en})`}
+                      subtitleText="किसी भी दिन के बॉक्स पर क्लिक कर P / A / L / Lt दर्ज करें · ✓P दबाकर पूरे स्टाफ को एक साथ Present करें"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
+                      <th className="py-3 px-4">Faculty Name</th>
+                      <th className="py-3 px-4">Designation</th>
+                      <th className="py-3 px-4">Phone</th>
+                      <th className="py-3 px-4 text-right">Status ({selectedDate})</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-sm">
+                    {coreDirectory.teachers.map((tch) => {
+                      const dKey = `${tch.id}__${selectedDate}`;
+                      const isDraftModified = Object.prototype.hasOwnProperty.call(teacherDrafts, dKey);
+                      const rawDraft = teacherDrafts[dKey];
+                      const st = isDraftModified
+                        ? rawDraft === 'CLEAR'
+                          ? undefined
+                          : rawDraft
+                        : teacherStatusMap.get(tch.id);
+                      return (
+                        <tr
+                          key={tch.id}
+                          className={isDraftModified ? 'bg-amber-50/70' : 'hover:bg-slate-50/60'}
+                        >
+                          <td className="py-2.5 px-4 font-semibold text-slate-900">
+                            {tch.name}
+                            {isDraftModified && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                                {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-4 text-xs text-slate-600">{tch.designation || 'Teacher'}</td>
+                          <td className="py-2.5 px-4 font-mono text-xs text-slate-600">{tch.phone}</td>
+                          <td className="py-2.5 px-4 text-right">
+                            <div className="inline-flex items-center gap-1.5">
+                              {(['PRESENT', 'ABSENT', 'LATE', 'LEAVE'] as const).map((status) => (
+                                <button
+                                  key={status}
+                                  type="button"
+                                  onClick={() => stageTeacherAttendance(tch.id, status, selectedDate)}
+                                  className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer ${
+                                    st === status
+                                      ? 'bg-[#0F2744] text-white border-[#0F2744]'
+                                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  {status}
+                                </button>
+                              ))}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
 
               {/* Bottom Sticky Save Bar for Teacher Attendance */}
               <div className="px-4 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
                 <span className="text-xs font-bold text-slate-700">
                   {pendingTeacherCount > 0
                     ? lang === 'hi'
-                      ? `⚠️ ${pendingTeacherCount} शिक्षकों की उपस्थिति चुनी गई है — सेव करने के लिए "शिक्षक उपस्थिति सहेजें (Save Changes)" बटन दबाएं।`
+                      ? `⚠️ ${pendingTeacherCount} स्टाफ उपस्थिति प्रविष्टियाँ बदली गई हैं — सेव करने के लिए "शिक्षक उपस्थिति सहेजें (Save Changes)" बटन दबाएं।`
                       : `⚠️ ${pendingTeacherCount} staff attendance changes staged — click "Save Staff Attendance" to confirm.`
                     : lang === 'hi'
-                    ? 'शिक्षक उपस्थिति चुनने के बाद यहाँ से सहेजें (Save Changes)।'
-                    : 'Click staff attendance options above, then click Save Changes here.'}
+                    ? 'स्टाफ रजिस्टर में उपस्थिति दर्ज करने के बाद यहाँ से सहेजें (Save Changes)।'
+                    : 'Mark staff attendance above, then click Save Changes here.'}
                 </span>
                 <div className="flex items-center gap-2">
                   {pendingTeacherCount > 0 && (
@@ -1507,134 +1921,203 @@ export const AttendanceView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 4: Monthly Report */}
+      {/* SubTab 4: Monthly Report (Full Day-by-Day 1–31 Register for BOTH Students & Staff + Excel/PDF/Print) */}
       {subTab === 'monthly' && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden space-y-3">
-          <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-3">
-              <label className="text-xs font-bold text-slate-700">माह चुनें (Select Month):</label>
-              <input
-                type="month"
-                value={selectedMonth}
-                onChange={(e) => setSelectedMonth(e.target.value)}
-                className="h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg"
-              />
+        <div className="bg-white border-2 border-purple-200 rounded-xl overflow-hidden space-y-3 shadow-xs">
+          <div className="px-5 py-4 border-b border-slate-200 bg-gradient-to-r from-purple-50 via-white to-blue-50 flex flex-wrap items-center justify-between gap-3">
+            {/* Switcher: Students Register vs Staff Register */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="inline-flex items-center p-1 bg-slate-100 border border-slate-300 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setMonthlyReportEntity('STUDENT')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                    monthlyReportEntity === 'STUDENT'
+                      ? 'bg-[#0018A8] text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950'
+                  }`}
+                >
+                  🎓 छात्र मासिक रजिस्टर (Students)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMonthlyReportEntity('STAFF')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                    monthlyReportEntity === 'STAFF'
+                      ? 'bg-[#D90429] text-white shadow-xs'
+                      : 'text-slate-700 hover:text-slate-950'
+                  }`}
+                >
+                  👨‍🏫 स्टाफ / शिक्षक मासिक रजिस्टर (Staff)
+                </button>
+              </div>
+
               <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-extrabold">
-                कार्य दिवस (Working Days): {monthCalendarStats.workingDates.length} · रविवार: {monthCalendarStats.sundaysCount} · अवकाश: {monthCalendarStats.holidaysCount}
+                कार्य दिवस: {monthCalendarStats.workingDates.length} · रविवार: {monthCalendarStats.sundaysCount} · अवकाश: {monthCalendarStats.holidaysCount}
               </span>
             </div>
+
             <div className="flex flex-wrap items-center gap-2">
+              {monthlyReportEntity === 'STUDENT' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAutoPresetMonth(selectedMonth);
+                    setSubTab('auto_generator');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-indigo-700 to-[#D90429] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                  <span>⚡ ऑटो 75%–90% भरें</span>
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  setAutoPresetMonth(selectedMonth);
-                  setSubTab('auto_generator');
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-gradient-to-r from-indigo-700 to-[#D90429] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                onClick={
+                  monthlyReportEntity === 'STUDENT'
+                    ? handleDownloadStudentRegisterExcel
+                    : handleDownloadStaffRegisterExcel
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-xs"
               >
-                <Wand2 className="w-3.5 h-3.5" />
-                <span>⚡ इस माह की 75%–90% ऑटो उपस्थिति भरें</span>
+                <Download className="w-3.5 h-3.5" />
+                <span>
+                  {monthlyReportEntity === 'STUDENT' ? 'छात्र Excel डाउनलोड' : 'स्टाफ Excel डाउनलोड'}
+                </span>
               </button>
               <button
                 type="button"
-                onClick={() => setShowMonthlyPrint(true)}
-                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer"
+                disabled={downloadingPdf}
+                onClick={() =>
+                  handleSaveRegisterPdf(
+                    printableMonthlyRef.current,
+                    monthlyReportEntity === 'STUDENT'
+                      ? `Student_Monthly_Register_${selectedClass}_${selectedMonth}`
+                      : `Staff_Monthly_Register_${selectedMonth}`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-60"
+              >
+                <FileDown className="w-3.5 h-3.5" />
+                <span>{downloadingPdf ? 'PDF बन रही है...' : 'PDF डाउनलोड (A4 Landscape)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handlePrintRegisterElement(
+                    printableMonthlyRef.current,
+                    monthlyReportEntity === 'STUDENT'
+                      ? `Student_Monthly_Register_${selectedClass}_${selectedMonth}`
+                      : `Staff_Monthly_Register_${selectedMonth}`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F2744] hover:bg-slate-900 text-white text-xs font-extrabold cursor-pointer shadow-xs"
               >
                 <Printer className="w-3.5 h-3.5" />
-                <span>Print Monthly Report</span>
+                <span>प्रिंट करें (Print Register)</span>
               </button>
             </div>
           </div>
-          <table className="w-full text-left border-collapse">
-            <thead>
-              <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
-                <th className="py-3 px-4">Roll</th>
-                <th className="py-3 px-4">Student</th>
-                <th className="py-3 px-4 text-right">Working Days</th>
-                <th className="py-3 px-4 text-right">Present</th>
-                <th className="py-3 px-4 text-right">Absent</th>
-                <th className="py-3 px-4 text-right">Leave</th>
-                <th className="py-3 px-4 text-right">Attendance %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-sm">
-              {monthlySummary.map((row) => (
-                <tr key={row.student.id} className="hover:bg-slate-50">
-                  <td className="py-2.5 px-4 font-mono tabular-nums text-xs">{row.student.rollNo}</td>
-                  <td className="py-2.5 px-4 font-medium text-slate-900">
-                    {row.student.firstName} {row.student.lastName}
-                  </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">
-                    {row.total}
-                  </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-emerald-700 font-semibold">
-                    {row.present}
-                  </td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-red-600">{row.absent}</td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-600">{row.leave}</td>
-                  <td className="py-2.5 px-4 text-right font-mono tabular-nums font-extrabold text-[#0018A8]">
-                    {row.pct}%
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+
+          {/* Printable Official Register Container */}
+          <div ref={printableMonthlyRef} className="p-4 bg-white space-y-3">
+            <div className="flex flex-col items-center justify-center gap-1 border-b-2 border-[#0B1D51] pb-2.5">
+              <div className="w-full flex items-center justify-center gap-3">
+                <img
+                  src={schoolLogo}
+                  alt="School Crest"
+                  className="w-12 h-12 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+                />
+                <div className="text-center">
+                  <h2 className="text-base sm:text-lg font-black text-[#0B1D51] uppercase tracking-tight">
+                    {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                  </h2>
+                  <p className="text-[11px] font-bold text-slate-600">
+                    Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) · Session {activeSession}
+                  </p>
+                  <p className="text-xs font-extrabold text-[#D90429]">
+                    {monthlyReportEntity === 'STUDENT'
+                      ? `मासिक छात्र उपस्थिति रजिस्टर (STUDENT ATTENDANCE REGISTER) — ${selectedClass} (${selectedSection}) · ${selectedMonthLabel.hi} (${selectedMonthLabel.en})`
+                      : `मासिक शिक्षक एवं स्टाफ उपस्थिति रजिस्टर (STAFF ATTENDANCE REGISTER) · ${selectedMonthLabel.hi} (${selectedMonthLabel.en})`}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <MonthlyAttendanceRegisterTable
+              mode={monthlyReportEntity}
+              month={selectedMonth}
+              holidays={holidays}
+              rows={monthlyReportEntity === 'STUDENT' ? studentRegisterRows : staffRegisterRows}
+              recordsMap={
+                monthlyReportEntity === 'STUDENT' ? studentMonthRecordsMap : teacherMonthRecordsMap
+              }
+              titleText={
+                monthlyReportEntity === 'STUDENT'
+                  ? `कक्षा ${selectedClass} - ${selectedSection} (${studentRegisterRows.length} छात्र)`
+                  : `कुल शिक्षक / स्टाफ (${staffRegisterRows.length} सदस्य)`
+              }
+              subtitleText={`कुल कार्य दिवस: ${monthCalendarStats.workingDates.length} · रविवार: ${monthCalendarStats.sundaysCount} · घोषित अवकाश: ${monthCalendarStats.holidaysCount}`}
+            />
+
+            <div className="pt-6 flex items-end justify-between text-[11px] text-slate-700 font-bold">
+              <div>
+                <p>कक्षा शिक्षक / प्रभारी हस्ताक्षर</p>
+                <p className="text-[10px] text-slate-500">(Class Teacher / Incharge Sign)</p>
+              </div>
+              <div className="text-right">
+                <p className="text-[#0B1D51] font-extrabold">प्राचार्य हस्ताक्षर एवं पदमुद्रा</p>
+                <p className="text-[10px] text-[#D90429]">(Principal Signature &amp; Seal)</p>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
       {showMonthlyPrint && (
-        <PrintModal title="Monthly Attendance Register" onClose={() => setShowMonthlyPrint(false)}>
-          <div className="relative overflow-hidden bg-white p-6 border-2 border-[#0B1D51] rounded-xl">
+        <PrintModal
+          title={
+            monthlyReportEntity === 'STUDENT'
+              ? `Monthly Student Attendance Register (${selectedClass}-${selectedSection} · ${selectedMonth})`
+              : `Monthly Staff Attendance Register (${selectedMonth})`
+          }
+          onClose={() => setShowMonthlyPrint(false)}
+        >
+          <div className="relative overflow-hidden bg-white p-4 border-2 border-[#0B1D51] rounded-xl space-y-3">
             <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
-              <img src={schoolLogo} alt="" className="w-64 h-64 rounded-full object-contain opacity-[0.08]" />
+              <img src={schoolLogo} alt="" className="w-64 h-64 rounded-full object-contain opacity-[0.07]" />
             </div>
-            <div className="relative z-10 flex flex-col items-center justify-center gap-2 border-b-2 border-[#0B1D51] pb-3 mb-4">
-              <div className="w-full flex items-center justify-center gap-3.5">
+            <div className="relative z-10 flex flex-col items-center justify-center gap-1.5 border-b-2 border-[#0B1D51] pb-2.5">
+              <div className="w-full flex items-center justify-center gap-3">
                 <img
                   src={schoolLogo}
                   alt="School Crest"
-                  className="w-18 h-18 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+                  className="w-14 h-14 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
                 />
                 <img
                   src={DEFAULT_SCHOOL_CREST}
                   alt="Madani Memorial Public School"
-                  className="h-22 sm:h-24 w-[84%] max-w-[640px] object-fill"
+                  className="h-16 sm:h-20 w-[82%] max-w-[600px] object-fill"
                 />
               </div>
               <p className="text-xs font-extrabold text-[#0018A8] text-center">
-                Monthly Working-Day Attendance Register · {selectedClass} - {selectedSection} · {selectedMonth} (Working Days: {monthCalendarStats.workingDates.length})
+                {monthlyReportEntity === 'STUDENT'
+                  ? `Monthly Attendance Register · ${selectedClass} - ${selectedSection} · ${selectedMonthLabel.en} (Working Days: ${monthCalendarStats.workingDates.length})`
+                  : `Monthly Staff Attendance Register · ${selectedMonthLabel.en} (Working Days: ${monthCalendarStats.workingDates.length})`}
               </p>
             </div>
-            <table className="relative z-10 w-full border-collapse border border-slate-400 text-xs">
-              <thead>
-                <tr className="bg-slate-100">
-                  <th className="border border-slate-400 p-2 text-left">Roll No</th>
-                  <th className="border border-slate-400 p-2 text-left">Student Name</th>
-                  <th className="border border-slate-400 p-2 text-right">Working Days</th>
-                  <th className="border border-slate-400 p-2 text-right">Present</th>
-                  <th className="border border-slate-400 p-2 text-right">Absent</th>
-                  <th className="border border-slate-400 p-2 text-right">Leave</th>
-                  <th className="border border-slate-400 p-2 text-right">Attendance %</th>
-                </tr>
-              </thead>
-              <tbody>
-                {monthlySummary.map((r) => (
-                  <tr key={r.student.id}>
-                    <td className="border border-slate-400 p-2 font-mono">{r.student.rollNo}</td>
-                    <td className="border border-slate-400 p-2 font-bold">
-                      {r.student.firstName} {r.student.lastName}
-                    </td>
-                    <td className="border border-slate-400 p-2 text-right font-mono">{r.total}</td>
-                    <td className="border border-slate-400 p-2 text-right font-mono text-emerald-800 font-bold">
-                      {r.present}
-                    </td>
-                    <td className="border border-slate-400 p-2 text-right font-mono text-rose-700">{r.absent}</td>
-                    <td className="border border-slate-400 p-2 text-right font-mono">{r.leave}</td>
-                    <td className="border border-slate-400 p-2 text-right font-mono font-extrabold">{r.pct}%</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div className="relative z-10">
+              <MonthlyAttendanceRegisterTable
+                mode={monthlyReportEntity}
+                month={selectedMonth}
+                holidays={holidays}
+                rows={monthlyReportEntity === 'STUDENT' ? studentRegisterRows : staffRegisterRows}
+                recordsMap={
+                  monthlyReportEntity === 'STUDENT' ? studentMonthRecordsMap : teacherMonthRecordsMap
+                }
+                compactPrint
+              />
+            </div>
           </div>
         </PrintModal>
       )}

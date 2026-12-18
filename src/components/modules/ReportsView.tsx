@@ -37,8 +37,18 @@ import {
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import {
   DEFAULT_MP_SCHOOL_HOLIDAYS,
+  getWorkingDaysInRange,
   isSundayOrHoliday,
 } from '../../lib/academicAutoGenerators';
+import {
+  AttendanceRegisterRowItem,
+  buildMonthlyRegisterSheetRows,
+  exportMonthlyRegisterToExcel,
+  formatMonthLabel,
+  getMonthDayColumns,
+} from '../../lib/attendanceRegisterUtils';
+import { MonthlyAttendanceRegisterTable } from '../MonthlyAttendanceRegisterTable';
+import { AttendanceStatus } from '../../types/erp';
 
 type ReportCategoryTab =
   | 'ENROLLMENT_CATEGORY'
@@ -177,6 +187,7 @@ export const ReportsView: React.FC = () => {
   const [filterStatus, setFilterStatus] = useState<'ACTIVE' | 'ALL' | 'TC_ISSUED'>('ACTIVE');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [attendanceMonth, setAttendanceMonth] = useState<string>(() => todayIso().slice(0, 7));
+  const [attendanceReportScope, setAttendanceReportScope] = useState<'STUDENT' | 'STAFF' | 'BOTH'>('STUDENT');
   const [duesMinAmount, setDuesMinAmount] = useState<number>(0);
 
   // Print & PDF controls
@@ -721,6 +732,93 @@ export const ReportsView: React.FC = () => {
   }, [filteredStudents, academicOps.examMarks]);
 
   // ============================================================================
+  // 7. DAY-BY-DAY (1..31) MONTHLY ATTENDANCE REGISTER DATA (STUDENTS & STAFF)
+  // ============================================================================
+  const schoolHolidays = useMemo(
+    () =>
+      academicOps.holidays && academicOps.holidays.length > 0
+        ? academicOps.holidays
+        : DEFAULT_MP_SCHOOL_HOLIDAYS,
+    [academicOps.holidays]
+  );
+
+  const attendanceDayCols = useMemo(
+    () => getMonthDayColumns(attendanceMonth, schoolHolidays),
+    [attendanceMonth, schoolHolidays]
+  );
+
+  const attendanceMonthStats = useMemo(() => {
+    const [yStr, mStr] = attendanceMonth.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr);
+    if (!y || !m) {
+      return { totalCalendarDays: 0, sundaysCount: 0, holidaysCount: 0, workingDates: [], offDaysList: [] };
+    }
+    const lastDay = new Date(y, m, 0).getDate();
+    return getWorkingDaysInRange(
+      `${attendanceMonth}-01`,
+      `${attendanceMonth}-${String(lastDay).padStart(2, '0')}`,
+      schoolHolidays
+    );
+  }, [attendanceMonth, schoolHolidays]);
+
+  const attendanceMonthLabel = useMemo(
+    () => formatMonthLabel(attendanceMonth),
+    [attendanceMonth]
+  );
+
+  const studentAttMonthMap = useMemo(() => {
+    const map = new Map<string, AttendanceStatus>();
+    academicOps.studentAttendance
+      .filter((a) => a.date && a.date.startsWith(attendanceMonth))
+      .forEach((a) => map.set(`${a.studentId}__${a.date}`, a.status));
+    return map;
+  }, [academicOps.studentAttendance, attendanceMonth]);
+
+  const staffAttMonthMap = useMemo(() => {
+    const map = new Map<string, AttendanceStatus>();
+    academicOps.teacherAttendance
+      .filter((a) => a.date && a.date.startsWith(attendanceMonth))
+      .forEach((a) => map.set(`${a.teacherId}__${a.date}`, a.status));
+    return map;
+  }, [academicOps.teacherAttendance, attendanceMonth]);
+
+  const studentRegisterRows = useMemo<AttendanceRegisterRowItem[]>(() => {
+    return [...filteredStudents]
+      .sort(
+        (a, b) =>
+          sortClassName(a.className || '', b.className || '') ||
+          String(a.rollNo || '').localeCompare(String(b.rollNo || ''), undefined, { numeric: true }) ||
+          a.fullName.localeCompare(b.fullName)
+      )
+      .map((s, idx) => ({
+        id: s.id,
+        code: String(s.rollNo || idx + 1),
+        name: s.fullName,
+        subLabel: `${s.className}${s.section ? `-${s.section}` : ''}`,
+        extraLabel: s.fatherName || s.admissionNo || undefined,
+      }));
+  }, [filteredStudents]);
+
+  const filteredStaffRegisterRows = useMemo<AttendanceRegisterRowItem[]>(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return coreDirectory.teachers
+      .filter((tch) => {
+        if (!q) return true;
+        return `${tch.name} ${tch.employeeId || ''} ${tch.designation || ''} ${tch.phone || ''}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .map((tch, idx) => ({
+        id: tch.id,
+        code: tch.employeeId || `T-${idx + 1}`,
+        name: tch.name,
+        subLabel: tch.designation || 'Teacher',
+        extraLabel: tch.phone || undefined,
+      }));
+  }, [coreDirectory.teachers, searchQuery]);
+
+  // ============================================================================
   // PRINT, PDF & EXCEL EXPORT ACTIONS
   // ============================================================================
   const handleDirectPrint = () => {
@@ -823,6 +921,38 @@ export const ReportsView: React.FC = () => {
         });
       });
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sibRows), 'Siblings_Report');
+    } else if (activeReport === 'ATTENDANCE_REGISTER') {
+      if (attendanceReportScope === 'STUDENT' || attendanceReportScope === 'BOTH') {
+        const stuSheetRows = buildMonthlyRegisterSheetRows({
+          mode: 'STUDENT',
+          rows: studentRegisterRows,
+          dayCols: attendanceDayCols,
+          recordsMap: studentAttMonthMap,
+        });
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.json_to_sheet(stuSheetRows),
+          `Students_${attendanceMonth}`.slice(0, 31)
+        );
+      }
+      if (attendanceReportScope === 'STAFF' || attendanceReportScope === 'BOTH') {
+        const staffSheetRows = buildMonthlyRegisterSheetRows({
+          mode: 'STAFF',
+          rows: filteredStaffRegisterRows,
+          dayCols: attendanceDayCols,
+          recordsMap: staffAttMonthMap,
+        });
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.json_to_sheet(staffSheetRows),
+          `Staff_${attendanceMonth}`.slice(0, 31)
+        );
+      }
+      XLSX.writeFile(
+        wb,
+        `MMPS_${attendanceReportScope}_Attendance_Register_${attendanceMonth}.xlsx`
+      );
+      return;
     } else {
       const studentRows = filteredStudents.map((s, idx) => ({
         'S.No.': idx + 1,
@@ -900,9 +1030,9 @@ export const ReportsView: React.FC = () => {
     },
     {
       id: 'ATTENDANCE_REGISTER',
-      titleHi: '5. उपस्थिति (Attendance) विश्लेषण',
-      titleEn: '5. Attendance Register & Low Attendance',
-      subtitleHi: 'मासिक एवं वार्षिक उपस्थिति प्रतिशत व कम उपस्थिति सूची',
+      titleHi: '5. छात्र एवं स्टाफ उपस्थिति रजिस्टर (1–31)',
+      titleEn: '5. Student & Staff Monthly Register (1–31)',
+      subtitleHi: 'मासिक 1 से 31 तारीख तक छात्र व शिक्षक रजिस्टर रिपोर्ट व डाउनलोड',
       icon: CalendarCheck,
       badgeColor: 'from-teal-600 to-cyan-700',
     },
@@ -1958,85 +2088,129 @@ export const ReportsView: React.FC = () => {
         )}
 
         {/* =============================================================== */}
-        {/* TAB 5: ATTENDANCE REGISTER & LOW ATTENDANCE DEFAULTERS          */}
+        {/* TAB 5: DAY-BY-DAY (1–31) STUDENT & STAFF ATTENDANCE REGISTERS   */}
         {/* =============================================================== */}
         {activeReport === 'ATTENDANCE_REGISTER' && (
           <div className="space-y-4">
+            {/* Controls Bar (hidden on print) */}
             <div className="flex flex-wrap items-center justify-between gap-3 bg-teal-50 border border-teal-200 rounded-xl p-3 no-print">
-              <div className="flex items-center gap-2 text-xs font-extrabold text-teal-950">
-                <CalendarCheck className="w-4 h-4 text-teal-700" />
-                <span>मासिक उपस्थिति महीना चुनें (Select Month):</span>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center p-1 bg-white border border-teal-300 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setAttendanceReportScope('STUDENT')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                      attendanceReportScope === 'STUDENT'
+                        ? 'bg-[#0018A8] text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    🎓 छात्र रजिस्टर (Students)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAttendanceReportScope('STAFF')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                      attendanceReportScope === 'STAFF'
+                        ? 'bg-[#D90429] text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    👨‍🏫 स्टाफ / शिक्षक रजिस्टर (Staff)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAttendanceReportScope('BOTH')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                      attendanceReportScope === 'BOTH'
+                        ? 'bg-[#0B1D51] text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    📋 दोनों साथ (Both)
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <CalendarCheck className="w-4 h-4 text-teal-700" />
+                  <input
+                    type="month"
+                    value={attendanceMonth}
+                    onChange={(e) => setAttendanceMonth(e.target.value)}
+                    className="h-8 px-2.5 rounded-lg bg-white border border-teal-300 text-xs font-mono font-bold text-slate-900"
+                  />
+                </div>
+
+                <span className="px-2 py-1 rounded-lg bg-white border border-teal-200 text-teal-900 text-[11px] font-extrabold">
+                  कार्य दिवस: {attendanceMonthStats.workingDates.length} · रविवार: {attendanceMonthStats.sundaysCount} · अवकाश: {attendanceMonthStats.holidaysCount}
+                </span>
               </div>
-              <input
-                type="month"
-                value={attendanceMonth}
-                onChange={(e) => setAttendanceMonth(e.target.value)}
-                className="h-8 px-3 rounded-lg bg-white border border-teal-300 text-xs font-mono font-bold text-slate-900"
-              />
+
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportMonthlyRegisterToExcel({
+                      fileName: `MMPS_Students_Attendance_Register_${filterClass}_${attendanceMonth}`,
+                      sheetName: `Students_${attendanceMonth}`,
+                      mode: 'STUDENT',
+                      rows: studentRegisterRows,
+                      dayCols: attendanceDayCols,
+                      recordsMap: studentAttMonthMap,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>छात्र Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportMonthlyRegisterToExcel({
+                      fileName: `MMPS_Staff_Attendance_Register_${attendanceMonth}`,
+                      sheetName: `Staff_${attendanceMonth}`,
+                      mode: 'STAFF',
+                      rows: filteredStaffRegisterRows,
+                      dayCols: attendanceDayCols,
+                      recordsMap: staffAttMonthMap,
+                    })
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>स्टाफ Excel डाउनलोड</span>
+                </button>
+              </div>
             </div>
 
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-xs">
-                <thead>
-                  <tr className="bg-[#0B1D51] text-white">
-                    <th className="border border-slate-300 px-2 py-2 text-center">#</th>
-                    <th className="border border-slate-300 px-2 py-2 text-left">प्रवेश क्र.</th>
-                    <th className="border border-slate-300 px-2.5 py-2 text-left">छात्र का नाम</th>
-                    <th className="border border-slate-300 px-2 py-2 text-left">कक्षा</th>
-                    <th className="border border-slate-300 px-2 py-2 text-left">पिता का नाम</th>
-                    <th className="border border-slate-300 px-2 py-2 text-left">गाँव</th>
-                    <th className="border border-slate-300 px-2 py-2 text-center">
-                      माह ({attendanceMonth}) उपस्थित/कुल
-                    </th>
-                    <th className="border border-slate-300 px-2 py-2 text-center">
-                      माह %
-                    </th>
-                    <th className="border border-slate-300 px-2 py-2 text-center">
-                      वार्षिक उपस्थित/कुल
-                    </th>
-                    <th className="border border-slate-300 px-2 py-2 text-center">
-                      वार्षिक %
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredStudents.map((s, idx) => (
-                    <tr key={s.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-teal-50/30'}>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">
-                        {idx + 1}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1.5 font-mono font-bold">
-                        {s.admissionNo}
-                      </td>
-                      <td className="border border-slate-300 px-2.5 py-1.5 font-bold text-[#0B1D51]">
-                        {s.fullName}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1.5">{s.className}</td>
-                      <td className="border border-slate-300 px-2 py-1.5">{s.fatherName || '—'}</td>
-                      <td className="border border-slate-300 px-2 py-1.5">{s.village}</td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">
-                        {s.monthPresent} / {s.monthTotal}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center font-mono font-bold">
-                        {s.monthTotal > 0 ? `${s.monthAttendancePct}%` : '—'}
-                      </td>
-                      <td className="border border-slate-300 px-2 py-1.5 text-center font-mono">
-                        {s.attPresent} / {s.attTotal}
-                      </td>
-                      <td
-                        className={`border border-slate-300 px-2 py-1.5 text-center font-mono font-extrabold ${
-                          s.attTotal > 0 && s.attendancePct < 75
-                            ? 'text-[#D90429] bg-rose-50'
-                            : 'text-emerald-700'
-                        }`}
-                      >
-                        {s.attTotal > 0 ? `${s.attendancePct}%` : '—'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            {/* Students Day-by-Day (1–31) Attendance Register */}
+            {(attendanceReportScope === 'STUDENT' || attendanceReportScope === 'BOTH') && (
+              <MonthlyAttendanceRegisterTable
+                mode="STUDENT"
+                month={attendanceMonth}
+                holidays={schoolHolidays}
+                rows={studentRegisterRows}
+                recordsMap={studentAttMonthMap}
+                titleText={`🎓 छात्र मासिक उपस्थिति रजिस्टर — ${
+                  filterClass === 'ALL' ? 'सभी कक्षाएं' : filterClass
+                } · ${attendanceMonthLabel.hi} (${attendanceMonthLabel.en})`}
+                subtitleText={`कुल छात्र: ${studentRegisterRows.length} · कार्य दिवस: ${attendanceMonthStats.workingDates.length} · रविवार: ${attendanceMonthStats.sundaysCount} · अवकाश: ${attendanceMonthStats.holidaysCount}`}
+              />
+            )}
+
+            {/* Staff / Teachers Day-by-Day (1–31) Attendance Register */}
+            {(attendanceReportScope === 'STAFF' || attendanceReportScope === 'BOTH') && (
+              <MonthlyAttendanceRegisterTable
+                mode="STAFF"
+                month={attendanceMonth}
+                holidays={schoolHolidays}
+                rows={filteredStaffRegisterRows}
+                recordsMap={staffAttMonthMap}
+                titleText={`👨‍🏫 शिक्षक एवं स्टाफ मासिक उपस्थिति रजिस्टर — ${attendanceMonthLabel.hi} (${attendanceMonthLabel.en})`}
+                subtitleText={`कुल शिक्षक/स्टाफ: ${filteredStaffRegisterRows.length} · कार्य दिवस: ${attendanceMonthStats.workingDates.length} · रविवार: ${attendanceMonthStats.sundaysCount} · अवकाश: ${attendanceMonthStats.holidaysCount}`}
+              />
+            )}
           </div>
         )}
 
