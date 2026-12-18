@@ -1472,7 +1472,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                   {/* Watermark */}
                   <div className="p-2.5 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
                     <label className="flex items-center justify-between text-xs font-extrabold text-slate-800 cursor-pointer">
-                      <span>{lang === 'hi' ? 'वॉटरमार्क दिखाएँ (Watermark)' : 'Show Center Watermark'}</span>
+                      <span>{lang === 'hi' ? 'सेंटर गोल लोगो वॉटरमार्क (फुल ट्रांसपेरेंट)' : 'Center Logo Watermark (Full Transparent)'}</span>
                       <input
                         type="checkbox"
                         checked={activeDesign.showWatermark}
@@ -1488,7 +1488,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                             onChange={(e) => updateActiveDesign({ watermarkMode: e.target.value })}
                             className="px-2 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
                           >
-                            <option value="LOGO">School Logo Only</option>
+                            <option value="LOGO">Rounded School Logo Only</option>
                             <option value="TEXT">Custom Text Only</option>
                             <option value="BOTH">Logo + Text Both</option>
                           </select>
@@ -1503,13 +1503,13 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                         <div className="grid grid-cols-2 gap-3">
                           <div>
                             <div className="flex justify-between text-[11px] font-bold text-slate-600">
-                              <span>Opacity</span>
+                              <span>{lang === 'hi' ? 'ट्रांसपेरेंसी (Opacity)' : 'Transparency / Opacity'}</span>
                               <span className="font-mono tabular-nums">{Math.round(activeDesign.watermarkOpacity * 100)}%</span>
                             </div>
                             <input
                               type="range"
                               min={2}
-                              max={25}
+                              max={45}
                               value={Math.round(activeDesign.watermarkOpacity * 100)}
                               onChange={(e) => updateActiveDesign({ watermarkOpacity: Number(e.target.value) / 100 })}
                               className="w-full accent-[#0B1D51]"
@@ -1517,19 +1517,24 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                           </div>
                           <div>
                             <div className="flex justify-between text-[11px] font-bold text-slate-600">
-                              <span>Size</span>
+                              <span>{lang === 'hi' ? 'लोगो साइज (कम/ज्यादा)' : 'Center Logo Size'}</span>
                               <span className="font-mono tabular-nums">{activeDesign.watermarkSize}px</span>
                             </div>
                             <input
                               type="range"
-                              min={80}
-                              max={340}
+                              min={50}
+                              max={560}
                               value={activeDesign.watermarkSize}
                               onChange={(e) => updateActiveDesign({ watermarkSize: Number(e.target.value) })}
                               className="w-full accent-[#0B1D51]"
                             />
                           </div>
                         </div>
+                        <p className="text-[10.5px] text-slate-600 leading-snug bg-white px-2 py-1 rounded border border-slate-200">
+                          {lang === 'hi'
+                            ? 'फुल ट्रांसपेरेंट मोड सक्रिय: सेंटर गोल लोगो हर कॉलम व रो के ऊपर साफ़ दिखाई देगा और कहीं भी नहीं छुपेगा।'
+                            : 'Full transparent overlay active: the center logo stays clearly visible across all columns and rows without getting hidden.'}
+                        </p>
                       </>
                     )}
                   </div>
@@ -1676,11 +1681,54 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                           className="w-3.5 h-3.5 accent-[#0B1D51]"
                         />
                       </label>
-                      <p className="text-[10.5px] text-slate-600 leading-snug bg-white px-2 py-1.5 rounded border border-slate-200">
-                        {lang === 'hi'
-                          ? 'नोट: ऊपर 2-कलर लोगो + स्कूल नाम बैनर दिखाई देता है और गोल स्कूल लोगो केवल डॉक्यूमेंट के बीच में वॉटरमार्क के रूप में रहता है।'
-                          : 'Note: The 2-color Logo + School Name banner appears in the header, while the rounded crest logo stays strictly in the center as watermark.'}
-                      </p>
+                      <div className="p-2 rounded bg-white border border-slate-200 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-extrabold text-slate-800">
+                            {lang === 'hi' ? 'सेंटर गोल लोगो (वॉटरमार्क साइज व ट्रांसपेरेंसी)' : 'Center Rounded Logo (Size & Transparency)'}
+                          </span>
+                          <label className="inline-flex items-center gap-1 text-[10.5px] font-bold text-slate-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={activeDesign.showWatermark}
+                              onChange={(e) => updateActiveDesign({ showWatermark: e.target.checked })}
+                              className="w-3.5 h-3.5 accent-[#0B1D51]"
+                            />
+                            <span>{lang === 'hi' ? 'दिखाएँ' : 'Show'}</span>
+                          </label>
+                        </div>
+                        {activeDesign.showWatermark && (
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <div>
+                              <div className="flex justify-between text-[10.5px] font-bold text-slate-600">
+                                <span>{lang === 'hi' ? 'साइज (कम/ज्यादा)' : 'Logo Size'}</span>
+                                <span className="font-mono tabular-nums">{activeDesign.watermarkSize}px</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={50}
+                                max={560}
+                                value={activeDesign.watermarkSize}
+                                onChange={(e) => updateActiveDesign({ watermarkSize: Number(e.target.value) })}
+                                className="w-full accent-[#0B1D51]"
+                              />
+                            </div>
+                            <div>
+                              <div className="flex justify-between text-[10.5px] font-bold text-slate-600">
+                                <span>{lang === 'hi' ? 'ट्रांसपेरेंसी' : 'Opacity'}</span>
+                                <span className="font-mono tabular-nums">{Math.round(activeDesign.watermarkOpacity * 100)}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min={2}
+                                max={45}
+                                value={Math.round(activeDesign.watermarkOpacity * 100)}
+                                onChange={(e) => updateActiveDesign({ watermarkOpacity: Number(e.target.value) / 100 })}
+                                className="w-full accent-[#0B1D51]"
+                              />
+                            </div>
+                          </div>
+                        )}
+                      </div>
                     </div>
                   ) : (
                     <div>

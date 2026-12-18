@@ -405,11 +405,11 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
 
   const headerLogoOpacity = Math.min(1, Math.max(0.15, config.headerLogoOpacity ?? 1));
   const useTransparentBlend = config.logoTransparentBlend !== false;
-  const logoBannerMode = config.logoBannerMode || 'CREST_AND_BANNER';
+  const logoBannerMode = config.logoBannerMode || 'BANNER_ONLY';
 
   const watermarkSizePx = Math.min(
-    500,
-    Math.max(120, config.watermarkSizePx ?? (compactMode ? 220 : 320))
+    560,
+    Math.max(50, config.watermarkSizePx ?? (compactMode ? 220 : 320))
   );
   const fontSizePct = Math.min(150, Math.max(75, config.fontSizePct ?? 100));
   const contentZoomPct = Math.min(140, Math.max(65, config.contentZoomPct ?? 100));

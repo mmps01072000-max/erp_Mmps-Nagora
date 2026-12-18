@@ -102,7 +102,8 @@ function renderWatermarkLayer(design: ProDocSharedDesign, resolvedLogo: string) 
         justifyContent: 'center',
         pointerEvents: 'none',
         overflow: 'hidden',
-        zIndex: 1,
+        zIndex: 30,
+        mixBlendMode: 'multiply',
       }}
     >
       {(design.watermarkMode === 'LOGO' || design.watermarkMode === 'BOTH') && resolvedLogo && (
@@ -112,9 +113,14 @@ function renderWatermarkLayer(design: ProDocSharedDesign, resolvedLogo: string) 
           style={{
             width: `${design.watermarkSize}px`,
             height: `${design.watermarkSize}px`,
+            maxWidth: '94%',
+            maxHeight: '94%',
             objectFit: 'contain',
+            borderRadius: '9999px',
+            backgroundColor: 'transparent',
             opacity: design.watermarkOpacity,
-            filter: 'grayscale(15%)',
+            mixBlendMode: 'multiply',
+            userSelect: 'none',
           }}
         />
       )}
@@ -130,6 +136,7 @@ function renderWatermarkLayer(design: ProDocSharedDesign, resolvedLogo: string) 
             transform: 'rotate(-24deg)',
             textAlign: 'center',
             marginTop: design.watermarkMode === 'BOTH' ? '8px' : '0',
+            userSelect: 'none',
           }}
         >
           {design.watermarkText}
@@ -923,7 +930,7 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
             gap: '6px 14px',
             padding: '10px 13px',
             border: `1.5px solid ${design.tableBorderColor}`,
-            backgroundColor: 'rgba(255,255,255,0.86)',
+            backgroundColor: 'transparent',
             borderRadius: '4px',
           }}
         >
@@ -1000,7 +1007,7 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
             width: '100%',
             borderCollapse: 'collapse',
             fontSize: `${design.bodyFontSize}px`,
-            backgroundColor: 'rgba(255,255,255,0.9)',
+            backgroundColor: 'transparent',
           }}
         >
           <thead>
@@ -1037,7 +1044,7 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
                 <tr
                   key={mark.id || idx}
                   style={{
-                    backgroundColor: idx % 2 === 1 ? design.tableStripeBg : 'rgba(255,255,255,0.92)',
+                    backgroundColor: idx % 2 === 1 ? 'rgba(15, 23, 42, 0.035)' : 'transparent',
                   }}
                 >
                   {visibleColumns.map((col) => {
@@ -1603,7 +1610,7 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
               width: '100%',
               borderCollapse: 'collapse',
               fontSize: `${design.bodyFontSize}px`,
-              backgroundColor: 'rgba(255,255,255,0.88)',
+              backgroundColor: 'transparent',
             }}
           >
             <tbody>
@@ -1611,7 +1618,7 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
                 <tr
                   key={row.id}
                   style={{
-                    backgroundColor: idx % 2 === 1 ? design.tableStripeBg : 'rgba(255,255,255,0.92)',
+                    backgroundColor: idx % 2 === 1 ? 'rgba(15, 23, 42, 0.035)' : 'transparent',
                   }}
                 >
                   {design.showRowNumbers && (
@@ -1667,7 +1674,7 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
                 style={{
                   border: `1px solid ${design.tableBorderColor}`,
                   padding: `${design.rowPaddingY}px 8px`,
-                  backgroundColor: idx % 2 === 1 ? design.tableStripeBg : 'rgba(255,255,255,0.92)',
+                  backgroundColor: idx % 2 === 1 ? 'rgba(15, 23, 42, 0.035)' : 'transparent',
                   borderRadius: '3px',
                   fontSize: `${design.bodyFontSize}px`,
                 }}

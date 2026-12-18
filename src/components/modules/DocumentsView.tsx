@@ -3793,7 +3793,7 @@ export const DocumentsView: React.FC = () => {
                       <input
                         type="range"
                         min={2}
-                        max={35}
+                        max={45}
                         value={Math.round(config.watermarkOpacity * 100)}
                         onChange={(e) =>
                           setConfig((p) => ({
@@ -3808,16 +3808,16 @@ export const DocumentsView: React.FC = () => {
                     {(config.watermarkMode === 'LOGO' || config.watermarkMode === 'BOTH') && (
                       <div>
                         <div className="flex justify-between text-[10.5px] text-slate-700 font-semibold">
-                          <span>Watermark Logo Size (वॉटरमार्क साइज)</span>
+                          <span>Watermark Logo Size (कम/ज्यादा)</span>
                           <span className="font-mono font-bold text-[#0018A8]">
                             {config.watermarkSizePx ?? 320}px
                           </span>
                         </div>
                         <input
                           type="range"
-                          min={140}
-                          max={460}
-                          step={10}
+                          min={50}
+                          max={560}
+                          step={5}
                           value={config.watermarkSizePx ?? 320}
                           onChange={(e) =>
                             setConfig((p) => ({
