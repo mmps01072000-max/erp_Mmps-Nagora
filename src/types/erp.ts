@@ -1067,6 +1067,15 @@ export interface ReportCardStudioDesign extends ProDocSharedDesign {
   showRemarksBox: boolean;
   showStudentPhoto: boolean;
   coScholasticRows: Array<{ id: string; label: string; grade: string; visible: boolean }>;
+  // MP Government / RSKMP / MPBSE Official Format Metadata
+  mpGovtMode?: boolean;
+  boardHeaderLine?: string;
+  udiseCode?: string;
+  recognitionNo?: string;
+  districtBlock?: string;
+  mediumLabel?: string;
+  gradingSystem?: 'MP_RSKMP' | 'CBSE_9PT';
+  promotedToClass?: string;
 }
 
 export interface TcStudioDesign extends ProDocSharedDesign {
@@ -1080,6 +1089,15 @@ export interface TcStudioDesign extends ProDocSharedDesign {
   declarationTextEn: string;
   declarationTextHi: string;
   rows: ProDocFieldRow[];
+  // MP Government / Shiksha Portal Official TC Metadata
+  mpGovtMode?: boolean;
+  boardHeaderLine?: string;
+  udiseCode?: string;
+  recognitionNo?: string;
+  districtBlock?: string;
+  mediumLabel?: string;
+  bookNo?: string;
+  showBeoCountersign?: boolean;
 }
 
 export interface ProDocumentStudioPreset {

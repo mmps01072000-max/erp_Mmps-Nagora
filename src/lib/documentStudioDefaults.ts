@@ -28,6 +28,41 @@ export interface ProDocTemplatePreset {
 
 export const PRO_DOC_TEMPLATES: ProDocTemplatePreset[] = [
   {
+    id: 'MP_GOVT_OFFICIAL',
+    nameEn: 'MP Govt Official (RSKMP / MPBSE)',
+    nameHi: 'म.प्र. शासन आधिकारिक (RSKMP / MPBSE)',
+    swatchPrimary: '#0F2744',
+    swatchAccent: '#B45309',
+    swatchBg: '#FFFEF9',
+    patch: {
+      templateId: 'MP_GOVT_OFFICIAL',
+      docLang: 'BILINGUAL',
+      bgMode: 'SOLID',
+      bgColor: '#FFFEF9',
+      bgGradientFrom: '#FFFFFF',
+      bgGradientTo: '#FFFDF4',
+      bgGradientAngle: 180,
+      primaryColor: '#0F2744',
+      accentColor: '#B45309',
+      textColor: '#111827',
+      borderFrame: 'DOUBLE_OFFICIAL',
+      borderColor: '#0F2744',
+      borderWidth: 3,
+      headerLayout: 'DUAL_LOGO',
+      headerBgColor: '#FFFBEB',
+      headerTextColor: '#0F2744',
+      headerSubTextColor: '#7C2D12',
+      patternStyle: 'NONE',
+      patternOpacity: 0,
+      fontFamily: 'DEVANAGARI_HINDI',
+      tableHeaderBg: '#0F2744',
+      tableHeaderText: '#FFFFFF',
+      tableStripeBg: '#F8FAFC',
+      tableBorderColor: '#475569',
+      photoBorderColor: '#0F2744',
+    },
+  },
+  {
     id: 'ROYAL_NAVY_GOLD',
     nameEn: 'Royal Navy & Gold',
     nameHi: 'रॉयल नेवी एवं गोल्ड',
@@ -623,6 +658,191 @@ export function buildDefaultTcDesign(settings?: Partial<SchoolSettings>): TcStud
       { id: 'tc_16', key: 'conduct', labelEn: 'General Conduct & Character', labelHi: 'सामान्य आचरण एवं चरित्र', visible: true },
       { id: 'tc_17', key: 'remarks', labelEn: 'Any Other Remarks', labelHi: 'अन्य विशेष टिप्पणी', visible: false },
     ],
+    mpGovtMode: false,
+    boardHeaderLine: 'मध्यप्रदेश शासन, स्कूल शिक्षा विभाग से मान्यता प्राप्त / Recognised by School Education Dept., Govt. of M.P.',
+    udiseCode: settings?.uDiseCode || '',
+    recognitionNo: settings?.affiliationNo || '',
+    districtBlock: 'बदनावर, जिला धार (म.प्र.) / Block Badnawar, Dist. Dhar (M.P.)',
+    mediumLabel: 'Hindi & English Medium',
+    bookNo: '01',
+    showBeoCountersign: false,
+  };
+}
+
+/**
+ * 1-Click Official Madhya Pradesh Government (RSKMP / MPBSE CCE) Annual Progress Report Card Preset
+ */
+export function buildMpGovtOfficialReportCardDesign(
+  settings?: Partial<SchoolSettings>
+): ReportCardStudioDesign {
+  const base = buildDefaultReportCardDesign(settings);
+  return {
+    ...base,
+    templateId: 'MP_GOVT_OFFICIAL',
+    docLang: 'BILINGUAL',
+    bgMode: 'SOLID',
+    bgColor: '#FFFEF9',
+    primaryColor: '#0F2744',
+    accentColor: '#B45309',
+    textColor: '#111827',
+    borderFrame: 'DOUBLE_OFFICIAL',
+    borderColor: '#0F2744',
+    borderWidth: 3,
+    borderRadius: 2,
+    pagePadding: 20,
+    headerLayout: 'DUAL_LOGO',
+    headerBgColor: '#FFFBEB',
+    headerTextColor: '#0F2744',
+    headerSubTextColor: '#7C2D12',
+    patternStyle: 'NONE',
+    patternOpacity: 0,
+    fontFamily: 'DEVANAGARI_HINDI',
+    headingFontSize: 19,
+    titleFontSize: 13,
+    bodyFontSize: 11,
+    rowPaddingY: 5,
+    docTitleEn: 'ANNUAL PROGRESS REPORT CARD (CCE)',
+    docTitleHi: 'वार्षिक मूल्यांकन प्रगति-पत्रक (अंकसूची)',
+    tableHeaderBg: '#0F2744',
+    tableHeaderText: '#FFFFFF',
+    tableStripeBg: '#F8FAFC',
+    tableBorderColor: '#334155',
+    mpGovtMode: true,
+    boardHeaderLine:
+      'मध्यप्रदेश शासन — स्कूल शिक्षा विभाग / राज्य शिक्षा केंद्र (RSKMP) एवं मा.शि.मं. (MPBSE) मूल्यांकन पद्धति अनुसार',
+    udiseCode: settings?.uDiseCode || '',
+    recognitionNo: settings?.affiliationNo || '',
+    districtBlock: 'विकासखंड बदनावर, जिला धार (म.प्र.) / Block Badnawar, Dist. Dhar (M.P.)',
+    mediumLabel: 'हिन्दी / अंग्रेज़ी माध्यम',
+    gradingSystem: 'MP_RSKMP',
+    promotedToClass: '',
+    studentInfoColumns: 3,
+    studentInfoRows: [
+      { id: 'mp_rc_name', key: 'studentName', labelEn: 'Student Name', labelHi: 'विद्यार्थी का नाम', visible: true },
+      { id: 'mp_rc_scholar', key: 'admissionNo', labelEn: 'Scholar Reg. No.', labelHi: 'दाखिल-खारिज क्र.', visible: true },
+      { id: 'mp_rc_samagra', key: 'samagraId', labelEn: 'Samagra ID', labelHi: 'समग्र आईडी', visible: true },
+      { id: 'mp_rc_father', key: 'fatherName', labelEn: "Father's Name", labelHi: 'पिता का नाम', visible: true },
+      { id: 'mp_rc_mother', key: 'motherName', labelEn: "Mother's Name", labelHi: 'माता का नाम', visible: true },
+      { id: 'mp_rc_dob', key: 'dob', labelEn: 'Date of Birth', labelHi: 'जन्म तिथि', visible: true },
+      { id: 'mp_rc_class', key: 'classSection', labelEn: 'Class & Section', labelHi: 'कक्षा एवं वर्ग', visible: true },
+      { id: 'mp_rc_roll', key: 'rollNo', labelEn: 'Roll No.', labelHi: 'रोल नंबर', visible: true },
+      { id: 'mp_rc_caste', key: 'casteCategory', labelEn: 'Category', labelHi: 'वर्ग / जाति', visible: true },
+    ],
+    columns: [
+      { id: 'mp_col_sno', key: 'sno', labelEn: 'S.No', labelHi: 'क्र.', visible: true, align: 'center', widthPct: 6 },
+      { id: 'mp_col_sub', key: 'subject', labelEn: 'Subject', labelHi: 'विषय', visible: true, align: 'left', widthPct: 24 },
+      { id: 'mp_col_max', key: 'maxMarks', labelEn: 'Max Marks', labelHi: 'पूर्णांक', visible: true, align: 'center', widthPct: 10 },
+      { id: 'mp_col_fa', key: 'practicalMarks', labelEn: 'Project / Internal', labelHi: 'प्रोजेक्ट / आंतरिक', visible: true, align: 'center', widthPct: 13 },
+      { id: 'mp_col_sa', key: 'theoryMarks', labelEn: 'Annual Written', labelHi: 'वार्षिक लिखित', visible: true, align: 'center', widthPct: 13 },
+      { id: 'mp_col_obt', key: 'obtainedMarks', labelEn: 'Total Obtained', labelHi: 'कुल प्राप्तांक', visible: true, align: 'center', widthPct: 12 },
+      { id: 'mp_col_pct', key: 'percent', labelEn: '%', labelHi: 'प्रतिशत', visible: true, align: 'center', widthPct: 8 },
+      { id: 'mp_col_grd', key: 'grade', labelEn: 'Grade', labelHi: 'ग्रेड', visible: true, align: 'center', widthPct: 8 },
+      { id: 'mp_col_rem', key: 'remarks', labelEn: 'Remarks', labelHi: 'टिप्पणी', visible: false, align: 'left', widthPct: 12 },
+    ],
+    coScholasticRows: [
+      { id: 'mp_cs_1', label: 'साहित्यिक एवं सांस्कृतिक गतिविधियाँ (Literary & Cultural)', grade: 'A', visible: true },
+      { id: 'mp_cs_2', label: 'वैज्ञानिक एवं सृजनात्मक कौशल (Scientific & Creative)', grade: 'A', visible: true },
+      { id: 'mp_cs_3', label: 'खेलकूद, योग एवं स्वास्थ्य शिक्षा (Sports, Yoga & Health)', grade: 'A+', visible: true },
+      { id: 'mp_cs_4', label: 'कार्य शिक्षा एवं कला शिक्षा (Work & Art Education)', grade: 'A', visible: true },
+      { id: 'mp_cs_5', label: 'नियमितता, समयबद्धता व स्वच्छता (Regularity & Cleanliness)', grade: 'A+', visible: true },
+      { id: 'mp_cs_6', label: 'अनुशासन, सहयोग एवं नैतिक मूल्य (Discipline & Values)', grade: 'A+', visible: true },
+    ],
+    showAttendanceSummary: true,
+    showCoScholastic: true,
+    showGradingScale: true,
+    showRankAndDivision: true,
+    showRemarksBox: true,
+    showStudentPhoto: true,
+    leftSignLabel: 'कक्षा शिक्षक / Class Teacher',
+    centerSignLabel: 'अभिभावक हस्ताक्षर / Parent',
+    rightSignLabel: 'संस्था प्रमुख / प्राचार्य (सील सहित)',
+    footerNote:
+      'यह प्रगति-पत्रक मध्यप्रदेश शासन स्कूल शिक्षा विभाग / राज्य शिक्षा केंद्र (CCE) के निर्देशानुसार जारी किया गया है।',
+  };
+}
+
+/**
+ * 1-Click Official Madhya Pradesh Government (Shiksha Portal / RSKMP / DPI) Transfer Certificate Preset
+ */
+export function buildMpGovtOfficialTcDesign(
+  settings?: Partial<SchoolSettings>
+): TcStudioDesign {
+  const base = buildDefaultTcDesign(settings);
+  return {
+    ...base,
+    templateId: 'MP_GOVT_OFFICIAL',
+    docLang: 'BILINGUAL',
+    bgMode: 'SOLID',
+    bgColor: '#FFFEF9',
+    primaryColor: '#0F2744',
+    accentColor: '#B45309',
+    textColor: '#111827',
+    borderFrame: 'DOUBLE_OFFICIAL',
+    borderColor: '#0F2744',
+    borderWidth: 3,
+    borderRadius: 2,
+    pagePadding: 20,
+    headerLayout: 'DUAL_LOGO',
+    headerBgColor: '#FFFBEB',
+    headerTextColor: '#0F2744',
+    headerSubTextColor: '#7C2D12',
+    patternStyle: 'NONE',
+    patternOpacity: 0,
+    fontFamily: 'DEVANAGARI_HINDI',
+    headingFontSize: 19,
+    titleFontSize: 13,
+    bodyFontSize: 10.5,
+    rowPaddingY: 4,
+    docTitleEn: 'TRANSFER CERTIFICATE (SCHOOL LEAVING CERTIFICATE)',
+    docTitleHi: 'स्थानांतरण प्रमाण-पत्र (शाला त्याग प्रमाण-पत्र)',
+    tableBorderColor: '#334155',
+    tableStripeBg: '#F8FAFC',
+    layoutColumns: 1,
+    showRowNumbers: true,
+    showStudentPhoto: true,
+    showDeclarationNote: true,
+    mpGovtMode: true,
+    boardHeaderLine:
+      'मध्यप्रदेश शासन — स्कूल शिक्षा विभाग (लोक शिक्षण संचालनालय / राज्य शिक्षा केंद्र नियम अनुसार)',
+    udiseCode: settings?.uDiseCode || '',
+    recognitionNo: settings?.affiliationNo || '',
+    districtBlock: 'विकासखंड बदनावर, जिला धार (म.प्र.) / Block Badnawar, Dist. Dhar (M.P.)',
+    mediumLabel: 'हिन्दी / अंग्रेज़ी माध्यम',
+    bookNo: '01',
+    showBeoCountersign: true,
+    declarationTextEn:
+      'Certified that the above particulars are in exact accordance with the original Scholar Admission Register (दाखिल-खारिज पंजी) of this school and verified as per MP School Education Department rules.',
+    declarationTextHi:
+      'प्रमाणित किया जाता है कि उपरोक्त समस्त प्रविष्टियाँ विद्यालय के मूल दाखिल-खारिज (स्कॉलर) रजिस्टर एवं म.प्र. स्कूल शिक्षा विभाग के नियमों के अनुसार पूर्णतः सत्य एवं शुद्ध हैं।',
+    rows: [
+      { id: 'mp_tc_1', key: 'studentName', labelEn: 'Name of the Pupil', labelHi: 'विद्यार्थी का नाम', visible: true },
+      { id: 'mp_tc_2', key: 'motherName', labelEn: "Mother's Name", labelHi: 'माता का नाम', visible: true },
+      { id: 'mp_tc_3', key: 'fatherName', labelEn: "Father's / Guardian's Name", labelHi: 'पिता / संरक्षक का नाम', visible: true },
+      { id: 'mp_tc_4', key: 'nationality', labelEn: 'Nationality', labelHi: 'राष्ट्रीयता', visible: true },
+      { id: 'mp_tc_5', key: 'casteCategory', labelEn: 'Caste & Social Category (SC/ST/OBC/Gen)', labelHi: 'जाति एवं वर्ग (अजा/अजजा/अपि/सामान्य)', visible: true },
+      { id: 'mp_tc_6', key: 'samagraAadhar', labelEn: 'Samagra Student ID (9-Digit) / Aadhaar / PEN', labelHi: 'समग्र विद्यार्थी आईडी / आधार / PEN क्र.', visible: true },
+      { id: 'mp_tc_7', key: 'admissionDateClass', labelEn: 'Date of First Admission in School with Class', labelHi: 'विद्यालय में प्रथम प्रवेश दिनांक एवं कक्षा', visible: true },
+      { id: 'mp_tc_8', key: 'dobFigures', labelEn: 'Date of Birth (in Figures) as per Scholar Register', labelHi: 'जन्म तिथि (अंकों में) दाखिल-खारिज पंजी अनुसार', visible: true },
+      { id: 'mp_tc_9', key: 'dobWords', labelEn: 'Date of Birth (in Words)', labelHi: 'जन्म तिथि (शब्दों में)', visible: true },
+      { id: 'mp_tc_10', key: 'lastClass', labelEn: 'Class in which Pupil Last Studied', labelHi: 'विद्यार्थी ने अंतिम बार किस कक्षा में अध्ययन किया', visible: true },
+      { id: 'mp_tc_11', key: 'examResult', labelEn: 'School / Board Annual Exam Last Taken & Result', labelHi: 'वार्षिक परीक्षा परिणाम (उत्तीर्ण / अनुत्तीर्ण)', visible: true },
+      { id: 'mp_tc_12', key: 'failedStatus', labelEn: 'Whether Failed, if so Once / Twice in Same Class', labelHi: 'क्या उसी कक्षा में अनुत्तीर्ण रहा (हाँ / नहीं)', visible: true },
+      { id: 'mp_tc_13', key: 'subjectsStudied', labelEn: 'Subjects Studied', labelHi: 'अध्ययन किए गए विषय', visible: true },
+      { id: 'mp_tc_14', key: 'promotionStatus', labelEn: 'Whether Qualified for Promotion to Higher Class', labelHi: 'क्या अगली उच्च कक्षा में प्रवेश हेतु पात्र है', visible: true },
+      { id: 'mp_tc_15', key: 'feeStatus', labelEn: 'Month up to which School Dues Paid', labelHi: 'किस माह तक विद्यालय शुल्क भुगतान किया गया', visible: true },
+      { id: 'mp_tc_16', key: 'feeConcession', labelEn: 'Any Fee Concession / Scholarship Availed', labelHi: 'क्या कोई शुल्क रियायत / छात्रवृत्ति प्राप्त की', visible: true },
+      { id: 'mp_tc_17', key: 'attendanceDays', labelEn: 'Total Working Days & Total Days Present', labelHi: 'शैक्षणिक सत्र के कुल कार्यदिवस एवं उपस्थिति', visible: true },
+      { id: 'mp_tc_18', key: 'nccScout', labelEn: 'NCC / Scout-Guide / Games & Co-Curricular', labelHi: 'एन.सी.सी. / स्काउट-गाइड / खेलकूद गतिविधि', visible: true },
+      { id: 'mp_tc_19', key: 'conduct', labelEn: 'General Conduct & Character', labelHi: 'सामान्य आचरण एवं चरित्र', visible: true },
+      { id: 'mp_tc_20', key: 'applicationIssueDates', labelEn: 'Date of Application & Date of Issue of TC', labelHi: 'टी.सी. आवेदन दिनांक एवं जारी करने की दिनांक', visible: true },
+      { id: 'mp_tc_21', key: 'leavingDateReason', labelEn: 'Date & Reason for Leaving the School', labelHi: 'विद्यालय छोड़ने की दिनांक एवं कारण', visible: true },
+      { id: 'mp_tc_22', key: 'remarks', labelEn: 'Any Other Remarks', labelHi: 'अन्य कोई टिप्पणी', visible: true },
+    ],
+    leftSignLabel: 'तैयारकर्ता / लिपिक (Prepared By)',
+    centerSignLabel: 'कक्षा शिक्षक / जाँचकर्ता (Checked By)',
+    rightSignLabel: 'संस्था प्रमुख / प्राचार्य हस्ताक्षर व पदमुद्रा',
+    footerNote:
+      'म.प्र. शिक्षा पोर्टल (Shiksha Portal / RSKMP) एवं स्कूल शिक्षा विभाग नियमावली अनुसार निर्गत।',
   };
 }
 
@@ -631,8 +851,8 @@ export function resolveProDocumentStudioStore(
   settings?: Partial<SchoolSettings>
 ): ProDocumentStudioStore {
   const defId = buildDefaultIdCardDesign(settings);
-  const defRc = buildDefaultReportCardDesign(settings);
-  const defTc = buildDefaultTcDesign(settings);
+  const defRc = buildMpGovtOfficialReportCardDesign(settings);
+  const defTc = buildMpGovtOfficialTcDesign(settings);
   if (!raw || typeof raw !== 'object') {
     return {
       idCard: defId,

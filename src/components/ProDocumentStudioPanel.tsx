@@ -42,6 +42,8 @@ import {
   buildDefaultIdCardDesign,
   buildDefaultReportCardDesign,
   buildDefaultTcDesign,
+  buildMpGovtOfficialReportCardDesign,
+  buildMpGovtOfficialTcDesign,
   PRO_DOC_FONT_OPTIONS,
   PRO_DOC_TEMPLATES,
   resolveProDocumentStudioStore,
@@ -186,17 +188,24 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
     return { present, total, percent: Math.round((present / total) * 100) };
   }, [academicOps.studentAttendance, activeStudent.id]);
 
-  // TC Live Inputs
+  // TC Live Inputs (incl. MP Govt Shiksha Portal / RSKMP statutory fields)
   const [tcNo, setTcNo] = useState<string>(`TC/${activeSession}/001`);
   const [tcIssueDate, setTcIssueDate] = useState<string>(todayIso());
+  const [tcApplicationDate, setTcApplicationDate] = useState<string>(todayIso());
   const [tcLeavingDate, setTcLeavingDate] = useState<string>(todayIso());
-  const [tcReason, setTcReason] = useState<string>('Parent Transfer / Higher Studies');
-  const [tcConduct, setTcConduct] = useState<string>('Good & Disciplined (उत्तम)');
-  const [tcExamResult, setTcExamResult] = useState<string>('Passed Annual Examination');
-  const [tcPromotion, setTcPromotion] = useState<string>('Yes, Promoted to Next Higher Class');
+  const [tcReason, setTcReason] = useState<string>('उच्च अध्ययन / अभिभावक स्थानांतरण (Higher Studies)');
+  const [tcConduct, setTcConduct] = useState<string>('उत्तम (Good & Disciplined)');
+  const [tcExamResult, setTcExamResult] = useState<string>('उत्तीर्ण (Passed Annual Exam)');
+  const [tcPromotion, setTcPromotion] = useState<string>('हाँ, अगली उच्च कक्षा में पदोन्नत (Yes, Promoted)');
   const [tcAttendanceDays, setTcAttendanceDays] = useState<string>('196 / 220 Days');
-  const [tcFeeStatus, setTcFeeStatus] = useState<string>('All School Dues Paid & Cleared');
-  const [tcRemarks, setTcRemarks] = useState<string>('Wishing bright future ahead.');
+  const [tcFeeStatus, setTcFeeStatus] = useState<string>('समस्त शुल्क भुगतान पूर्ण (No Dues)');
+  const [tcSubjectsStudied, setTcSubjectsStudied] = useState<string>(
+    'हिन्दी, अंग्रेज़ी, गणित, विज्ञान/पर्यावरण, सामाजिक विज्ञान, संस्कृत'
+  );
+  const [tcFailedStatus, setTcFailedStatus] = useState<string>('नहीं / No');
+  const [tcFeeConcession, setTcFeeConcession] = useState<string>('कोई नहीं / Nil');
+  const [tcNccScout, setTcNccScout] = useState<string>('नहीं / N.A. (विद्यालय खेलकूद एवं योग)');
+  const [tcRemarks, setTcRemarks] = useState<string>('उज्ज्वल भविष्य की शुभकामनाएँ।');
 
   // Add Row / Column mini inputs
   const [newRowLabelEn, setNewRowLabelEn] = useState('');
@@ -244,7 +253,37 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
     });
   };
 
+  const handleApplyMpGovtFormat = (docTarget?: 'report_card' | 'tc') => {
+    const t = docTarget || (target === 'id_card' ? 'tc' : target);
+    setTarget(t);
+    setStore((prev) => {
+      if (t === 'report_card') {
+        return {
+          ...prev,
+          reportCard: buildMpGovtOfficialReportCardDesign(coreDirectory.settings),
+        };
+      }
+      return {
+        ...prev,
+        tc: buildMpGovtOfficialTcDesign(coreDirectory.settings),
+      };
+    });
+    showToast(
+      lang === 'hi'
+        ? t === 'report_card'
+          ? 'म.प्र. शासन (RSKMP / MPBSE CCE) आधिकारिक प्रगति-पत्रक फॉर्मेट लागू हो गया! सेव करने के लिए "डिज़ाइन क्लाउड में सेव करें" दबाएँ।'
+          : 'म.प्र. शासन (Shiksha Portal / लोक शिक्षण संचालनालय) आधिकारिक 22-बिंदु TC फॉर्मेट लागू हो गया! सेव करने के लिए "डिज़ाइन क्लाउड में सेव करें" दबाएँ।'
+        : t === 'report_card'
+        ? 'MP Govt Official (RSKMP / MPBSE CCE) Report Card format loaded! Click Save Design to persist.'
+        : 'MP Govt Official (Shiksha Portal / DPI) 22-point TC format loaded! Click Save Design to persist.'
+    );
+  };
+
   const handleApplyTemplate = (tplId: string) => {
+    if (tplId === 'MP_GOVT_OFFICIAL' && (target === 'report_card' || target === 'tc')) {
+      handleApplyMpGovtFormat(target);
+      return;
+    }
     const tpl = PRO_DOC_TEMPLATES.find((t) => t.id === tplId);
     if (!tpl) return;
     updateActiveDesign(tpl.patch);
@@ -710,6 +749,36 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
             {/* TAB 1: TEMPLATES & SIZE */}
             {inspectorTab === 'templates' && (
               <div className="space-y-4">
+                {/* 1-Click MP Government Official Format Callout */}
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 space-y-2">
+                  <div className="text-xs font-extrabold text-amber-950">
+                    {lang === 'hi'
+                      ? 'म.प्र. शासन नियम अनुसार आधिकारिक फॉर्मेट (MP Govt / RSKMP / MPBSE)'
+                      : 'Official Madhya Pradesh Govt Statutory Format (RSKMP / Shiksha Portal)'}
+                  </div>
+                  <p className="text-[11px] text-amber-900 leading-relaxed">
+                    {lang === 'hi'
+                      ? '1-क्लिक में म.प्र. स्कूल शिक्षा विभाग व राज्य शिक्षा केंद्र के सभी अनिवार्य नियम (U-DISE, मान्यता क्र., समग्र आईडी, 22-बिंदु TC, RSKMP CCE ग्रेडिंग A+ से D व BEO प्रतिहस्ताक्षर) लागू करें:'
+                      : 'Load complete MP School Education Dept. / RSKMP statutory rules (U-DISE, Recognition No., Samagra ID, 22-point TC, CCE A+ to D grading & BEO countersign) in 1 click:'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleApplyMpGovtFormat('tc')}
+                      className="px-2.5 py-2 rounded-lg bg-[#0F2744] hover:bg-slate-800 text-white text-[11px] font-extrabold cursor-pointer"
+                    >
+                      {lang === 'hi' ? 'म.प्र. शासन आधिकारिक TC लागू करें' : 'Apply MP Govt Official TC'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleApplyMpGovtFormat('report_card')}
+                      className="px-2.5 py-2 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-extrabold cursor-pointer"
+                    >
+                      {lang === 'hi' ? 'म.प्र. RSKMP प्रगति-पत्रक लागू करें' : 'Apply MP RSKMP Report Card'}
+                    </button>
+                  </div>
+                </div>
+
                 <div>
                   <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-2">
                     {lang === 'hi' ? '1-क्लिक प्रोफेशनल टेम्पलेट चुनें' : '1-Click Designer Templates'}
@@ -897,6 +966,132 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                   </div>
                 </div>
 
+                {/* MP Govt Statutory Controls (for Report Card & TC) */}
+                {(target === 'report_card' || target === 'tc') && (
+                  <div className="space-y-2.5 pt-3 border-t border-slate-200">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-extrabold text-slate-800">
+                        {lang === 'hi'
+                          ? 'म.प्र. शासन आधिकारिक विवरण (U-DISE / मान्यता / बोर्ड)'
+                          : 'MP Govt Statutory Details (U-DISE / Recognition / Rules)'}
+                      </h4>
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={
+                            target === 'report_card'
+                              ? Boolean(store.reportCard.mpGovtMode)
+                              : Boolean(store.tc.mpGovtMode)
+                          }
+                          onChange={(e) => updateActiveDesign({ mpGovtMode: e.target.checked })}
+                          className="w-3.5 h-3.5 accent-[#0B1D51]"
+                        />
+                        <span>MP Header Strip</span>
+                      </label>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={
+                        (target === 'report_card'
+                          ? store.reportCard.boardHeaderLine
+                          : store.tc.boardHeaderLine) || ''
+                      }
+                      onChange={(e) => updateActiveDesign({ boardHeaderLine: e.target.value })}
+                      placeholder="Board / Govt Dept Header Line"
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                    />
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <input
+                        type="text"
+                        value={
+                          (target === 'report_card'
+                            ? store.reportCard.udiseCode
+                            : store.tc.udiseCode) || ''
+                        }
+                        onChange={(e) => updateActiveDesign({ udiseCode: e.target.value })}
+                        placeholder="U-DISE Code (11 digits)"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                      />
+                      <input
+                        type="text"
+                        value={
+                          (target === 'report_card'
+                            ? store.reportCard.recognitionNo
+                            : store.tc.recognitionNo) || ''
+                        }
+                        onChange={(e) => updateActiveDesign({ recognitionNo: e.target.value })}
+                        placeholder="मान्यता क्र. / Recognition No."
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={
+                          (target === 'report_card'
+                            ? store.reportCard.districtBlock
+                            : store.tc.districtBlock) || ''
+                        }
+                        onChange={(e) => updateActiveDesign({ districtBlock: e.target.value })}
+                        placeholder="जिला / विकासखंड (District / Block)"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={
+                          (target === 'report_card'
+                            ? store.reportCard.mediumLabel
+                            : store.tc.mediumLabel) || ''
+                        }
+                        onChange={(e) => updateActiveDesign({ mediumLabel: e.target.value })}
+                        placeholder="माध्यम (Hindi / English)"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                    </div>
+
+                    {target === 'report_card' && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={store.reportCard.gradingSystem || 'MP_RSKMP'}
+                          onChange={(e) => updateActiveDesign({ gradingSystem: e.target.value })}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold bg-white"
+                        >
+                          <option value="MP_RSKMP">MP Govt RSKMP Scale (A+, A, B+, B, C+, C, D)</option>
+                          <option value="CBSE_9PT">CBSE 9-Point Scale (A1, A2, B1..E)</option>
+                        </select>
+                        <input
+                          type="text"
+                          value={store.reportCard.promotedToClass || ''}
+                          onChange={(e) => updateActiveDesign({ promotedToClass: e.target.value })}
+                          placeholder="पदोन्नत कक्षा (e.g. Class 9)"
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                        />
+                      </div>
+                    )}
+
+                    {target === 'tc' && (
+                      <div className="flex items-center justify-between gap-2">
+                        <input
+                          type="text"
+                          value={store.tc.bookNo || ''}
+                          onChange={(e) => updateActiveDesign({ bookNo: e.target.value })}
+                          placeholder="TC Book No. (e.g. 01)"
+                          className="w-36 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                        />
+                        <label className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(store.tc.showBeoCountersign)}
+                            onChange={(e) => updateActiveDesign({ showBeoCountersign: e.target.checked })}
+                            className="w-3.5 h-3.5 accent-[#0B1D51]"
+                          />
+                          <span>BEO / DEO प्रतिहस्ताक्षर बॉक्स दिखाएँ</span>
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* TC Editable Meta Fields right here if TC selected */}
                 {target === 'tc' && (
                   <div className="space-y-2 pt-3 border-t border-slate-200">
@@ -915,6 +1110,21 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                         type="date"
                         value={tcLeavingDate}
                         onChange={(e) => setTcLeavingDate(e.target.value)}
+                        title="Date of Leaving"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={tcApplicationDate}
+                        onChange={(e) => setTcApplicationDate(e.target.value)}
+                        title="Date of Application for TC"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="date"
+                        value={tcIssueDate}
+                        onChange={(e) => setTcIssueDate(e.target.value)}
+                        title="Date of Issue of TC"
                         className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                       />
                       <input
@@ -957,6 +1167,41 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                         value={tcFeeStatus}
                         onChange={(e) => setTcFeeStatus(e.target.value)}
                         placeholder="Fee Dues Status"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={tcSubjectsStudied}
+                        onChange={(e) => setTcSubjectsStudied(e.target.value)}
+                        placeholder="अध्ययन किए गए विषय (Subjects Studied)"
+                        className="col-span-2 px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={tcFailedStatus}
+                        onChange={(e) => setTcFailedStatus(e.target.value)}
+                        placeholder="Failed Once/Twice? (नहीं / No)"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={tcFeeConcession}
+                        onChange={(e) => setTcFeeConcession(e.target.value)}
+                        placeholder="Fee Concession / Scholarship"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={tcNccScout}
+                        onChange={(e) => setTcNccScout(e.target.value)}
+                        placeholder="NCC / Scout / Games"
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                      />
+                      <input
+                        type="text"
+                        value={tcRemarks}
+                        onChange={(e) => setTcRemarks(e.target.value)}
+                        placeholder="Other Remarks"
                         className="px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
                       />
                     </div>
@@ -2080,6 +2325,7 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                     tcMeta={{
                       tcNo,
                       issueDate: tcIssueDate,
+                      applicationDate: tcApplicationDate,
                       leavingDate: tcLeavingDate,
                       reasonLeaving: tcReason,
                       conduct: tcConduct,
@@ -2087,6 +2333,10 @@ export const ProDocumentStudioPanel: React.FC<ProDocumentStudioPanelProps> = ({
                       promotionStatus: tcPromotion,
                       attendanceDays: tcAttendanceDays,
                       feeStatus: tcFeeStatus,
+                      subjectsStudied: tcSubjectsStudied,
+                      failedStatus: tcFailedStatus,
+                      feeConcession: tcFeeConcession,
+                      nccScout: tcNccScout,
                       remarks: tcRemarks,
                     }}
                     session={activeSession}

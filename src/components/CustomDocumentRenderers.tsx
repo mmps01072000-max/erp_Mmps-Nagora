@@ -44,7 +44,19 @@ function dobToWords(dobIso?: string): string {
   return `${ord} ${months[monthIdx]} ${year}`;
 }
 
-function computeGradeFromPct(pct: number): { grade: string; remark: string } {
+function computeGradeFromPct(
+  pct: number,
+  system: 'MP_RSKMP' | 'CBSE_9PT' = 'CBSE_9PT'
+): { grade: string; remark: string } {
+  if (system === 'MP_RSKMP') {
+    if (pct >= 91) return { grade: 'A+', remark: 'उत्कृष्ट / Outstanding' };
+    if (pct >= 81) return { grade: 'A', remark: 'बहुत अच्छा / Excellent' };
+    if (pct >= 71) return { grade: 'B+', remark: 'अच्छा / Very Good' };
+    if (pct >= 61) return { grade: 'B', remark: 'संतोषजनक / Good' };
+    if (pct >= 51) return { grade: 'C+', remark: 'औसत / Average' };
+    if (pct >= 33) return { grade: 'C', remark: 'उत्तीर्ण / Pass' };
+    return { grade: 'D', remark: 'पुनरावृत्ति आवश्यक / Needs Improvement' };
+  }
   if (pct >= 91) return { grade: 'A1', remark: 'Outstanding' };
   if (pct >= 81) return { grade: 'A2', remark: 'Excellent' };
   if (pct >= 71) return { grade: 'B1', remark: 'Very Good' };
@@ -53,6 +65,69 @@ function computeGradeFromPct(pct: number): { grade: string; remark: string } {
   if (pct >= 41) return { grade: 'C2', remark: 'Satisfactory' };
   if (pct >= 33) return { grade: 'D', remark: 'Pass' };
   return { grade: 'E', remark: 'Needs Improvement' };
+}
+
+function renderMpGovtStatutoryStrip(opts: {
+  boardHeaderLine?: string;
+  udiseCode?: string;
+  recognitionNo?: string;
+  districtBlock?: string;
+  mediumLabel?: string;
+  primaryColor: string;
+  accentColor: string;
+  borderColor: string;
+}) {
+  if (!opts.boardHeaderLine && !opts.udiseCode && !opts.recognitionNo && !opts.districtBlock) {
+    return null;
+  }
+  return (
+    <div style={{ position: 'relative', zIndex: 2, marginBottom: '6px' }}>
+      {opts.boardHeaderLine && (
+        <div
+          style={{
+            textAlign: 'center',
+            fontSize: '10px',
+            fontWeight: 800,
+            color: opts.primaryColor,
+            backgroundColor: `${opts.accentColor}18`,
+            border: `1px solid ${opts.accentColor}88`,
+            padding: '3px 8px',
+            borderRadius: '3px',
+            marginBottom: '4px',
+          }}
+        >
+          {opts.boardHeaderLine}
+        </div>
+      )}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          border: `1px solid ${opts.borderColor}`,
+          backgroundColor: 'rgba(255,255,255,0.9)',
+          fontSize: '9.5px',
+          lineHeight: 1.3,
+        }}
+      >
+        <div style={{ padding: '3px 6px', borderRight: `1px solid ${opts.borderColor}` }}>
+          <strong style={{ color: opts.primaryColor }}>U-DISE Code:</strong>{' '}
+          <span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{opts.udiseCode || '____________'}</span>
+        </div>
+        <div style={{ padding: '3px 6px', borderRight: `1px solid ${opts.borderColor}` }}>
+          <strong style={{ color: opts.primaryColor }}>मान्यता क्र. / Recog.:</strong>{' '}
+          <span style={{ fontWeight: 700 }}>{opts.recognitionNo || 'MP Govt Recog.'}</span>
+        </div>
+        <div style={{ padding: '3px 6px', borderRight: `1px solid ${opts.borderColor}` }}>
+          <strong style={{ color: opts.primaryColor }}>जिला / ब्लॉक:</strong>{' '}
+          <span style={{ fontWeight: 700 }}>{opts.districtBlock || 'धार / बदनावर'}</span>
+        </div>
+        <div style={{ padding: '3px 6px' }}>
+          <strong style={{ color: opts.primaryColor }}>माध्यम / Medium:</strong>{' '}
+          <span style={{ fontWeight: 700 }}>{opts.mediumLabel || 'Hindi / English'}</span>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function buildBgStyle(design: ProDocSharedDesign): React.CSSProperties {
@@ -617,19 +692,20 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
           { id: 'm5', examId: 'demo', studentId: student.id, className: student.className, subject: 'Social Science', maxMarks: 100, obtainedMarks: 82, theoryMarks: 64, practicalMarks: 18 },
         ];
 
+  const gradingSystem = design.gradingSystem || (design.mpGovtMode ? 'MP_RSKMP' : 'CBSE_9PT');
   const totalMax = effectiveMarks.reduce((s, m) => s + Number(m.maxMarks || 0), 0);
   const totalObt = effectiveMarks.reduce((s, m) => s + (m.isAbsent ? 0 : Number(m.obtainedMarks || 0)), 0);
   const overallPct = totalMax > 0 ? Number(((totalObt / totalMax) * 100).toFixed(2)) : 0;
-  const overallGrade = computeGradeFromPct(overallPct);
+  const overallGrade = computeGradeFromPct(overallPct, gradingSystem);
   const passedAll = effectiveMarks.every((m) => !m.isAbsent && Number(m.obtainedMarks || 0) >= Math.round(Number(m.maxMarks || 100) * 0.33));
   const division =
     !passedAll
-      ? 'Supplementary'
+      ? 'पुनः परीक्षा / Supplementary'
       : overallPct >= 60
-      ? 'First Division (प्रथम श्रेणी)'
+      ? 'प्रथम श्रेणी / First Division'
       : overallPct >= 45
-      ? 'Second Division (द्वितीय श्रेणी)'
-      : 'Third Division (तृतीय श्रेणी)';
+      ? 'द्वितीय श्रेणी / Second Division'
+      : 'तृतीय श्रेणी / Third Division';
 
   const resolveInfoValue = (key: string, customValue?: string): string => {
     if (customValue && customValue.trim()) return customValue;
@@ -650,6 +726,8 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
         return student.dob ? formatDateDMY(student.dob) : '—';
       case 'samagraId':
         return student.sssmId || '—';
+      case 'casteCategory':
+        return student.caste || 'General';
       case 'session':
         return session;
       case 'phone':
@@ -689,6 +767,19 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
       }}
     >
       {renderBgOverlays(design, resolvedLogo)}
+
+      {/* MP Govt Statutory Recognition Header if enabled */}
+      {design.mpGovtMode &&
+        renderMpGovtStatutoryStrip({
+          boardHeaderLine: design.boardHeaderLine,
+          udiseCode: design.udiseCode,
+          recognitionNo: design.recognitionNo,
+          districtBlock: design.districtBlock,
+          mediumLabel: design.mediumLabel,
+          primaryColor: design.primaryColor,
+          accentColor: design.accentColor,
+          borderColor: design.tableBorderColor,
+        })}
 
       {/* Header */}
       {renderDocumentHeader(design, resolvedLogo, false)}
@@ -824,7 +915,9 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
               const passM = Math.round(maxM * 0.33);
               const obtM = mark.isAbsent ? 0 : Number(mark.obtainedMarks || 0);
               const pct = maxM > 0 ? Number(((obtM / maxM) * 100).toFixed(1)) : 0;
-              const g = mark.isAbsent ? { grade: 'AB', remark: 'Absent' } : computeGradeFromPct(pct);
+              const g = mark.isAbsent
+                ? { grade: 'AB', remark: 'Absent / अनुपस्थित' }
+                : computeGradeFromPct(pct, gradingSystem);
 
               return (
                 <tr
@@ -933,9 +1026,15 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
         }}
       >
         <div style={{ border: `1.5px solid ${design.tableBorderColor}`, borderRadius: '4px', padding: '6px 8px', backgroundColor: 'rgba(255,255,255,0.88)' }}>
-          <div style={{ fontSize: '9px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>Result / परिणाम</div>
-          <div style={{ fontSize: `${design.bodyFontSize + 1}px`, fontWeight: 900, color: passedAll ? '#15803D' : '#DC2626' }}>
-            {passedAll ? 'PASSED & PROMOTED' : 'NEEDS IMPROVEMENT'}
+          <div style={{ fontSize: '9px', fontWeight: 700, color: '#64748B', textTransform: 'uppercase' }}>
+            {design.mpGovtMode ? 'वार्षिक परिणाम व कक्षोन्नति / Result' : 'Result / परिणाम'}
+          </div>
+          <div style={{ fontSize: `${design.bodyFontSize}px`, fontWeight: 900, color: passedAll ? '#15803D' : '#DC2626' }}>
+            {passedAll
+              ? design.promotedToClass
+                ? `उत्तीर्ण · Promoted to ${design.promotedToClass}`
+                : 'उत्तीर्ण / PASSED & PROMOTED'
+              : 'पुनः परीक्षा / REMEDIAL'}
           </div>
         </div>
         <div style={{ border: `1.5px solid ${design.tableBorderColor}`, borderRadius: '4px', padding: '6px 8px', backgroundColor: 'rgba(255,255,255,0.88)' }}>
@@ -1018,12 +1117,21 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
             fontSize: '9.5px',
             textAlign: 'center',
             backgroundColor: design.tableStripeBg,
-            marginBottom: '16px',
+            marginBottom: '14px',
             position: 'relative',
             zIndex: 2,
           }}
         >
-          <strong>Grading Scale:</strong> A1 (91-100%) · A2 (81-90%) · B1 (71-80%) · B2 (61-70%) · C1 (51-60%) · C2 (41-50%) · D (33-40% Pass) · E (&lt;33% Needs Improvement)
+          {gradingSystem === 'MP_RSKMP' ? (
+            <>
+              <strong>म.प्र. राज्य शिक्षा केंद्र (RSKMP / CCE) ग्रेडिंग प्रणाली:</strong>{' '}
+              A+ (91–100% उत्कृष्ट) · A (81–90% बहुत अच्छा) · B+ (71–80% अच्छा) · B (61–70% संतोषजनक) · C+ (51–60% औसत) · C (33–50% उत्तीर्ण) · D (&lt;33% पुनरावृत्ति आवश्यक)
+            </>
+          ) : (
+            <>
+              <strong>Grading Scale:</strong> A1 (91-100%) · A2 (81-90%) · B1 (71-80%) · B2 (61-70%) · C1 (51-60%) · C2 (41-50%) · D (33-40% Pass) · E (&lt;33% Needs Improvement)
+            </>
+          )}
         </div>
       )}
 
@@ -1114,6 +1222,11 @@ export interface CustomTcProps {
     attendanceDays: string;
     feeStatus: string;
     remarks: string;
+    subjectsStudied?: string;
+    failedStatus?: string;
+    feeConcession?: string;
+    nccScout?: string;
+    applicationDate?: string;
   };
   session: string;
 }
@@ -1142,6 +1255,10 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
         return student.fatherName || '—';
       case 'motherName':
         return student.motherName || '—';
+      case 'nationality':
+        return 'भारतीय / Indian';
+      case 'casteCategory':
+        return student.caste || 'General (सामान्य)';
       case 'nationalityCaste':
         return `Indian / ${student.caste || 'General'}`;
       case 'dobFigures':
@@ -1149,29 +1266,41 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
       case 'dobWords':
         return dobToWords(student.dob);
       case 'samagraAadhar':
-        return [student.sssmId ? `Samagra: ${student.sssmId}` : '', student.aadharNo ? `Aadhaar: ${student.aadharNo}` : '']
+        return [student.sssmId ? `Samagra ID: ${student.sssmId}` : '', student.aadharNo ? `Aadhaar: ${student.aadharNo}` : '']
           .filter(Boolean)
           .join(' | ') || 'As per Scholar Register';
       case 'admissionDateClass':
         return `${student.admissionDate ? formatDateDMY(student.admissionDate) : '—'} (Class ${student.className || '—'})`;
       case 'lastClass':
-        return `${student.className || '—'}${student.section ? ` - ${student.section}` : ''} (Session ${session})`;
+        return `${student.className || '—'}${student.section ? ` - ${student.section}` : ''} (सत्र / Session ${session})`;
       case 'examResult':
-        return tcMeta.examResult || 'Passed Annual Examination';
+        return tcMeta.examResult || 'उत्तीर्ण / Passed Annual Examination';
+      case 'failedStatus':
+        return tcMeta.failedStatus || 'नहीं / No';
+      case 'subjectsStudied':
+        return tcMeta.subjectsStudied || 'Hindi, English, Mathematics, Science / EVS, Social Science, Sanskrit';
       case 'promotionStatus':
-        return tcMeta.promotionStatus || 'Yes, Promoted to Next Higher Class';
+        return tcMeta.promotionStatus || 'हाँ, अगली उच्च कक्षा में पदोन्नत / Yes, Promoted to Higher Class';
       case 'attendanceDays':
         return tcMeta.attendanceDays || '196 / 220 Days';
       case 'feeStatus':
-        return tcMeta.feeStatus || 'All School Dues Paid & Cleared';
+        return tcMeta.feeStatus || 'समस्त शुल्क भुगतान पूर्ण / All School Dues Paid & Cleared';
+      case 'feeConcession':
+        return tcMeta.feeConcession || (student.isFeeConcession ? `Yes (${student.concessionPercent || 0}%)` : 'कोई नहीं / Nil');
+      case 'nccScout':
+        return tcMeta.nccScout || 'नहीं / N.A. (Active in School Sports & Yoga)';
+      case 'applicationIssueDates':
+        return `आवेदन: ${formatDateDMY(tcMeta.applicationDate || tcMeta.issueDate)} | जारी: ${formatDateDMY(tcMeta.issueDate)}`;
+      case 'leavingDateReason':
+        return `${tcMeta.leavingDate ? formatDateDMY(tcMeta.leavingDate) : formatDateDMY(tcMeta.issueDate)} — ${tcMeta.reasonLeaving || 'Higher Studies / Parent Transfer'}`;
       case 'leavingDate':
         return tcMeta.leavingDate ? formatDateDMY(tcMeta.leavingDate) : formatDateDMY(new Date().toISOString().slice(0, 10));
       case 'reasonLeaving':
         return tcMeta.reasonLeaving || 'Parent Transfer / Higher Studies';
       case 'conduct':
-        return tcMeta.conduct || 'Good & Disciplined (उत्तम)';
+        return tcMeta.conduct || 'उत्तम / Good & Disciplined';
       case 'remarks':
-        return tcMeta.remarks || 'No disciplinary remark.';
+        return tcMeta.remarks || 'उज्ज्वल भविष्य की शुभकामनाएँ / Best wishes for bright future.';
       default:
         return customValue || '—';
     }
@@ -1202,29 +1331,52 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
     >
       {renderBgOverlays(design, resolvedLogo)}
 
+      {/* MP Govt Statutory Recognition Header if enabled */}
+      {design.mpGovtMode &&
+        renderMpGovtStatutoryStrip({
+          boardHeaderLine: design.boardHeaderLine,
+          udiseCode: design.udiseCode,
+          recognitionNo: design.recognitionNo,
+          districtBlock: design.districtBlock,
+          mediumLabel: design.mediumLabel,
+          primaryColor: design.primaryColor,
+          accentColor: design.accentColor,
+          borderColor: design.tableBorderColor,
+        })}
+
       {/* Header */}
       {renderDocumentHeader(design, resolvedLogo, false)}
 
       {/* Title & Serial Strip */}
       <div
         style={{
-          marginTop: '10px',
-          marginBottom: '10px',
+          marginTop: '8px',
+          marginBottom: '8px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '12px',
+          gap: '10px',
           position: 'relative',
           zIndex: 2,
         }}
       >
-        <div style={{ fontSize: `${design.bodyFontSize}px`, fontWeight: 700 }}>
+        <div style={{ fontSize: `${Math.max(9.5, design.bodyFontSize - 0.5)}px`, fontWeight: 700, lineHeight: 1.35 }}>
           <div>
-            <strong>TC Serial No.:</strong> <span style={{ color: design.primaryColor }}>{tcMeta.tcNo}</span>
+            {design.bookNo && (
+              <>
+                <strong>पुस्तक क्र. / Book No.:</strong> {design.bookNo} ·{' '}
+              </>
+            )}
+            <strong>TC क्र.:</strong> <span style={{ color: design.primaryColor }}>{tcMeta.tcNo}</span>
           </div>
           <div>
-            <strong>Admission / Scholar No.:</strong> {student.admissionNo || '—'}
+            <strong>दाखिल-खारिज / Scholar No.:</strong> {student.admissionNo || '—'}
           </div>
+          {student.sssmId && (
+            <div>
+              <strong>समग्र आईडी / Samagra ID:</strong> <span style={{ fontFamily: 'monospace' }}>{student.sssmId}</span>
+            </div>
+          )}
         </div>
 
         <div style={{ textAlign: 'center' }}>
@@ -1437,6 +1589,37 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Optional MP Govt BEO / DEO Countersignature Box for Inter-District / Inter-State Transfer */}
+      {design.showBeoCountersign && (
+        <div
+          style={{
+            marginTop: '10px',
+            padding: '7px 12px',
+            border: `1px dashed ${design.tableBorderColor}`,
+            borderRadius: '4px',
+            display: 'flex',
+            alignItems: 'flex-end',
+            justifyContent: 'space-between',
+            fontSize: '9.5px',
+            position: 'relative',
+            zIndex: 2,
+            backgroundColor: 'rgba(255,255,255,0.85)',
+          }}
+        >
+          <div>
+            <strong>प्रतिहस्ताक्षरित (Countersigned for Inter-District / Inter-State Transfer):</strong>
+            <div style={{ color: '#475569', marginTop: '2px' }}>
+              क्रमांक / Dispatch No.: ___________________ &nbsp;&nbsp; दिनांक / Date: _______________
+            </div>
+          </div>
+          <div style={{ textAlign: 'center', minWidth: '185px' }}>
+            <div style={{ borderTop: `1px solid ${design.primaryColor}`, paddingTop: '3px', fontWeight: 800, color: design.primaryColor }}>
+              विकासखंड / जिला शिक्षा अधिकारी (BEO / DEO)
+            </div>
+          </div>
+        </div>
+      )}
 
       {design.footerNote && (
         <div
