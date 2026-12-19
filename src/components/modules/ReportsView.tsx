@@ -49,6 +49,7 @@ import {
 } from '../../lib/attendanceRegisterUtils';
 import { MonthlyAttendanceRegisterTable } from '../MonthlyAttendanceRegisterTable';
 import { AttendanceStatus } from '../../types/erp';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 type ReportCategoryTab =
   | 'ENROLLMENT_CATEGORY'
@@ -159,6 +160,8 @@ function isGirl(gender?: string): boolean {
 export const ReportsView: React.FC = () => {
   const {
     lang,
+    userRole,
+    accessControl,
     activeSession,
     coreDirectory,
     studentsData,
@@ -167,18 +170,46 @@ export const ReportsView: React.FC = () => {
     mediaCache,
   } = useErp();
 
-  const [activeReport, setActiveReport] = useState<ReportCategoryTab>('ENROLLMENT_CATEGORY');
+  const allowedReportIds = useMemo<ReportCategoryTab[]>(() => {
+    const all: ReportCategoryTab[] = [
+      'ENROLLMENT_CATEGORY',
+      'FEE_DUES_COLLECTION',
+      'VILLAGE_TRANSPORT',
+      'SIBLING_FAMILY',
+      'ATTENDANCE_REGISTER',
+      'SCHOLARSHIP_GOVT_AUDIT',
+      'EXAM_MERIT_SUMMARY',
+      'CUSTOM_MASTER_SHEET',
+    ];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'reports', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [activeReport, setActiveReport] = useState<ReportCategoryTab>(
+    () => allowedReportIds[0] || 'ENROLLMENT_CATEGORY'
+  );
+
+  React.useEffect(() => {
+    if (allowedReportIds.length > 0 && !allowedReportIds.includes(activeReport)) {
+      setActiveReport(allowedReportIds[0]);
+    }
+  }, [allowedReportIds, activeReport]);
 
   React.useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'reports' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'reports' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'reports', custom.detail.subTab)
+      ) {
         setActiveReport(custom.detail.subTab as ReportCategoryTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   const [filterClass, setFilterClass] = useState<string>('ALL');
   const [filterVillage, setFilterVillage] = useState<string>('ALL');
@@ -988,7 +1019,7 @@ export const ReportsView: React.FC = () => {
     XLSX.writeFile(wb, `MMPS_${activeReport}_${todayIso()}.xlsx`);
   };
 
-  const reportTabs: Array<{
+  const allReportTabs: Array<{
     id: ReportCategoryTab;
     titleHi: string;
     titleEn: string;
@@ -1061,6 +1092,7 @@ export const ReportsView: React.FC = () => {
       badgeColor: 'from-[#0B1D51] to-slate-800',
     },
   ];
+  const reportTabs = allReportTabs.filter((tab) => allowedReportIds.includes(tab.id));
 
   const currentTabMeta =
     reportTabs.find((r) => r.id === activeReport) || reportTabs[0];

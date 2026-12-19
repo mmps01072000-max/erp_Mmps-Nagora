@@ -29,6 +29,7 @@ import {
   todayIso,
 } from '../../lib/mediaUtils';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 type AccountsSubTab = 'passbook' | 'income' | 'expense' | 'monthly';
 type EntryFlowType = 'INCOME' | 'EXPENSE';
@@ -96,6 +97,8 @@ function normalizePayMode(mode?: string): 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CH
 export const SchoolAccountsView: React.FC = () => {
   const {
     user,
+    userRole,
+    accessControl,
     lang,
     activeSession,
     coreDirectory,
@@ -104,7 +107,22 @@ export const SchoolAccountsView: React.FC = () => {
     updateFinanceData,
   } = useErp();
 
-  const [subTab, setSubTab] = useState<AccountsSubTab>('passbook');
+  const allowedAccountSubTabs = useMemo<AccountsSubTab[]>(() => {
+    const all: AccountsSubTab[] = ['passbook', 'income', 'expense', 'monthly'];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'accounts', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [subTab, setSubTab] = useState<AccountsSubTab>(
+    () => allowedAccountSubTabs[0] || 'passbook'
+  );
+
+  useEffect(() => {
+    if (allowedAccountSubTabs.length > 0 && !allowedAccountSubTabs.includes(subTab)) {
+      setSubTab(allowedAccountSubTabs[0]);
+    }
+  }, [allowedAccountSubTabs, subTab]);
   const [searchQuery, setSearchQuery] = useState('');
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
@@ -136,13 +154,17 @@ export const SchoolAccountsView: React.FC = () => {
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'accounts' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'accounts' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'accounts', custom.detail.subTab)
+      ) {
         setSubTab(custom.detail.subTab as AccountsSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   const showToast = (msg: string) => {
     setFeedbackBanner(msg);
@@ -973,7 +995,9 @@ export const SchoolAccountsView: React.FC = () => {
               { id: 'income' as AccountsSubTab, labelHi: '2. कुल आय रजिस्टर (Income)', labelEn: '2. All Income Register', icon: ArrowDownLeft },
               { id: 'expense' as AccountsSubTab, labelHi: '3. कुल खर्च रजिस्टर (Expenses)', labelEn: '3. All Expense Register', icon: ArrowUpRight },
               { id: 'monthly' as AccountsSubTab, labelHi: '4. मासिक लाभ-हानि व मद-वार विश्लेषण', labelEn: '4. Monthly P&L & Categories', icon: BarChart3 },
-            ].map((t) => {
+            ]
+              .filter((t) => allowedAccountSubTabs.includes(t.id))
+              .map((t) => {
               const Icon = t.icon;
               const active = subTab === t.id;
               return (

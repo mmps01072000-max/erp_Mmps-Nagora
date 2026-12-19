@@ -36,6 +36,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { CornerOrnament, SchoolStampSvg } from '../DocumentPaperCanvas';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { generateAutoHalfYearlyAndAnnualMarks } from '../../lib/academicAutoGenerators';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 function computeGrade(pct: number): string {
   if (pct >= 91) return 'A1';
@@ -93,6 +94,7 @@ export const ExamsView: React.FC = () => {
   const {
     lang,
     userRole,
+    accessControl,
     activeSession,
     coreDirectory,
     studentsData,
@@ -103,18 +105,43 @@ export const ExamsView: React.FC = () => {
   } = useErp();
 
   const isAdminUser = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
-  const [subTab, setSubTab] = useState<ExamSubTab>('exams');
+  const allowedExamSubTabs = useMemo<ExamSubTab[]>(() => {
+    const all: ExamSubTab[] = [
+      'exams',
+      'datesheet',
+      'attendance',
+      'seating',
+      'marks',
+      'results',
+      'tc',
+    ];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'exams', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [subTab, setSubTab] = useState<ExamSubTab>(() => allowedExamSubTabs[0] || 'exams');
+
+  React.useEffect(() => {
+    if (allowedExamSubTabs.length > 0 && !allowedExamSubTabs.includes(subTab)) {
+      setSubTab(allowedExamSubTabs[0]);
+    }
+  }, [allowedExamSubTabs, subTab]);
 
   React.useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'exams' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'exams' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'exams', custom.detail.subTab)
+      ) {
         setSubTab(custom.detail.subTab as ExamSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   // 1. Exam creation state (supports picking any exact set of classes, e.g. Class 3–8)
   const [examName, setExamName] = useState('Half Yearly Examination 2026');
@@ -1078,7 +1105,9 @@ export const ExamsView: React.FC = () => {
               ['results', '6. Broadsheet, Admit & Report Cards', Trophy, 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'],
               ['tc', '7. Transfer Certificate (TC)', Users, 'bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100'],
             ] as const
-          ).map(([id, label, Icon, inactiveColor]) => (
+          )
+            .filter(([id]) => allowedExamSubTabs.includes(id))
+            .map(([id, label, Icon, inactiveColor]) => (
             <button
               key={id}
               type="button"

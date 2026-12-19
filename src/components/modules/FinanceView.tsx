@@ -49,6 +49,7 @@ import {
   DEFAULT_SCHOOL_CREST,
   formatDateDMY,
 } from '../../lib/mediaUtils';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 type SubTab = 'collect' | 'siblings' | 'dues' | 'structures' | 'expenses' | 'salaries';
 
@@ -172,6 +173,8 @@ export const FinanceView: React.FC = () => {
     uploadMediaPhoto,
     lang,
     user,
+    userRole,
+    accessControl,
   } = useErp();
 
   const documentLogoUrl = useMemo(
@@ -240,18 +243,35 @@ export const FinanceView: React.FC = () => {
     updateStudentsData(() => next);
   };
 
-  const [subTab, setSubTab] = useState<SubTab>('collect');
+  const allowedFinanceSubTabs = useMemo<SubTab[]>(() => {
+    const all: SubTab[] = ['collect', 'siblings', 'dues', 'structures', 'expenses', 'salaries'];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'finance', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [subTab, setSubTab] = useState<SubTab>(() => allowedFinanceSubTabs[0] || 'collect');
+
+  React.useEffect(() => {
+    if (allowedFinanceSubTabs.length > 0 && !allowedFinanceSubTabs.includes(subTab)) {
+      setSubTab(allowedFinanceSubTabs[0]);
+    }
+  }, [allowedFinanceSubTabs, subTab]);
 
   React.useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'finance' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'finance' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'finance', custom.detail.subTab)
+      ) {
         setSubTab(custom.detail.subTab as SubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   const [search, setSearch] = useState('');
   const [filterClass, setFilterClass] = useState('ALL');
@@ -2616,7 +2636,9 @@ export const FinanceView: React.FC = () => {
               icon: React.ComponentType<{ className?: string }>;
               tone: string;
             }[]
-          ).map((t) => {
+          )
+            .filter((t) => allowedFinanceSubTabs.includes(t.id))
+            .map((t) => {
             const Icon = t.icon;
             return (
               <button

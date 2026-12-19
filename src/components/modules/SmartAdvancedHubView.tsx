@@ -42,6 +42,7 @@ import { printElementWithStyles } from '../../lib/printUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { isValidMobile10, sanitizeMobile10, sanitizeFamilyId8 } from '../../lib/validationUtils';
 import { SubTabSelectEventDetail } from '../Layout';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 export type SmartHubSubTab =
   | 'family_fee'
@@ -319,6 +320,7 @@ export const SmartAdvancedHubView: React.FC = () => {
     lang,
     activeSession,
     userRole,
+    accessControl,
     coreDirectory,
     studentsData,
     financeData,
@@ -330,19 +332,44 @@ export const SmartAdvancedHubView: React.FC = () => {
     updateAcademicOps,
   } = useErp();
 
-  const [activeSubTab, setActiveSubTab] = useState<SmartHubSubTab>('family_fee');
+  const allowedSmartHubSubTabs = useMemo<SmartHubSubTab[]>(() => {
+    const all: SmartHubSubTab[] = [
+      'family_fee',
+      'certificates',
+      'question_paper',
+      'qr_gatepass',
+      'whatsapp_hub',
+    ];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'smart_hub', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [activeSubTab, setActiveSubTab] = useState<SmartHubSubTab>(
+    () => allowedSmartHubSubTabs[0] || 'family_fee'
+  );
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (allowedSmartHubSubTabs.length > 0 && !allowedSmartHubSubTabs.includes(activeSubTab)) {
+      setActiveSubTab(allowedSmartHubSubTabs[0]);
+    }
+  }, [allowedSmartHubSubTabs, activeSubTab]);
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<SubTabSelectEventDetail>;
-      if (custom.detail?.tab === 'smart_hub' && custom.detail.subTab) {
+      if (
+        custom.detail?.tab === 'smart_hub' &&
+        custom.detail.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'smart_hub', custom.detail.subTab)
+      ) {
         setActiveSubTab(custom.detail.subTab as SmartHubSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   const showToast = (msg: string) => {
     setBannerMsg(msg);
@@ -1148,7 +1175,7 @@ export const SmartAdvancedHubView: React.FC = () => {
     [coreDirectory.classes]
   );
 
-  const subTabs: Array<{
+  const allSubTabs: Array<{
     id: SmartHubSubTab;
     labelHi: string;
     labelEn: string;
@@ -1185,6 +1212,7 @@ export const SmartAdvancedHubView: React.FC = () => {
       icon: MessageCircle,
     },
   ];
+  const subTabs = allSubTabs.filter((t) => allowedSmartHubSubTabs.includes(t.id));
 
   const totalQuestionMarks = useMemo(
     () => qpQuestions.reduce((sum, q) => sum + Number(q.marks || 0), 0),

@@ -28,6 +28,7 @@ import { formatDateDMY, formatFileSize, generateId, todayIso } from '../../lib/m
 import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { copyTextSafe, HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 const DAYS: TimetableEntry['day'][] = [
   'Monday',
@@ -43,6 +44,8 @@ type AcademicsSubTab = 'sessions' | 'classes' | 'timetable' | 'homework' | 'syll
 export const AcademicsView: React.FC = () => {
   const {
     lang,
+    userRole,
+    accessControl,
     activeSession,
     setActiveSession,
     coreDirectory,
@@ -58,12 +61,30 @@ export const AcademicsView: React.FC = () => {
     user,
   } = useErp();
 
+  const allowedAcademicsSubTabs = useMemo<AcademicsSubTab[]>(() => {
+    const all: AcademicsSubTab[] = [
+      'sessions',
+      'classes',
+      'timetable',
+      'homework',
+      'syllabus',
+      'ptm',
+    ];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'academics', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
   const [subTab, setSubTab] = useState<AcademicsSubTab>(() => {
     try {
       const raw = sessionStorage.getItem('mmps_pending_subtab');
       if (raw) {
         const parsed = JSON.parse(raw) as { tab?: string; subTab?: string };
-        if (parsed?.tab === 'academics' && parsed?.subTab) {
+        if (
+          parsed?.tab === 'academics' &&
+          parsed?.subTab &&
+          isSubTabAllowedForRole(userRole, accessControl.permissions, 'academics', parsed.subTab)
+        ) {
           sessionStorage.removeItem('mmps_pending_subtab');
           return parsed.subTab as AcademicsSubTab;
         }
@@ -71,13 +92,23 @@ export const AcademicsView: React.FC = () => {
     } catch {
       // Ignore storage error
     }
-    return 'sessions';
+    return allowedAcademicsSubTabs[0] || 'classes';
   });
+
+  useEffect(() => {
+    if (allowedAcademicsSubTabs.length > 0 && !allowedAcademicsSubTabs.includes(subTab)) {
+      setSubTab(allowedAcademicsSubTabs[0]);
+    }
+  }, [allowedAcademicsSubTabs, subTab]);
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'academics' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'academics' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'academics', custom.detail.subTab)
+      ) {
         try {
           sessionStorage.removeItem('mmps_pending_subtab');
         } catch {
@@ -88,7 +119,7 @@ export const AcademicsView: React.FC = () => {
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   // 1. Academic Sessions Master State
   const [newSessName, setNewSessName] = useState('');
@@ -658,10 +689,12 @@ export const AcademicsView: React.FC = () => {
               ['classes', '2. कक्षाएं व विषय (Classes)', 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'],
               ['timetable', '3. समय-सारणी (Timetable)', 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'],
               ['homework', '4. गृहकार्य (Homework)', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
-              ['syllabus', '5. पाठ्यक्रम (Syllabus)', 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'],
+              ['syllabus', '5. पाठ्यक्रम (Syllabus)', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
               ['ptm', '6. PTM व कैलेंडर', 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100'],
             ] as const
-          ).map(([id, label, tone]) => (
+          )
+            .filter(([id]) => allowedAcademicsSubTabs.includes(id))
+            .map(([id, label, tone]) => (
             <button
               key={id}
               type="button"

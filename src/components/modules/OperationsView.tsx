@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Megaphone,
   Bus,
@@ -33,11 +33,14 @@ import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { InventoryAssetItem, NoticeCategory, VisitorGatePassItem } from '../../types/erp';
 import { getEmbedVideoUrl } from '../../lib/routeUtils';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 export const OperationsView: React.FC = () => {
   const {
     lang,
     user,
+    userRole,
+    accessControl,
     coreDirectory,
     studentsData,
     academicOps,
@@ -46,14 +49,40 @@ export const OperationsView: React.FC = () => {
     updateAcademicOps,
   } = useErp();
 
+  const allowedOpsSubTabs = useMemo<
+    Array<'notices' | 'transport' | 'library' | 'leaves' | 'visitors' | 'inventory'>
+  >(() => {
+    const all: Array<'notices' | 'transport' | 'library' | 'leaves' | 'visitors' | 'inventory'> = [
+      'notices',
+      'transport',
+      'library',
+      'leaves',
+      'visitors',
+      'inventory',
+    ];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'operations', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
   const [subTab, setSubTab] = useState<
     'notices' | 'transport' | 'library' | 'leaves' | 'visitors' | 'inventory'
-  >('notices');
+  >(() => allowedOpsSubTabs[0] || 'notices');
+
+  useEffect(() => {
+    if (allowedOpsSubTabs.length > 0 && !allowedOpsSubTabs.includes(subTab)) {
+      setSubTab(allowedOpsSubTabs[0]);
+    }
+  }, [allowedOpsSubTabs, subTab]);
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'operations' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'operations' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'operations', custom.detail.subTab)
+      ) {
         setSubTab(
           custom.detail.subTab as
             | 'notices'
@@ -67,7 +96,7 @@ export const OperationsView: React.FC = () => {
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   // Notice state (Supports Add & Edit/Update + Image, Video, Order & Circular Attachments)
   const [editingNoticeId, setEditingNoticeId] = useState<string | null>(null);
@@ -439,7 +468,9 @@ export const OperationsView: React.FC = () => {
               ['visitors', '5. आगंतुक व गेट पास (Gate Pass)', 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'],
               ['inventory', '6. स्टॉक व फर्नीचर (Inventory)', 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100'],
             ] as const
-          ).map(([id, label, tone]) => (
+          )
+            .filter(([id]) => allowedOpsSubTabs.includes(id))
+            .map(([id, label, tone]) => (
             <button
               key={id}
               type="button"

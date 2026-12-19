@@ -51,6 +51,7 @@ import {
   fillWhatsAppTemplate,
 } from '../../lib/whatsappUtils';
 import { downloadCsv } from '../../lib/printUtils';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import {
   sanitizeMobile10,
   sanitizeAadhaar12,
@@ -166,6 +167,8 @@ const emptyRequestForm = (defaultClass = 'Class 1'): Omit<AdmissionRequest, 'id'
 export const StudentsView: React.FC = () => {
   const {
     lang,
+    userRole,
+    accessControl,
     activeSession,
     coreDirectory,
     studentsData,
@@ -177,18 +180,46 @@ export const StudentsView: React.FC = () => {
     uploadMediaPhoto,
   } = useErp();
 
-  const [subTab, setSubTab] = useState<StudentsSubTab>('directory');
+  const allowedStudentSubTabs = useMemo<StudentsSubTab[]>(() => {
+    const all: StudentsSubTab[] = [
+      'directory',
+      'bulk_edit',
+      'siblings_linker',
+      'requests',
+      'whatsapp',
+      'certificates',
+      'promotion',
+      'documents',
+    ];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'students', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [subTab, setSubTab] = useState<StudentsSubTab>(
+    () => allowedStudentSubTabs[0] || 'directory'
+  );
+
+  React.useEffect(() => {
+    if (allowedStudentSubTabs.length > 0 && !allowedStudentSubTabs.includes(subTab)) {
+      setSubTab(allowedStudentSubTabs[0]);
+    }
+  }, [allowedStudentSubTabs, subTab]);
 
   React.useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'students' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'students' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'students', custom.detail.subTab)
+      ) {
         setSubTab(custom.detail.subTab as StudentsSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   // Manual & Mobile-Only Sibling Linker State
   const [sibClassFilter, setSibClassFilter] = useState<string>('ALL');
@@ -2149,7 +2180,9 @@ export const StudentsView: React.FC = () => {
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <div
-          onClick={() => setSubTab('directory')}
+          onClick={() => {
+            if (allowedStudentSubTabs.includes('directory')) setSubTab('directory');
+          }}
           className="bg-gradient-to-br from-blue-50 via-white to-sky-100/70 border-2 border-blue-200 rounded-xl p-4 cursor-pointer hover:shadow-md transition-all"
         >
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#0018A8]">
@@ -2159,7 +2192,9 @@ export const StudentsView: React.FC = () => {
           <p className="text-[11px] text-slate-600 mt-0.5 font-medium">Total Registered: {studentsData.students.length}</p>
         </div>
         <div
-          onClick={() => setSubTab('requests')}
+          onClick={() => {
+            if (allowedStudentSubTabs.includes('requests')) setSubTab('requests');
+          }}
           className="bg-gradient-to-br from-rose-50 via-white to-red-100/70 border-2 border-rose-200 rounded-xl p-4 cursor-pointer hover:shadow-md transition-all"
         >
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#D90429]">
@@ -2171,7 +2206,9 @@ export const StudentsView: React.FC = () => {
           </p>
         </div>
         <div
-          onClick={() => setSubTab('documents')}
+          onClick={() => {
+            if (allowedStudentSubTabs.includes('documents')) setSubTab('documents');
+          }}
           className="bg-gradient-to-br from-amber-50 via-white to-orange-100/70 border-2 border-amber-200 rounded-xl p-4 cursor-pointer hover:shadow-md transition-all"
         >
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
@@ -2181,7 +2218,9 @@ export const StudentsView: React.FC = () => {
           <p className="text-[11px] text-slate-600 mt-0.5 font-medium">Click to send WhatsApp reminders</p>
         </div>
         <div
-          onClick={() => setSubTab('certificates')}
+          onClick={() => {
+            if (allowedStudentSubTabs.includes('certificates')) setSubTab('certificates');
+          }}
           className="bg-gradient-to-br from-emerald-50 via-white to-teal-100/70 border-2 border-emerald-200 rounded-xl p-4 cursor-pointer hover:shadow-md transition-all"
         >
           <p className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800">
@@ -2205,7 +2244,9 @@ export const StudentsView: React.FC = () => {
             ['promotion', '7. Promotion & Roll No', ArrowUpCircle, 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'],
             ['documents', '8. Document Checklist', FileCheck2, 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'],
           ] as const
-        ).map(([id, label, Icon, inactiveTone]) => (
+        )
+          .filter(([id]) => allowedStudentSubTabs.includes(id))
+          .map(([id, label, Icon, inactiveTone]) => (
           <button
             key={id}
             type="button"

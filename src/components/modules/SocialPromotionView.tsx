@@ -37,6 +37,7 @@ import {
   isValidMetaPixelId,
 } from '../../lib/metaPixelUtils';
 import { SubTabSelectEventDetail } from '../Layout';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 type PromoSubTab = 'poster_studio' | 'ad_copy_links' | 'meta_leads' | 'meta_guide';
 type PosterFormat = 'SQUARE_1_1' | 'STORY_9_16' | 'BANNER_16_9';
@@ -232,12 +233,21 @@ function buildDefaultPresets(session: string): PosterPreset[] {
 export const SocialPromotionView: React.FC = () => {
   const {
     lang,
+    userRole,
+    accessControl,
     activeSession,
     coreDirectory,
     studentsData,
     mediaCache,
     updateCoreDirectory,
   } = useErp();
+
+  const allowedPromoSubTabs = useMemo<PromoSubTab[]>(() => {
+    const all: PromoSubTab[] = ['poster_studio', 'ad_copy_links', 'meta_leads', 'meta_guide'];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'promotion', id)
+    );
+  }, [userRole, accessControl.permissions]);
 
   const webConfig = useMemo(
     () =>
@@ -270,7 +280,11 @@ export const SocialPromotionView: React.FC = () => {
       const pending = sessionStorage.getItem('mmps_pending_subtab');
       if (pending) {
         const parsed = JSON.parse(pending) as SubTabSelectEventDetail;
-        if (parsed.tab === 'promotion' && parsed.subTab) {
+        if (
+          parsed.tab === 'promotion' &&
+          parsed.subTab &&
+          isSubTabAllowedForRole(userRole, accessControl.permissions, 'promotion', parsed.subTab)
+        ) {
           sessionStorage.removeItem('mmps_pending_subtab');
           return parsed.subTab as PromoSubTab;
         }
@@ -278,19 +292,29 @@ export const SocialPromotionView: React.FC = () => {
     } catch {
       // ignore
     }
-    return 'poster_studio';
+    return allowedPromoSubTabs[0] || 'poster_studio';
   });
+
+  useEffect(() => {
+    if (allowedPromoSubTabs.length > 0 && !allowedPromoSubTabs.includes(subTab)) {
+      setSubTab(allowedPromoSubTabs[0]);
+    }
+  }, [allowedPromoSubTabs, subTab]);
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<SubTabSelectEventDetail>;
-      if (custom.detail?.tab === 'promotion' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'promotion' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'promotion', custom.detail.subTab)
+      ) {
         setSubTab(custom.detail.subTab as PromoSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   // ---------------------------------------------------------------------------
   // TAB 1 STATE: HD POSTER STUDIO
@@ -774,7 +798,9 @@ export const SocialPromotionView: React.FC = () => {
               en: '4. Step-by-Step Meta Ads Guide',
             },
           ] as const
-        ).map((tab) => {
+        )
+          .filter((tab) => allowedPromoSubTabs.includes(tab.id))
+          .map((tab) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
           return (

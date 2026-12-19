@@ -43,6 +43,7 @@ import {
   sanitizeSssm9,
 } from '../../lib/validationUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
+import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { dispatchModuleSubTab, MODULE_SUB_MENUS, SubTabSelectEventDetail } from '../Layout';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 
@@ -596,18 +597,14 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     return matched.length > 0 ? matched : academicOps.timetableEntries.slice(0, 6);
   }, [academicOps.timetableEntries, currentTeacher, member]);
 
-  // Allowed modules from Super Admin permissions matrix
-  const allowedModules = useMemo(() => {
-    return (
-      accessControl.permissions?.[userRole] || [
-        'dashboard',
-        'attendance',
-        'exams',
-        'academics',
-        'operations',
-      ]
-    );
-  }, [accessControl.permissions, userRole]);
+  // Allowed modules from Super Admin permissions matrix (strict single source of truth)
+  const allowedModules = useMemo(
+    () => getAllowedTabsForRole(userRole, accessControl.permissions),
+    [accessControl.permissions, userRole]
+  );
+
+  const canShowDashboardSub = (subId: string) =>
+    isSubTabAllowedForRole(userRole, accessControl.permissions, 'dashboard', subId);
 
   const QUICK_MODULES: Array<{
     id: ActiveTab;
@@ -1483,6 +1480,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       {/* =====================================================================
           2. DASHBOARD SUMMARY STRIP: ATTENDANCE, FEES/SALARY, EXAM RESULTS & HOMEWORK
          ===================================================================== */}
+      {canShowDashboardSub('summary') && (
       <div ref={summaryRef} className="space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
@@ -1611,10 +1609,12 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           </div>
         </div>
       </div>
+      )}
 
       {/* =====================================================================
           3. PERMITTED MODULES WITH COMPLETE MENU & SUB-MENU OPTIONS
          ===================================================================== */}
+      {canShowDashboardSub('modules_menu') && permittedCards.length > 0 && (
       <div ref={modulesMenuRef} className="space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
@@ -1631,10 +1631,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {permittedCards.map((card) => {
             const Icon = card.icon;
-            const subItems = (MODULE_SUB_MENUS[card.id] || []).filter(
-              (sub) =>
-                userRole === 'SUPER_ADMIN' ||
-                !allowedModules.includes(`!sub:${card.id}:${sub.id}`)
+            const subItems = (MODULE_SUB_MENUS[card.id] || []).filter((sub) =>
+              isSubTabAllowedForRole(userRole, accessControl.permissions, card.id, sub.id)
             );
             return (
               <div
@@ -1689,12 +1687,15 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           })}
         </div>
       </div>
+      )}
 
       {/* =====================================================================
           4. BOTTOM SECTION: TEACHING TIMETABLE, SALARY RECORD & LEAVE APPLICATION
          ===================================================================== */}
+      {(canShowDashboardSub('schedule') || canShowDashboardSub('leave')) && (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <div ref={scheduleRef} className="lg:col-span-7 space-y-5">
+        {canShowDashboardSub('schedule') && (
+        <div ref={scheduleRef} className={canShowDashboardSub('leave') ? 'lg:col-span-7 space-y-5' : 'lg:col-span-12 space-y-5'}>
           {/* Teacher Timetable */}
           <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-3">
             <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
@@ -1787,9 +1788,11 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             )}
           </div>
         </div>
+        )}
 
         {/* Right Column: Staff Leave Application */}
-        <div ref={leaveRef} className="lg:col-span-5 space-y-5">
+        {canShowDashboardSub('leave') && (
+        <div ref={leaveRef} className={canShowDashboardSub('schedule') ? 'lg:col-span-5 space-y-5' : 'lg:col-span-12 space-y-5'}>
           <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-3">
             <h3 className="text-sm font-black text-[#0B1D51]">
               {lang === 'hi'
@@ -1939,7 +1942,9 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             </div>
           )}
         </div>
+        )}
       </div>
+      )}
     </div>
   );
 };

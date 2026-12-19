@@ -58,6 +58,7 @@ import {
   getMultiUpGridMeta,
 } from '../../lib/printUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import {
   DEFAULT_PRINT_STUDIO_CONFIG,
   DocumentPaperCanvas,
@@ -278,6 +279,7 @@ export const DocumentsView: React.FC = () => {
   const {
     user,
     userRole,
+    accessControl,
     lang,
     activeSession,
     coreDirectory,
@@ -399,14 +401,42 @@ export const DocumentsView: React.FC = () => {
     return Array.isArray(raw) ? (raw as IssuedDocumentLog[]) : [];
   }, [coreDirectory.customTemplateConfigs]);
 
+  const allowedDocumentSubTabs = useMemo<DocumentsSubTab[]>(() => {
+    const canPro =
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_id_card') ||
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_report_card') ||
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_tc');
+    const result: DocumentsSubTab[] = [];
+    if (canPro) result.push('pro_designer');
+    const otherTabs: DocumentsSubTab[] = ['studio', 'bulk', 'templates', 'register', 'bulk_send'];
+    for (const id of otherTabs) {
+      if (isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', id)) {
+        result.push(id);
+      }
+    }
+    return result;
+  }, [userRole, accessControl.permissions]);
+
   // Top-level subtab
-  const [activeSubTab, setActiveSubTab] = useState<DocumentsSubTab>('pro_designer');
+  const [activeSubTab, setActiveSubTab] = useState<DocumentsSubTab>(
+    () => allowedDocumentSubTabs[0] || 'pro_designer'
+  );
   const [proInitialTarget, setProInitialTarget] = useState<'id_card' | 'report_card' | 'tc'>('id_card');
+
+  React.useEffect(() => {
+    if (allowedDocumentSubTabs.length > 0 && !allowedDocumentSubTabs.includes(activeSubTab)) {
+      setActiveSubTab(allowedDocumentSubTabs[0]);
+    }
+  }, [allowedDocumentSubTabs, activeSubTab]);
 
   React.useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'documents' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'documents' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', custom.detail.subTab)
+      ) {
         if (custom.detail.subTab === 'pro_id_card') {
           setProInitialTarget('id_card');
           setActiveSubTab('pro_designer');
@@ -423,7 +453,7 @@ export const DocumentsView: React.FC = () => {
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   // Live design configuration (initialized from Cloud saved default)
   const [config, setConfig] = useState<PrintStudioConfig>(savedStudioConfig);
@@ -2650,7 +2680,9 @@ export const DocumentsView: React.FC = () => {
             icon: Send,
             tone: 'bg-teal-50 text-teal-900 border-teal-300 hover:bg-teal-100',
           },
-        ].map((tab) => {
+        ]
+          .filter((tab) => allowedDocumentSubTabs.includes(tab.id))
+          .map((tab) => {
           const Icon = tab.icon;
           const active = activeSubTab === tab.id;
           return (

@@ -42,6 +42,7 @@ import { ERP_SYSTEM_THEMES, getMergedWebsiteConfig } from '../lib/websiteThemeUt
 import { t } from '../lib/i18n';
 import { getBrowserRouteSegments, setBrowserRoute } from '../lib/routeUtils';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
+import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../lib/permissionsUtils';
 import { PWAInstallButton } from './PWAControls';
 
 export interface SubTabSelectEventDetail {
@@ -579,40 +580,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     user?.email ||
     'User';
 
-  const allowedTabs =
-    userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
-      ? [
-          'dashboard',
-          'smart_hub',
-          'website',
-          'promotion',
-          'students',
-          'attendance',
-          'finance',
-          'accounts',
-          'exams',
-          'faculty',
-          'academics',
-          'operations',
-          'documents',
-          'mp_registers',
-          'reports',
-          'schools',
-          'admin',
-        ]
-      : Array.from(
-          new Set([
-            ...(accessControl.permissions[userRole] || [
-              'dashboard',
-              'attendance',
-              'exams',
-              'academics',
-              'operations',
-            ]),
-            'smart_hub',
-            'website',
-          ])
-        );
+  const allowedTabs = getAllowedTabsForRole(userRole, accessControl.permissions);
 
   const navItems: Array<{ id: ActiveTab; labelKey: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
@@ -705,13 +673,10 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             const itemTheme = MODULE_VISUAL_THEMES[item.id];
-            const rolePerms = accessControl.permissions?.[userRole] || [];
             const rawSubItems = MODULE_SUB_MENUS[item.id];
             const subItems = rawSubItems
-              ? rawSubItems.filter(
-                  (sub) =>
-                    userRole === 'SUPER_ADMIN' ||
-                    !rolePerms.includes(`!sub:${item.id}:${sub.id}`)
+              ? rawSubItems.filter((sub) =>
+                  isSubTabAllowedForRole(userRole, accessControl.permissions, item.id, sub.id)
                 )
               : undefined;
             const isExpanded = Boolean(expandedModules[item.id]);
@@ -795,7 +760,8 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 )}
 
                 {/* Dedicated 1-Click Homework (PDF / Word / JPG) Direct Menu Item right below Classes & Timetable */}
-                {item.id === 'academics' && (
+                {item.id === 'academics' &&
+                  isSubTabAllowedForRole(userRole, accessControl.permissions, 'academics', 'homework') && (
                   <button
                     type="button"
                     onClick={() => {
@@ -932,15 +898,24 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  onClick={() => setSessionModalOpen(true)}
-                  title={lang === 'hi' ? 'नया शैक्षणिक सत्र जोड़ें या प्रबंधित करें' : 'Add or Manage Academic Sessions'}
-                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#0018A8] hover:bg-[#D90429] text-white text-[10px] font-extrabold cursor-pointer transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>{lang === 'hi' ? 'नया सत्र' : 'Add'}</span>
-                </button>
+                {(userRole === 'SUPER_ADMIN' ||
+                  (allowedTabs.includes('academics') &&
+                    isSubTabAllowedForRole(
+                      userRole,
+                      accessControl.permissions,
+                      'academics',
+                      'sessions'
+                    ))) && (
+                  <button
+                    type="button"
+                    onClick={() => setSessionModalOpen(true)}
+                    title={lang === 'hi' ? 'नया शैक्षणिक सत्र जोड़ें या प्रबंधित करें' : 'Add or Manage Academic Sessions'}
+                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-[#0018A8] hover:bg-[#D90429] text-white text-[10px] font-extrabold cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{lang === 'hi' ? 'नया सत्र' : 'Add'}</span>
+                  </button>
+                )}
               </div>
 
               {/* Bilingual Language Toggle */}
@@ -1143,17 +1118,19 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
               <PWAInstallButton lang={lang} compact />
 
-              {/* Quick 1-Click Open Website Settings & Theme Studio Button */}
-              <button
-                type="button"
-                onClick={() => setActiveTab('website')}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-[#D90429] via-[#7C3AED] to-[#0018A8] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs"
-              >
-                <Globe className="w-3 h-3 text-amber-300 shrink-0" />
-                <span>
-                  {lang === 'hi' ? '🌐 वेबसाइट सेटिंग व थीम्स' : '🌐 Website Settings & Themes'}
-                </span>
-              </button>
+              {/* Quick 1-Click Open Website Settings & Theme Studio Button (Only if permitted) */}
+              {allowedTabs.includes('website') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('website')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-[#D90429] via-[#7C3AED] to-[#0018A8] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs"
+                >
+                  <Globe className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span>
+                    {lang === 'hi' ? '🌐 वेबसाइट सेटिंग व थीम्स' : '🌐 Website Settings & Themes'}
+                  </span>
+                </button>
+              )}
 
               {/* ERP System Theme Switcher */}
               <div className="flex items-center gap-1 bg-gradient-to-r from-blue-50 via-rose-50 to-amber-50 border border-blue-200 px-2 py-0.5 rounded-md">
@@ -1164,16 +1141,18 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     const nextTheme = e.target.value as ErpSystemThemeId;
                     setErpTheme(nextTheme);
                     localStorage.setItem('mmps_erp_system_theme', nextTheme);
-                    updateCoreDirectory((prev) => ({
-                      ...prev,
-                      websiteConfig: {
-                        ...getMergedWebsiteConfig(
-                          prev.websiteConfig,
-                          prev.settings.activeAcademicYear || activeSession
-                        ),
-                        erpSystemTheme: nextTheme,
-                      },
-                    }));
+                    if (userRole === 'SUPER_ADMIN' || allowedTabs.includes('website')) {
+                      updateCoreDirectory((prev) => ({
+                        ...prev,
+                        websiteConfig: {
+                          ...getMergedWebsiteConfig(
+                            prev.websiteConfig,
+                            prev.settings.activeAcademicYear || activeSession
+                          ),
+                          erpSystemTheme: nextTheme,
+                        },
+                      }));
+                    }
                   }}
                   aria-label="ERP System Appearance Theme"
                   className="text-[10px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer max-w-[155px]"

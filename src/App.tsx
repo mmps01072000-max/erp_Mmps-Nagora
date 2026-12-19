@@ -25,6 +25,7 @@ import { PublicAdmissionPortal } from './components/PublicAdmissionPortal';
 import { OfflineIndicator } from './components/PWAControls';
 import { ActiveTab } from './types/erp';
 import { getBrowserRouteSegments } from './lib/routeUtils';
+import { getAllowedTabsForRole } from './lib/permissionsUtils';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
   constructor(props: { children: ReactNode }) {
@@ -96,40 +97,7 @@ function ErpWorkspace() {
     return 'dashboard';
   });
 
-  const allowedTabs: ActiveTab[] =
-    userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
-      ? [
-          'dashboard',
-          'smart_hub',
-          'website',
-          'promotion',
-          'students',
-          'attendance',
-          'finance',
-          'accounts',
-          'exams',
-          'faculty',
-          'academics',
-          'operations',
-          'documents',
-          'mp_registers',
-          'reports',
-          'schools',
-          'admin',
-        ]
-      : (Array.from(
-          new Set([
-            ...(accessControl.permissions?.[userRole] || [
-              'dashboard',
-              'attendance',
-              'exams',
-              'academics',
-              'operations',
-            ]),
-            'smart_hub',
-            'website',
-          ])
-        ) as ActiveTab[]);
+  const allowedTabs: ActiveTab[] = getAllowedTabsForRole(userRole, accessControl.permissions);
 
   useEffect(() => {
     if (userRole === 'STUDENT') return;
@@ -162,17 +130,11 @@ function ErpWorkspace() {
       {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
       {activeTab === 'mp_registers' && allowedTabs.includes('mp_registers') && <MpGovtRegistersView />}
       {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
-      {activeTab === 'smart_hub' && (
-        <SmartAdvancedHubView />
-      )}
-      {activeTab === 'website' && (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || allowedTabs.includes('website')) && (
-        <WebsiteSettingsView />
-      )}
-      {activeTab === 'promotion' && (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || allowedTabs.includes('promotion')) && (
-        <SocialPromotionView />
-      )}
+      {activeTab === 'smart_hub' && allowedTabs.includes('smart_hub') && <SmartAdvancedHubView />}
+      {activeTab === 'website' && allowedTabs.includes('website') && <WebsiteSettingsView />}
+      {activeTab === 'promotion' && allowedTabs.includes('promotion') && <SocialPromotionView />}
       {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && <SchoolsView />}
-      {activeTab === 'admin' && userRole === 'SUPER_ADMIN' && <AdminCenterView />}
+      {activeTab === 'admin' && allowedTabs.includes('admin') && <AdminCenterView />}
     </Layout>
   );
 }

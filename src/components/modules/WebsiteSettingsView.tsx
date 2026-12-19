@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Globe,
   Palette,
@@ -32,6 +32,7 @@ import {
 import { DEFAULT_SCHOOL_CREST, generateId, resolveMediaUri } from '../../lib/mediaUtils';
 import { sanitizeMobile10, isValidMobile10 } from '../../lib/validationUtils';
 import { SubTabSelectEventDetail } from '../Layout';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 type WebsiteSubTab =
   | 'hero_admission'
@@ -43,14 +44,37 @@ type WebsiteSubTab =
 export const WebsiteSettingsView: React.FC = () => {
   const {
     lang,
+    userRole,
+    accessControl,
     activeSession,
     coreDirectory,
     mediaCache,
     updateCoreDirectory,
   } = useErp();
 
-  const [subTab, setSubTab] = useState<WebsiteSubTab>('hero_admission');
+  const allowedWebsiteSubTabs = useMemo<WebsiteSubTab[]>(() => {
+    const all: WebsiteSubTab[] = [
+      'hero_admission',
+      'themes',
+      'about_principal',
+      'academics_achievements',
+      'contact_preview',
+    ];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'website', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [subTab, setSubTab] = useState<WebsiteSubTab>(
+    () => allowedWebsiteSubTabs[0] || 'hero_admission'
+  );
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (allowedWebsiteSubTabs.length > 0 && !allowedWebsiteSubTabs.includes(subTab)) {
+      setSubTab(allowedWebsiteSubTabs[0]);
+    }
+  }, [allowedWebsiteSubTabs, subTab]);
 
   const savedConfig = getMergedWebsiteConfig(
     coreDirectory.websiteConfig,
@@ -71,13 +95,17 @@ export const WebsiteSettingsView: React.FC = () => {
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<SubTabSelectEventDetail>;
-      if (custom.detail?.tab === 'website' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'website' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'website', custom.detail.subTab)
+      ) {
         setSubTab(custom.detail.subTab as WebsiteSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   const updateField = <K extends keyof WebsiteCmsConfig>(
     key: K,
@@ -256,7 +284,9 @@ export const WebsiteSettingsView: React.FC = () => {
             labelHi: '5. संपर्क व लाइव वेबसाइट प्रीव्यू',
             labelEn: '5. Contact & Live Preview',
           },
-        ].map((tabItem) => {
+        ]
+          .filter((tabItem) => allowedWebsiteSubTabs.includes(tabItem.id))
+          .map((tabItem) => {
           const Icon = tabItem.icon;
           const active = subTab === tabItem.id;
           return (

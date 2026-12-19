@@ -27,6 +27,7 @@ import {
   todayIso,
 } from '../../lib/mediaUtils';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 export type MpRegisterId =
   | 'scholar_register'
@@ -232,6 +233,8 @@ function exportTableToCsv(filename: string, headers: string[], rows: Array<Array
 export const MpGovtRegistersView: React.FC = () => {
   const {
     lang,
+    userRole,
+    accessControl,
     activeSession,
     coreDirectory,
     studentsData,
@@ -240,7 +243,21 @@ export const MpGovtRegistersView: React.FC = () => {
     mediaCache,
   } = useErp();
 
-  const [selectedId, setSelectedId] = useState<MpRegisterId>('scholar_register');
+  const allowedMpRegisterIds = useMemo<MpRegisterId[]>(() => {
+    return MP_REGISTERS_CATALOG.map((m) => m.id).filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'mp_registers', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [selectedId, setSelectedId] = useState<MpRegisterId>(
+    () => allowedMpRegisterIds[0] || 'scholar_register'
+  );
+
+  useEffect(() => {
+    if (allowedMpRegisterIds.length > 0 && !allowedMpRegisterIds.includes(selectedId)) {
+      setSelectedId(allowedMpRegisterIds[0]);
+    }
+  }, [allowedMpRegisterIds, selectedId]);
   const [classFilter, setClassFilter] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedMonth, setSelectedMonth] = useState<string>(() => todayIso().slice(0, 7));
@@ -287,7 +304,10 @@ export const MpGovtRegistersView: React.FC = () => {
         if (!raw) return;
         const parsed = JSON.parse(raw) as { tab?: string; subTab?: string };
         if (parsed.tab === 'mp_registers' && parsed.subTab) {
-          if (MP_REGISTERS_CATALOG.some((r) => r.id === parsed.subTab)) {
+          if (
+            MP_REGISTERS_CATALOG.some((r) => r.id === parsed.subTab) &&
+            isSubTabAllowedForRole(userRole, accessControl.permissions, 'mp_registers', parsed.subTab)
+          ) {
             setSelectedId(parsed.subTab as MpRegisterId);
           }
           sessionStorage.removeItem('mmps_pending_subtab');
@@ -300,14 +320,17 @@ export const MpGovtRegistersView: React.FC = () => {
     const handler = (ev: Event) => {
       const detail = (ev as CustomEvent<{ tab?: string; subTab?: string }>).detail;
       if (detail?.tab === 'mp_registers' && detail.subTab) {
-        if (MP_REGISTERS_CATALOG.some((r) => r.id === detail.subTab)) {
+        if (
+          MP_REGISTERS_CATALOG.some((r) => r.id === detail.subTab) &&
+          isSubTabAllowedForRole(userRole, accessControl.permissions, 'mp_registers', detail.subTab)
+        ) {
           setSelectedId(detail.subTab as MpRegisterId);
         }
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   const activeMeta = useMemo(
     () => MP_REGISTERS_CATALOG.find((m) => m.id === selectedId) || MP_REGISTERS_CATALOG[0],
@@ -818,7 +841,10 @@ export const MpGovtRegistersView: React.FC = () => {
       {/* 12-Item Selector Catalog (Split cleanly into 6 Statutory Registers + 6 Govt Prapatra) */}
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
         {(['REGISTER', 'PRAPATRA'] as const).map((group) => {
-          const items = MP_REGISTERS_CATALOG.filter((m) => m.group === group);
+          const items = MP_REGISTERS_CATALOG.filter(
+            (m) => m.group === group && allowedMpRegisterIds.includes(m.id)
+          );
+          if (items.length === 0) return null;
           return (
             <div key={group} className="bg-white border border-slate-200 rounded-xl p-3">
               <div className="flex items-center justify-between mb-2 pb-1.5 border-b border-slate-100">

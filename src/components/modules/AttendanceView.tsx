@@ -48,6 +48,7 @@ import {
   MonthlyAttendanceRegisterTable,
   RegisterBrushMode,
 } from '../MonthlyAttendanceRegisterTable';
+import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 
 type AttendanceSubTab =
   | 'register'
@@ -60,6 +61,8 @@ type AttendanceSubTab =
 export const AttendanceView: React.FC = () => {
   const {
     lang,
+    userRole,
+    accessControl,
     activeSession,
     coreDirectory,
     studentsData,
@@ -71,18 +74,44 @@ export const AttendanceView: React.FC = () => {
     pendingSyncCount,
   } = useErp();
 
-  const [subTab, setSubTab] = useState<AttendanceSubTab>('register');
+  const allowedAttendanceSubTabs = useMemo<AttendanceSubTab[]>(() => {
+    const all: AttendanceSubTab[] = [
+      'register',
+      'qr',
+      'teachers',
+      'monthly',
+      'holidays',
+      'auto_generator',
+    ];
+    return all.filter((id) =>
+      isSubTabAllowedForRole(userRole, accessControl.permissions, 'attendance', id)
+    );
+  }, [userRole, accessControl.permissions]);
+
+  const [subTab, setSubTab] = useState<AttendanceSubTab>(
+    () => allowedAttendanceSubTabs[0] || 'register'
+  );
+
+  useEffect(() => {
+    if (allowedAttendanceSubTabs.length > 0 && !allowedAttendanceSubTabs.includes(subTab)) {
+      setSubTab(allowedAttendanceSubTabs[0]);
+    }
+  }, [allowedAttendanceSubTabs, subTab]);
 
   useEffect(() => {
     const handler = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
-      if (custom.detail?.tab === 'attendance' && custom.detail?.subTab) {
+      if (
+        custom.detail?.tab === 'attendance' &&
+        custom.detail?.subTab &&
+        isSubTabAllowedForRole(userRole, accessControl.permissions, 'attendance', custom.detail.subTab)
+      ) {
         setSubTab(custom.detail.subTab as AttendanceSubTab);
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, []);
+  }, [userRole, accessControl.permissions]);
 
   const [selectedDate, setSelectedDate] = useState(todayIso());
   const [selectedMonth, setSelectedMonth] = useState(todayIso().slice(0, 7));
@@ -757,7 +786,9 @@ export const AttendanceView: React.FC = () => {
               ['holidays', '5. Holidays (अवकाश कैलेंडर)', 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
               ['auto_generator', '⚡ 6. Auto 75%–90% Attendance', 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'],
             ] as const
-          ).map(([id, label, tone]) => (
+          )
+            .filter(([id]) => allowedAttendanceSubTabs.includes(id))
+            .map(([id, label, tone]) => (
             <button
               key={id}
               type="button"

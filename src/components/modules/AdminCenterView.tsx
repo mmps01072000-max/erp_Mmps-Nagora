@@ -24,6 +24,9 @@ import { STUDENT_SUB_MENUS } from '../portals/StudentPortalView';
 
 const ALL_MODULES = [
   'dashboard',
+  'smart_hub',
+  'website',
+  'promotion',
   'students',
   'attendance',
   'finance',
@@ -1223,6 +1226,13 @@ export const AdminCenterView: React.FC = () => {
               className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-800 font-bold hover:bg-emerald-50 cursor-pointer"
             >
               Accountant / Fee Counter Preset
+            </button>
+            <button
+              type="button"
+              onClick={() => applyRolePreset(selectedStaffSubMenuRole, ['dashboard'])}
+              className="px-2.5 py-1 rounded-lg bg-white border border-rose-300 text-rose-800 font-bold hover:bg-rose-50 cursor-pointer"
+            >
+              केवल Teacher Portal (Dashboard Only)
             </button>
             <button
               type="button"
