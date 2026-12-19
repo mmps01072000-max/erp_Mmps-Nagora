@@ -121,7 +121,7 @@ export const DEFAULT_CORE_DIRECTORY: CoreDirectoryPayload = {
     address: 'Nagora, Tehsil Badnawar',
     district: 'Dhar',
     state: 'Madhya Pradesh',
-    pinCode: '454660',
+    pinCode: '454001',
     phone: '',
     email: SUPER_ADMIN_EMAIL,
     affiliationBoard: 'MPBSE / CBSE',
@@ -355,7 +355,7 @@ export const DEFAULT_PRIMARY_SCHOOL_TENANT: SchoolTenantDoc = {
   address: 'Nagora, Tehsil Badnawar',
   district: 'Dhar',
   state: 'Madhya Pradesh',
-  pinCode: '454660',
+  pinCode: '454001',
   phone: '',
   email: SUPER_ADMIN_EMAIL,
   uDiseCode: '',
@@ -668,8 +668,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (raw) {
         const parsed = JSON.parse(raw) as SchoolTenantDoc[];
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const hasPrimary = parsed.some((s) => s.id === SCHOOL_ID);
-          return hasPrimary ? parsed : [DEFAULT_PRIMARY_SCHOOL_TENANT, ...parsed];
+          const sanitized = parsed.map((s) => ({
+            ...s,
+            pinCode: s.pinCode ? s.pinCode.replace(/454660/g, '454001') : s.pinCode,
+            address: s.address ? s.address.replace(/454660/g, '454001') : s.address,
+          }));
+          const hasPrimary = sanitized.some((s) => s.id === SCHOOL_ID);
+          return hasPrimary ? sanitized : [DEFAULT_PRIMARY_SCHOOL_TENANT, ...sanitized];
         }
       }
     } catch {
@@ -722,11 +727,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const [coreDirectory, setCoreDirectory] = useState<CoreDirectoryPayload>(
-    () =>
-      readLocalModuleBackup<CoreDirectoryPayload>('core_directory', activeSchoolId)?.data ||
-      DEFAULT_CORE_DIRECTORY
-  );
+  const [coreDirectory, setCoreDirectory] = useState<CoreDirectoryPayload>(() => {
+    const cached = readLocalModuleBackup<CoreDirectoryPayload>('core_directory', activeSchoolId)?.data;
+    return cached
+      ? normalizeCoreDirectory(
+          cached as Partial<CoreDirectoryPayload> & Record<string, unknown>,
+          DEFAULT_CORE_DIRECTORY
+        ).data
+      : DEFAULT_CORE_DIRECTORY;
+  });
   const [studentsData, setStudentsData] = useState<StudentsDataPayload>(
     () =>
       readLocalModuleBackup<StudentsDataPayload>('students_data', activeSchoolId)?.data ||
@@ -847,7 +856,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const lsTs = lsRecord?.updatedAtMs || 0;
         if (idbRecord.updatedAtMs >= lsTs && idbRecord.updatedAtMs > currentKnownTs) {
           moduleTimestampsRef.current[hashKey] = idbRecord.updatedAtMs;
-          if (moduleId === 'academic_ops') {
+          if (moduleId === 'core_directory') {
+            const normCore = normalizeCoreDirectory(
+              idbRecord.data as Partial<CoreDirectoryPayload> & Record<string, unknown>,
+              DEFAULT_CORE_DIRECTORY
+            ).data;
+            setter(normCore as unknown as T);
+          } else if (moduleId === 'academic_ops') {
             const acadData = idbRecord.data as unknown as AcademicOpsPayload;
             const mergedHolidays = mergeRecordsWithLedger(
               acadData.holidays || [],
@@ -1909,9 +1924,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
         // RULE 0: Multi-chunk Cloud module unchanged — reuse local IndexedDB directly (0 extra reads!)
         if (cloudRec?.exists && cloudRec.unchanged && localRec?.data) {
-          applySingleModuleToState(mId, localRec.data, targetSchoolId, cloudRec.updatedAtMs, false);
-          dirtyLocalModulesRef.current.delete(hashKey);
-          delete pendingPayloadsRef.current[hashKey];
+          const hadLegacyPin =
+            mId === 'core_directory' && JSON.stringify(localRec.data).includes('454660');
+          const { normalized } = applySingleModuleToState(
+            mId,
+            localRec.data,
+            targetSchoolId,
+            hadLegacyPin ? Math.max(Date.now(), cloudRec.updatedAtMs + 1) : cloudRec.updatedAtMs,
+            hadLegacyPin
+          );
+          if (hadLegacyPin) {
+            const healedTs = Math.max(Date.now(), cloudRec.updatedAtMs + 1);
+            pendingPushes.push({ moduleId: mId, data: normalized, updatedAtMs: healedTs });
+          } else {
+            dirtyLocalModulesRef.current.delete(hashKey);
+            delete pendingPayloadsRef.current[hashKey];
+          }
           continue;
         }
 
@@ -1964,19 +1992,32 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               updatedAtMs: expressTs,
             });
           } else {
+            const hadLegacyPin =
+              mId === 'core_directory' && JSON.stringify(cloudRec.data).includes('454660');
+            const effectiveTs = hadLegacyPin
+              ? Math.max(Date.now(), cloudRec.updatedAtMs + 1)
+              : cloudRec.updatedAtMs;
             const { normalized } = applySingleModuleToState(
               mId,
               cloudRec.data,
               targetSchoolId,
-              cloudRec.updatedAtMs,
-              false
+              effectiveTs,
+              hadLegacyPin
             );
-            dirtyLocalModulesRef.current.delete(hashKey);
-            delete pendingPayloadsRef.current[hashKey];
+            if (hadLegacyPin) {
+              pendingPushes.push({
+                moduleId: mId,
+                data: normalized,
+                updatedAtMs: effectiveTs,
+              });
+            } else {
+              dirtyLocalModulesRef.current.delete(hashKey);
+              delete pendingPayloadsRef.current[hashKey];
+            }
             // Keep Express JSON updated with latest Cloud data when running in AI Studio
-            if (expressAvailable && cloudRec.updatedAtMs >= expressTs) {
+            if (expressAvailable && effectiveTs >= expressTs) {
               expressBackfillModules[mId] = normalized;
-              expressBackfillTimestamps[mId] = cloudRec.updatedAtMs;
+              expressBackfillTimestamps[mId] = effectiveTs;
             }
           }
           continue;
@@ -2970,7 +3011,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const localAcad = readLocalModuleBackup<AcademicOpsPayload>('academic_ops', targetId)?.data;
       const localAcc = readLocalModuleBackup<AccessControlPayload>('access_control', targetId)?.data;
 
-      if (localCore) setCoreDirectory(localCore);
+      if (localCore) {
+        setCoreDirectory(
+          normalizeCoreDirectory(
+            localCore as Partial<CoreDirectoryPayload> & Record<string, unknown>,
+            DEFAULT_CORE_DIRECTORY
+          ).data
+        );
+      }
       if (localStu) setStudentsData(localStu);
       if (localFin) setFinanceData(localFin);
       if (localAcad) setAcademicOps(localAcad);

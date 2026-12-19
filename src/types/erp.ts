@@ -258,6 +258,36 @@ export interface WebsiteCmsConfig {
   showTransportStrip: boolean;
   showAchievementsSection: boolean;
   showAdmissionForm: boolean;
+  socialPromotion?: SocialPromotionConfig;
+  updatedAt?: string;
+}
+
+export interface SocialAdCampaign {
+  id: string;
+  name: string;
+  platform: 'FACEBOOK' | 'INSTAGRAM' | 'BOTH_META';
+  objective: 'ADMISSIONS' | 'BRAND_AWARENESS' | 'BUS_FACILITY' | 'RESULT_PRIDE' | 'SCHOLARSHIP';
+  dailyBudgetInr: number;
+  totalSpentInr: number;
+  startDate: string;
+  endDate: string;
+  targetRadiusKm: number;
+  targetAreas: string;
+  utmCampaignSlug: string;
+  status: 'DRAFT' | 'ACTIVE' | 'PAUSED' | 'COMPLETED';
+  notes?: string;
+  createdAt: string;
+}
+
+export interface SocialPromotionConfig {
+  metaPixelId?: string;
+  facebookPageUrl?: string;
+  instagramHandle?: string;
+  youtubeChannelUrl?: string;
+  websiteDomainUrl?: string;
+  defaultOfferBadgeHi?: string;
+  defaultOfferBadgeEn?: string;
+  campaigns?: SocialAdCampaign[];
   updatedAt?: string;
 }
 
@@ -350,7 +380,9 @@ export interface AdmissionRequest {
   aadharNo?: string;
   sssmId?: string;
   caste?: string;
-  source: 'ONLINE_PORTAL' | 'WALK_IN' | 'WHATSAPP' | 'PHONE_CALL';
+  source: 'ONLINE_PORTAL' | 'WALK_IN' | 'WHATSAPP' | 'PHONE_CALL' | 'FACEBOOK_AD' | 'INSTAGRAM_AD';
+  utmSource?: string;
+  utmCampaign?: string;
   status: AdmissionRequestStatus;
   followUpDate?: string;
   notes?: string;
@@ -1141,6 +1173,7 @@ export type ActiveTab =
   | 'mp_registers'
   | 'reports'
   | 'website'
+  | 'promotion'
   | 'schools'
   | 'admin';
 

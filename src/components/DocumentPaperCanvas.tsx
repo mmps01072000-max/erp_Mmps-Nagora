@@ -384,7 +384,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
   const palette = getDocumentThemePalette(config.colorTheme);
   const schoolName = settings.schoolName || 'Madani Memorial Public School';
   const schoolAddress =
-    settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454660';
+    settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454001';
   const affiliation = settings.affiliationNo || 'MP Board Recognized';
   const uDise = settings.uDiseCode || '23240100101';
 

@@ -43,7 +43,7 @@ const DEFAULT_PRIMARY_SCHOOL: SchoolTenantEntry = {
   address: 'Nagora, Tehsil Badnawar',
   district: 'Dhar',
   state: 'Madhya Pradesh',
-  pinCode: '454660',
+  pinCode: '454001',
   phone: '',
   email: 'mmps55864@gmail.com',
   uDiseCode: '',

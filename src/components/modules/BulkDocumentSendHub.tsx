@@ -1034,7 +1034,7 @@ export const BulkDocumentSendHub: React.FC = () => {
     const s = snap.student;
     const schoolAddr = `${settings.address || 'Nagora, Tehsil Badnawar'}, Dist. ${
       settings.district || 'Dhar'
-    } (${settings.state || 'M.P.'}) - ${settings.pinCode || '454660'}`;
+    } (${settings.state || 'M.P.'}) - ${settings.pinCode || '454001'}`;
     const examTitle = selectedExam?.name || `Half Yearly / Annual Examination (${activeSession})`;
 
     const renderSchoolHeader = (badgeText: string, badgeGradient: string) => (

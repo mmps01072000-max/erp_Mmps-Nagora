@@ -47,7 +47,7 @@ export const SchoolsView: React.FC = () => {
   const [address, setAddress] = useState('');
   const [district, setDistrict] = useState('Dhar');
   const [state, setState] = useState('Madhya Pradesh');
-  const [pinCode, setPinCode] = useState('454660');
+  const [pinCode, setPinCode] = useState('454001');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [uDiseCode, setUDiseCode] = useState('');
@@ -81,7 +81,7 @@ export const SchoolsView: React.FC = () => {
     setAddress('');
     setDistrict('Dhar');
     setState('Madhya Pradesh');
-    setPinCode('454660');
+    setPinCode('454001');
     setPhone('');
     setEmail('');
     setUDiseCode('');

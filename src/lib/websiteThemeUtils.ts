@@ -17,8 +17,8 @@ export const DEFAULT_WEBSITE_CMS_CONFIG: WebsiteCmsConfig = {
     '★ Admissions Open at Madani Memorial Public School, Nagora ★ Online Admission Inquiry Form Live ★ 24×7 Student & Parent ERP Portal Available ★',
   headerTitleHi: 'मदनी मेमोरियल पब्लिक स्कूल, नगोरा',
   headerTitleEn: 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA',
-  headerAddressHi: 'नगोरा, तहसील बदनावर, जिला धार (मध्य प्रदेश) - 454660',
-  headerAddressEn: 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454660',
+  headerAddressHi: 'नगोरा, तहसील बदनावर, जिला धार (मध्य प्रदेश) - 454001',
+  headerAddressEn: 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454001',
   heroBadgeHi: 'मदनी मेमोरियल पब्लिक स्कूल, नगोरा — आधिकारिक वेबसाइट एवं डिजिटल पोर्टल',
   heroBadgeEn: 'Official Website & Digital Campus Portal — mmpsnagora.in',
   heroTitleHi: 'उत्कृष्ट शिक्षा, उत्तम संस्कार एवं',
@@ -173,9 +173,12 @@ export function getMergedWebsiteConfig(
   activeAcademicYear?: string
 ): WebsiteCmsConfig {
   const session = raw?.admissionSessionLabel || activeAcademicYear || '2026-27';
+  const fixPin = (val: string) => val.replace(/454660/g, '454001');
   const merged: WebsiteCmsConfig = {
     ...DEFAULT_WEBSITE_CMS_CONFIG,
     ...(raw || {}),
+    headerAddressHi: fixPin(raw?.headerAddressHi || DEFAULT_WEBSITE_CMS_CONFIG.headerAddressHi),
+    headerAddressEn: fixPin(raw?.headerAddressEn || DEFAULT_WEBSITE_CMS_CONFIG.headerAddressEn),
     admissionSessionLabel: session,
     features:
       raw?.features && Array.isArray(raw.features) && raw.features.length > 0

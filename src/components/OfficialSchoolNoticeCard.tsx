@@ -95,7 +95,7 @@ export const OfficialSchoolNoticeCard: React.FC<OfficialSchoolNoticeCardProps> =
             <div style="flex:1;">
               <img src="${DEFAULT_SCHOOL_CREST}" alt="Madani Memorial Public School" style="height:78px; width:100%; max-width:500px; object-fit:contain; object-position:left center; display:block;" />
               <p style="margin:3px 0 0; font-size:13px; font-weight:800; color:#0B1D51;">
-                मदनी मेमोरियल पब्लिक स्कूल, नगोरा · ${settings.address || 'Nagora, Tehsil Badnawar'}, ${settings.district || 'Dhar'} (${settings.state || 'M.P.'}) - ${settings.pinCode || '454660'}
+                मदनी मेमोरियल पब्लिक स्कूल, नगोरा · ${settings.address || 'Nagora, Tehsil Badnawar'}, ${settings.district || 'Dhar'} (${settings.state || 'M.P.'}) - ${settings.pinCode || '454001'}
               </p>
               <p style="margin:2px 0 0; font-size:11px; color:#475569;">
                 Recognized by MPBSE · UDISE: ${settings.uDiseCode || '23240108404'} · Reg No: ${settings.affiliationNo || '7554'}

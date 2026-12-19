@@ -1562,7 +1562,7 @@ export const SmartAdvancedHubView: React.FC = () => {
                         {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
                       </h3>
                       <p className="text-xs font-semibold text-slate-600">
-                        {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454660'}
+                        {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454001'}
                       </p>
                       <p className="text-xs font-extrabold text-[#D90429] mt-0.5">
                         {lang === 'hi'
@@ -2166,7 +2166,7 @@ export const SmartAdvancedHubView: React.FC = () => {
                       {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
                     </h2>
                     <p className="text-xs font-bold text-slate-700">
-                      {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454660'}
+                      {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454001'}
                     </p>
                     <p className="text-[11px] text-slate-500">
                       Official Portal: https://mmpsnagora.in • Email: {coreDirectory.settings.email || 'mmps55864@gmail.com'}

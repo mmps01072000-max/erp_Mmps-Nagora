@@ -5909,6 +5909,8 @@ export const StudentsView: React.FC = () => {
                   >
                     <option value="WALK_IN">Walk-In Reception</option>
                     <option value="ONLINE_PORTAL">Online Portal</option>
+                    <option value="FACEBOOK_AD">Facebook Ad</option>
+                    <option value="INSTAGRAM_AD">Instagram Ad</option>
                     <option value="WHATSAPP">WhatsApp</option>
                     <option value="PHONE_CALL">Phone Call</option>
                   </select>

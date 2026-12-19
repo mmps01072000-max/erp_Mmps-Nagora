@@ -404,7 +404,7 @@ export function getBorderFrameCss(
 export function buildDefaultIdCardDesign(settings?: Partial<SchoolSettings>): IdCardStudioDesign {
   const schoolNameEn = settings?.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL';
   const subHeading =
-    settings?.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454660';
+    settings?.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454001';
   return {
     templateId: 'ROYAL_NAVY_GOLD',
     docLang: 'BILINGUAL',
@@ -485,7 +485,7 @@ export function buildDefaultIdCardDesign(settings?: Partial<SchoolSettings>): Id
 
 export function buildDefaultReportCardDesign(settings?: Partial<SchoolSettings>): ReportCardStudioDesign {
   const schoolNameEn = settings?.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL';
-  const subHeading = `${settings?.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454660'}${
+  const subHeading = `${settings?.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454001'}${
     settings?.uDiseCode ? ` | UDISE: ${settings.uDiseCode}` : ''
   }`;
   return {
@@ -586,7 +586,7 @@ export function buildDefaultReportCardDesign(settings?: Partial<SchoolSettings>)
 
 export function buildDefaultTcDesign(settings?: Partial<SchoolSettings>): TcStudioDesign {
   const schoolNameEn = settings?.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL';
-  const subHeading = `${settings?.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454660'}${
+  const subHeading = `${settings?.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454001'}${
     settings?.uDiseCode ? ` | UDISE: ${settings.uDiseCode}` : ''
   }`;
   return {

@@ -46,6 +46,12 @@ import { OfficialSchoolNoticeCard } from './OfficialSchoolNoticeCard';
 import { getMergedWebsiteConfig, WEBSITE_THEMES } from '../lib/websiteThemeUtils';
 import { isValidMobile10, sanitizeMobile10 } from '../lib/validationUtils';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
+import {
+  captureUtmFromUrl,
+  getStoredUtmAttribution,
+  initMetaPixel,
+  trackMetaLeadEvent,
+} from '../lib/metaPixelUtils';
 
 const DEFAULT_PUBLIC_NOTICES: Notice[] = [
   {
@@ -433,6 +439,19 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     );
   };
 
+  useEffect(() => {
+    captureUtmFromUrl();
+    const pixelId = coreDirectory.websiteConfig?.socialPromotion?.metaPixelId;
+    if (pixelId) {
+      initMetaPixel(pixelId);
+    }
+    if (typeof window !== 'undefined' && window.location.hash === '#admission-form') {
+      setTimeout(() => {
+        admissionFormRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 300);
+    }
+  }, [coreDirectory.websiteConfig?.socialPromotion?.metaPixelId]);
+
   const handlePublicAdmissionSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setInquiryError(null);
@@ -445,6 +464,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       );
       return;
     }
+    const utm = captureUtmFromUrl() || getStoredUtmAttribution();
     const reqNo = `ADM-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
     const newReq: AdmissionRequest = {
       id: generateId('admreq'),
@@ -461,7 +481,9 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       address: `${inqVillage}, Tehsil Badnawar, Dist. Dhar (M.P.)`,
       previousSchool: inqPrevSchool.trim(),
       notes: inqNotes.trim(),
-      source: 'ONLINE_PORTAL',
+      source: utm?.inferredSource || 'ONLINE_PORTAL',
+      ...(utm?.utmSource ? { utmSource: utm.utmSource } : {}),
+      ...(utm?.utmCampaign ? { utmCampaign: utm.utmCampaign } : {}),
       status: 'NEW',
       submittedAt: todayIso(),
     };
@@ -469,6 +491,11 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       ...prev,
       admissionRequests: [newReq, ...(prev.admissionRequests || [])],
     }));
+    trackMetaLeadEvent({
+      content_name: `Admission Inquiry - ${inqClass}`,
+      content_category: 'School Admission',
+      campaign: utm?.utmCampaign,
+    });
     setInquirySubmittedNo(reqNo);
     setInqStudentName('');
     setInqFatherName('');
@@ -510,8 +537,8 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
       currentSchoolTenant?.schoolName || s.schoolName || 'Madani Memorial Public School';
     const schoolAddressText =
       s.address && s.district
-        ? `${s.address}, Dist. ${s.district} (${s.state || 'M.P.'}) - ${s.pinCode || '454660'}`
-        : 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454660';
+        ? `${s.address}, Dist. ${s.district} (${s.state || 'M.P.'}) - ${s.pinCode || '454001'}`
+        : 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454001';
 
     // =========================================================================
     // SCREEN A: OFFICIAL PUBLIC SCHOOL WEBSITE (Default on https://mmpsnagora.in)
@@ -531,7 +558,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
       const displayHeaderAddress =
         lang === 'hi'
-          ? webConfig.headerAddressHi || 'नगोरा, तहसील बदनावर, जिला धार (मध्य प्रदेश) - 454660'
+          ? webConfig.headerAddressHi || 'नगोरा, तहसील बदनावर, जिला धार (मध्य प्रदेश) - 454001'
           : webConfig.headerAddressEn || schoolAddressText;
 
       return (
@@ -1379,6 +1406,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
           {/* 7. Online Admission Inquiry Form & School Contact Info */}
           <section
+            id="admission-form"
             ref={admissionFormRef}
             className="py-8 px-4 sm:px-6 max-w-7xl mx-auto w-full"
           >
@@ -1698,7 +1726,40 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <div className="text-[11px] opacity-80">{displayHeaderAddress}</div>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                {webConfig.socialPromotion?.facebookPageUrl && (
+                  <a
+                    href={webConfig.socialPromotion.facebookPageUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-lg bg-[#1877F2]/90 hover:bg-[#1877F2] text-white font-semibold inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Facebook</span>
+                  </a>
+                )}
+                {webConfig.socialPromotion?.instagramHandle && (
+                  <a
+                    href={`https://www.instagram.com/${webConfig.socialPromotion.instagramHandle.replace(/^@+/, '')}/`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-lg bg-[#E1306C]/90 hover:bg-[#E1306C] text-white font-semibold inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Instagram</span>
+                  </a>
+                )}
+                {webConfig.socialPromotion?.youtubeChannelUrl && (
+                  <a
+                    href={webConfig.socialPromotion.youtubeChannelUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-1.5 rounded-lg bg-red-600/90 hover:bg-red-600 text-white font-semibold inline-flex items-center gap-1"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>YouTube</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => openLoginScreen('STUDENT')}

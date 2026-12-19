@@ -33,6 +33,7 @@ import {
   MessageCircle,
   Wallet,
   Landmark,
+  Share2,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
@@ -185,6 +186,12 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'academics_achievements', labelHi: '4. शैक्षणिक विभाग व उपलब्धियां', labelEn: '4. Academics & Achievements' },
     { id: 'contact_preview', labelHi: '5. संपर्क व लाइव वेबसाइट प्रीव्यू', labelEn: '5. Contact & Live Preview' },
   ],
+  promotion: [
+    { id: 'poster_studio', labelHi: '1. HD विज्ञापन पोस्टर स्टूडियो', labelEn: '1. HD Ad Poster Studio' },
+    { id: 'ad_copy_links', labelHi: '2. विज्ञापन टेक्स्ट, हैशटैग व लिंक', labelEn: '2. Ad Copy, Hashtags & Links' },
+    { id: 'meta_leads', labelHi: '3. Meta Pixel, कैंपेन व लीड्स', labelEn: '3. Meta Pixel, Campaigns & Leads' },
+    { id: 'meta_guide', labelHi: '4. FB/Insta Ad चलाने की गाइड', labelEn: '4. Step-by-Step Meta Ads Guide' },
+  ],
 };
 
 const MODULE_VISUAL_THEMES: Record<
@@ -324,6 +331,15 @@ const MODULE_VISUAL_THEMES: Record<
     accentBorder: 'border-rose-200/90',
     badgeLabelEn: 'Public Website Settings & Theme Studio',
     badgeLabelHi: 'पब्लिक वेबसाइट सेटिंग्स, एडमिशन बैनर एवं थीम स्टूडियो',
+  },
+  promotion: {
+    bgCanvas: 'bg-gradient-to-br from-slate-100 via-blue-50/60 to-indigo-50/70',
+    activeNavGradient: 'bg-gradient-to-r from-[#1D4ED8] via-[#0B1D51] to-[#D90429]',
+    iconBadgeBg: 'bg-sky-400/25 text-sky-200',
+    topBannerGradient: 'from-[#0B1D51] via-[#1D4ED8] to-[#D90429]',
+    accentBorder: 'border-blue-200/90',
+    badgeLabelEn: 'Facebook & Instagram Ads, HD Posters & Lead Tracker',
+    badgeLabelHi: 'Facebook / Instagram विज्ञापन, HD पोस्टर स्टूडियो एवं लीड ट्रैकर',
   },
   schools: {
     bgCanvas: 'bg-gradient-to-br from-amber-100/80 via-blue-50/75 to-indigo-100/75',
@@ -569,6 +585,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           'dashboard',
           'smart_hub',
           'website',
+          'promotion',
           'students',
           'attendance',
           'finance',
@@ -601,6 +618,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
     { id: 'smart_hub', labelKey: 'navSmartHub', icon: Sparkles },
     { id: 'website', labelKey: 'navWebsite', icon: Globe },
+    { id: 'promotion', labelKey: 'navPromotion', icon: Share2 },
     { id: 'students', labelKey: 'navStudents', icon: Users },
     { id: 'attendance', labelKey: 'navAttendance', icon: CalendarCheck },
     { id: 'finance', labelKey: 'navFinance', icon: IndianRupee },

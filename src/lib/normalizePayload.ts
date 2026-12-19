@@ -87,14 +87,19 @@ export function normalizeCoreDirectory(
     subjectsAsStrings: rawSubjects.length > 0 && typeof rawSubjects[0] === 'string',
   };
 
+  const fixLegacyPin = (val: unknown): string =>
+    String(val ?? '').replace(/454660/g, '454001');
+
   const rawSettings =
     raw.settings && typeof raw.settings === 'object'
       ? (raw.settings as unknown as Record<string, unknown>)
       : {};
-  const settings = {
+  const settings: CoreDirectoryPayload['settings'] = {
     ...defaults.settings,
     ...rawSettings,
     schoolName: String(rawSettings.schoolName ?? raw.schoolName ?? defaults.settings.schoolName),
+    pinCode: fixLegacyPin(rawSettings.pinCode ?? defaults.settings.pinCode),
+    address: fixLegacyPin(rawSettings.address ?? defaults.settings.address),
     activeAcademicYear: String(
       rawSettings.activeAcademicYear ??
         rawSettings.academicSession ??
@@ -362,14 +367,37 @@ export function normalizeCoreDirectory(
       homework,
       transportRoutes: transportRoutes.length > 0 ? transportRoutes : defaults.transportRoutes,
       routeFeeGroups,
-      customTemplateConfigs:
-        raw.customTemplateConfigs && typeof raw.customTemplateConfigs === 'object'
-          ? (raw.customTemplateConfigs as Record<string, unknown>)
-          : {},
-      websiteConfig:
-        raw.websiteConfig && typeof raw.websiteConfig === 'object'
-          ? (raw.websiteConfig as CoreDirectoryPayload['websiteConfig'])
-          : defaults.websiteConfig,
+      customTemplateConfigs: (() => {
+        if (!raw.customTemplateConfigs || typeof raw.customTemplateConfigs !== 'object') {
+          return {};
+        }
+        const cfg = { ...(raw.customTemplateConfigs as Record<string, unknown>) };
+        for (const key of Object.keys(cfg)) {
+          const val = cfg[key];
+          if (val && typeof val === 'object' && !Array.isArray(val)) {
+            const obj = val as Record<string, unknown>;
+            if (typeof obj.subHeading === 'string' && obj.subHeading.includes('454660')) {
+              cfg[key] = { ...obj, subHeading: fixLegacyPin(obj.subHeading) };
+            }
+          }
+        }
+        return cfg;
+      })(),
+      websiteConfig: (() => {
+        if (!raw.websiteConfig || typeof raw.websiteConfig !== 'object') {
+          return defaults.websiteConfig;
+        }
+        const wc = raw.websiteConfig as NonNullable<CoreDirectoryPayload['websiteConfig']>;
+        return {
+          ...wc,
+          ...(typeof wc.headerAddressHi === 'string'
+            ? { headerAddressHi: fixLegacyPin(wc.headerAddressHi) }
+            : {}),
+          ...(typeof wc.headerAddressEn === 'string'
+            ? { headerAddressEn: fixLegacyPin(wc.headerAddressEn) }
+            : {}),
+        };
+      })(),
     }),
     meta,
   };

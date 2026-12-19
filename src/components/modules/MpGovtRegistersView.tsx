@@ -1089,7 +1089,7 @@ export const MpGovtRegistersView: React.FC = () => {
               }}
             />
             <div style={{ fontSize: '10.5px', fontWeight: 700, color: '#334155', marginTop: '3px' }}>
-              {settings.address || 'नगोरा, तहसील बदनावर, जिला धार (मध्य प्रदेश) - 454660'}
+              {settings.address || 'नगोरा, तहसील बदनावर, जिला धार (मध्य प्रदेश) - 454001'}
               {settings.phone ? ` · मो.: ${settings.phone}` : ''}
             </div>
             <div style={{ fontSize: '10px', fontWeight: 800, color: '#0F2744', marginTop: '2px' }}>

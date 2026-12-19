@@ -15,6 +15,7 @@ import { DocumentsView } from './components/modules/DocumentsView';
 import { MpGovtRegistersView } from './components/modules/MpGovtRegistersView';
 import { ReportsView } from './components/modules/ReportsView';
 import { WebsiteSettingsView } from './components/modules/WebsiteSettingsView';
+import { SocialPromotionView } from './components/modules/SocialPromotionView';
 import { SmartAdvancedHubView } from './components/modules/SmartAdvancedHubView';
 import { SchoolsView } from './components/modules/SchoolsView';
 import { AdminCenterView } from './components/modules/AdminCenterView';
@@ -76,6 +77,7 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
   'mp_registers',
   'reports',
   'website',
+  'promotion',
   'schools',
   'admin',
 ];
@@ -100,6 +102,7 @@ function ErpWorkspace() {
           'dashboard',
           'smart_hub',
           'website',
+          'promotion',
           'students',
           'attendance',
           'finance',
@@ -164,6 +167,9 @@ function ErpWorkspace() {
       )}
       {activeTab === 'website' && (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || allowedTabs.includes('website')) && (
         <WebsiteSettingsView />
+      )}
+      {activeTab === 'promotion' && (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN' || allowedTabs.includes('promotion')) && (
+        <SocialPromotionView />
       )}
       {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && <SchoolsView />}
       {activeTab === 'admin' && userRole === 'SUPER_ADMIN' && <AdminCenterView />}
