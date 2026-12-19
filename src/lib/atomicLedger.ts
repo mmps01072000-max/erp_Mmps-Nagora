@@ -9,6 +9,7 @@ import {
   ExamScheduleItem,
   FeeRecord,
   FinanceDataPayload,
+  SchoolHoliday,
   Student,
   StudentsDataPayload,
 } from '../types/erp';
@@ -34,13 +35,15 @@ export type LedgerKind =
   | 'notices'
   | 'exams'
   | 'exam_schedules'
-  | 'exam_marks';
+  | 'exam_marks'
+  | 'holidays';
 export type StudentLedgerMap = Record<string, AtomicRecordEntry<Student>>;
 export type FeeLedgerMap = Record<string, AtomicRecordEntry<FeeRecord>>;
 export type NoticeLedgerMap = Record<string, AtomicRecordEntry<NoticeItem>>;
 export type ExamLedgerMap = Record<string, AtomicRecordEntry<Exam>>;
 export type ExamScheduleLedgerMap = Record<string, AtomicRecordEntry<ExamScheduleItem>>;
 export type ExamMarkLedgerMap = Record<string, AtomicRecordEntry<ExamMark>>;
+export type HolidayLedgerMap = Record<string, AtomicRecordEntry<SchoolHoliday>>;
 
 export interface CloudDailyBackupMeta {
   dateKey: string; // YYYY-MM-DD
@@ -355,7 +358,8 @@ export function mergeLedgers<T>(
 export function mergeRecordsWithLedger<T extends { id: string }>(
   baseRecords: T[],
   baseTimestampMs: number,
-  ledger: Record<string, AtomicRecordEntry<T>>
+  ledger: Record<string, AtomicRecordEntry<T>>,
+  preferLedgerOverModuleSnapshot = false
 ): T[] {
   if (!ledger || Object.keys(ledger).length === 0) {
     return baseRecords;
@@ -382,8 +386,11 @@ export function mergeRecordsWithLedger<T extends { id: string }>(
       continue;
     }
 
-    // Apply active ledger record if it is newer than or equal to the module snapshot (or if missing from base)
-    const entryBeatsBase = entry.updatedAtMs >= baseTimestampMs || !byId.has(id);
+    // Apply active ledger record if it is newer than or equal to the module snapshot, missing from base,
+    // or when this ledger is authoritative for a sub-collection inside a multi-purpose module (e.g. academic_ops)
+    // where unrelated edits (like daily attendance) bump baseTimestampMs independently.
+    const entryBeatsBase =
+      preferLedgerOverModuleSnapshot || entry.updatedAtMs >= baseTimestampMs || !byId.has(id);
     if (!entryBeatsBase) continue;
 
     if (entry.record) {

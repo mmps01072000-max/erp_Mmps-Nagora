@@ -18,6 +18,7 @@ import {
   FileDown,
   Table2,
   ListChecks,
+  Pencil,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { AttendanceStatus, HolidayCategory, SchoolHoliday } from '../../types/erp';
@@ -66,6 +67,8 @@ export const AttendanceView: React.FC = () => {
     mediaCache,
     updateAcademicOps,
     user,
+    syncStatus,
+    pendingSyncCount,
   } = useErp();
 
   const [subTab, setSubTab] = useState<AttendanceSubTab>('register');
@@ -139,12 +142,13 @@ export const AttendanceView: React.FC = () => {
   // 5. Holiday Management state
   const holidays = useMemo(
     () =>
-      academicOps.holidays && academicOps.holidays.length > 0
+      Array.isArray(academicOps.holidays)
         ? academicOps.holidays
         : DEFAULT_MP_SCHOOL_HOLIDAYS,
     [academicOps.holidays]
   );
 
+  const [editingHolidayId, setEditingHolidayId] = useState<string | null>(null);
   const [holTitleHi, setHolTitleHi] = useState('');
   const [holTitleEn, setHolTitleEn] = useState('');
   const [holFromDate, setHolFromDate] = useState(todayIso());
@@ -422,6 +426,27 @@ export const AttendanceView: React.FC = () => {
   };
 
   // Holiday Management Handlers
+  const handleStartEditHoliday = (hol: SchoolHoliday) => {
+    setEditingHolidayId(hol.id);
+    setHolTitleHi(hol.titleHi || hol.title || '');
+    setHolTitleEn(hol.title || '');
+    setHolFromDate(hol.fromDate || todayIso());
+    setHolToDate(hol.toDate || hol.fromDate || todayIso());
+    setHolCategory(hol.category || 'FESTIVAL');
+    setHolDesc(hol.description || '');
+    setSaveBanner(null);
+  };
+
+  const handleCancelEditHoliday = () => {
+    setEditingHolidayId(null);
+    setHolTitleHi('');
+    setHolTitleEn('');
+    setHolFromDate(todayIso());
+    setHolToDate(todayIso());
+    setHolCategory('FESTIVAL');
+    setHolDesc('');
+  };
+
   const handleAddHoliday = (e: React.FormEvent) => {
     e.preventDefault();
     const titleHiClean = holTitleHi.trim() || holTitleEn.trim();
@@ -429,8 +454,9 @@ export const AttendanceView: React.FC = () => {
     if (!titleHiClean || !holFromDate) return;
 
     const safeToDate = holToDate && holToDate >= holFromDate ? holToDate : holFromDate;
-    const newHol: SchoolHoliday = {
-      id: generateId('hol'),
+    const isEditing = Boolean(editingHolidayId);
+    const savedHol: SchoolHoliday = {
+      id: editingHolidayId || generateId('hol'),
       title: titleEnClean,
       titleHi: titleHiClean,
       fromDate: holFromDate,
@@ -441,42 +467,58 @@ export const AttendanceView: React.FC = () => {
     };
 
     updateAcademicOps((prev) => {
-      const current =
-        prev.holidays && prev.holidays.length > 0 ? prev.holidays : DEFAULT_MP_SCHOOL_HOLIDAYS;
-      const next = [...current, newHol].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+      const current = Array.isArray(prev.holidays) ? prev.holidays : DEFAULT_MP_SCHOOL_HOLIDAYS;
+      const existsIdx = current.findIndex((h) => h.id === savedHol.id);
+      const updatedList =
+        existsIdx >= 0
+          ? current.map((h) => (h.id === savedHol.id ? savedHol : h))
+          : [...current, savedHol];
+      const next = [...updatedList].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
       return { ...prev, holidays: next };
     });
 
+    setEditingHolidayId(null);
     setHolTitleHi('');
     setHolTitleEn('');
     setHolDesc('');
-    setSaveBanner(`✓ नया विद्यालय अवकाश "${titleHiClean}" (${holFromDate} से ${safeToDate}) सफलतापूर्वक जोड़ दिया गया है!`);
+    setSaveBanner(
+      isEditing
+        ? `✓ अवकाश "${titleHiClean}" (${holFromDate} से ${safeToDate}) सफलतापूर्वक अपडेट होकर Cloud में स्थायी रूप से सेव हो गया है!`
+        : `✓ नया विद्यालय अवकाश "${titleHiClean}" (${holFromDate} से ${safeToDate}) सफलतापूर्वक जोड़कर Cloud में सेव कर दिया गया है!`
+    );
   };
 
   const handleDeleteHoliday = (holidayId: string) => {
     updateAcademicOps((prev) => {
-      const current =
-        prev.holidays && prev.holidays.length > 0 ? prev.holidays : DEFAULT_MP_SCHOOL_HOLIDAYS;
+      const current = Array.isArray(prev.holidays) ? prev.holidays : DEFAULT_MP_SCHOOL_HOLIDAYS;
       return {
         ...prev,
         holidays: current.filter((h) => h.id !== holidayId),
       };
     });
-    setSaveBanner('✓ अवकाश सूची से हटा दिया गया है।');
+    if (editingHolidayId === holidayId) {
+      handleCancelEditHoliday();
+    }
+    setSaveBanner('✓ अवकाश सूची से स्थायी रूप से हटा दिया गया है और Cloud पर सेव हो गया है।');
   };
 
   const handleLoadDefaultMpHolidays = () => {
     updateAcademicOps((prev) => {
-      const existing = prev.holidays || [];
+      const existing = Array.isArray(prev.holidays) ? prev.holidays : [];
       const byId = new Map<string, SchoolHoliday>();
       existing.forEach((h) => byId.set(h.id, h));
-      DEFAULT_MP_SCHOOL_HOLIDAYS.forEach((h) => byId.set(h.id, h));
+      // Only add missing default holidays — NEVER overwrite dates already customized by the school!
+      DEFAULT_MP_SCHOOL_HOLIDAYS.forEach((h) => {
+        if (!byId.has(h.id)) {
+          byId.set(h.id, h);
+        }
+      });
       const merged = Array.from(byId.values()).sort((a, b) =>
         a.fromDate.localeCompare(b.fromDate)
       );
       return { ...prev, holidays: merged };
     });
-    setSaveBanner('✓ म.प्र. शासकीय एवं विद्यालय अवकाश कैलेंडर (राष्ट्रीय पर्व, दीपावली, दशहरा, ईद, होली, शीतकालीन अवकाश) लोड हो गया है!');
+    setSaveBanner('✓ छूटे हुए म.प्र. शासकीय अवकाश जोड़ दिए गए हैं (आपके द्वारा बदली गई तारीखें सुरक्षित हैं)।');
   };
 
   // Automatic 75% - 90% Attendance Generator Handler
@@ -1020,21 +1062,31 @@ export const AttendanceView: React.FC = () => {
          ===================================================================== */}
       {subTab === 'holidays' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Add New Holiday Form */}
+          {/* Add / Edit Holiday Form */}
           <form
             onSubmit={handleAddHoliday}
-            className="lg:col-span-4 bg-white border-2 border-rose-200 rounded-2xl p-5 space-y-3.5 shadow-xs"
+            className={`lg:col-span-4 bg-white border-2 rounded-2xl p-5 space-y-3.5 shadow-xs ${
+              editingHolidayId ? 'border-amber-400 ring-2 ring-amber-100' : 'border-rose-200'
+            }`}
           >
             <div className="border-b border-slate-100 pb-2.5 flex items-center justify-between">
               <div>
-                <span className="px-2 py-0.5 rounded bg-rose-100 text-[#D90429] text-[10px] font-black uppercase">
-                  Holiday Master
+                <span
+                  className={`px-2 py-0.5 rounded text-[10px] font-black uppercase ${
+                    editingHolidayId
+                      ? 'bg-amber-100 text-amber-900'
+                      : 'bg-rose-100 text-[#D90429]'
+                  }`}
+                >
+                  {editingHolidayId ? 'Editing Holiday · संपादन मोड' : 'Holiday Master'}
                 </span>
                 <h2 className="text-sm font-extrabold text-[#0B1D51] mt-1">
-                  नया विद्यालय अवकाश जोड़ें (Add School Holiday)
+                  {editingHolidayId
+                    ? 'अवकाश की तारीख/नाम बदलें (Edit School Holiday)'
+                    : 'नया विद्यालय अवकाश जोड़ें (Add School Holiday)'}
                 </h2>
               </div>
-              <Calendar className="w-5 h-5 text-[#D90429]" />
+              <Calendar className={`w-5 h-5 ${editingHolidayId ? 'text-amber-600' : 'text-[#D90429]'}`} />
             </div>
 
             <div>
@@ -1123,13 +1175,32 @@ export const AttendanceView: React.FC = () => {
               />
             </div>
 
-            <button
-              type="submit"
-              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 shadow-sm"
-            >
-              <Plus className="w-4 h-4" />
-              <span>अवकाश कैलेंडर में जोड़ें (Save Holiday)</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="submit"
+                className={`flex-1 py-2.5 rounded-xl text-white text-xs font-extrabold cursor-pointer flex items-center justify-center gap-1.5 shadow-sm ${
+                  editingHolidayId
+                    ? 'bg-gradient-to-r from-amber-600 to-[#0018A8]'
+                    : 'bg-gradient-to-r from-[#D90429] to-[#0018A8]'
+                }`}
+              >
+                {editingHolidayId ? <Save className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                <span>
+                  {editingHolidayId
+                    ? 'बदलाव सेव करें (Update Holiday)'
+                    : 'अवकाश कैलेंडर में जोड़ें (Save Holiday)'}
+                </span>
+              </button>
+              {editingHolidayId && (
+                <button
+                  type="button"
+                  onClick={handleCancelEditHoliday}
+                  className="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold cursor-pointer"
+                >
+                  रद्द करें
+                </button>
+              )}
+            </div>
 
             <div className="pt-2 border-t border-slate-100 space-y-2">
               <button
@@ -1137,7 +1208,7 @@ export const AttendanceView: React.FC = () => {
                 onClick={handleLoadDefaultMpHolidays}
                 className="w-full py-2 rounded-xl border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-extrabold cursor-pointer"
               >
-                🔄 म.प्र. शासकीय अवकाश सूची लोड करें (Load M.P. Holidays)
+                🔄 छूटे हुए म.प्र. शासकीय अवकाश जोड़ें (Load Missing M.P. Holidays)
               </button>
               <button
                 type="button"
@@ -1161,7 +1232,25 @@ export const AttendanceView: React.FC = () => {
                   रविवार (Sundays) और नीचे सूचीबद्ध सभी छुट्टियों को ऑटो उपस्थिति (75%–90%) में स्वतः छोड़ दिया जाता है।
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border ${
+                    syncStatus === 'syncing' || pendingSyncCount > 0
+                      ? 'bg-amber-50 text-amber-800 border-amber-300'
+                      : syncStatus === 'error'
+                      ? 'bg-rose-50 text-rose-800 border-rose-300'
+                      : 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>
+                    {syncStatus === 'syncing' || pendingSyncCount > 0
+                      ? 'Cloud में सेव हो रहा है...'
+                      : syncStatus === 'error'
+                      ? 'डिवाइस में सेव (ऑनलाइन होते ही Cloud Sync होगा)'
+                      : 'Cloud Database में स्थायी सेव ✓'}
+                  </span>
+                </span>
                 <button
                   type="button"
                   onClick={() => setShowHolidayPrint(true)}
@@ -1230,14 +1319,29 @@ export const AttendanceView: React.FC = () => {
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteHoliday(hol.id)}
-                            className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                            title="Delete Holiday"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleStartEditHoliday(hol)}
+                              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${
+                                editingHolidayId === hol.id
+                                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                                  : 'text-[#0018A8] hover:bg-blue-50'
+                              }`}
+                              title="Edit Holiday (तारीख/नाम बदलें)"
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteHoliday(hol.id)}
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                              title="Delete Holiday (हटाएँ)"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     );

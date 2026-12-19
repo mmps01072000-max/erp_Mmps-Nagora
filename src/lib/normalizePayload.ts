@@ -795,26 +795,25 @@ export function normalizeAcademicOps(
   }));
 
   const seenHol = new Set<string>();
-  const rawHolidays = asArray<Record<string, unknown>>(raw.holidays, []);
-  const holidays: SchoolHoliday[] =
-    rawHolidays.length > 0
-      ? rawHolidays.map((obj, idx) => {
-          const fromDate = String(obj.fromDate ?? obj.date ?? '');
-          const toDate = String(obj.toDate ?? obj.fromDate ?? obj.date ?? fromDate);
-          return {
-            ...obj,
-            id: ensureUniqueId(obj.id ?? obj.holidayId ?? `hol_${fromDate}`, 'hol', idx, seenHol),
-            title: String(obj.title ?? obj.name ?? 'School Holiday'),
-            titleHi: String(obj.titleHi ?? obj.title ?? 'विद्यालय अवकाश'),
-            fromDate,
-            toDate,
-            category:
-              (obj.category as HolidayCategory) || 'FESTIVAL',
-            description: String(obj.description ?? ''),
-            academicYear: String(obj.academicYear ?? '2026-27'),
-          };
-        })
-      : DEFAULT_MP_SCHOOL_HOLIDAYS;
+  const hasExplicitHolidays = Array.isArray(raw.holidays);
+  const rawHolidays = hasExplicitHolidays ? asArray<Record<string, unknown>>(raw.holidays, []) : [];
+  const holidays: SchoolHoliday[] = hasExplicitHolidays
+    ? rawHolidays.map((obj, idx) => {
+        const fromDate = String(obj.fromDate ?? obj.date ?? '');
+        const toDate = String(obj.toDate ?? obj.fromDate ?? obj.date ?? fromDate);
+        return {
+          ...obj,
+          id: ensureUniqueId(obj.id ?? obj.holidayId ?? `hol_${fromDate}`, 'hol', idx, seenHol),
+          title: String(obj.title ?? obj.name ?? 'School Holiday'),
+          titleHi: String(obj.titleHi ?? obj.title ?? 'विद्यालय अवकाश'),
+          fromDate,
+          toDate,
+          category: (obj.category as HolidayCategory) || 'FESTIVAL',
+          description: String(obj.description ?? ''),
+          academicYear: String(obj.academicYear ?? '2026-27'),
+        };
+      })
+    : DEFAULT_MP_SCHOOL_HOLIDAYS;
 
   return stripUndefinedDeep({
     exams,

@@ -90,6 +90,7 @@ import {
   ExamMarkLedgerMap,
   ExamScheduleLedgerMap,
   FeeLedgerMap,
+  HolidayLedgerMap,
   listCloudDailyBackups,
   loadAtomicLedgerFromCloud,
   loadCloudDailyBackupSnapshot,
@@ -561,9 +562,14 @@ async function readBestLocalModuleBackup<T>(
     };
   }
   if (idbRec?.data) {
+    // CRITICAL: Never stamp stale IndexedDB data with a newer localStorage metadata timestamp.
+    // Only carry over lsMeta.pendingCloudWrite when timestamps actually match.
+    const metaMatches = Boolean(lsMeta && lsMeta.updatedAtMs === idbRec.updatedAtMs);
     return {
-      updatedAtMs: Math.max(idbRec.updatedAtMs, lsMeta?.updatedAtMs || 0),
-      pendingCloudWrite: Boolean(idbRec.pendingCloudWrite || lsMeta?.pendingCloudWrite),
+      updatedAtMs: idbRec.updatedAtMs,
+      pendingCloudWrite: Boolean(
+        idbRec.pendingCloudWrite || (metaMatches && lsMeta?.pendingCloudWrite)
+      ),
       data: idbRec.data,
     };
   }
@@ -577,6 +583,13 @@ async function readBestLocalModuleBackup<T>(
   return null;
 }
 
+const activeIdbWrites = new Set<Promise<void>>();
+
+async function flushAllIndexedDbWrites(): Promise<void> {
+  if (activeIdbWrites.size === 0) return;
+  await Promise.allSettled(Array.from(activeIdbWrites));
+}
+
 function saveLocalModuleBackup<T>(
   moduleId: ModuleId,
   data: T,
@@ -586,7 +599,17 @@ function saveLocalModuleBackup<T>(
 ): void {
   const cleanId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
   // Always persist full payload to Unlimited IndexedDB (supports GBs with zero 5MB browser cap)
-  void saveModuleToIndexedDb(moduleId, data, pendingCloudWrite, cleanId, updatedAtMs);
+  // Track in-flight IndexedDB promise so signOut() can await completion before leaving the session.
+  const idbPromise = saveModuleToIndexedDb(
+    moduleId,
+    data,
+    pendingCloudWrite,
+    cleanId,
+    updatedAtMs
+  ).finally(() => {
+    activeIdbWrites.delete(idbPromise);
+  });
+  activeIdbWrites.add(idbPromise);
   const lsKey = getLocalModuleBackupKey(moduleId, cleanId);
   try {
     const serializedData = JSON.stringify(data);
@@ -771,6 +794,17 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const examMarkLedgerRef = useRef<ExamMarkLedgerMap>(
     loadLocalLedgerSync(activeSchoolId, 'exam_marks')
   );
+  const holidayLedgerRef = useRef<HolidayLedgerMap>(
+    loadLocalLedgerSync(activeSchoolId, 'holidays')
+  );
+  const inFlightCloudWritesRef = useRef<Set<Promise<unknown>>>(new Set());
+  const trackCloudWrite = useCallback(<T,>(promise: Promise<T>): Promise<T> => {
+    inFlightCloudWritesRef.current.add(promise);
+    promise.finally(() => {
+      inFlightCloudWritesRef.current.delete(promise);
+    });
+    return promise;
+  }, []);
   const quotaWritePausedRef = useRef<boolean>(false);
   const storageModeRef = useRef<StorageQuotaMode>(storageMode);
   useEffect(() => {
@@ -813,7 +847,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const lsTs = lsRecord?.updatedAtMs || 0;
         if (idbRecord.updatedAtMs >= lsTs && idbRecord.updatedAtMs > currentKnownTs) {
           moduleTimestampsRef.current[hashKey] = idbRecord.updatedAtMs;
-          setter(idbRecord.data);
+          if (moduleId === 'academic_ops') {
+            const acadData = idbRecord.data as unknown as AcademicOpsPayload;
+            const mergedHolidays = mergeRecordsWithLedger(
+              acadData.holidays || [],
+              idbRecord.updatedAtMs,
+              holidayLedgerRef.current,
+              true
+            ).sort((a, b) => (a.fromDate || '').localeCompare(b.fromDate || ''));
+            setter({ ...acadData, holidays: mergedHolidays } as unknown as T);
+          } else {
+            setter(idbRecord.data);
+          }
         }
       };
       await Promise.all([
@@ -1044,7 +1089,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           noticeLedgerRef.current = mergeLedgers(noticeLedgerRef.current, remote);
         } else if (moduleId === 'academic_ops') {
-          const [remExams, remSched, remMarks] = await Promise.all([
+          const [remExams, remSched, remMarks, remHolidays] = await Promise.all([
             loadAtomicLedgerFromCloud<AcademicOpsPayload['exams'][number]>(targetSchoolId, 'exams'),
             loadAtomicLedgerFromCloud<NonNullable<AcademicOpsPayload['examSchedules']>[number]>(
               targetSchoolId,
@@ -1054,10 +1099,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               targetSchoolId,
               'exam_marks'
             ),
+            loadAtomicLedgerFromCloud<NonNullable<AcademicOpsPayload['holidays']>[number]>(
+              targetSchoolId,
+              'holidays'
+            ),
           ]);
           examLedgerRef.current = mergeLedgers(examLedgerRef.current, remExams);
           examScheduleLedgerRef.current = mergeLedgers(examScheduleLedgerRef.current, remSched);
           examMarkLedgerRef.current = mergeLedgers(examMarkLedgerRef.current, remMarks);
+          holidayLedgerRef.current = mergeLedgers(holidayLedgerRef.current, remHolidays);
         }
         refreshLedgerStats();
       } catch {
@@ -1127,23 +1177,32 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const normAcad = normalizeAcademicOps(
           (rawPayload || {}) as Partial<AcademicOpsPayload> & Record<string, unknown>
         );
-        // Merge exams, date sheets, and marks against atomic per-record ledgers so
-        // stale teacher/attendance devices can NEVER wipe out created exams or entered marks
+        // Merge exams, date sheets, marks, and holidays against atomic per-record CRDT ledgers so
+        // stale teacher/attendance devices or default lists can NEVER revert edits or resurrect deletions.
         normAcad.exams = mergeRecordsWithLedger(
           normAcad.exams || [],
           updatedAtMs,
-          examLedgerRef.current
+          examLedgerRef.current,
+          true
         );
         normAcad.examSchedules = mergeRecordsWithLedger(
           normAcad.examSchedules || [],
           updatedAtMs,
-          examScheduleLedgerRef.current
+          examScheduleLedgerRef.current,
+          true
         );
         normAcad.examMarks = mergeRecordsWithLedger(
           normAcad.examMarks || [],
           updatedAtMs,
-          examMarkLedgerRef.current
+          examMarkLedgerRef.current,
+          true
         );
+        normAcad.holidays = mergeRecordsWithLedger(
+          normAcad.holidays || [],
+          updatedAtMs,
+          holidayLedgerRef.current,
+          true
+        ).sort((a, b) => (a.fromDate || '').localeCompare(b.fromDate || ''));
         setAcademicOps(normAcad);
         normalizedObj = normAcad;
       } else {
@@ -1462,23 +1521,31 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           exams: mergeRecordsWithLedger(
             unionById(c.exams || [], l.exams || []),
             maxTs,
-            examLedgerRef.current
+            examLedgerRef.current,
+            true
           ),
           examSchedules: mergeRecordsWithLedger(
             unionById(c.examSchedules || [], l.examSchedules || []),
             maxTs,
-            examScheduleLedgerRef.current
+            examScheduleLedgerRef.current,
+            true
           ),
           examMarks: mergeRecordsWithLedger(
             unionById(c.examMarks || [], l.examMarks || []),
             maxTs,
-            examMarkLedgerRef.current
+            examMarkLedgerRef.current,
+            true
           ),
           examAttendance: unionById(c.examAttendance || [], l.examAttendance || []),
           studentAttendance: unionById(c.studentAttendance || [], l.studentAttendance || []),
           teacherAttendance: unionById(c.teacherAttendance || [], l.teacherAttendance || []),
           leaveRequests: unionById(c.leaveRequests || [], l.leaveRequests || []),
-          holidays: unionById(c.holidays || [], l.holidays || []),
+          holidays: mergeRecordsWithLedger(
+            unionById(c.holidays || [], l.holidays || []),
+            maxTs,
+            holidayLedgerRef.current,
+            true
+          ).sort((a, b) => (a.fromDate || '').localeCompare(b.fromDate || '')),
           timetableEntries: unionById(c.timetableEntries || [], l.timetableEntries || []),
           syllabusItems: unionById(c.syllabusItems || [], l.syllabusItems || []),
           libraryBooks: unionById(c.libraryBooks || [], l.libraryBooks || []),
@@ -1652,6 +1719,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         examMarkLedgerRef.current,
         loadLocalLedgerSync(targetSchoolId, 'exam_marks')
       );
+      holidayLedgerRef.current = mergeLedgers(
+        holidayLedgerRef.current,
+        loadLocalLedgerSync(targetSchoolId, 'holidays')
+      );
 
       const isLocalOnlyMode = storageModeRef.current === 'LOCAL_UNLIMITED';
       if (!isLocalOnlyMode && !quotaWritePausedRef.current) {
@@ -1663,6 +1734,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           loadedExamLedger,
           loadedExamSchedLedger,
           loadedExamMarkLedger,
+          loadedHolidayLedger,
         ] = await Promise.all([
           Promise.all(
             moduleIds.map(async (mId) => {
@@ -1699,6 +1771,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             targetSchoolId,
             'exam_marks'
           ),
+          loadAtomicLedgerFromCloud<NonNullable<AcademicOpsPayload['holidays']>[number]>(
+            targetSchoolId,
+            'holidays'
+          ),
         ]);
 
         studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, loadedStuLedger);
@@ -1710,6 +1786,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           loadedExamSchedLedger
         );
         examMarkLedgerRef.current = mergeLedgers(examMarkLedgerRef.current, loadedExamMarkLedger);
+        holidayLedgerRef.current = mergeLedgers(holidayLedgerRef.current, loadedHolidayLedger);
         refreshLedgerStats();
       }
 
@@ -2238,10 +2315,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSyncStatus('syncing');
       debounceTimersRef.current[hashKey] = setTimeout(() => {
         delete debounceTimersRef.current[hashKey];
-        void pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs);
+        void trackCloudWrite(pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs));
       }, 150);
     },
-    [pushModuleUpdate, updatePendingCounter]
+    [pushModuleUpdate, trackCloudWrite, updatePendingCounter]
   );
 
   // Flush debounced saves immediately on tab hide/close, warn on beforeunload if unsaved, and auto-retry when online
@@ -2253,12 +2330,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const pending = Object.values(pendingPayloadsRef.current);
       pending.forEach((item) => {
-        void pushModuleUpdate(
-          item.moduleId,
-          item.data as Record<string, unknown>,
-          item.schoolId,
-          item.updatedAtMs,
-          true
+        void trackCloudWrite(
+          pushModuleUpdate(
+            item.moduleId,
+            item.data as Record<string, unknown>,
+            item.schoolId,
+            item.updatedAtMs,
+            true
+          )
         );
       });
     };
@@ -2312,7 +2391,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', handleOnline);
       clearInterval(retryInterval);
     };
-  }, [pushModuleUpdate, retryPendingCloudSync]);
+  }, [pushModuleUpdate, retryPendingCloudSync, trackCloudWrite]);
 
   const updateCoreDirectory = useCallback(
     (updater: (prev: CoreDirectoryPayload) => CoreDirectoryPayload) => {
@@ -2329,14 +2408,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (changed) {
           noticeLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'notices', nextLedger);
           if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
-            void saveAtomicLedgerToCloud(targetSchoolId, 'notices', noticeLedgerRef.current, nowMs);
+            void trackCloudWrite(
+              saveAtomicLedgerToCloud(targetSchoolId, 'notices', noticeLedgerRef.current, nowMs)
+            );
           }
         }
         scheduleModulePush('core_directory', next);
         return next;
       });
     },
-    [scheduleModulePush]
+    [scheduleModulePush, trackCloudWrite]
   );
 
   const updateStudentsData = useCallback(
@@ -2355,14 +2436,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           studentLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'students', nextLedger);
           refreshLedgerStats();
           if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
-            void saveAtomicLedgerToCloud(targetSchoolId, 'students', studentLedgerRef.current, nowMs);
+            void trackCloudWrite(
+              saveAtomicLedgerToCloud(targetSchoolId, 'students', studentLedgerRef.current, nowMs)
+            );
           }
         }
         scheduleModulePush('students_data', next);
         return next;
       });
     },
-    [scheduleModulePush, refreshLedgerStats]
+    [scheduleModulePush, refreshLedgerStats, trackCloudWrite]
   );
 
   const updateFinanceData = useCallback(
@@ -2381,14 +2464,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           feeLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'finance', nextLedger);
           refreshLedgerStats();
           if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
-            void saveAtomicLedgerToCloud(targetSchoolId, 'finance', feeLedgerRef.current, nowMs);
+            void trackCloudWrite(
+              saveAtomicLedgerToCloud(targetSchoolId, 'finance', feeLedgerRef.current, nowMs)
+            );
           }
         }
         scheduleModulePush('finance_data', next);
         return next;
       });
     },
-    [scheduleModulePush, refreshLedgerStats]
+    [scheduleModulePush, refreshLedgerStats, trackCloudWrite]
   );
 
   const updateAcademicOps = useCallback(
@@ -2409,7 +2494,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (examDiff.changed) {
           examLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'exams', examDiff.nextLedger);
           if (canPushCloud) {
-            void saveAtomicLedgerToCloud(targetSchoolId, 'exams', examLedgerRef.current, nowMs);
+            void trackCloudWrite(
+              saveAtomicLedgerToCloud(targetSchoolId, 'exams', examLedgerRef.current, nowMs)
+            );
           }
         }
 
@@ -2426,11 +2513,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             schedDiff.nextLedger
           );
           if (canPushCloud) {
-            void saveAtomicLedgerToCloud(
-              targetSchoolId,
-              'exam_schedules',
-              examScheduleLedgerRef.current,
-              nowMs
+            void trackCloudWrite(
+              saveAtomicLedgerToCloud(
+                targetSchoolId,
+                'exam_schedules',
+                examScheduleLedgerRef.current,
+                nowMs
+              )
             );
           }
         }
@@ -2448,11 +2537,37 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             markDiff.nextLedger
           );
           if (canPushCloud) {
-            void saveAtomicLedgerToCloud(
-              targetSchoolId,
-              'exam_marks',
-              examMarkLedgerRef.current,
-              nowMs
+            void trackCloudWrite(
+              saveAtomicLedgerToCloud(
+                targetSchoolId,
+                'exam_marks',
+                examMarkLedgerRef.current,
+                nowMs
+              )
+            );
+          }
+        }
+
+        const holidayDiff = diffAndUpdateGenericLedger(
+          prev.holidays || [],
+          next.holidays || [],
+          holidayLedgerRef.current,
+          nowMs
+        );
+        if (holidayDiff.changed) {
+          holidayLedgerRef.current = saveLocalLedgerSync(
+            targetSchoolId,
+            'holidays',
+            holidayDiff.nextLedger
+          );
+          if (canPushCloud) {
+            void trackCloudWrite(
+              saveAtomicLedgerToCloud(
+                targetSchoolId,
+                'holidays',
+                holidayLedgerRef.current,
+                nowMs
+              )
             );
           }
         }
@@ -2461,7 +2576,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return next;
       });
     },
-    [scheduleModulePush]
+    [scheduleModulePush, trackCloudWrite]
   );
 
   // NOTE: Automatic background attendance/marks seeding was removed because it wrote ~5 MB (5,000+ Firestore write units)
@@ -2839,6 +2954,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActiveSchoolIdState(targetId);
       localStorage.setItem('mmps_active_school_id', targetId);
 
+      // Reload isolated local atomic ledgers for targetId so ledgers never bleed across schools
+      studentLedgerRef.current = loadLocalLedgerSync(targetId, 'students');
+      feeLedgerRef.current = loadLocalLedgerSync(targetId, 'finance');
+      noticeLedgerRef.current = loadLocalLedgerSync(targetId, 'notices');
+      examLedgerRef.current = loadLocalLedgerSync(targetId, 'exams');
+      examScheduleLedgerRef.current = loadLocalLedgerSync(targetId, 'exam_schedules');
+      examMarkLedgerRef.current = loadLocalLedgerSync(targetId, 'exam_marks');
+      holidayLedgerRef.current = loadLocalLedgerSync(targetId, 'holidays');
+
       // Load local cache for targetId immediately before pulling from server
       const localCore = readLocalModuleBackup<CoreDirectoryPayload>('core_directory', targetId)?.data;
       const localStu = readLocalModuleBackup<StudentsDataPayload>('students_data', targetId)?.data;
@@ -3162,15 +3286,21 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           mergedAcad.examMarks.forEach((mk) => {
             if (mk?.id) restoredMarkLedger[mk.id] = { updatedAtMs: nowMs, isDeleted: false, record: mk };
           });
+          const restoredHolidayLedger: HolidayLedgerMap = {};
+          (mergedAcad.holidays || []).forEach((hol) => {
+            if (hol?.id) restoredHolidayLedger[hol.id] = { updatedAtMs: nowMs, isDeleted: false, record: hol };
+          });
           examLedgerRef.current = restoredExamLedger;
           examScheduleLedgerRef.current = restoredSchedLedger;
           examMarkLedgerRef.current = restoredMarkLedger;
+          holidayLedgerRef.current = restoredHolidayLedger;
           setAcademicOps(mergedAcad);
           pushTasks.push(
             pushModuleUpdate('academic_ops', mergedAcad, targetSchoolId, nowMs, true),
             saveAtomicLedgerToCloud(targetSchoolId, 'exams', restoredExamLedger, nowMs, true),
             saveAtomicLedgerToCloud(targetSchoolId, 'exam_schedules', restoredSchedLedger, nowMs, true),
-            saveAtomicLedgerToCloud(targetSchoolId, 'exam_marks', restoredMarkLedger, nowMs, true)
+            saveAtomicLedgerToCloud(targetSchoolId, 'exam_marks', restoredMarkLedger, nowMs, true),
+            saveAtomicLedgerToCloud(targetSchoolId, 'holidays', restoredHolidayLedger, nowMs, true)
           );
         }
 
@@ -3263,6 +3393,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         if (m.academic_ops) {
           const normAcad = normalizeAcademicOps(m.academic_ops);
+          const nowMs = Date.now();
+          const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+          const restoredHolidayLedger: HolidayLedgerMap = {};
+          (normAcad.holidays || []).forEach((hol) => {
+            if (hol?.id) restoredHolidayLedger[hol.id] = { updatedAtMs: nowMs, isDeleted: false, record: hol };
+          });
+          holidayLedgerRef.current = restoredHolidayLedger;
+          if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
+            void trackCloudWrite(
+              saveAtomicLedgerToCloud(targetSchoolId, 'holidays', restoredHolidayLedger, nowMs, true)
+            );
+          }
           setAcademicOps(normAcad);
           scheduleModulePush('academic_ops', normAcad);
         }
@@ -3276,7 +3418,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [scheduleModulePush]
+    [scheduleModulePush, trackCloudWrite]
   );
 
   // Keep logged-in member role, entityId, photoUrl & loginId enriched once server data loads
@@ -3921,12 +4063,41 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   const signOut = useCallback(async () => {
+    // CRITICAL DATA SAFETY: Flush & await all debounced module saves, atomic CRDT ledgers,
+    // and IndexedDB writes BEFORE clearing session so no recent edit (e.g. Holidays/Attendance/Fees)
+    // can ever be lost on Logout -> Login!
+    try {
+      Object.keys(debounceTimersRef.current).forEach((k) => {
+        clearTimeout(debounceTimersRef.current[k]);
+        delete debounceTimersRef.current[k];
+      });
+      const pendingItems = Object.values(pendingPayloadsRef.current);
+      const flushPromises: Promise<unknown>[] = pendingItems.map((item) =>
+        pushModuleUpdate(
+          item.moduleId,
+          item.data as Record<string, unknown>,
+          item.schoolId,
+          item.updatedAtMs,
+          true
+        )
+      );
+      inFlightCloudWritesRef.current.forEach((p) => flushPromises.push(p));
+      flushPromises.push(flushAllIndexedDbWrites());
+      if (flushPromises.length > 0) {
+        await Promise.race([
+          Promise.allSettled(flushPromises),
+          new Promise<void>((resolve) => setTimeout(resolve, 6000)),
+        ]);
+      }
+    } catch {
+      // Never block sign-out even if network is offline
+    }
     localStorage.removeItem('mmps_direct_erp_session');
     localStorage.removeItem('mmps_google_oauth_cred');
     setUser(null);
     setMember(null);
     await firebaseSignOut(auth).catch(() => {});
-  }, []);
+  }, [pushModuleUpdate]);
 
   const userRole: UserRole = useMemo(() => {
     if (member?.role) return member.role;
