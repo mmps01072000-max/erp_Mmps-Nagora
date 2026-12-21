@@ -100,15 +100,20 @@ export function getMonthDayColumns(monthYm: string, holidays: SchoolHoliday[]): 
 export function statusToShortCode(status?: AttendanceStatus): string {
   if (status === 'PRESENT') return 'P';
   if (status === 'ABSENT') return 'A';
+  if (status === 'HALF_DAY') return 'HD';
   if (status === 'LEAVE') return 'L';
   if (status === 'LATE') return 'Lt';
   return '';
 }
 
-export function nextCycleStatus(current?: AttendanceStatus): AttendanceStatus | 'CLEAR' {
+export function nextCycleStatus(
+  current?: AttendanceStatus,
+  includeHalfDay = false
+): AttendanceStatus | 'CLEAR' {
   if (!current) return 'PRESENT';
   if (current === 'PRESENT') return 'ABSENT';
-  if (current === 'ABSENT') return 'LEAVE';
+  if (current === 'ABSENT') return includeHalfDay ? 'HALF_DAY' : 'LEAVE';
+  if (current === 'HALF_DAY') return 'LEAVE';
   if (current === 'LEAVE') return 'LATE';
   return 'CLEAR';
 }
@@ -125,6 +130,7 @@ export function buildMonthlyRegisterSheetRows(params: {
   const dailyPresentCounts = new Array<number>(dayCols.length).fill(0);
   const dailyAbsentCounts = new Array<number>(dayCols.length).fill(0);
   let sumPresent = 0;
+  let sumHalfDay = 0;
   let sumAbsent = 0;
   let sumLeave = 0;
   let sumLate = 0;
@@ -147,6 +153,7 @@ export function buildMonthlyRegisterSheetRows(params: {
           };
 
     let present = 0;
+    let halfDay = 0;
     let absent = 0;
     let leave = 0;
     let late = 0;
@@ -162,6 +169,9 @@ export function buildMonthlyRegisterSheetRows(params: {
           if (st === 'PRESENT') {
             present += 1;
             dailyPresentCounts[cIdx] += 1;
+          } else if (st === 'HALF_DAY') {
+            halfDay += 1;
+            dailyPresentCounts[cIdx] += 0.5;
           } else if (st === 'LATE') {
             late += 1;
             present += 1;
@@ -182,8 +192,12 @@ export function buildMonthlyRegisterSheetRows(params: {
       }
     });
 
-    const pct = markedWorking > 0 ? Math.round((present / markedWorking) * 1000) / 10 : 0;
+    const effectivePresent = present + halfDay * 0.5;
+    const pct = markedWorking > 0 ? Math.round((effectivePresent / markedWorking) * 1000) / 10 : 0;
     rec['Present (P)'] = present;
+    if (mode === 'STAFF') {
+      rec['Half Day (HD)'] = halfDay;
+    }
     rec['Absent (A)'] = absent;
     rec['Leave (L)'] = leave;
     rec['Late (Lt)'] = late;
@@ -191,6 +205,7 @@ export function buildMonthlyRegisterSheetRows(params: {
     rec['Attendance %'] = markedWorking > 0 ? `${pct}%` : '0%';
 
     sumPresent += present;
+    sumHalfDay += halfDay;
     sumAbsent += absent;
     sumLeave += leave;
     sumLate += late;
@@ -224,8 +239,12 @@ export function buildMonthlyRegisterSheetRows(params: {
       : `${dailyPresentCounts[cIdx]}P / ${dailyAbsentCounts[cIdx]}A`;
   });
 
-  const avgPct = sumWorking > 0 ? Math.round((sumPresent / sumWorking) * 1000) / 10 : 0;
+  const avgPct =
+    sumWorking > 0 ? Math.round(((sumPresent + sumHalfDay * 0.5) / sumWorking) * 1000) / 10 : 0;
   totalPresentRow['Present (P)'] = sumPresent;
+  if (mode === 'STAFF') {
+    totalPresentRow['Half Day (HD)'] = sumHalfDay;
+  }
   totalPresentRow['Absent (A)'] = sumAbsent;
   totalPresentRow['Leave (L)'] = sumLeave;
   totalPresentRow['Late (Lt)'] = sumLate;
@@ -262,7 +281,9 @@ export function exportMonthlyRegisterToExcel(params: {
     schoolAddress: params.schoolAddress,
     sessionLabel: params.sessionLabel,
     legendText:
-      'Color Key: P = Present (Green) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)',
+      params.mode === 'STAFF'
+        ? 'Color Key: P = Present (Green) | HD = Half Day (Purple) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)'
+        : 'Color Key: P = Present (Green) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)',
     theme: 'EMERALD_ATTENDANCE',
     orientation: 'landscape',
     rows: sheetRows,

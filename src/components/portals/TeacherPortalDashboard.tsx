@@ -575,11 +575,13 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
 
     const total = records.length;
     const present = records.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
+    const halfDay = records.filter((r) => r.status === 'HALF_DAY').length;
     const absent = records.filter((r) => r.status === 'ABSENT').length;
     const leave = records.filter((r) => r.status === 'LEAVE').length;
-    const percentage = total > 0 ? Math.round((present / total) * 1000) / 10 : 100;
+    const percentage =
+      total > 0 ? Math.round(((present + halfDay * 0.5) / total) * 1000) / 10 : 100;
 
-    return { records, total, present, absent, leave, percentage };
+    return { records, total, present, halfDay, absent, leave, percentage };
   }, [academicOps.teacherAttendance, currentTeacher, member]);
 
   // Teacher's Full-Month Daily Attendance (1..31 Calendar + Holidays + Timings)
@@ -606,6 +608,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     });
 
     let present = 0;
+    let halfDay = 0;
     let absent = 0;
     let leave = 0;
     let late = 0;
@@ -622,6 +625,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
         if (!col.isOff) {
           markedWorking += 1;
           if (rec.status === 'PRESENT') present += 1;
+          else if (rec.status === 'HALF_DAY') halfDay += 1;
           else if (rec.status === 'LATE') {
             late += 1;
             present += 1;
@@ -638,7 +642,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
 
     const firstDateObj = dayCols[0] ? new Date(`${dayCols[0].isoDate}T00:00:00`) : null;
     const leadingBlankCells = firstDateObj && !Number.isNaN(firstDateObj.getTime()) ? firstDateObj.getDay() : 0;
-    const pct = markedWorking > 0 ? Math.round((present / markedWorking) * 1000) / 10 : 0;
+    const pct =
+      markedWorking > 0 ? Math.round(((present + halfDay * 0.5) / markedWorking) * 1000) / 10 : 0;
 
     return {
       days,
@@ -646,6 +651,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       totalDays: dayCols.length,
       markedWorking,
       present,
+      halfDay,
       absent,
       leave,
       late,
@@ -670,6 +676,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     const monthLbl = formatMonthLabel(attendanceMonth);
     const statusText = (d: (typeof myMonthlyAttendance.days)[number]) => {
       if (d.status === 'PRESENT') return 'P';
+      if (d.status === 'HALF_DAY') return 'HD';
       if (d.status === 'ABSENT') return 'A';
       if (d.status === 'LEAVE') return 'L';
       if (d.status === 'LATE') return 'Lt';
@@ -679,6 +686,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     };
     const statusFull = (d: (typeof myMonthlyAttendance.days)[number]) => {
       if (d.status === 'PRESENT') return 'PRESENT (उपस्थित)';
+      if (d.status === 'HALF_DAY') return 'HALF DAY (अर्ध दिवस)';
       if (d.status === 'ABSENT') return 'ABSENT (अनुपस्थित)';
       if (d.status === 'LEAVE') return 'LEAVE (अवकाश)';
       if (d.status === 'LATE') return 'LATE (विलंब)';
@@ -708,7 +716,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       'TOTAL',
       `${myMonthlyAttendance.totalDays} Days`,
       `${myMonthlyAttendance.pct}%`,
-      `Present: ${myMonthlyAttendance.present} | Absent: ${myMonthlyAttendance.absent} | Leave: ${myMonthlyAttendance.leave} | Late: ${myMonthlyAttendance.late}`,
+      `Present: ${myMonthlyAttendance.present} | Half Day: ${myMonthlyAttendance.halfDay} | Absent: ${myMonthlyAttendance.absent} | Leave: ${myMonthlyAttendance.leave} | Late: ${myMonthlyAttendance.late}`,
       `Working Marked: ${myMonthlyAttendance.markedWorking} | Sundays/Holidays: ${myMonthlyAttendance.sundays + myMonthlyAttendance.holidays}`,
     ]);
 
@@ -722,7 +730,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           schoolName: coreDirectory.settings.schoolName,
           schoolAddress: coreDirectory.settings.address,
           sessionLabel: activeSession,
-          legendText: 'Color Key: P = Present (Green) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)',
+          legendText: 'Color Key: P = Present (Green) | HD = Half Day (Purple) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)',
           theme: 'EMERALD_ATTENDANCE',
           orientation: 'portrait',
           headers: dailyHeaders,
@@ -1735,11 +1743,17 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
 
         <div ref={printableMyAttendanceRef} className="p-4 sm:p-5 space-y-4">
           {/* Monthly Summary Bar (Clean tabular metrics) */}
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 border-b border-slate-200 pb-4">
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 border-b border-slate-200 pb-4">
             <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5">
               <div className="text-[11px] font-bold text-emerald-800">उपस्थित (P)</div>
               <div className="text-xl font-black font-mono tabular-nums text-emerald-900">
                 {myMonthlyAttendance.present}
+              </div>
+            </div>
+            <div className="bg-purple-50 border border-purple-200 rounded-xl px-3 py-2.5">
+              <div className="text-[11px] font-bold text-purple-800">अर्ध दिवस (HD)</div>
+              <div className="text-xl font-black font-mono tabular-nums text-purple-950">
+                {myMonthlyAttendance.halfDay}
               </div>
             </div>
             <div className="bg-rose-50 border border-rose-200 rounded-xl px-3 py-2.5">
@@ -1818,6 +1832,10 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                   cellStyle = 'bg-emerald-100/90 border-emerald-400 text-emerald-950 hover:bg-emerald-100';
                   codeLabel = 'P';
                   statusDesc = lang === 'hi' ? 'उपस्थित' : 'Present';
+                } else if (d.status === 'HALF_DAY') {
+                  cellStyle = 'bg-purple-100/90 border-purple-400 text-purple-950 hover:bg-purple-100';
+                  codeLabel = 'HD';
+                  statusDesc = lang === 'hi' ? 'अर्ध दिवस' : 'Half Day';
                 } else if (d.status === 'ABSENT') {
                   cellStyle = 'bg-rose-100/90 border-rose-400 text-rose-950 hover:bg-rose-100';
                   codeLabel = 'A';
@@ -1879,7 +1897,9 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                   <span className="font-bold">{picked.weekdayShort}</span>
                   <span aria-hidden="true">·</span>
                   <span className="font-extrabold">
-                    {picked.status
+                    {picked.status === 'HALF_DAY'
+                      ? 'HALF DAY (अर्ध दिवस)'
+                      : picked.status
                       ? picked.status
                       : picked.isSunday
                       ? 'Sunday (रविवार)'
@@ -1907,6 +1927,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-semibold text-slate-600">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="text-emerald-800 font-bold">P = उपस्थित (Present)</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-purple-800 font-bold">HD = अर्ध दिवस (Half Day)</span>
                 <span aria-hidden="true">·</span>
                 <span className="text-rose-800 font-bold">A = अनुपस्थित (Absent)</span>
                 <span aria-hidden="true">·</span>

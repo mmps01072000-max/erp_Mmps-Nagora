@@ -581,7 +581,7 @@ export interface ExamMark {
   remarks?: string;
 }
 
-export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE';
+export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LATE' | 'LEAVE';
 
 export interface StudentAttendanceRecord {
   id: string;

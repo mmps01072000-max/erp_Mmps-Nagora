@@ -753,7 +753,7 @@ export function normalizeAcademicOps(
     className: String(obj.className ?? ''),
     section: String(obj.section ?? 'A'),
     date: String(obj.date ?? ''),
-    status: (obj.status as 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE') || 'PRESENT',
+    status: (obj.status as 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LATE' | 'LEAVE') || 'PRESENT',
   }));
 
   const seenTAtt = new Set<string>();
@@ -763,7 +763,7 @@ export function normalizeAcademicOps(
     teacherId: String(obj.teacherId ?? ''),
     teacherName: String(obj.teacherName ?? ''),
     date: String(obj.date ?? ''),
-    status: (obj.status as 'PRESENT' | 'ABSENT' | 'LATE' | 'LEAVE') || 'PRESENT',
+    status: (obj.status as 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LATE' | 'LEAVE') || 'PRESENT',
   }));
 
   const seenTt = new Set<string>();

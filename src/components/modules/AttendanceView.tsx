@@ -389,7 +389,7 @@ export const AttendanceView: React.FC = () => {
     effectiveStatus?: AttendanceStatus
   ) => {
     const nextVal: AttendanceStatus | 'CLEAR' =
-      brushMode === 'CYCLE' ? nextCycleStatus(effectiveStatus) : brushMode;
+      brushMode === 'CYCLE' ? nextCycleStatus(effectiveStatus, true) : brushMode;
     stageTeacherAttendance(teacherId, nextVal, isoDate);
   };
 
@@ -1067,14 +1067,24 @@ export const AttendanceView: React.FC = () => {
                   क्लिक मोड (Click Brush):
                 </span>
                 {(
-                  [
-                    ['CYCLE', '🔄 क्रमशः बदलें (P→A→L→Lt)', 'bg-[#0B1D51] text-white border-[#0B1D51]'],
-                    ['PRESENT', '✅ P (उपस्थित)', 'bg-emerald-700 text-white border-emerald-700'],
-                    ['ABSENT', '❌ A (अनुपस्थित)', 'bg-[#D90429] text-white border-[#D90429]'],
-                    ['LEAVE', '📘 L (अवकाश)', 'bg-sky-700 text-white border-sky-700'],
-                    ['LATE', '⏰ Lt (देरी)', 'bg-amber-600 text-white border-amber-600'],
-                    ['CLEAR', '🧹 हटाएं (Clear)', 'bg-slate-700 text-white border-slate-700'],
-                  ] as const
+                  subTab === 'teachers'
+                    ? ([
+                        ['CYCLE', '🔄 क्रमशः बदलें (P→A→HD→L→Lt)', 'bg-[#0B1D51] text-white border-[#0B1D51]'],
+                        ['PRESENT', '✅ P (उपस्थित)', 'bg-emerald-700 text-white border-emerald-700'],
+                        ['ABSENT', '❌ A (अनुपस्थित)', 'bg-[#D90429] text-white border-[#D90429]'],
+                        ['HALF_DAY', '🌗 HD (अर्ध दिवस / Half Day)', 'bg-purple-700 text-white border-purple-700'],
+                        ['LEAVE', '📘 L (अवकाश)', 'bg-sky-700 text-white border-sky-700'],
+                        ['LATE', '⏰ Lt (देरी / Late)', 'bg-amber-600 text-white border-amber-600'],
+                        ['CLEAR', '🧹 हटाएं (Clear)', 'bg-slate-700 text-white border-slate-700'],
+                      ] as const)
+                    : ([
+                        ['CYCLE', '🔄 क्रमशः बदलें (P→A→L→Lt)', 'bg-[#0B1D51] text-white border-[#0B1D51]'],
+                        ['PRESENT', '✅ P (उपस्थित)', 'bg-emerald-700 text-white border-emerald-700'],
+                        ['ABSENT', '❌ A (अनुपस्थित)', 'bg-[#D90429] text-white border-[#D90429]'],
+                        ['LEAVE', '📘 L (अवकाश)', 'bg-sky-700 text-white border-sky-700'],
+                        ['LATE', '⏰ Lt (देरी)', 'bg-amber-600 text-white border-amber-600'],
+                        ['CLEAR', '🧹 हटाएं (Clear)', 'bg-slate-700 text-white border-slate-700'],
+                      ] as const)
                 ).map(([modeKey, label, activeCls]) => (
                   <button
                     key={modeKey}
@@ -1962,7 +1972,7 @@ export const AttendanceView: React.FC = () => {
                       onMarkColumnAllPresent={(iso) => stageAllTeachersPresent(iso)}
                       onSelectDateColumn={(iso) => setSelectedDate(iso)}
                       titleText={`शिक्षक एवं स्टाफ मासिक उपस्थिति रजिस्टर — ${selectedMonthLabel.hi} (${selectedMonthLabel.en})`}
-                      subtitleText="किसी भी दिन के बॉक्स पर क्लिक कर P / A / L / Lt दर्ज करें · ✓P दबाकर पूरे स्टाफ को एक साथ Present करें"
+                      subtitleText="किसी भी दिन के बॉक्स पर क्लिक कर P / A / HD / L / Lt दर्ज करें · ✓P दबाकर पूरे स्टाफ को एक साथ Present करें"
                     />
                   </div>
                 </div>
@@ -2002,19 +2012,27 @@ export const AttendanceView: React.FC = () => {
                           <td className="py-2.5 px-4 text-xs text-slate-600">{tch.designation || 'Teacher'}</td>
                           <td className="py-2.5 px-4 font-mono text-xs text-slate-600">{tch.phone}</td>
                           <td className="py-2.5 px-4 text-right">
-                            <div className="inline-flex items-center gap-1.5">
-                              {(['PRESENT', 'ABSENT', 'LATE', 'LEAVE'] as const).map((status) => (
+                            <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                              {(
+                                [
+                                  ['PRESENT', lang === 'hi' ? 'उपस्थित (P)' : 'Present', 'bg-emerald-700 text-white border-emerald-700'],
+                                  ['ABSENT', lang === 'hi' ? 'अनुपस्थित (A)' : 'Absent', 'bg-[#D90429] text-white border-[#D90429]'],
+                                  ['HALF_DAY', lang === 'hi' ? 'अर्ध दिवस (HD)' : 'Half Day', 'bg-purple-700 text-white border-purple-700'],
+                                  ['LATE', lang === 'hi' ? 'देरी (Lt)' : 'Late', 'bg-amber-600 text-white border-amber-600'],
+                                  ['LEAVE', lang === 'hi' ? 'अवकाश (L)' : 'Leave', 'bg-sky-700 text-white border-sky-700'],
+                                ] as const
+                              ).map(([status, label, activeCls]) => (
                                 <button
                                   key={status}
                                   type="button"
                                   onClick={() => stageTeacherAttendance(tch.id, status, selectedDate)}
-                                  className={`px-2.5 py-1 rounded-md border text-xs font-medium cursor-pointer ${
+                                  className={`px-2.5 py-1 rounded-md border text-xs font-bold cursor-pointer transition-all ${
                                     st === status
-                                      ? 'bg-[#0F2744] text-white border-[#0F2744]'
-                                      : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                                      ? activeCls
+                                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
                                   }`}
                                 >
-                                  {status}
+                                  {label}
                                 </button>
                               ))}
                             </div>

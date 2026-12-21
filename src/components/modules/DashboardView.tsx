@@ -240,7 +240,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     const totalStaff = coreDirectory.teachers.filter((tch) => tch.isActive !== false).length;
     const todayTeacherRecs = academicOps.teacherAttendance.filter((a) => a.date === today);
     const staffPresentToday = todayTeacherRecs.filter(
-      (a) => a.status === 'PRESENT' || a.status === 'LATE'
+      (a) => a.status === 'PRESENT' || a.status === 'LATE' || a.status === 'HALF_DAY'
     ).length;
 
     const todayRecs = academicOps.studentAttendance.filter((a) => a.date === today);

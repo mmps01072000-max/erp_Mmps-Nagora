@@ -7,7 +7,14 @@ import {
   statusToShortCode,
 } from '../lib/attendanceRegisterUtils';
 
-export type RegisterBrushMode = 'CYCLE' | 'PRESENT' | 'ABSENT' | 'LEAVE' | 'LATE' | 'CLEAR';
+export type RegisterBrushMode =
+  | 'CYCLE'
+  | 'PRESENT'
+  | 'ABSENT'
+  | 'HALF_DAY'
+  | 'LEAVE'
+  | 'LATE'
+  | 'CLEAR';
 
 interface MonthlyAttendanceRegisterTableProps {
   mode: 'STUDENT' | 'STAFF';
@@ -76,12 +83,14 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
     const dLeave = new Array<number>(dayCols.length).fill(0);
 
     let gPresent = 0;
+    let gHalfDay = 0;
     let gAbsent = 0;
     let gLeave = 0;
     let gWorking = 0;
 
     const rStats = rows.map((row) => {
       let present = 0;
+      let halfDay = 0;
       let absent = 0;
       let leave = 0;
       let working = 0;
@@ -94,6 +103,9 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
           if (status === 'PRESENT' || status === 'LATE') {
             present += 1;
             dPresent[cIdx] += 1;
+          } else if (status === 'HALF_DAY') {
+            halfDay += 1;
+            dPresent[cIdx] += 0.5;
           } else if (status === 'ABSENT') {
             absent += 1;
             dAbsent[cIdx] += 1;
@@ -105,21 +117,24 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
       });
 
       gPresent += present;
+      gHalfDay += halfDay;
       gAbsent += absent;
       gLeave += leave;
       gWorking += working;
 
-      const pct = working > 0 ? Math.round((present / working) * 1000) / 10 : 0;
-      return { present, absent, leave, working, pct };
+      const pct = working > 0 ? Math.round(((present + halfDay * 0.5) / working) * 1000) / 10 : 0;
+      return { present, halfDay, absent, leave, working, pct };
     });
 
-    const overallPct = gWorking > 0 ? Math.round((gPresent / gWorking) * 1000) / 10 : 0;
+    const overallPct =
+      gWorking > 0 ? Math.round(((gPresent + gHalfDay * 0.5) / gWorking) * 1000) / 10 : 0;
 
     return {
       rowStats: rStats,
       dayTotals: { present: dPresent, absent: dAbsent, leave: dLeave },
       grandTotals: {
         present: gPresent,
+        halfDay: gHalfDay,
         absent: gAbsent,
         leave: gLeave,
         working: gWorking,
@@ -152,6 +167,11 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
             <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-900 border border-emerald-300">
               P = उपस्थित
             </span>
+            {mode === 'STAFF' && (
+              <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-300">
+                HD = अर्ध दिवस
+              </span>
+            )}
             <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-900 border border-rose-300">
               A = अनुपस्थित
             </span>
@@ -193,11 +213,13 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
                 className="border border-slate-400 px-2 py-1 text-center font-extrabold tracking-wide bg-[#0018A8]"
               >
                 {interactive
-                  ? 'दिनांक 1 से माह के अंत तक — किसी भी बॉक्स पर क्लिक करके P / A / L / Lt दर्ज करें (Click Date Header "✓P" for All Present)'
+                  ? mode === 'STAFF'
+                    ? 'दिनांक 1 से माह के अंत तक — किसी भी बॉक्स पर क्लिक करके P / A / HD / L / Lt दर्ज करें (Click Date Header "✓P" for All Present)'
+                    : 'दिनांक 1 से माह के अंत तक — किसी भी बॉक्स पर क्लिक करके P / A / L / Lt दर्ज करें (Click Date Header "✓P" for All Present)'
                   : `मासिक दैनिक उपस्थिति पंजिका (Day 1 to ${dayCols.length})`}
               </th>
               <th
-                colSpan={5}
+                colSpan={mode === 'STAFF' ? 6 : 5}
                 className="border border-slate-400 px-2 py-1 text-center font-extrabold bg-[#064E3B]"
               >
                 मासिक योग (Summary)
@@ -281,6 +303,14 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
               <th className="border border-slate-400 px-1.5 py-1 text-center font-extrabold bg-emerald-100 text-emerald-900 min-w-[28px]">
                 P
               </th>
+              {mode === 'STAFF' && (
+                <th
+                  title="Half Day (अर्ध दिवस)"
+                  className="border border-slate-400 px-1.5 py-1 text-center font-extrabold bg-purple-100 text-purple-900 min-w-[28px]"
+                >
+                  HD
+                </th>
+              )}
               <th className="border border-slate-400 px-1.5 py-1 text-center font-extrabold bg-rose-100 text-rose-900 min-w-[28px]">
                 A
               </th>
@@ -338,6 +368,9 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
                     if (code === 'P') {
                       cellClass = 'bg-emerald-50 text-emerald-800 font-black';
                       displayLabel = 'P';
+                    } else if (code === 'HD') {
+                      cellClass = 'bg-purple-100 text-purple-900 font-black';
+                      displayLabel = 'HD';
                     } else if (code === 'A') {
                       cellClass = 'bg-rose-100 text-[#D90429] font-black';
                       displayLabel = 'A';
@@ -390,6 +423,11 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
                   <td className="border border-slate-300 px-1 py-1 text-center font-mono font-extrabold text-emerald-800 bg-emerald-50/70">
                     {stSummary.present}
                   </td>
+                  {mode === 'STAFF' && (
+                    <td className="border border-slate-300 px-1 py-1 text-center font-mono font-extrabold text-purple-900 bg-purple-50/70">
+                      {stSummary.halfDay}
+                    </td>
+                  )}
                   <td className="border border-slate-300 px-1 py-1 text-center font-mono font-bold text-rose-700 bg-rose-50/50">
                     {stSummary.absent}
                   </td>
@@ -454,6 +492,11 @@ export const MonthlyAttendanceRegisterTable: React.FC<MonthlyAttendanceRegisterT
               <td className="border border-slate-400 px-1 py-1 text-center font-mono text-emerald-900 bg-emerald-100">
                 {grandTotals.present}
               </td>
+              {mode === 'STAFF' && (
+                <td className="border border-slate-400 px-1 py-1 text-center font-mono text-purple-900 bg-purple-100">
+                  {grandTotals.halfDay}
+                </td>
+              )}
               <td className="border border-slate-400 px-1 py-1 text-center font-mono text-rose-900 bg-rose-100">
                 {grandTotals.absent}
               </td>

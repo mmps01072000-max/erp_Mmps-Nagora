@@ -594,14 +594,17 @@ export const MpGovtRegistersView: React.FC = () => {
       .filter((t) => !q || `${t.name} ${t.employeeId || ''} ${t.phone} ${t.designation || ''}`.toLowerCase().includes(q))
       .map((teacher) => {
         const tRecs = recs.filter((r) => r.teacherId === teacher.id);
-        const present = tRecs.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length;
+        const present =
+          tRecs.filter((r) => r.status === 'PRESENT' || r.status === 'LATE').length +
+          tRecs.filter((r) => r.status === 'HALF_DAY').length * 0.5;
+        const halfDay = tRecs.filter((r) => r.status === 'HALF_DAY').length;
         const absent = tRecs.filter((r) => r.status === 'ABSENT').length;
         const leave = tRecs.filter((r) => r.status === 'LEAVE').length;
         const monthlySalary = Number(teacher.salary || 0);
         const perDay = monthlySalary / 30;
-        const deduction = Math.round(absent * perDay);
+        const deduction = Math.round((absent + halfDay * 0.5) * perDay);
         const netPayable = Math.max(0, monthlySalary - deduction);
-        return { teacher, present, absent, leave, monthlySalary, deduction, netPayable };
+        return { teacher, present, halfDay, absent, leave, monthlySalary, deduction, netPayable };
       });
   }, [academicOps.teacherAttendance, coreDirectory.teachers, searchQuery, selectedMonth]);
 

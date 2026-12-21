@@ -22,6 +22,7 @@ export type CellSemanticTone =
   | 'DANGER'
   | 'WARNING'
   | 'INFO'
+  | 'HALF_DAY'
   | 'SUNDAY'
   | 'HOLIDAY'
   | 'MUTED'
@@ -416,6 +417,7 @@ function inferSemanticTone(
   if (isAttendanceMatrix || /^\d{2}\s*\((SU|MO|TU|WE|TH|FR|SA)\)$/i.test(header.trim())) {
     if (upper === 'P') return 'SUCCESS';
     if (upper === 'A') return 'DANGER';
+    if (upper === 'HD') return 'HALF_DAY';
     if (upper === 'L') return 'WARNING';
     if (upper === 'LT') return 'INFO';
     if (upper === 'S') return 'SUNDAY';
@@ -463,6 +465,9 @@ function inferSemanticTone(
   ) {
     return 'WARNING';
   }
+  if (upper === 'HALF_DAY' || upper === 'HALF DAY' || upper.startsWith('HALF DAY')) {
+    return 'HALF_DAY';
+  }
   if (upper === 'LATE' || upper === '3RD DIVISION' || upper === 'C1' || upper === 'C2') {
     return 'INFO';
   }
@@ -504,6 +509,10 @@ function inferSemanticTone(
 
   if (hUpper.includes('LEAVE') && hasNum && numericVal > 0) {
     return 'WARNING';
+  }
+
+  if (hUpper.includes('HALF DAY') && hasNum && numericVal > 0) {
+    return 'HALF_DAY';
   }
 
   if (hUpper.includes('LATE') && hasNum && numericVal > 0) {
@@ -554,6 +563,8 @@ function resolveToneStyle(
       return { ...base, bgColor: 'FEF3C7', fontColor: '92400E', bold: true };
     case 'INFO':
       return { ...base, bgColor: 'DBEAFE', fontColor: '1E40AF', bold: true };
+    case 'HALF_DAY':
+      return { ...base, bgColor: 'F3E8FF', fontColor: '6B21A8', bold: true };
     case 'SUNDAY':
       return { ...base, bgColor: 'FCE7F3', fontColor: 'BE123C', bold: true };
     case 'HOLIDAY':
@@ -592,6 +603,7 @@ function detectHorizontalAlign(
       h === 'S.NO.' ||
       h === 'S.NO' ||
       h.includes('PRESENT') ||
+      h.includes('HALF DAY') ||
       h.includes('ABSENT') ||
       h.includes('LEAVE') ||
       h.includes('LATE') ||
