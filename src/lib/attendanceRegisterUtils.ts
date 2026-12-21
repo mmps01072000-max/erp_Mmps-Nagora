@@ -1,6 +1,6 @@
-import * as XLSX from 'xlsx';
 import { AttendanceStatus, SchoolHoliday } from '../types/erp';
 import { isSundayOrHoliday } from './academicAutoGenerators';
+import { exportObjectsToStyledExcel } from './styledExcelUtils';
 
 export interface MonthDayColumn {
   day: number;
@@ -243,10 +243,29 @@ export function exportMonthlyRegisterToExcel(params: {
   rows: AttendanceRegisterRowItem[];
   dayCols: MonthDayColumn[];
   recordsMap: Map<string, AttendanceStatus>;
+  schoolName?: string;
+  schoolAddress?: string;
+  sessionLabel?: string;
+  monthLabel?: string;
 }): void {
   const sheetRows = buildMonthlyRegisterSheetRows(params);
-  const wb = XLSX.utils.book_new();
-  const ws = XLSX.utils.json_to_sheet(sheetRows);
-  XLSX.utils.book_append_sheet(wb, ws, params.sheetName.slice(0, 31));
-  XLSX.writeFile(wb, `${params.fileName}.xlsx`);
+  const titlePrefix =
+    params.mode === 'STUDENT'
+      ? 'MONTHLY STUDENT ATTENDANCE REGISTER (मासिक छात्र उपस्थिति रजिस्टर)'
+      : 'MONTHLY STAFF / TEACHER ATTENDANCE REGISTER (मासिक शिक्षक उपस्थिति रजिस्टर)';
+  exportObjectsToStyledExcel({
+    fileName: params.fileName,
+    sheetName: params.sheetName.slice(0, 31),
+    reportTitle: titlePrefix,
+    reportSubtitle: params.monthLabel || params.sheetName,
+    schoolName: params.schoolName,
+    schoolAddress: params.schoolAddress,
+    sessionLabel: params.sessionLabel,
+    legendText:
+      'Color Key: P = Present (Green) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)',
+    theme: 'EMERALD_ATTENDANCE',
+    orientation: 'landscape',
+    rows: sheetRows,
+    isAttendanceMatrix: true,
+  });
 }

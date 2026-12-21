@@ -50,8 +50,8 @@ import {
   buildWhatsAppUrl,
   fillWhatsAppTemplate,
 } from '../../lib/whatsappUtils';
-import { downloadCsv } from '../../lib/printUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { exportObjectsToStyledExcel } from '../../lib/styledExcelUtils';
 import {
   sanitizeMobile10,
   sanitizeAadhaar12,
@@ -1537,10 +1537,18 @@ export const StudentsView: React.FC = () => {
         'QR Token': s.qrCodeToken,
       };
     });
-    const ws = XLSX.utils.json_to_sheet(rows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'Students');
-    XLSX.writeFile(wb, `MMPS_Students_${activeSession}.xlsx`);
+    exportObjectsToStyledExcel({
+      fileName: `MMPS_Students_${activeSession}`,
+      sheetName: 'Students',
+      reportTitle: 'STUDENT DIRECTORY MASTER REGISTER (छात्र नामांकन सूची)',
+      reportSubtitle: `${filteredStudents.length} Students · Session ${activeSession}`,
+      schoolName: coreDirectory.settings.schoolName,
+      schoolAddress: coreDirectory.settings.address,
+      sessionLabel: activeSession,
+      theme: 'ROYAL_NAVY',
+      orientation: 'landscape',
+      rows,
+    });
   };
 
   const handleDownloadSampleTemplate = () => {
@@ -1588,10 +1596,18 @@ export const StudentsView: React.FC = () => {
         Address: 'Palwada, Badnawar',
       },
     ];
-    const ws = XLSX.utils.json_to_sheet(sampleRows);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'MMPS_Students_Template');
-    XLSX.writeFile(wb, 'MMPS_Original_Student_Import_Template.xlsx');
+    exportObjectsToStyledExcel({
+      fileName: 'MMPS_Original_Student_Import_Template',
+      sheetName: 'MMPS_Students_Template',
+      reportTitle: 'STUDENT BULK IMPORT TEMPLATE (छात्र एक्सेल अपलोड टेम्पलेट)',
+      reportSubtitle: 'Fill student details below the header row and upload in Import Wizard',
+      schoolName: coreDirectory.settings.schoolName,
+      schoolAddress: coreDirectory.settings.address,
+      sessionLabel: activeSession,
+      theme: 'INDIGO_DOCUMENTS',
+      orientation: 'landscape',
+      rows: sampleRows,
+    });
   };
 
   const normalizeClassString = (rawVal: string): string => {
@@ -4630,13 +4646,24 @@ export const StudentsView: React.FC = () => {
                           waCustomBody
                         ).replace(/\n/g, ' | '),
                       }));
-                      downloadCsv(`MMPS_WhatsApp_List_${todayIso()}.csv`, rows);
+                      exportObjectsToStyledExcel({
+                        fileName: `MMPS_WhatsApp_List_${todayIso()}`,
+                        sheetName: 'WhatsApp_Broadcast',
+                        reportTitle: 'WHATSAPP PARENT BROADCAST LIST (अभिभावक संदेश सूची)',
+                        reportSubtitle: `${activeQueueList.length} Students · Session ${activeSession}`,
+                        schoolName: coreDirectory.settings.schoolName,
+                        schoolAddress: coreDirectory.settings.address,
+                        sessionLabel: activeSession,
+                        theme: 'EMERALD_ATTENDANCE',
+                        orientation: 'landscape',
+                        rows,
+                      });
                     }}
                     className="w-full py-2.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>
-                      Export WhatsApp Broadcast Excel/CSV ({activeQueueList.length})
+                      Export WhatsApp Broadcast Excel ({activeQueueList.length})
                     </span>
                   </button>
                 </div>

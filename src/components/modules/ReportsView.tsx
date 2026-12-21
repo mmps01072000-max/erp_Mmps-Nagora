@@ -18,8 +18,13 @@ import {
   AlertTriangle,
   Building2,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import { useErp } from '../../context/ErpContext';
+import {
+  ExcelThemeId,
+  StyledExcelSheet,
+  exportObjectsToStyledExcel,
+  exportStyledExcelWorkbook,
+} from '../../lib/styledExcelUtils';
 import { Student } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
@@ -883,10 +888,11 @@ export const ReportsView: React.FC = () => {
   };
 
   const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+    const schoolName = coreDirectory.settings.schoolName;
+    const schoolAddress = coreDirectory.settings.address;
 
     if (activeReport === 'ENROLLMENT_CATEGORY') {
-      const matrixData = classCategoryMatrix.rows.map((r) => ({
+      const matrixData: Array<Record<string, unknown>> = classCategoryMatrix.rows.map((r) => ({
         Class: r.className,
         'SC Boys': r.SC.boys,
         'SC Girls': r.SC.girls,
@@ -907,13 +913,44 @@ export const ReportsView: React.FC = () => {
         'Fee Collected (₹)': r.feePaid,
         'Pending Dues (₹)': r.feeDue,
       }));
-      XLSX.utils.book_append_sheet(
-        wb,
-        XLSX.utils.json_to_sheet(matrixData),
-        'Class_Category_Matrix'
-      );
-    } else if (activeReport === 'VILLAGE_TRANSPORT') {
-      const villageData = villageReport.map((v) => ({
+      matrixData.push({
+        Class: 'GRAND TOTAL',
+        'SC Boys': classCategoryMatrix.totals.SC.boys,
+        'SC Girls': classCategoryMatrix.totals.SC.girls,
+        'SC Total': classCategoryMatrix.totals.SC.total,
+        'ST Boys': classCategoryMatrix.totals.ST.boys,
+        'ST Girls': classCategoryMatrix.totals.ST.girls,
+        'ST Total': classCategoryMatrix.totals.ST.total,
+        'OBC Boys': classCategoryMatrix.totals.OBC.boys,
+        'OBC Girls': classCategoryMatrix.totals.OBC.girls,
+        'OBC Total': classCategoryMatrix.totals.OBC.total,
+        'GEN Boys': classCategoryMatrix.totals.GEN.boys,
+        'GEN Girls': classCategoryMatrix.totals.GEN.girls,
+        'GEN Total': classCategoryMatrix.totals.GEN.total,
+        'Total Boys': classCategoryMatrix.totals.totalBoys,
+        'Total Girls': classCategoryMatrix.totals.totalGirls,
+        'Grand Total': classCategoryMatrix.totals.grandTotal,
+        'Net Fee Billed (₹)': classCategoryMatrix.totals.netFeeBilled,
+        'Fee Collected (₹)': classCategoryMatrix.totals.feePaid,
+        'Pending Dues (₹)': classCategoryMatrix.totals.feeDue,
+      });
+      exportObjectsToStyledExcel({
+        fileName: `MMPS_${activeReport}_${todayIso()}`,
+        sheetName: 'Class_Category_Matrix',
+        reportTitle: 'CLASS & CATEGORY ENROLLMENT MATRIX (SC / ST / OBC / GEN)',
+        reportSubtitle: `Boys / Girls Distribution & Fee Summary — Session ${activeSession}`,
+        schoolName,
+        schoolAddress,
+        sessionLabel: activeSession,
+        theme: 'ROYAL_NAVY',
+        orientation: 'landscape',
+        rows: matrixData,
+      });
+      return;
+    }
+
+    if (activeReport === 'VILLAGE_TRANSPORT') {
+      const villageData: Array<Record<string, unknown>> = villageReport.map((v) => ({
         Village: v.village,
         Boys: v.boys,
         Girls: v.girls,
@@ -927,8 +964,22 @@ export const ReportsView: React.FC = () => {
         'Pending Dues (₹)': v.pendingFee,
         'Defaulter Students': v.defaultersCount,
       }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(villageData), 'Village_Report');
-    } else if (activeReport === 'SIBLING_FAMILY') {
+      exportObjectsToStyledExcel({
+        fileName: `MMPS_${activeReport}_${todayIso()}`,
+        sheetName: 'Village_Report',
+        reportTitle: 'VILLAGE-WISE ENROLLMENT, TRANSPORT & FEE DUES REPORT',
+        reportSubtitle: `गाँव-वार छात्र एवं शुल्क विवरण — Session ${activeSession}`,
+        schoolName,
+        schoolAddress,
+        sessionLabel: activeSession,
+        theme: 'EMERALD_ATTENDANCE',
+        orientation: 'landscape',
+        rows: villageData,
+      });
+      return;
+    }
+
+    if (activeReport === 'SIBLING_FAMILY') {
       const sibRows: Record<string, string | number>[] = [];
       siblingGroups.forEach((g, idx) => {
         g.children.forEach((c) => {
@@ -951,8 +1002,24 @@ export const ReportsView: React.FC = () => {
           });
         });
       });
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(sibRows), 'Siblings_Report');
-    } else if (activeReport === 'ATTENDANCE_REGISTER') {
+      exportObjectsToStyledExcel({
+        fileName: `MMPS_${activeReport}_${todayIso()}`,
+        sheetName: 'Siblings_Report',
+        reportTitle: 'SIBLING & FAMILY-WISE CONSOLIDATED REPORT (भाई-बहन रिपोर्ट)',
+        reportSubtitle: `${siblingGroups.length} Families · Session ${activeSession}`,
+        schoolName,
+        schoolAddress,
+        sessionLabel: activeSession,
+        theme: 'INDIGO_DOCUMENTS',
+        orientation: 'landscape',
+        rows: sibRows,
+      });
+      return;
+    }
+
+    if (activeReport === 'ATTENDANCE_REGISTER') {
+      const mLbl = formatMonthLabel(attendanceMonth);
+      const sheets: StyledExcelSheet[] = [];
       if (attendanceReportScope === 'STUDENT' || attendanceReportScope === 'BOTH') {
         const stuSheetRows = buildMonthlyRegisterSheetRows({
           mode: 'STUDENT',
@@ -960,11 +1027,22 @@ export const ReportsView: React.FC = () => {
           dayCols: attendanceDayCols,
           recordsMap: studentAttMonthMap,
         });
-        XLSX.utils.book_append_sheet(
-          wb,
-          XLSX.utils.json_to_sheet(stuSheetRows),
-          `Students_${attendanceMonth}`.slice(0, 31)
-        );
+        const headers = stuSheetRows.length > 0 ? Object.keys(stuSheetRows[0]) : ['Info'];
+        sheets.push({
+          sheetName: `Students_${attendanceMonth}`.slice(0, 31),
+          reportTitle: 'MONTHLY STUDENT ATTENDANCE REGISTER (मासिक छात्र उपस्थिति रजिस्टर)',
+          reportSubtitle: `${mLbl.en} (${mLbl.hi})`,
+          schoolName,
+          schoolAddress,
+          sessionLabel: activeSession,
+          legendText:
+            'Color Key: P = Present (Green) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)',
+          theme: 'EMERALD_ATTENDANCE',
+          orientation: 'landscape',
+          headers,
+          rows: stuSheetRows.map((r) => headers.map((h) => r[h])),
+          isAttendanceMatrix: true,
+        });
       }
       if (attendanceReportScope === 'STAFF' || attendanceReportScope === 'BOTH') {
         const staffSheetRows = buildMonthlyRegisterSheetRows({
@@ -973,50 +1051,82 @@ export const ReportsView: React.FC = () => {
           dayCols: attendanceDayCols,
           recordsMap: staffAttMonthMap,
         });
-        XLSX.utils.book_append_sheet(
-          wb,
-          XLSX.utils.json_to_sheet(staffSheetRows),
-          `Staff_${attendanceMonth}`.slice(0, 31)
-        );
+        const headers = staffSheetRows.length > 0 ? Object.keys(staffSheetRows[0]) : ['Info'];
+        sheets.push({
+          sheetName: `Staff_${attendanceMonth}`.slice(0, 31),
+          reportTitle: 'MONTHLY STAFF / TEACHER ATTENDANCE REGISTER (मासिक शिक्षक उपस्थिति रजिस्टर)',
+          reportSubtitle: `${mLbl.en} (${mLbl.hi})`,
+          schoolName,
+          schoolAddress,
+          sessionLabel: activeSession,
+          legendText:
+            'Color Key: P = Present (Green) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)',
+          theme: 'EMERALD_ATTENDANCE',
+          orientation: 'landscape',
+          headers,
+          rows: staffSheetRows.map((r) => headers.map((h) => r[h])),
+          isAttendanceMatrix: true,
+        });
       }
-      XLSX.writeFile(
-        wb,
-        `MMPS_${attendanceReportScope}_Attendance_Register_${attendanceMonth}.xlsx`
+      exportStyledExcelWorkbook(
+        `MMPS_${attendanceReportScope}_Attendance_Register_${attendanceMonth}`,
+        sheets
       );
       return;
-    } else {
-      const studentRows = filteredStudents.map((s, idx) => ({
-        'S.No.': idx + 1,
-        'Admission No': s.admissionNo,
-        'Roll No': s.rollNo,
-        'Student Name': s.fullName,
-        Class: s.className,
-        Section: s.section,
-        Gender: s.genderLabel,
-        'Category (SC/ST/OBC/GEN)': s.categoryNorm,
-        Caste: s.caste || s.categoryNorm,
-        DOB: s.dob,
-        'Father Name': s.fatherName,
-        'Mother Name': s.motherName,
-        Phone: s.guardianPhone,
-        Village: s.village,
-        'Samagra SSSM ID': s.sssmId,
-        'Family ID': s.familyId,
-        'Aadhar No': s.aadharNo,
-        'Bank Account': s.bankAccountNo,
-        'IFSC Code': s.ifscCode,
-        'Annual Fee (₹)': s.annualFee,
-        'Previous Dues (₹)': s.prevDues,
-        'Discount (₹)': s.discount,
-        'Net Payable (₹)': s.netPayable,
-        'Paid Fee (₹)': s.paidFee,
-        'Pending Dues (₹)': s.pendingFee,
-        'Attendance %': `${s.attendancePct}%`,
-      }));
-      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(studentRows), 'MMPS_Master_Report');
     }
 
-    XLSX.writeFile(wb, `MMPS_${activeReport}_${todayIso()}.xlsx`);
+    const themeByReport: Record<ReportCategoryTab, ExcelThemeId> = {
+      ENROLLMENT_CATEGORY: 'ROYAL_NAVY',
+      FEE_DUES_COLLECTION: 'CRIMSON_DUES',
+      VILLAGE_TRANSPORT: 'EMERALD_ATTENDANCE',
+      SIBLING_FAMILY: 'INDIGO_DOCUMENTS',
+      ATTENDANCE_REGISTER: 'EMERALD_ATTENDANCE',
+      SCHOLARSHIP_GOVT_AUDIT: 'AMBER_FINANCE',
+      EXAM_MERIT_SUMMARY: 'CRIMSON_DUES',
+      CUSTOM_MASTER_SHEET: 'ROYAL_NAVY',
+    };
+
+    const studentRows = filteredStudents.map((s, idx) => ({
+      'S.No.': idx + 1,
+      'Admission No': s.admissionNo,
+      'Roll No': s.rollNo,
+      'Student Name': s.fullName,
+      Class: s.className,
+      Section: s.section,
+      Gender: s.genderLabel,
+      'Category (SC/ST/OBC/GEN)': s.categoryNorm,
+      Caste: s.caste || s.categoryNorm,
+      DOB: s.dob,
+      'Father Name': s.fatherName,
+      'Mother Name': s.motherName,
+      Phone: s.guardianPhone,
+      Village: s.village,
+      'Samagra SSSM ID': s.sssmId,
+      'Family ID': s.familyId,
+      'Aadhar No': s.aadharNo,
+      'Bank Account': s.bankAccountNo,
+      'IFSC Code': s.ifscCode,
+      'Annual Fee (₹)': s.annualFee,
+      'Previous Dues (₹)': s.prevDues,
+      'Discount (₹)': s.discount,
+      'Net Payable (₹)': s.netPayable,
+      'Paid Fee (₹)': s.paidFee,
+      'Pending Dues (₹)': s.pendingFee,
+      'Attendance %': `${s.attendancePct}%`,
+    }));
+
+    exportObjectsToStyledExcel({
+      fileName: `MMPS_${activeReport}_${todayIso()}`,
+      sheetName: 'MMPS_Master_Report',
+      reportTitle: currentTabMeta?.titleEn || 'MMPS MASTER STUDENT REPORT',
+      reportSubtitle: `${currentTabMeta?.titleHi || ''} · ${filteredStudents.length} Students`,
+      schoolName,
+      schoolAddress,
+      sessionLabel: activeSession,
+      theme: themeByReport[activeReport] || 'ROYAL_NAVY',
+      orientation: 'landscape',
+      rows: studentRows,
+    });
   };
 
   const allReportTabs: Array<{
@@ -2189,6 +2299,10 @@ export const ReportsView: React.FC = () => {
                       rows: studentRegisterRows,
                       dayCols: attendanceDayCols,
                       recordsMap: studentAttMonthMap,
+                      schoolName: coreDirectory.settings.schoolName,
+                      schoolAddress: coreDirectory.settings.address,
+                      sessionLabel: activeSession,
+                      monthLabel: `${attendanceMonthLabel.hi} (${attendanceMonthLabel.en})`,
                     })
                   }
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer"
@@ -2206,6 +2320,10 @@ export const ReportsView: React.FC = () => {
                       rows: filteredStaffRegisterRows,
                       dayCols: attendanceDayCols,
                       recordsMap: staffAttMonthMap,
+                      schoolName: coreDirectory.settings.schoolName,
+                      schoolAddress: coreDirectory.settings.address,
+                      sessionLabel: activeSession,
+                      monthLabel: `${attendanceMonthLabel.hi} (${attendanceMonthLabel.en})`,
                     })
                   }
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer"

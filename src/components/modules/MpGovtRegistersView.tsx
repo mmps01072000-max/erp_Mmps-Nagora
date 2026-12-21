@@ -28,6 +28,7 @@ import {
 } from '../../lib/mediaUtils';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { exportStyledExcelWorkbook } from '../../lib/styledExcelUtils';
 
 export type MpRegisterId =
   | 'scholar_register'
@@ -207,27 +208,34 @@ function computeMpGrade(pct: number): 'A+' | 'A' | 'B+' | 'B' | 'C+' | 'C' | 'D'
   return 'D';
 }
 
-function exportTableToCsv(filename: string, headers: string[], rows: Array<Array<string | number>>) {
-  const esc = (val: string | number) => {
-    const s = String(val ?? '');
-    if (s.includes(',') || s.includes('"') || s.includes('\n')) {
-      return `"${s.replace(/"/g, '""')}"`;
-    }
-    return s;
-  };
-  const csvLines = [headers.map(esc).join(','), ...rows.map((r) => r.map(esc).join(','))];
-  // UTF-8 BOM ensures Hindi Devanagari opens cleanly in Microsoft Excel
-  const blob = new Blob(['\uFEFF' + csvLines.join('\r\n')], {
-    type: 'text/csv;charset=utf-8;',
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename.endsWith('.csv') ? filename : `${filename}.csv`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+function exportTableToStyledExcel(
+  filename: string,
+  headers: string[],
+  rows: Array<Array<string | number>>,
+  meta?: {
+    sheetName?: string;
+    reportTitle?: string;
+    reportSubtitle?: string;
+    schoolName?: string;
+    schoolAddress?: string;
+    sessionLabel?: string;
+    orientation?: 'landscape' | 'portrait';
+  }
+) {
+  exportStyledExcelWorkbook(filename, [
+    {
+      sheetName: (meta?.sheetName || 'MP_Govt_Register').slice(0, 31),
+      reportTitle: meta?.reportTitle || filename.replace(/_/g, ' '),
+      reportSubtitle: meta?.reportSubtitle,
+      schoolName: meta?.schoolName,
+      schoolAddress: meta?.schoolAddress,
+      sessionLabel: meta?.sessionLabel,
+      theme: 'MP_GOVT_OFFICIAL',
+      orientation: meta?.orientation || 'landscape',
+      headers,
+      rows,
+    },
+  ]);
 }
 
 export const MpGovtRegistersView: React.FC = () => {
@@ -650,6 +658,21 @@ export const MpGovtRegistersView: React.FC = () => {
 
   const handleExportCsv = () => {
     const file = getExportTitle();
+    const exportTableToCsv = (
+      fname: string,
+      headers: string[],
+      rows: Array<Array<string | number>>
+    ) => {
+      exportTableToStyledExcel(fname, headers, rows, {
+        sheetName: `${activeMeta.code}_${activeMeta.id}`.slice(0, 31),
+        reportTitle: `${activeMeta.titleEn} (${activeMeta.titleHi})`,
+        reportSubtitle: `${activeMeta.deptHi} | U-DISE: ${udiseCode} | ${districtBlock}`,
+        schoolName: settings.schoolName,
+        schoolAddress: settings.address,
+        sessionLabel: activeSession,
+        orientation: activeMeta.orientation === 'PORTRAIT' ? 'portrait' : 'landscape',
+      });
+    };
     switch (selectedId) {
       case 'scholar_register':
         exportTableToCsv(

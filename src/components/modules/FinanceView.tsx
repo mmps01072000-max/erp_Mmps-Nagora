@@ -37,7 +37,6 @@ import {
 } from '../../types/erp';
 import {
   printHtmlDocument,
-  downloadCsv,
   PrintOrientation,
   PrintPerPage,
 } from '../../lib/printUtils';
@@ -50,6 +49,7 @@ import {
   formatDateDMY,
 } from '../../lib/mediaUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { exportObjectsToStyledExcel } from '../../lib/styledExcelUtils';
 
 type SubTab = 'collect' | 'siblings' | 'dues' | 'structures' | 'expenses' | 'salaries';
 
@@ -2658,29 +2658,55 @@ export const FinanceView: React.FC = () => {
         </div>
 
         <button
-          onClick={() =>
-            downloadCsv(
-              `MMPS_Complete_Fee_Dues_Ledger.csv`,
-              allLedgerList.map((l) => ({
-                AdmissionNo: l.student.admissionNo,
-                StudentName: `${l.student.firstName} ${l.student.lastName}`,
-                FatherName: l.student.fatherName,
-                Phone: l.student.guardianPhone,
-                Class: l.student.className,
-                VillageCategory: l.villageCategory,
-                ClassCategoryFee: l.classAnnualFee,
-                LastYearDues: l.lastDues,
-                TotalDiscount:
-                  l.concessionDiscount +
-                  l.fixedDiscount +
-                  l.receiptDiscountsTotal,
-                NetAnnualPayable: l.netAnnualPayable,
-                TotalPaid: l.totalPaid,
-                NetPendingDues: l.pendingTotal,
-              }))
-            )
-          }
-          className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold"
+          onClick={() => {
+            const rows: Array<Record<string, unknown>> = allLedgerList.map((l, idx) => ({
+              'S.No.': idx + 1,
+              'Admission No': l.student.admissionNo,
+              'Student Name': `${l.student.firstName} ${l.student.lastName}`,
+              'Father Name': l.student.fatherName,
+              Phone: l.student.guardianPhone,
+              Class: l.student.className,
+              'Village Category': l.villageCategory,
+              'Class Annual Fee (₹)': l.classAnnualFee,
+              'Last Year Dues (₹)': l.lastDues,
+              'Total Discount (₹)':
+                l.concessionDiscount + l.fixedDiscount + l.receiptDiscountsTotal,
+              'Net Payable (₹)': l.netAnnualPayable,
+              'Paid Fee (₹)': l.totalPaid,
+              'Pending Dues (₹)': l.pendingTotal,
+            }));
+            rows.push({
+              'S.No.': '',
+              'Admission No': 'GRAND TOTAL',
+              'Student Name': `${allLedgerList.length} Students`,
+              'Father Name': '',
+              Phone: '',
+              Class: '',
+              'Village Category': '',
+              'Class Annual Fee (₹)': allLedgerList.reduce((s, l) => s + l.classAnnualFee, 0),
+              'Last Year Dues (₹)': allLedgerList.reduce((s, l) => s + l.lastDues, 0),
+              'Total Discount (₹)': allLedgerList.reduce(
+                (s, l) => s + l.concessionDiscount + l.fixedDiscount + l.receiptDiscountsTotal,
+                0
+              ),
+              'Net Payable (₹)': allLedgerList.reduce((s, l) => s + l.netAnnualPayable, 0),
+              'Paid Fee (₹)': allLedgerList.reduce((s, l) => s + l.totalPaid, 0),
+              'Pending Dues (₹)': allLedgerList.reduce((s, l) => s + l.pendingTotal, 0),
+            });
+            exportObjectsToStyledExcel({
+              fileName: `MMPS_Complete_Fee_Dues_Ledger_${new Date().toISOString().slice(0, 10)}`,
+              sheetName: 'Fee_Dues_Ledger',
+              reportTitle: 'COMPLETE STUDENT FEE & PENDING DUES LEDGER (संपूर्ण शुल्क एवं बकाया रजिस्टर)',
+              reportSubtitle: `${allLedgerList.length} Students · Green = Paid | Red = Pending Dues`,
+              schoolName: coreDirectory.settings.schoolName,
+              schoolAddress: coreDirectory.settings.address,
+              sessionLabel: coreDirectory.settings.activeAcademicYear,
+              theme: 'AMBER_FINANCE',
+              orientation: 'landscape',
+              rows,
+            });
+          }}
+          className="inline-flex items-center gap-1.5 px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 rounded-xl text-xs font-bold cursor-pointer"
         >
           <FileSpreadsheet className="w-3.5 h-3.5" />
           {lang === 'hi' ? 'पूरी फीस एक्सेल रिपोर्ट' : 'Export Full Fee Ledger'}

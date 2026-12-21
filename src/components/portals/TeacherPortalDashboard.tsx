@@ -3,9 +3,11 @@ import {
   Award,
   BookOpen,
   Briefcase,
+  Calendar,
   CalendarCheck,
   Camera,
   CheckCircle2,
+  ChevronLeft,
   ChevronRight,
   Clock,
   Download,
@@ -30,6 +32,7 @@ import { useErp } from '../../context/ErpContext';
 import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
 import {
   ActiveTab,
+  AttendanceStatus,
   DEFAULT_PORTAL_PASSWORD,
   DEFAULT_PORTAL_PERMISSIONS,
   Notice,
@@ -46,6 +49,10 @@ import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { dispatchModuleSubTab, MODULE_SUB_MENUS, SubTabSelectEventDetail } from '../Layout';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
+import { DEFAULT_MP_SCHOOL_HOLIDAYS } from '../../lib/academicAutoGenerators';
+import { formatMonthLabel, getMonthDayColumns } from '../../lib/attendanceRegisterUtils';
+import { printElementWithStyles } from '../../lib/printUtils';
+import { exportStyledExcelWorkbook } from '../../lib/styledExcelUtils';
 
 interface TeacherPortalDashboardProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -104,8 +111,12 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   const [lastLeaveWhatsAppUrl, setLastLeaveWhatsAppUrl] = useState<string | null>(null);
   const [activeDashboardSub, setActiveDashboardSub] = useState<string>('overview');
   const [photoUploading, setPhotoUploading] = useState(false);
+  const [attendanceMonth, setAttendanceMonth] = useState<string>(() => todayIso().slice(0, 7));
+  const [selectedAttDate, setSelectedAttDate] = useState<string | null>(null);
 
   const overviewRef = useRef<HTMLDivElement>(null);
+  const myAttendanceRef = useRef<HTMLDivElement>(null);
+  const printableMyAttendanceRef = useRef<HTMLDivElement>(null);
   const summaryRef = useRef<HTMLDivElement>(null);
   const modulesMenuRef = useRef<HTMLDivElement>(null);
   const scheduleRef = useRef<HTMLDivElement>(null);
@@ -570,6 +581,157 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
 
     return { records, total, present, absent, leave, percentage };
   }, [academicOps.teacherAttendance, currentTeacher, member]);
+
+  // Teacher's Full-Month Daily Attendance (1..31 Calendar + Holidays + Timings)
+  const effectiveHolidays = useMemo(() => {
+    return academicOps.holidays && academicOps.holidays.length > 0
+      ? academicOps.holidays
+      : DEFAULT_MP_SCHOOL_HOLIDAYS;
+  }, [academicOps.holidays]);
+
+  const myMonthlyAttendance = useMemo(() => {
+    const dayCols = getMonthDayColumns(attendanceMonth, effectiveHolidays);
+    const byDate = new Map<string, { status: AttendanceStatus; remarks?: string }>();
+    teacherAttendanceStats.records.forEach((rec) => {
+      if (rec.date && rec.date.startsWith(`${attendanceMonth}-`)) {
+        const timingParts = [
+          rec.checkInTime ? `In: ${rec.checkInTime}` : '',
+          rec.checkOutTime ? `Out: ${rec.checkOutTime}` : '',
+        ].filter(Boolean);
+        byDate.set(rec.date, {
+          status: rec.status,
+          remarks: timingParts.length > 0 ? timingParts.join(' · ') : undefined,
+        });
+      }
+    });
+
+    let present = 0;
+    let absent = 0;
+    let leave = 0;
+    let late = 0;
+    let markedWorking = 0;
+    let sundays = 0;
+    let holidays = 0;
+
+    const days = dayCols.map((col) => {
+      const rec = byDate.get(col.isoDate);
+      if (col.isSunday) sundays += 1;
+      else if (col.isHoliday) holidays += 1;
+
+      if (rec) {
+        if (!col.isOff) {
+          markedWorking += 1;
+          if (rec.status === 'PRESENT') present += 1;
+          else if (rec.status === 'LATE') {
+            late += 1;
+            present += 1;
+          } else if (rec.status === 'ABSENT') absent += 1;
+          else if (rec.status === 'LEAVE') leave += 1;
+        }
+      }
+      return {
+        ...col,
+        status: rec?.status,
+        remarks: rec?.remarks,
+      };
+    });
+
+    const firstDateObj = dayCols[0] ? new Date(`${dayCols[0].isoDate}T00:00:00`) : null;
+    const leadingBlankCells = firstDateObj && !Number.isNaN(firstDateObj.getTime()) ? firstDateObj.getDay() : 0;
+    const pct = markedWorking > 0 ? Math.round((present / markedWorking) * 1000) / 10 : 0;
+
+    return {
+      days,
+      leadingBlankCells,
+      totalDays: dayCols.length,
+      markedWorking,
+      present,
+      absent,
+      leave,
+      late,
+      sundays,
+      holidays,
+      pct,
+    };
+  }, [attendanceMonth, effectiveHolidays, teacherAttendanceStats.records]);
+
+  const shiftAttendanceMonth = (deltaMonths: number) => {
+    const [yStr, mStr] = attendanceMonth.split('-');
+    const y = Number(yStr) || new Date().getFullYear();
+    const m = Number(mStr) || new Date().getMonth() + 1;
+    const d = new Date(y, m - 1 + deltaMonths, 1);
+    setAttendanceMonth(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    setSelectedAttDate(null);
+  };
+
+  const handleExportMyAttendanceExcel = () => {
+    const teacherName = currentTeacher?.name || member?.displayName || 'Teacher';
+    const empId = currentTeacher?.employeeId || 'STAFF';
+    const monthLbl = formatMonthLabel(attendanceMonth);
+    const statusText = (d: (typeof myMonthlyAttendance.days)[number]) => {
+      if (d.status === 'PRESENT') return 'P';
+      if (d.status === 'ABSENT') return 'A';
+      if (d.status === 'LEAVE') return 'L';
+      if (d.status === 'LATE') return 'Lt';
+      if (d.isSunday) return 'S';
+      if (d.isHoliday) return 'H';
+      return '-';
+    };
+    const statusFull = (d: (typeof myMonthlyAttendance.days)[number]) => {
+      if (d.status === 'PRESENT') return 'PRESENT (उपस्थित)';
+      if (d.status === 'ABSENT') return 'ABSENT (अनुपस्थित)';
+      if (d.status === 'LEAVE') return 'LEAVE (अवकाश)';
+      if (d.status === 'LATE') return 'LATE (विलंब)';
+      if (d.isSunday) return 'Sunday (रविवार)';
+      if (d.isHoliday) return d.holidayLabel || 'Holiday (अवकाश)';
+      return 'Not Marked (दर्ज नहीं)';
+    };
+
+    const dailyHeaders = [
+      'S.No.',
+      'Date (दिनांक)',
+      'Day (वार)',
+      'Code',
+      'Attendance Status (उपस्थिति स्थिति)',
+      'Remarks / Holiday Details',
+    ];
+    const dailyRows = myMonthlyAttendance.days.map((d, idx) => [
+      idx + 1,
+      d.isoDate,
+      d.weekdayShort,
+      statusText(d),
+      statusFull(d),
+      d.remarks || (d.isHoliday ? d.holidayLabel || 'School Holiday' : d.isSunday ? 'Weekly Off' : ''),
+    ]);
+    dailyRows.push([
+      '',
+      'TOTAL',
+      `${myMonthlyAttendance.totalDays} Days`,
+      `${myMonthlyAttendance.pct}%`,
+      `Present: ${myMonthlyAttendance.present} | Absent: ${myMonthlyAttendance.absent} | Leave: ${myMonthlyAttendance.leave} | Late: ${myMonthlyAttendance.late}`,
+      `Working Marked: ${myMonthlyAttendance.markedWorking} | Sundays/Holidays: ${myMonthlyAttendance.sundays + myMonthlyAttendance.holidays}`,
+    ]);
+
+    exportStyledExcelWorkbook(
+      `MMPS_Teacher_Attendance_${teacherName.replace(/\s+/g, '_')}_${attendanceMonth}`,
+      [
+        {
+          sheetName: `${attendanceMonth}_Daily`,
+          reportTitle: `TEACHER FULL-MONTH DAILY ATTENDANCE — ${teacherName} (${empId})`,
+          reportSubtitle: `${monthLbl.en} (${monthLbl.hi})`,
+          schoolName: coreDirectory.settings.schoolName,
+          schoolAddress: coreDirectory.settings.address,
+          sessionLabel: activeSession,
+          legendText: 'Color Key: P = Present (Green) | A = Absent (Red) | L = Leave (Amber) | Lt = Late (Blue) | S = Sunday (Pink) | H = Holiday (Sky)',
+          theme: 'EMERALD_ATTENDANCE',
+          orientation: 'portrait',
+          headers: dailyHeaders,
+          rows: dailyRows,
+          isAttendanceMatrix: true,
+        },
+      ]
+    );
+  };
 
   // Teacher's Salary History
   const teacherSalaries = useMemo(() => {
@@ -1474,6 +1636,297 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
               />
             ))}
           </div>
+        </div>
+      </div>
+
+      {/* =====================================================================
+          1B. TEACHER'S OWN FULL-MONTH DAILY ATTENDANCE REGISTER (1–31 CALENDAR)
+         ===================================================================== */}
+      <div
+        ref={myAttendanceRef}
+        className="bg-white border border-emerald-200 rounded-2xl shadow-xs overflow-hidden"
+      >
+        <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#064E3B] via-[#047857] to-[#0B1D51] text-white flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Calendar className="w-5 h-5 text-emerald-200 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-white truncate">
+                {lang === 'hi'
+                  ? 'मेरी पूर्ण मासिक दैनिक उपस्थिति (My Full-Month Daily Attendance)'
+                  : 'My Full-Month Daily Attendance Register'}
+              </h2>
+              <p className="text-[11px] text-emerald-100 font-medium">
+                {formatMonthLabel(attendanceMonth).hi} · {formatMonthLabel(attendanceMonth).en} — {currentTeacher?.name || member?.displayName || 'Teacher'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <div className="inline-flex items-center bg-white/15 rounded-lg p-0.5 border border-white/25">
+              <button
+                type="button"
+                onClick={() => shiftAttendanceMonth(-1)}
+                title="Previous Month"
+                className="p-1.5 rounded-md hover:bg-white/20 text-white cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <input
+                type="month"
+                value={attendanceMonth}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setAttendanceMonth(e.target.value);
+                    setSelectedAttDate(null);
+                  }
+                }}
+                className="bg-transparent text-white text-xs font-mono font-bold px-2 py-1 focus:outline-none [color-scheme:dark]"
+              />
+              <button
+                type="button"
+                onClick={() => shiftAttendanceMonth(1)}
+                title="Next Month"
+                className="p-1.5 rounded-md hover:bg-white/20 text-white cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {attendanceMonth !== todayIso().slice(0, 7) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAttendanceMonth(todayIso().slice(0, 7));
+                  setSelectedAttDate(null);
+                }}
+                className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+              >
+                {lang === 'hi' ? 'चालू माह' : 'This Month'}
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={handleExportMyAttendanceExcel}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>{lang === 'hi' ? 'रंगीन Excel' : 'Color Excel'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (printableMyAttendanceRef.current) {
+                  printElementWithStyles(
+                    printableMyAttendanceRef.current,
+                    `My_Attendance_${attendanceMonth}`,
+                    { orientation: 'LANDSCAPE', perPage: 1 }
+                  );
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-[#064E3B] text-xs font-extrabold cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>{lang === 'hi' ? 'प्रिंट' : 'Print'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div ref={printableMyAttendanceRef} className="p-4 sm:p-5 space-y-4">
+          {/* Monthly Summary Bar (Clean tabular metrics) */}
+          <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5 border-b border-slate-200 pb-4">
+            <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2.5">
+              <div className="text-[11px] font-bold text-emerald-800">उपस्थित (P)</div>
+              <div className="text-xl font-black font-mono tabular-nums text-emerald-900">
+                {myMonthlyAttendance.present}
+              </div>
+            </div>
+            <div className="bg-rose-50 border border-rose-200 rounded-xl px-3 py-2.5">
+              <div className="text-[11px] font-bold text-rose-800">अनुपस्थित (A)</div>
+              <div className="text-xl font-black font-mono tabular-nums text-rose-900">
+                {myMonthlyAttendance.absent}
+              </div>
+            </div>
+            <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5">
+              <div className="text-[11px] font-bold text-amber-900">अवकाश (L)</div>
+              <div className="text-xl font-black font-mono tabular-nums text-amber-950">
+                {myMonthlyAttendance.leave}
+              </div>
+            </div>
+            <div className="bg-blue-50 border border-blue-200 rounded-xl px-3 py-2.5">
+              <div className="text-[11px] font-bold text-blue-800">विलंब (Lt)</div>
+              <div className="text-xl font-black font-mono tabular-nums text-blue-950">
+                {myMonthlyAttendance.late}
+              </div>
+            </div>
+            <div className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">
+              <div className="text-[11px] font-bold text-slate-700">रविवार / छुट्टी</div>
+              <div className="text-xl font-black font-mono tabular-nums text-slate-900">
+                {myMonthlyAttendance.sundays + myMonthlyAttendance.holidays}
+              </div>
+            </div>
+            <div className="bg-[#0B1D51] text-white rounded-xl px-3 py-2.5">
+              <div className="text-[11px] font-bold text-amber-300">मासिक प्रतिशत</div>
+              <div className="text-xl font-black font-mono tabular-nums text-white">
+                {myMonthlyAttendance.markedWorking > 0 ? `${myMonthlyAttendance.pct}%` : '—'}
+              </div>
+            </div>
+          </div>
+
+          {/* Full-Month Calendar Grid (Sun to Sat, 1 to 31) */}
+          <div className="space-y-2">
+            <div className="grid grid-cols-7 gap-1.5 text-center">
+              {[
+                { en: 'Sun', hi: 'रवि', isSun: true },
+                { en: 'Mon', hi: 'सोम', isSun: false },
+                { en: 'Tue', hi: 'मंगल', isSun: false },
+                { en: 'Wed', hi: 'बुध', isSun: false },
+                { en: 'Thu', hi: 'गुरु', isSun: false },
+                { en: 'Fri', hi: 'शुक्र', isSun: false },
+                { en: 'Sat', hi: 'शनि', isSun: false },
+              ].map((wd) => (
+                <div
+                  key={wd.en}
+                  className={`py-1.5 rounded-lg text-[11px] font-extrabold ${
+                    wd.isSun
+                      ? 'bg-rose-100 text-rose-900'
+                      : 'bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {lang === 'hi' ? `${wd.hi} (${wd.en})` : wd.en}
+                </div>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1.5">
+              {Array.from({ length: myMonthlyAttendance.leadingBlankCells }).map((_, idx) => (
+                <div
+                  key={`blank-${idx}`}
+                  className="min-h-[68px] rounded-xl bg-slate-50/50 border border-dashed border-slate-200/70"
+                />
+              ))}
+
+              {myMonthlyAttendance.days.map((d) => {
+                const isToday = d.isoDate === todayIso();
+                const isSelected = selectedAttDate === d.isoDate;
+                let cellStyle = 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50';
+                let codeLabel = '—';
+                let statusDesc = lang === 'hi' ? 'दर्ज नहीं' : 'Not Marked';
+
+                if (d.status === 'PRESENT') {
+                  cellStyle = 'bg-emerald-100/90 border-emerald-400 text-emerald-950 hover:bg-emerald-100';
+                  codeLabel = 'P';
+                  statusDesc = lang === 'hi' ? 'उपस्थित' : 'Present';
+                } else if (d.status === 'ABSENT') {
+                  cellStyle = 'bg-rose-100/90 border-rose-400 text-rose-950 hover:bg-rose-100';
+                  codeLabel = 'A';
+                  statusDesc = lang === 'hi' ? 'अनुपस्थित' : 'Absent';
+                } else if (d.status === 'LEAVE') {
+                  cellStyle = 'bg-amber-100/90 border-amber-400 text-amber-950 hover:bg-amber-100';
+                  codeLabel = 'L';
+                  statusDesc = lang === 'hi' ? 'अवकाश' : 'Leave';
+                } else if (d.status === 'LATE') {
+                  cellStyle = 'bg-blue-100/90 border-blue-400 text-blue-950 hover:bg-blue-100';
+                  codeLabel = 'Lt';
+                  statusDesc = lang === 'hi' ? 'विलंब' : 'Late';
+                } else if (d.isSunday) {
+                  cellStyle = 'bg-pink-50 border-pink-200 text-rose-800 hover:bg-pink-100/70';
+                  codeLabel = 'S';
+                  statusDesc = lang === 'hi' ? 'रविवार' : 'Sunday';
+                } else if (d.isHoliday) {
+                  cellStyle = 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100/70';
+                  codeLabel = 'H';
+                  statusDesc = d.holidayLabel || (lang === 'hi' ? 'अवकाश' : 'Holiday');
+                }
+
+                return (
+                  <button
+                    key={d.isoDate}
+                    type="button"
+                    onClick={() => setSelectedAttDate(isSelected ? null : d.isoDate)}
+                    title={`${d.isoDate} (${d.weekdayShort}) — ${statusDesc}${d.remarks ? ` · ${d.remarks}` : ''}`}
+                    className={`min-h-[68px] sm:min-h-[76px] p-1.5 sm:p-2 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${cellStyle} ${
+                      isToday ? 'ring-2 ring-[#0B1D51] ring-offset-1' : ''
+                    } ${isSelected ? 'ring-2 ring-amber-500 shadow-sm' : ''}`}
+                  >
+                    <div className="flex items-center justify-between gap-1 w-full">
+                      <span className="font-mono tabular-nums text-xs font-black">
+                        {String(d.day).padStart(2, '0')}
+                      </span>
+                      <span className="font-mono text-xs font-black">
+                        {codeLabel}
+                      </span>
+                    </div>
+                    <div className="text-[10px] font-bold leading-tight truncate w-full">
+                      {statusDesc}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Selected Day Details or Color Legend */}
+          {selectedAttDate ? (() => {
+            const picked = myMonthlyAttendance.days.find((d) => d.isoDate === selectedAttDate);
+            if (!picked) return null;
+            return (
+              <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-slate-800">
+                  <span className="font-mono font-black text-[#0B1D51]">{picked.isoDate}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-bold">{picked.weekdayShort}</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-extrabold">
+                    {picked.status
+                      ? picked.status
+                      : picked.isSunday
+                      ? 'Sunday (रविवार)'
+                      : picked.isHoliday
+                      ? picked.holidayLabel || 'School Holiday'
+                      : 'Not Marked Yet (अभी दर्ज नहीं)'}
+                  </span>
+                  {picked.remarks && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-slate-600">{picked.remarks}</span>
+                    </>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedAttDate(null)}
+                  className="text-slate-500 hover:text-slate-800 font-bold cursor-pointer"
+                >
+                  ✕
+                </button>
+              </div>
+            );
+          })() : (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] font-semibold text-slate-600">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-emerald-800 font-bold">P = उपस्थित (Present)</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-rose-800 font-bold">A = अनुपस्थित (Absent)</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-amber-800 font-bold">L = अवकाश (Leave)</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-blue-800 font-bold">Lt = विलंब (Late)</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-pink-800 font-bold">S = रविवार</span>
+                <span aria-hidden="true">·</span>
+                <span className="text-sky-800 font-bold">H = छुट्टी (Holiday)</span>
+              </div>
+              {myMonthlyAttendance.markedWorking === 0 && (
+                <span className="text-slate-500">
+                  {lang === 'hi'
+                    ? 'इस माह की स्टाफ उपस्थिति अभी स्कूल कार्यालय द्वारा दर्ज नहीं की गई है।'
+                    : 'No staff attendance marked yet for this month.'}
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
 

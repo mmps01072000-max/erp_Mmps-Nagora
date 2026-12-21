@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import * as XLSX from 'xlsx';
+import { exportStyledExcelWorkbook } from '../../lib/styledExcelUtils';
 import {
   ArrowDownLeft,
   ArrowUpRight,
@@ -561,74 +561,206 @@ export const SchoolAccountsView: React.FC = () => {
   };
 
   const handleExportExcel = () => {
-    const wb = XLSX.utils.book_new();
+    const schoolName = coreDirectory.settings.schoolName;
+    const schoolAddress = coreDirectory.settings.address;
 
-    const passbookRows = allChronologicalEntries.map((e, i) => ({
-      'S.No': i + 1,
-      Date: e.date,
-      'Voucher / Receipt No': e.voucherNo,
-      Type: e.flow,
-      Source: e.sourceLabelEn,
-      Category: e.category,
-      Particulars: e.title,
-      'Party / Payer / Paid To': e.partyName,
-      'Payment Mode': e.paymentMode,
-      'Credit / Income (INR)': e.flow === 'INCOME' ? e.amount : 0,
-      'Debit / Expense (INR)': e.flow === 'EXPENSE' ? e.amount : 0,
-      'Running Balance (INR)': e.runningBalance,
-      Remarks: e.remarks,
-    }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(passbookRows), 'A_to_Z_Passbook');
-
-    const incRows = allChronologicalEntries
+    const passbookHeaders = [
+      'S.No',
+      'Date',
+      'Voucher / Receipt No',
+      'Type',
+      'Source',
+      'Category',
+      'Particulars',
+      'Party / Payer / Paid To',
+      'Payment Mode',
+      'Credit / Income (INR)',
+      'Debit / Expense (INR)',
+      'Running Balance (INR)',
+      'Remarks',
+    ];
+    const passbookMatrix: Array<Array<string | number>> = allChronologicalEntries.map((e, i) => [
+      i + 1,
+      e.date,
+      e.voucherNo,
+      e.flow,
+      e.sourceLabelEn,
+      e.category,
+      e.title,
+      e.partyName,
+      e.paymentMode,
+      e.flow === 'INCOME' ? e.amount : 0,
+      e.flow === 'EXPENSE' ? e.amount : 0,
+      e.runningBalance,
+      e.remarks || '',
+    ]);
+    const totalIncomeAll = allChronologicalEntries
       .filter((e) => e.flow === 'INCOME')
-      .map((e, i) => ({
-        'S.No': i + 1,
-        Date: e.date,
-        'Receipt / Voucher': e.voucherNo,
-        Source: e.sourceLabelEn,
-        Category: e.category,
-        Title: e.title,
-        Payer: e.partyName,
-        Mode: e.paymentMode,
-        'Amount (INR)': e.amount,
-      }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(incRows), 'All_Income');
-
-    const expRows = allChronologicalEntries
+      .reduce((s, e) => s + e.amount, 0);
+    const totalExpenseAll = allChronologicalEntries
       .filter((e) => e.flow === 'EXPENSE')
-      .map((e, i) => ({
-        'S.No': i + 1,
-        Date: e.date,
-        Voucher: e.voucherNo,
-        Source: e.sourceLabelEn,
-        Category: e.category,
-        Title: e.title,
-        'Paid To': e.partyName,
-        Mode: e.paymentMode,
-        'Amount (INR)': e.amount,
-      }));
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expRows), 'All_Expenses');
+      .reduce((s, e) => s + e.amount, 0);
+    passbookMatrix.push([
+      '',
+      'GRAND TOTAL',
+      '',
+      '',
+      '',
+      '',
+      `${allChronologicalEntries.length} Total Entries`,
+      '',
+      '',
+      totalIncomeAll,
+      totalExpenseAll,
+      totalIncomeAll - totalExpenseAll,
+      'Net Cash Flow',
+    ]);
 
-    const monthRows = monthlySummary.map((m) => {
+    const incHeaders = [
+      'S.No',
+      'Date',
+      'Receipt / Voucher',
+      'Source',
+      'Category',
+      'Title',
+      'Payer',
+      'Mode',
+      'Amount (INR)',
+    ];
+    const incEntries = allChronologicalEntries.filter((e) => e.flow === 'INCOME');
+    const incMatrix: Array<Array<string | number>> = incEntries.map((e, i) => [
+      i + 1,
+      e.date,
+      e.voucherNo,
+      e.sourceLabelEn,
+      e.category,
+      e.title,
+      e.partyName,
+      e.paymentMode,
+      e.amount,
+    ]);
+    incMatrix.push(['', 'GRAND TOTAL', '', '', '', `${incEntries.length} Income Entries`, '', '', totalIncomeAll]);
+
+    const expHeaders = [
+      'S.No',
+      'Date',
+      'Voucher',
+      'Source',
+      'Category',
+      'Title',
+      'Paid To',
+      'Mode',
+      'Amount (INR)',
+    ];
+    const expEntries = allChronologicalEntries.filter((e) => e.flow === 'EXPENSE');
+    const expMatrix: Array<Array<string | number>> = expEntries.map((e, i) => [
+      i + 1,
+      e.date,
+      e.voucherNo,
+      e.sourceLabelEn,
+      e.category,
+      e.title,
+      e.partyName,
+      e.paymentMode,
+      e.amount,
+    ]);
+    expMatrix.push(['', 'GRAND TOTAL', '', '', '', `${expEntries.length} Expense Entries`, '', '', totalExpenseAll]);
+
+    const monthHeaders = [
+      'Month',
+      'Student Fees (INR)',
+      'Other Income (INR)',
+      'Total Income (INR)',
+      'Staff Salaries (INR)',
+      'School Expenses (INR)',
+      'Total Expense (INR)',
+      'Net Surplus / Deficit (INR)',
+      'Entries',
+    ];
+    const monthMatrix: Array<Array<string | number>> = monthlySummary.map((m) => {
       const totInc = m.feeIncome + m.otherIncome;
       const totExp = m.salaryExpense + m.schoolExpense;
-      return {
-        Month: m.month,
-        'Student Fees (INR)': m.feeIncome,
-        'Other Income (INR)': m.otherIncome,
-        'Total Income (INR)': totInc,
-        'Staff Salaries (INR)': m.salaryExpense,
-        'School Expenses (INR)': m.schoolExpense,
-        'Total Expense (INR)': totExp,
-        'Net Surplus / Deficit (INR)': totInc - totExp,
-        Entries: m.count,
-      };
+      return [
+        m.month,
+        m.feeIncome,
+        m.otherIncome,
+        totInc,
+        m.salaryExpense,
+        m.schoolExpense,
+        totExp,
+        totInc - totExp,
+        m.count,
+      ];
     });
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(monthRows), 'Monthly_Summary');
+    monthMatrix.push([
+      'GRAND TOTAL',
+      monthlySummary.reduce((s, m) => s + m.feeIncome, 0),
+      monthlySummary.reduce((s, m) => s + m.otherIncome, 0),
+      totalIncomeAll,
+      monthlySummary.reduce((s, m) => s + m.salaryExpense, 0),
+      monthlySummary.reduce((s, m) => s + m.schoolExpense, 0),
+      totalExpenseAll,
+      totalIncomeAll - totalExpenseAll,
+      allChronologicalEntries.length,
+    ]);
 
-    XLSX.writeFile(wb, `MMPS_School_Income_Expense_A_to_Z_${todayIso()}.xlsx`);
-    showToast(lang === 'hi' ? 'संपूर्ण A-to-Z एक्सेल फाइल डाउनलोड हो गई!' : 'Complete A-to-Z Excel workbook exported!');
+    exportStyledExcelWorkbook(`MMPS_School_Income_Expense_A_to_Z_${todayIso()}`, [
+      {
+        sheetName: 'A_to_Z_Passbook',
+        reportTitle: 'SCHOOL A-TO-Z INCOME & EXPENSE PASSBOOK (संपूर्ण आय-व्यय पासबुक)',
+        reportSubtitle: `All Fee Receipts, Other Income, Staff Payroll & Expenses — Session ${activeSession}`,
+        schoolName,
+        schoolAddress,
+        sessionLabel: activeSession,
+        legendText: 'Green = Credit / Income | Red = Debit / Expense | Blue = Running Balance',
+        theme: 'ACCOUNTS_LEDGER',
+        orientation: 'landscape',
+        headers: passbookHeaders,
+        rows: passbookMatrix,
+      },
+      {
+        sheetName: 'All_Income',
+        reportTitle: 'SCHOOL ALL INCOME REGISTER (कुल आय रजिस्टर)',
+        reportSubtitle: `Student Fees + Donations + Grants + Books/Uniform — Session ${activeSession}`,
+        schoolName,
+        schoolAddress,
+        sessionLabel: activeSession,
+        theme: 'EMERALD_ATTENDANCE',
+        orientation: 'landscape',
+        headers: incHeaders,
+        rows: incMatrix,
+      },
+      {
+        sheetName: 'All_Expenses',
+        reportTitle: 'SCHOOL ALL EXPENSES REGISTER (कुल खर्च एवं वेतन रजिस्टर)',
+        reportSubtitle: `Staff Salaries + Operational Expenses — Session ${activeSession}`,
+        schoolName,
+        schoolAddress,
+        sessionLabel: activeSession,
+        theme: 'CRIMSON_DUES',
+        orientation: 'landscape',
+        headers: expHeaders,
+        rows: expMatrix,
+      },
+      {
+        sheetName: 'Monthly_Summary',
+        reportTitle: 'MONTHLY PROFIT & LOSS SUMMARY (मासिक आय-व्यय विश्लेषण)',
+        reportSubtitle: `Month-by-Month Surplus / Deficit Statement — Session ${activeSession}`,
+        schoolName,
+        schoolAddress,
+        sessionLabel: activeSession,
+        theme: 'ROYAL_NAVY',
+        orientation: 'landscape',
+        headers: monthHeaders,
+        rows: monthMatrix,
+      },
+    ]);
+
+    showToast(
+      lang === 'hi'
+        ? 'संपूर्ण रंगीन A-to-Z एक्सेल फाइल डाउनलोड हो गई!'
+        : 'Complete colorful A-to-Z Excel workbook exported!'
+    );
   };
 
   return (

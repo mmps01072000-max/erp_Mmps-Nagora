@@ -37,6 +37,7 @@ import { CornerOrnament, SchoolStampSvg } from '../DocumentPaperCanvas';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { generateAutoHalfYearlyAndAnnualMarks } from '../../lib/academicAutoGenerators';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { exportStyledExcelWorkbook } from '../../lib/styledExcelUtils';
 
 function computeGrade(pct: number): string {
   if (pct >= 91) return 'A1';
@@ -1033,25 +1034,33 @@ export const ExamsView: React.FC = () => {
       r.student.admissionNo,
       `${r.student.firstName} ${r.student.lastName}`,
       r.student.fatherName,
-      ...r.subjectCells.map((c) => (c.isAbsent ? 'AB' : c.hasEntry ? String(c.obtained) : '-')),
-      String(r.totalObt),
-      String(r.totalMax),
+      ...r.subjectCells.map((c) => (c.isAbsent ? 'AB' : c.hasEntry ? Number(c.obtained) : '-')),
+      r.totalObt,
+      r.totalMax,
       `${r.pct.toFixed(1)}%`,
       r.grade,
       r.division,
       r.resultStatus,
-      r.rank > 0 ? String(r.rank) : '-',
+      r.rank > 0 ? r.rank : '-',
     ]);
-    const csv = [headers, ...rows]
-      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `MMPS_${activeExam.name.replace(/\s+/g, '_')}_${activeExam.className}_Broadsheet.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportStyledExcelWorkbook(
+      `MMPS_${activeExam.name.replace(/\s+/g, '_')}_${activeExam.className}_Broadsheet`,
+      [
+        {
+          sheetName: `${activeExam.className}_Result`.slice(0, 31),
+          reportTitle: `EXAMINATION RESULT BROADSHEET — ${activeExam.name.toUpperCase()}`,
+          reportSubtitle: `Class: ${activeExam.className} · Academic Year: ${activeExam.academicYear || activeSession}`,
+          schoolName: coreDirectory.settings.schoolName,
+          schoolAddress: coreDirectory.settings.address,
+          sessionLabel: activeExam.academicYear || activeSession,
+          legendText: 'Green = PASS / A1-A2 / 1st Div | Amber = B1-B2 / 2nd Div | Red = FAIL / AB / E',
+          theme: 'CRIMSON_DUES',
+          orientation: 'landscape',
+          headers,
+          rows,
+        },
+      ]
+    );
   };
 
   const schoolLogo = resolveDocumentLogo(coreDirectory.settings, mediaCache);
@@ -2776,7 +2785,7 @@ export const ExamsView: React.FC = () => {
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 text-[#0018A8]" />
-                  <span>Export Result CSV</span>
+                  <span>Export Result Excel (.xlsx)</span>
                 </button>
               </div>
             </div>

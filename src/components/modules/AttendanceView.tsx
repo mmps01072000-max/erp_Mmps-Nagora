@@ -723,6 +723,7 @@ export const AttendanceView: React.FC = () => {
   }, [coreDirectory.teachers]);
 
   const handleDownloadStudentRegisterExcel = () => {
+    const mLbl = formatMonthLabel(selectedMonth);
     exportMonthlyRegisterToExcel({
       fileName: `MMPS_Student_Attendance_Register_${selectedClass.replace(/\s+/g, '_')}_${selectedSection}_${selectedMonth}`,
       sheetName: `${selectedClass}-${selectedSection}_${selectedMonth}`,
@@ -730,10 +731,15 @@ export const AttendanceView: React.FC = () => {
       rows: studentRegisterRows,
       dayCols: monthDayCols,
       recordsMap: studentMonthRecordsMap,
+      schoolName: coreDirectory.settings.schoolName,
+      schoolAddress: coreDirectory.settings.address,
+      sessionLabel: activeSession,
+      monthLabel: `${selectedClass} (${selectedSection}) — ${mLbl.en} (${mLbl.hi})`,
     });
   };
 
   const handleDownloadStaffRegisterExcel = () => {
+    const mLbl = formatMonthLabel(selectedMonth);
     exportMonthlyRegisterToExcel({
       fileName: `MMPS_Staff_Attendance_Register_${selectedMonth}`,
       sheetName: `Staff_Register_${selectedMonth}`,
@@ -741,6 +747,10 @@ export const AttendanceView: React.FC = () => {
       rows: staffRegisterRows,
       dayCols: monthDayCols,
       recordsMap: teacherMonthRecordsMap,
+      schoolName: coreDirectory.settings.schoolName,
+      schoolAddress: coreDirectory.settings.address,
+      sessionLabel: activeSession,
+      monthLabel: `${mLbl.en} (${mLbl.hi})`,
     });
   };
 
