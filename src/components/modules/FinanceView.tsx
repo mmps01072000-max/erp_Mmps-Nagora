@@ -24,6 +24,7 @@ import {
   MapPin,
   Save,
   X,
+  Copy,
 } from 'lucide-react';
 import {
   FeeRecord,
@@ -1644,6 +1645,14 @@ export const FinanceView: React.FC = () => {
     const catName =
       record.routeName || ledger?.villageCategory || student?.villageCategory || 'Nagora';
 
+    const escapeReceiptHtml = (val: string) =>
+      val
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const safeRemarksHtml = record.remarks?.trim() ? escapeReceiptHtml(record.remarks.trim()) : '';
+
     if (format === 'THERMAL') {
       const html = `
         <div style="position: relative; overflow: hidden; width: 76mm; margin: 0 auto; font-family: monospace; font-size: 11px; border: 1px dashed #000; padding: 8px; background: #fff;">
@@ -1680,6 +1689,7 @@ export const FinanceView: React.FC = () => {
           <div style="text-align: center; font-size: 9px; margin-top: 8px;">
             Collected By: ${record.collectedBy}<br/>Thank You! ${s.schoolName}
           </div>
+          ${safeRemarksHtml ? `<div style="margin-top: 6px; padding-top: 5px; border-top: 1px dashed #000; font-size: 9.5px; white-space: pre-wrap; word-break: break-word;"><b>Note / हिसाब विवरण:</b>\n${safeRemarksHtml}</div>` : ''}
           </div>
         </div>
       `;
@@ -1779,9 +1789,7 @@ export const FinanceView: React.FC = () => {
           </tbody>
         </table>
 
-        ${record.remarks ? `<div style="font-size:11px; margin-bottom:10px; color:#334155; background:#fff; padding:6px 10px; border-radius:8px; border:1px solid #cbd5e1;"><strong>Remarks:</strong> ${record.remarks}</div>` : ''}
-
-        <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 20px; font-size: 11px; color: #1E293B;">
+        <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 18px; font-size: 11px; color: #1E293B;">
           <div><strong>Collected By:</strong> ${record.collectedBy}<br/><span style="color:#64748b;">Computer Generated Official School Fee Receipt</span></div>
           <div style="text-align: center;">
             ${s.principalSealPath ? `<img src="${s.principalSealPath}" alt="Seal" style="height: 52px; width: auto; object-fit: contain;" />` : ''}
@@ -1792,6 +1800,15 @@ export const FinanceView: React.FC = () => {
             <span>${s.schoolName}</span>
           </div>
         </div>
+
+        ${
+          safeRemarksHtml
+            ? `<div style="margin-top: 14px; padding: 9px 12px; border-radius: 10px; border: 1.5px dashed #0B1D51; background: rgba(255, 251, 235, 0.92); color: #0F172A; font-size: 11.5px; line-height: 1.5;">
+                <div style="font-weight: 900; color: #0B1D51; margin-bottom: 3px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px;">📝 भुगतान विवरण / अभिभावक हिसाब नोट (Payment Note &amp; Description):</div>
+                <div style="white-space: pre-wrap; word-break: break-word; font-weight: 600;">${safeRemarksHtml}</div>
+              </div>`
+            : ''
+        }
         </div>
       </div>
     `;
@@ -1839,6 +1856,16 @@ export const FinanceView: React.FC = () => {
       0
     );
 
+    const escapeReceiptHtml = (val: string) =>
+      val
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    const safeFamilyRemarksHtml = record.remarks?.trim()
+      ? escapeReceiptHtml(record.remarks.trim())
+      : '';
+
     if (format === 'THERMAL') {
       const rowsHtml = items
         .map(
@@ -1873,6 +1900,7 @@ export const FinanceView: React.FC = () => {
             <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:13px;"><span>PAID TODAY (आज जमा):</span><span>Rs.${grandNet}</span></div>
             <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:11px;"><span>NEXT RECEIPT BAL (शेष बकाया):</span><span>Rs.${grandBal}</span></div>
           </div>
+          ${safeFamilyRemarksHtml ? `<div style="margin-top: 6px; padding-top: 5px; border-top: 1px dashed #000; font-size: 9.5px; white-space: pre-wrap; word-break: break-word;"><b>Note / हिसाब विवरण:</b>\n${safeFamilyRemarksHtml}</div>` : ''}
           </div>
         </div>
       `;
@@ -1965,7 +1993,7 @@ export const FinanceView: React.FC = () => {
           </tfoot>
         </table>
 
-        <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 22px; font-size: 11px; color: #1E293B;">
+        <div style="display: flex; align-items: flex-end; justify-content: space-between; margin-top: 20px; font-size: 11px; color: #1E293B;">
           <div><strong>Collected By:</strong> ${record.collectedBy}</div>
           <div style="text-align: center;">
             ${s.principalSealPath ? `<img src="${s.principalSealPath}" alt="Seal" style="height: 52px; width: auto; object-fit: contain;" />` : ''}
@@ -1976,6 +2004,15 @@ export const FinanceView: React.FC = () => {
             (${s.schoolName})
           </div>
         </div>
+
+        ${
+          safeFamilyRemarksHtml
+            ? `<div style="margin-top: 14px; padding: 9px 12px; border-radius: 10px; border: 1.5px dashed #0B1D51; background: rgba(255, 251, 235, 0.92); color: #0F172A; font-size: 11.5px; line-height: 1.5;">
+                <div style="font-weight: 900; color: #0B1D51; margin-bottom: 3px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.3px;">📝 भुगतान विवरण / अभिभावक हिसाब नोट (Payment Note &amp; Description):</div>
+                <div style="white-space: pre-wrap; word-break: break-word; font-weight: 600;">${safeFamilyRemarksHtml}</div>
+              </div>`
+            : ''
+        }
         </div>
       </div>
     `;
@@ -3341,13 +3378,16 @@ export const FinanceView: React.FC = () => {
               </div>
             </div>
 
-            <div>
-              <input
-                type="text"
+            <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1">
+              <label className="block text-[11px] font-extrabold text-[#0B1D51]">
+                📝 भुगतान विवरण / अभिभावक हिसाब नोट (Payment Note &amp; Full Hisab Description)
+              </label>
+              <textarea
+                rows={3}
                 value={remarks}
                 onChange={(e) => setRemarks(e.target.value)}
-                placeholder="Remarks / Transaction ID / Cheque No (Optional)"
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                placeholder="अभिभावक का पूरा हिसाब लिखें — भुगतान किसे दिया, कब दिया, स्थान, समय, व्यक्ति का नाम, UPI/Cheque विवरण आदि... (यह रसीद PDF व Text के अंत में दिखाई देगा)"
+                className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs text-slate-900 leading-relaxed resize-y"
               />
             </div>
 
@@ -3572,6 +3612,14 @@ export const FinanceView: React.FC = () => {
                               </span>
                             ) : null}
                           </div>
+                          {r.remarks?.trim() && (
+                            <p
+                              className="mt-1 text-[10px] text-amber-900 bg-amber-50/90 border border-amber-200 rounded px-1.5 py-0.5 line-clamp-2 max-w-[260px]"
+                              title={r.remarks}
+                            >
+                              📝 {r.remarks}
+                            </p>
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-right">
                           <span className="font-black text-emerald-700 text-sm block">
@@ -3616,19 +3664,35 @@ export const FinanceView: React.FC = () => {
                                   ? `• विशेष छूट (Discount): -₹${Number(r.discountAmount).toLocaleString('en-IN')}\n`
                                   : '') +
                                 `• *कुल जमा राशि (Net Paid): ₹${Number(r.amount).toLocaleString('en-IN')}* (${r.paymentMode})\n` +
-                                `• शेष बकाया (Balance Due): *₹${Number(bal).toLocaleString('en-IN')}*\n\n` +
-                                `धन्यवाद! 🙏`;
+                                `• शेष बकाया (Balance Due): *₹${Number(bal).toLocaleString('en-IN')}*\n` +
+                                (r.remarks?.trim()
+                                  ? `\n📝 *भुगतान विवरण / हिसाब नोट (Payment Note):*\n${r.remarks.trim()}\n`
+                                  : '') +
+                                `\nधन्यवाद! 🙏`;
                               return (
-                                <a
-                                  href={buildWhatsAppUrl(phone, waReceiptMsg)}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black inline-flex items-center gap-1 transition shadow-2xs"
-                                  title="Share Fee Receipt directly on Parent's WhatsApp"
-                                >
-                                  <MessageCircle className="w-3 h-3" />
-                                  <span>WhatsApp</span>
-                                </a>
+                                <>
+                                  <a
+                                    href={buildWhatsAppUrl(phone, waReceiptMsg)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-black inline-flex items-center gap-1 transition shadow-2xs"
+                                    title="Share Fee Receipt directly on Parent's WhatsApp"
+                                  >
+                                    <MessageCircle className="w-3 h-3" />
+                                    <span>WhatsApp</span>
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      navigator.clipboard?.writeText(waReceiptMsg);
+                                      showToast(`रसीद ${r.receiptNo} का पूरा Text व हिसाब नोट कॉपी हो गया!`, 'success');
+                                    }}
+                                    className="p-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg transition cursor-pointer"
+                                    title="Copy Full Receipt Text with Payment Note"
+                                  >
+                                    <Copy className="w-3.5 h-3.5" />
+                                  </button>
+                                </>
                               );
                             })()}
                             <button
@@ -4173,16 +4237,16 @@ export const FinanceView: React.FC = () => {
                       className="w-full px-2.5 py-2 rounded-xl border border-slate-300 bg-white text-xs font-mono font-bold"
                     />
                   </div>
-                  <div className="md:col-span-4">
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Family Note / Remarks
+                  <div className="md:col-span-12">
+                    <label className="block text-[11px] font-extrabold text-[#0B1D51] mb-1">
+                      📝 पारिवारिक भुगतान विवरण / हिसाब नोट (Family Payment Note &amp; Full Hisab — किसे दिया, कब दिया, स्थान, समय, व्यक्ति का विवरण)
                     </label>
-                    <input
-                      type="text"
+                    <textarea
+                      rows={2}
                       value={siblingRemarks}
                       onChange={(e) => setSiblingRemarks(e.target.value)}
-                      placeholder="1st installment / partial fee..."
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs"
+                      placeholder="पूरा हिसाब लिखें — भुगतान किसे दिया, कब दिया, स्थान, समय, व्यक्ति का नाम आदि... (यह रसीद PDF व WhatsApp Text के अंत में दिखाई देगा)"
+                      className="w-full px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs text-slate-900 leading-relaxed resize-y"
                     />
                   </div>
                   <div className="md:col-span-12 flex flex-wrap items-center justify-between gap-4 border-t border-emerald-200 pt-3">
@@ -4225,8 +4289,11 @@ export const FinanceView: React.FC = () => {
                           `आपके बच्चों का संयुक्त शुल्क विवरण:\n${sibLines}\n\n` +
                           `• कुल देय राशि: *₹${siblingGrandTotalPayable.toLocaleString('en-IN')}*\n` +
                           `• *आज कुल जमा (Paid Today): ₹${siblingGrandTotalNet.toLocaleString('en-IN')}*\n` +
-                          `• अगली रसीद हेतु शेष बकाया: *₹${siblingGrandTotalBalanceNext.toLocaleString('en-IN')}*\n\n` +
-                          `धन्यवाद! 🙏`;
+                          `• अगली रसीद हेतु शेष बकाया: *₹${siblingGrandTotalBalanceNext.toLocaleString('en-IN')}*\n` +
+                          (siblingRemarks.trim()
+                            ? `\n📝 *भुगतान विवरण / हिसाब नोट (Payment Note):*\n${siblingRemarks.trim()}\n`
+                            : '') +
+                          `\nधन्यवाद! 🙏`;
                         return (
                           <a
                             href={buildWhatsAppUrl(famPhone, famWaMsg)}

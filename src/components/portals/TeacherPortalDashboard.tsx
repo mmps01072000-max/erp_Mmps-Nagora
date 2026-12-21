@@ -593,7 +593,19 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
 
   const myMonthlyAttendance = useMemo(() => {
     const dayCols = getMonthDayColumns(attendanceMonth, effectiveHolidays);
-    const byDate = new Map<string, { status: AttendanceStatus; remarks?: string }>();
+    const tId = currentTeacher?.id || member?.entityId || '';
+    const tName = (currentTeacher?.name || member?.displayName || '').trim().toLowerCase();
+    const myLeaveRequests = (academicOps.leaveRequests || []).filter(
+      (lr) =>
+        lr.applicantType === 'TEACHER' &&
+        ((tId && lr.applicantId === tId) ||
+          (tName && lr.applicantName.trim().toLowerCase() === tName))
+    );
+
+    const byDate = new Map<
+      string,
+      { status: AttendanceStatus; adminReason?: string; timings?: string }
+    >();
     teacherAttendanceStats.records.forEach((rec) => {
       if (rec.date && rec.date.startsWith(`${attendanceMonth}-`)) {
         const timingParts = [
@@ -602,7 +614,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
         ].filter(Boolean);
         byDate.set(rec.date, {
           status: rec.status,
-          remarks: timingParts.length > 0 ? timingParts.join(' · ') : undefined,
+          adminReason: rec.reason?.trim() || undefined,
+          timings: timingParts.length > 0 ? timingParts.join(' · ') : undefined,
         });
       }
     });
@@ -618,6 +631,13 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
 
     const days = dayCols.map((col) => {
       const rec = byDate.get(col.isoDate);
+      const matchingLeave = myLeaveRequests.find(
+        (lr) => lr.fromDate && lr.toDate && col.isoDate >= lr.fromDate && col.isoDate <= lr.toDate
+      );
+      const leaveReason = matchingLeave?.reason?.trim() || undefined;
+      const adminReason = rec?.adminReason;
+      const reason = adminReason || leaveReason;
+
       if (col.isSunday) sundays += 1;
       else if (col.isHoliday) holidays += 1;
 
@@ -633,10 +653,16 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           else if (rec.status === 'LEAVE') leave += 1;
         }
       }
+      const combinedRemarks = [reason, rec?.timings].filter(Boolean).join(' · ') || undefined;
       return {
         ...col,
         status: rec?.status,
-        remarks: rec?.remarks,
+        reason,
+        adminReason,
+        leaveReason,
+        leaveStatus: matchingLeave?.status,
+        timings: rec?.timings,
+        remarks: combinedRemarks,
       };
     });
 
@@ -659,7 +685,14 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       holidays,
       pct,
     };
-  }, [attendanceMonth, effectiveHolidays, teacherAttendanceStats.records]);
+  }, [
+    attendanceMonth,
+    effectiveHolidays,
+    teacherAttendanceStats.records,
+    academicOps.leaveRequests,
+    currentTeacher,
+    member,
+  ]);
 
   const shiftAttendanceMonth = (deltaMonths: number) => {
     const [yStr, mStr] = attendanceMonth.split('-');
@@ -1863,8 +1896,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                     key={d.isoDate}
                     type="button"
                     onClick={() => setSelectedAttDate(isSelected ? null : d.isoDate)}
-                    title={`${d.isoDate} (${d.weekdayShort}) — ${statusDesc}${d.remarks ? ` · ${d.remarks}` : ''}`}
-                    className={`min-h-[68px] sm:min-h-[76px] p-1.5 sm:p-2 rounded-xl border text-left flex flex-col justify-between transition-all cursor-pointer ${cellStyle} ${
+                    title={`${d.isoDate} (${d.weekdayShort}) — ${statusDesc}${d.reason ? ` | कारण: ${d.reason}` : ''}${d.timings ? ` · ${d.timings}` : ''}`}
+                    className={`min-h-[78px] sm:min-h-[88px] p-1.5 sm:p-2 rounded-xl border text-left flex flex-col justify-between gap-1 transition-all cursor-pointer ${cellStyle} ${
                       isToday ? 'ring-2 ring-[#0B1D51] ring-offset-1' : ''
                     } ${isSelected ? 'ring-2 ring-amber-500 shadow-sm' : ''}`}
                   >
@@ -1876,8 +1909,15 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                         {codeLabel}
                       </span>
                     </div>
-                    <div className="text-[10px] font-bold leading-tight truncate w-full">
-                      {statusDesc}
+                    <div className="w-full space-y-0.5">
+                      <div className="text-[10px] font-extrabold leading-tight truncate w-full">
+                        {statusDesc}
+                      </div>
+                      {d.reason && (
+                        <div className="text-[9px] font-semibold leading-tight opacity-90 line-clamp-2 break-words bg-white/60 rounded px-1 py-0.5 border border-black/10">
+                          {d.reason}
+                        </div>
+                      )}
                     </div>
                   </button>
                 );
@@ -1907,10 +1947,23 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                       ? picked.holidayLabel || 'School Holiday'
                       : 'Not Marked Yet (अभी दर्ज नहीं)'}
                   </span>
-                  {picked.remarks && (
+                  {picked.reason && (
                     <>
                       <span aria-hidden="true">·</span>
-                      <span className="text-slate-600">{picked.remarks}</span>
+                      <span className="px-2 py-0.5 rounded bg-rose-50 border border-rose-200 text-rose-900 font-bold">
+                        कारण (Reason): {picked.reason}
+                      </span>
+                    </>
+                  )}
+                  {picked.leaveReason && picked.adminReason && picked.leaveReason !== picked.adminReason && (
+                    <span className="text-[11px] text-sky-800 font-semibold">
+                      (आवेदन: {picked.leaveReason})
+                    </span>
+                  )}
+                  {picked.timings && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-slate-600">{picked.timings}</span>
                     </>
                   )}
                 </div>

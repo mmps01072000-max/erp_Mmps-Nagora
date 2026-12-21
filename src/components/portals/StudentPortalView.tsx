@@ -1148,13 +1148,26 @@ export const StudentPortalView: React.FC = () => {
         <div style="display:flex; justify-content:space-between; align-items:flex-end; margin-top:24px; padding-top:12px; border-top:1px dashed #cbd5e1; font-size:11px;">
           <div>
             <p style="margin:0; color:#64748b;">Collected By: ${rec.collectedBy || 'School Office'}</p>
-            <p style="margin:2px 0 0; color:#64748b;">Remarks: ${rec.remarks || 'Thank you for timely fee payment.'}</p>
+            <p style="margin:2px 0 0; color:#64748b;">Thank you for timely fee payment.</p>
           </div>
           <div style="text-align:center;">
             <div style="height:28px;"></div>
             <p style="margin:0; font-weight:800; color:#0B1D51; border-top:1px solid #0B1D51; padding-top:4px;">हस्ताक्षर एवं सील (Authorized Signatory)</p>
           </div>
         </div>
+        ${
+          rec.remarks?.trim()
+            ? `<div style="margin-top:14px; padding:9px 12px; border-radius:10px; border:1.5px dashed #0B1D51; background:#FFFBEB; color:#0F172A; font-size:11.5px; line-height:1.5;">
+                <div style="font-weight:900; color:#0B1D51; margin-bottom:3px; font-size:11px;">📝 भुगतान विवरण / अभिभावक हिसाब नोट (Payment Note &amp; Description):</div>
+                <div style="white-space:pre-wrap; word-break:break-word; font-weight:600;">${rec.remarks
+                  .trim()
+                  .replace(/&/g, '&amp;')
+                  .replace(/</g, '&lt;')
+                  .replace(/>/g, '&gt;')
+                  .replace(/"/g, '&quot;')}</div>
+              </div>`
+            : ''
+        }
       </div>
     `;
     printHtmlDocument(`Fee_Receipt_${rec.receiptNo}_${currentStudent.firstName}`, html, {

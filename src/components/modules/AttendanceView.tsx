@@ -131,6 +131,11 @@ export const AttendanceView: React.FC = () => {
   // Unified multi-day draft maps keyed by `${entityId}__${isoDate}` so full-month register & single-day view stay 100% synced
   const [studentDrafts, setStudentDrafts] = useState<Record<string, AttendanceStatus | 'CLEAR'>>({});
   const [teacherDrafts, setTeacherDrafts] = useState<Record<string, AttendanceStatus | 'CLEAR'>>({});
+  const [teacherReasonDrafts, setTeacherReasonDrafts] = useState<Record<string, string>>({});
+  const [focusedTeacherCell, setFocusedTeacherCell] = useState<{
+    teacherId: string;
+    isoDate: string;
+  } | null>(null);
   const [saveBanner, setSaveBanner] = useState<string | null>(null);
 
   const handleDateChange = (nextIso: string) => {
@@ -156,6 +161,8 @@ export const AttendanceView: React.FC = () => {
 
   useEffect(() => {
     setTeacherDrafts({});
+    setTeacherReasonDrafts({});
+    setFocusedTeacherCell(null);
     setSaveBanner(null);
   }, [selectedMonth]);
 
@@ -251,8 +258,34 @@ export const AttendanceView: React.FC = () => {
     return map;
   }, [academicOps.teacherAttendance, selectedDate]);
 
+  const teacherMonthReasonMap = useMemo(() => {
+    const map = new Map<string, string>();
+    academicOps.teacherAttendance.forEach((a) => {
+      if (a.teacherId && a.date && a.reason) {
+        map.set(`${a.teacherId}__${a.date}`, a.reason);
+      }
+    });
+    return map;
+  }, [academicOps.teacherAttendance]);
+
+  const getTeacherLeaveReason = (teacherId: string, teacherName: string, isoDate: string): string => {
+    const cleanName = teacherName.trim().toLowerCase();
+    const match = (academicOps.leaveRequests || []).find((lr) => {
+      if (lr.applicantType !== 'TEACHER') return false;
+      const matchesTeacher =
+        (teacherId && lr.applicantId === teacherId) ||
+        (cleanName && lr.applicantName.trim().toLowerCase() === cleanName);
+      if (!matchesTeacher) return false;
+      return Boolean(lr.fromDate && lr.toDate && isoDate >= lr.fromDate && isoDate <= lr.toDate);
+    });
+    return match?.reason?.trim() || '';
+  };
+
   const pendingStudentCount = Object.keys(studentDrafts).length;
-  const pendingTeacherCount = Object.keys(teacherDrafts).length;
+  const pendingTeacherCount = new Set([
+    ...Object.keys(teacherDrafts),
+    ...Object.keys(teacherReasonDrafts),
+  ]).size;
 
   // Stage student attendance in local multi-day draft
   const stageStudentAttendance = (
@@ -377,9 +410,40 @@ export const AttendanceView: React.FC = () => {
     targetDate: string = selectedDate
   ) => {
     setSaveBanner(null);
+    const key = `${teacherId}__${targetDate}`;
     setTeacherDrafts((prev) => ({
       ...prev,
-      [`${teacherId}__${targetDate}`]: status,
+      [key]: status,
+    }));
+    setFocusedTeacherCell({ teacherId, isoDate: targetDate });
+    if (status === 'CLEAR') {
+      setTeacherReasonDrafts((prev) => {
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    } else if (status === 'ABSENT' || status === 'LEAVE' || status === 'HALF_DAY' || status === 'LATE') {
+      const existingReason = teacherMonthReasonMap.get(key);
+      const tch = coreDirectory.teachers.find((item) => item.id === teacherId);
+      const leaveReason = tch ? getTeacherLeaveReason(teacherId, tch.name, targetDate) : '';
+      if (!existingReason && leaveReason) {
+        setTeacherReasonDrafts((prev) =>
+          Object.prototype.hasOwnProperty.call(prev, key) ? prev : { ...prev, [key]: leaveReason }
+        );
+      }
+    }
+  };
+
+  const stageTeacherReason = (
+    teacherId: string,
+    reason: string,
+    targetDate: string = selectedDate
+  ) => {
+    setSaveBanner(null);
+    const key = `${teacherId}__${targetDate}`;
+    setTeacherReasonDrafts((prev) => ({
+      ...prev,
+      [key]: reason,
     }));
   };
 
@@ -406,8 +470,10 @@ export const AttendanceView: React.FC = () => {
   };
 
   const handleSaveTeacherAttendanceChanges = () => {
-    const entries = Object.entries(teacherDrafts);
-    if (entries.length === 0) {
+    const allKeys = Array.from(
+      new Set([...Object.keys(teacherDrafts), ...Object.keys(teacherReasonDrafts)])
+    );
+    if (allKeys.length === 0) {
       setSaveBanner(
         lang === 'hi'
           ? 'कोई नया बदलाव नहीं है। कृपया पहले स्टाफ रजिस्टर में उपस्थिति चुनें।'
@@ -420,7 +486,7 @@ export const AttendanceView: React.FC = () => {
 
     updateAcademicOps((prev) => {
       const next = [...prev.teacherAttendance];
-      entries.forEach(([compositeKey, statusOrClear]) => {
+      allKeys.forEach((compositeKey) => {
         const sepIdx = compositeKey.lastIndexOf('__');
         if (sepIdx <= 0) return;
         const teacherId = compositeKey.slice(0, sepIdx);
@@ -428,18 +494,39 @@ export const AttendanceView: React.FC = () => {
         touchedDates.add(dateStr);
 
         const idx = next.findIndex((a) => a.teacherId === teacherId && a.date === dateStr);
-        if (statusOrClear === 'CLEAR') {
+        const hasStatusDraft = Object.prototype.hasOwnProperty.call(teacherDrafts, compositeKey);
+        const statusOrClear = teacherDrafts[compositeKey];
+        if (hasStatusDraft && statusOrClear === 'CLEAR') {
           if (idx >= 0) next.splice(idx, 1);
           return;
         }
+        const resolvedStatus: AttendanceStatus =
+          hasStatusDraft && statusOrClear && statusOrClear !== 'CLEAR'
+            ? statusOrClear
+            : idx >= 0
+            ? next[idx].status
+            : 'ABSENT';
+        const hasReasonDraft = Object.prototype.hasOwnProperty.call(
+          teacherReasonDrafts,
+          compositeKey
+        );
+        const resolvedReason = hasReasonDraft
+          ? teacherReasonDrafts[compositeKey].trim()
+          : idx >= 0
+          ? next[idx].reason || ''
+          : '';
         const tch = teacherLookup.get(teacherId);
         const rec = {
           id: idx >= 0 ? next[idx].id : generateId('tatt'),
           teacherId,
-          teacherName: tch?.name || 'Teacher',
+          teacherName: tch?.name || (idx >= 0 ? next[idx].teacherName : 'Teacher'),
           date: dateStr,
-          status: statusOrClear,
-          checkInTime: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          status: resolvedStatus,
+          checkInTime:
+            idx >= 0 && next[idx].checkInTime
+              ? next[idx].checkInTime
+              : new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          reason: resolvedReason || undefined,
         };
         if (idx >= 0) next[idx] = rec;
         else next.unshift(rec);
@@ -447,10 +534,11 @@ export const AttendanceView: React.FC = () => {
       return { ...prev, teacherAttendance: next };
     });
     setTeacherDrafts({});
+    setTeacherReasonDrafts({});
     setSaveBanner(
       lang === 'hi'
-        ? `✓ ${entries.length} शिक्षक/स्टाफ उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) सफलतापूर्वक सहेज ली गई हैं!`
-        : `✓ Saved ${entries.length} staff attendance entries across ${touchedDates.size} day(s)!`
+        ? `✓ ${allKeys.length} शिक्षक/स्टाफ उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) सफलतापूर्वक सहेज ली गई हैं!`
+        : `✓ Saved ${allKeys.length} staff attendance entries across ${touchedDates.size} day(s)!`
     );
   };
 
@@ -1957,6 +2045,76 @@ export const AttendanceView: React.FC = () => {
                     </div>
                   </div>
 
+                  {focusedTeacherCell &&
+                    (() => {
+                      const focusedTch = coreDirectory.teachers.find(
+                        (t) => t.id === focusedTeacherCell.teacherId
+                      );
+                      if (!focusedTch) return null;
+                      const fKey = `${focusedTch.id}__${focusedTeacherCell.isoDate}`;
+                      const fDraftStatus = Object.prototype.hasOwnProperty.call(teacherDrafts, fKey)
+                        ? teacherDrafts[fKey]
+                        : teacherMonthRecordsMap.get(fKey);
+                      const leaveAppReason = getTeacherLeaveReason(
+                        focusedTch.id,
+                        focusedTch.name,
+                        focusedTeacherCell.isoDate
+                      );
+                      const currentReasonVal = Object.prototype.hasOwnProperty.call(
+                        teacherReasonDrafts,
+                        fKey
+                      )
+                        ? teacherReasonDrafts[fKey]
+                        : teacherMonthReasonMap.get(fKey) || leaveAppReason;
+                      return (
+                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 flex flex-wrap items-center gap-2.5 text-xs no-print">
+                          <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-[#0B1D51]">
+                            <span>📝 कारण / रिमार्क (Edit Reason):</span>
+                            <span className="px-2 py-0.5 rounded bg-white border border-amber-300">
+                              {focusedTch.name}
+                            </span>
+                            <span className="font-mono text-amber-900">
+                              {focusedTeacherCell.isoDate}
+                            </span>
+                            {fDraftStatus && fDraftStatus !== 'CLEAR' && (
+                              <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-white text-[10px]">
+                                {fDraftStatus === 'HALF_DAY' ? 'HALF DAY' : fDraftStatus}
+                              </span>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            value={currentReasonVal}
+                            onChange={(e) =>
+                              stageTeacherReason(
+                                focusedTch.id,
+                                e.target.value,
+                                focusedTeacherCell.isoDate
+                              )
+                            }
+                            placeholder="अनुपस्थिति / अवकाश / अर्ध दिवस का कारण लिखें (जैसे: बुखार, पारिवारिक कार्य)..."
+                            className="flex-1 min-w-[240px] px-3 py-1.5 rounded-lg border border-amber-400 bg-white text-slate-900 text-xs font-medium"
+                          />
+                          {leaveAppReason && currentReasonVal !== leaveAppReason && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                stageTeacherReason(
+                                  focusedTch.id,
+                                  leaveAppReason,
+                                  focusedTeacherCell.isoDate
+                                )
+                              }
+                              className="px-2.5 py-1.5 rounded-lg bg-sky-100 hover:bg-sky-200 text-sky-900 font-bold text-[11px] cursor-pointer"
+                              title="Leave Application से कारण भरें"
+                            >
+                              आवेदन कारण भरें
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })()}
+
                   <div ref={printableStaffRegisterRef} className="bg-white">
                     <MonthlyAttendanceRegisterTable
                       mode="STAFF"
@@ -1982,37 +2140,57 @@ export const AttendanceView: React.FC = () => {
                     <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-500 uppercase">
                       <th className="py-3 px-4">Faculty Name</th>
                       <th className="py-3 px-4">Designation</th>
-                      <th className="py-3 px-4">Phone</th>
-                      <th className="py-3 px-4 text-right">Status ({selectedDate})</th>
+                      <th className="py-3 px-4">Status ({selectedDate})</th>
+                      <th className="py-3 px-4">
+                        {lang === 'hi'
+                          ? 'अनुपस्थिति / अवकाश कारण (Editable Reason)'
+                          : 'Absent / Leave Reason (Editable)'}
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
                     {coreDirectory.teachers.map((tch) => {
                       const dKey = `${tch.id}__${selectedDate}`;
-                      const isDraftModified = Object.prototype.hasOwnProperty.call(teacherDrafts, dKey);
+                      const isDraftModified =
+                        Object.prototype.hasOwnProperty.call(teacherDrafts, dKey) ||
+                        Object.prototype.hasOwnProperty.call(teacherReasonDrafts, dKey);
                       const rawDraft = teacherDrafts[dKey];
-                      const st = isDraftModified
+                      const st = Object.prototype.hasOwnProperty.call(teacherDrafts, dKey)
                         ? rawDraft === 'CLEAR'
                           ? undefined
                           : rawDraft
                         : teacherStatusMap.get(tch.id);
+                      const leaveAppReason = getTeacherLeaveReason(tch.id, tch.name, selectedDate);
+                      const savedReason = teacherMonthReasonMap.get(dKey) || '';
+                      const reasonInputValue = Object.prototype.hasOwnProperty.call(
+                        teacherReasonDrafts,
+                        dKey
+                      )
+                        ? teacherReasonDrafts[dKey]
+                        : savedReason || leaveAppReason;
+                      const needsReasonHighlight =
+                        st === 'ABSENT' || st === 'LEAVE' || st === 'HALF_DAY' || st === 'LATE';
                       return (
                         <tr
                           key={tch.id}
                           className={isDraftModified ? 'bg-amber-50/70' : 'hover:bg-slate-50/60'}
                         >
                           <td className="py-2.5 px-4 font-semibold text-slate-900">
-                            {tch.name}
-                            {isDraftModified && (
-                              <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
-                                {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
-                              </span>
-                            )}
+                            <div>
+                              {tch.name}
+                              {isDraftModified && (
+                                <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                                  {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="font-mono text-[11px] text-slate-500">{tch.phone}</div>
                           </td>
-                          <td className="py-2.5 px-4 text-xs text-slate-600">{tch.designation || 'Teacher'}</td>
-                          <td className="py-2.5 px-4 font-mono text-xs text-slate-600">{tch.phone}</td>
-                          <td className="py-2.5 px-4 text-right">
-                            <div className="inline-flex flex-wrap justify-end items-center gap-1.5">
+                          <td className="py-2.5 px-4 text-xs text-slate-600">
+                            {tch.designation || 'Teacher'}
+                          </td>
+                          <td className="py-2.5 px-4">
+                            <div className="inline-flex flex-wrap items-center gap-1.5">
                               {(
                                 [
                                   ['PRESENT', lang === 'hi' ? 'उपस्थित (P)' : 'Present', 'bg-emerald-700 text-white border-emerald-700'],
@@ -2037,6 +2215,30 @@ export const AttendanceView: React.FC = () => {
                               ))}
                             </div>
                           </td>
+                          <td className="py-2.5 px-4 min-w-[230px]">
+                            <input
+                              type="text"
+                              value={reasonInputValue}
+                              onChange={(e) =>
+                                stageTeacherReason(tch.id, e.target.value, selectedDate)
+                              }
+                              placeholder={
+                                needsReasonHighlight
+                                  ? 'कारण लिखें (जैसे: बुखार, छुट्टी आवेदन)...'
+                                  : 'वैकल्पिक रिमार्क (Optional note)'
+                              }
+                              className={`w-full px-2.5 py-1.5 rounded-lg border text-xs ${
+                                needsReasonHighlight
+                                  ? 'border-rose-300 bg-rose-50/40 text-slate-900 font-semibold focus:border-rose-500'
+                                  : 'border-slate-200 bg-white text-slate-700'
+                              }`}
+                            />
+                            {leaveAppReason && (
+                              <div className="mt-1 text-[10px] font-semibold text-sky-800 truncate max-w-[260px]" title={`Leave Application: ${leaveAppReason}`}>
+                                📄 आवेदन कारण: {leaveAppReason}
+                              </div>
+                            )}
+                          </td>
                         </tr>
                       );
                     })}
@@ -2059,7 +2261,10 @@ export const AttendanceView: React.FC = () => {
                   {pendingTeacherCount > 0 && (
                     <button
                       type="button"
-                      onClick={() => setTeacherDrafts({})}
+                      onClick={() => {
+                        setTeacherDrafts({});
+                        setTeacherReasonDrafts({});
+                      }}
                       className="px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
                     >
                       {lang === 'hi' ? 'रद्द करें (Cancel)' : 'Discard Changes'}

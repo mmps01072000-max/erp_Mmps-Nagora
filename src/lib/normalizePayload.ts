@@ -764,6 +764,7 @@ export function normalizeAcademicOps(
     teacherName: String(obj.teacherName ?? ''),
     date: String(obj.date ?? ''),
     status: (obj.status as 'PRESENT' | 'ABSENT' | 'HALF_DAY' | 'LATE' | 'LEAVE') || 'PRESENT',
+    reason: obj.reason ? String(obj.reason) : undefined,
   }));
 
   const seenTt = new Set<string>();

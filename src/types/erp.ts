@@ -603,6 +603,7 @@ export interface TeacherAttendanceRecord {
   status: AttendanceStatus;
   checkInTime?: string;
   checkOutTime?: string;
+  reason?: string;
 }
 
 export interface TimetableEntry {
