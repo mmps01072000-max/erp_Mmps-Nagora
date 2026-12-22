@@ -44,6 +44,7 @@ import { getBrowserRouteSegments, setBrowserRoute } from '../lib/routeUtils';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../lib/permissionsUtils';
 import { PWAInstallButton } from './PWAControls';
+import { UserManualPdfModal } from './manual/UserManualPdfModal';
 
 export interface SubTabSelectEventDetail {
   tab: ActiveTab;
@@ -415,6 +416,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   });
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [leaveAlertMinimized, setLeaveAlertMinimized] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
 
   const isAdminOrSuperAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
   const pendingStaffLeaves = (academicOps.leaveRequests || []).filter(
@@ -795,6 +797,14 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         </nav>
 
         <div className="p-3 border-t border-white/10 text-xs text-blue-200 space-y-2 bg-black/25 shrink-0">
+          <button
+            type="button"
+            onClick={() => setManualModalOpen(true)}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF गाइड)' : 'User Manuals (PDF)'}</span>
+          </button>
           <PWAInstallButton lang={lang} variant="sidebar" />
           <div className="px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10 flex items-center justify-between gap-2">
             <span className="truncate font-semibold text-amber-300">
@@ -1117,6 +1127,17 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               )}
 
               <PWAInstallButton lang={lang} compact />
+
+              <button
+                type="button"
+                onClick={() => setManualModalOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black cursor-pointer shadow-2xs whitespace-nowrap"
+              >
+                <BookOpen className="w-3 h-3 shrink-0" />
+                <span>
+                  {lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}
+                </span>
+              </button>
 
               {/* Quick 1-Click Open Website Settings & Theme Studio Button (Only if permitted) */}
               {allowedTabs.includes('website') && (
@@ -1707,6 +1728,13 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           </div>
         </div>
       )}
+
+      <UserManualPdfModal
+        isOpen={manualModalOpen}
+        onClose={() => setManualModalOpen(false)}
+        initialRole={userRole === 'TEACHER' ? 'TEACHER' : 'ADMIN'}
+        restrictToRole={userRole === 'TEACHER' ? 'TEACHER' : undefined}
+      />
     </div>
   );
 };

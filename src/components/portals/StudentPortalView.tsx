@@ -74,6 +74,7 @@ import {
 } from '../../lib/routeUtils';
 import { FeeRecord } from '../../types/erp';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
+import { UserManualPdfModal } from '../manual/UserManualPdfModal';
 
 export const STUDENT_PORTAL_TABS = [
   {
@@ -237,6 +238,7 @@ export const StudentPortalView: React.FC = () => {
   const admitCardRef = useRef<HTMLDivElement>(null);
   const reportCardRef = useRef<HTMLDivElement>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
 
   // Determine which student panels Super Admin has allowed for STUDENT role
   const allowedStudentTabs = useMemo(() => {
@@ -1321,6 +1323,15 @@ export const StudentPortalView: React.FC = () => {
             </button>
           </div>
 
+          <button
+            type="button"
+            onClick={() => setManualModalOpen(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-3.5 h-3.5 shrink-0" />
+            <span>{lang === 'hi' ? 'यूज़र गाइड (PDF)' : 'User Manual (PDF)'}</span>
+          </button>
+
           {/* User Photo + Name + Role + Login ID + Top Logout Button */}
           <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl px-2 py-1 shadow-2xs shrink-0 max-w-full">
             {studentPhoto ? (
@@ -1534,8 +1545,16 @@ export const StudentPortalView: React.FC = () => {
             })}
           </nav>
 
-          {/* Sidebar Footer Quick Logout */}
-          <div className="p-3 border-t border-white/15 bg-slate-950/40">
+          {/* Sidebar Footer Quick Manual & Logout */}
+          <div className="p-3 border-t border-white/15 bg-slate-950/40 space-y-2">
+            <button
+              type="button"
+              onClick={() => setManualModalOpen(true)}
+              className="w-full py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+            >
+              <BookOpen className="w-4 h-4" />
+              <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF गाइड)' : 'User Manual (PDF Guide)'}</span>
+            </button>
             <button
               type="button"
               onClick={signOut}
@@ -3852,6 +3871,13 @@ export const StudentPortalView: React.FC = () => {
           </div>
         </main>
       </div>
+
+      <UserManualPdfModal
+        isOpen={manualModalOpen}
+        onClose={() => setManualModalOpen(false)}
+        initialRole="STUDENT"
+        restrictToRole="STUDENT"
+      />
     </div>
   );
 };

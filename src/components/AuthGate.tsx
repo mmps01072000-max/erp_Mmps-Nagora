@@ -41,6 +41,7 @@ import {
   setBrowserRoute,
 } from '../lib/routeUtils';
 import { PWAInstallButton } from './PWAControls';
+import { UserManualPdfModal } from './manual/UserManualPdfModal';
 import { AdmissionRequest, DEFAULT_PORTAL_PERMISSIONS, Notice } from '../types/erp';
 import { OfficialSchoolNoticeCard } from './OfficialSchoolNoticeCard';
 import { getMergedWebsiteConfig, WEBSITE_THEMES } from '../lib/websiteThemeUtils';
@@ -128,6 +129,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [resetEmailVerify, setResetEmailVerify] = useState(SUPER_ADMIN_EMAIL);
   const [newResetPin, setNewResetPin] = useState('');
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [manualModalOpen, setManualModalOpen] = useState(false);
 
   // Teacher Login Forgot Password via Registered Mobile 6-Digit Verification Code
   const [showTeacherOtpReset, setShowTeacherOtpReset] = useState(false);
@@ -589,6 +591,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
 
               <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={() => setManualModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
+                >
+                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}</span>
+                </button>
                 <PWAInstallButton lang={lang} />
                 <div className="inline-flex items-center gap-0.5 p-0.5 bg-white/15 border border-white/20 rounded-lg">
                   <button
@@ -1781,9 +1791,22 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 >
                   Admin Login
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setManualModalOpen(true)}
+                  className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-extrabold cursor-pointer"
+                >
+                  {lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}
+                </button>
               </div>
             </div>
           </footer>
+
+          <UserManualPdfModal
+            isOpen={manualModalOpen}
+            onClose={() => setManualModalOpen(false)}
+            initialRole="STUDENT"
+          />
         </div>
       );
     }
@@ -1808,6 +1831,14 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </span>
             </button>
             <PWAInstallButton lang={lang} />
+            <button
+              type="button"
+              onClick={() => setManualModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shadow-xs whitespace-nowrap"
+            >
+              <BookOpen className="w-4 h-4 shrink-0" />
+              <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}</span>
+            </button>
           </div>
 
           <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg shadow-2xs">
@@ -2369,6 +2400,12 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <span className="text-[#D90429] font-bold">MADANI MEMORIAL</span>{' '}
           <span className="text-[#0018A8] font-bold">PUBLIC SCHOOL</span> · Nagora, Badnawar, Dhar (M.P.)
         </p>
+
+        <UserManualPdfModal
+          isOpen={manualModalOpen}
+          onClose={() => setManualModalOpen(false)}
+          initialRole={portalLoginMode}
+        />
       </div>
     );
   }
