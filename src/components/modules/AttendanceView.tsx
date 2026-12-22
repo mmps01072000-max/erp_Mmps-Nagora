@@ -50,6 +50,10 @@ import {
   RegisterBrushMode,
 } from '../MonthlyAttendanceRegisterTable';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import {
+  getTeacherAttendanceAccess,
+  resolveLoggedInTeacher,
+} from '../../lib/teacherAssignmentUtils';
 
 type AttendanceSubTab =
   | 'register'
@@ -63,6 +67,7 @@ export const AttendanceView: React.FC = () => {
   const {
     lang,
     userRole,
+    member,
     accessControl,
     activeSession,
     coreDirectory,
@@ -74,6 +79,29 @@ export const AttendanceView: React.FC = () => {
     syncStatus,
     pendingSyncCount,
   } = useErp();
+
+  const isTeacherUser = userRole === 'TEACHER';
+  const loggedInTeacher = useMemo(
+    () => (isTeacherUser ? resolveLoggedInTeacher(coreDirectory.teachers, member) : null),
+    [isTeacherUser, coreDirectory.teachers, member]
+  );
+  const teacherAttendanceAccess = useMemo(
+    () =>
+      getTeacherAttendanceAccess(
+        loggedInTeacher,
+        coreDirectory.classes.map((c) => c.name),
+        coreDirectory.sections.map((s) => s.name)
+      ),
+    [loggedInTeacher, coreDirectory.classes, coreDirectory.sections]
+  );
+  const isTeacherAttendanceLocked = isTeacherUser && !teacherAttendanceAccess.hasAnyAssignment;
+
+  const visibleClasses = useMemo(() => {
+    if (!isTeacherUser) return coreDirectory.classes;
+    return coreDirectory.classes.filter((c) =>
+      teacherAttendanceAccess.allowedClassNames.includes(c.name)
+    );
+  }, [isTeacherUser, coreDirectory.classes, teacherAttendanceAccess.allowedClassNames]);
 
   const allowedAttendanceSubTabs = useMemo<AttendanceSubTab[]>(() => {
     const all: AttendanceSubTab[] = [
@@ -101,23 +129,68 @@ export const AttendanceView: React.FC = () => {
 
   useEffect(() => {
     const handler = (e: Event) => {
-      const custom = e as CustomEvent<{ tab: string; subTab: string }>;
+      const custom = e as CustomEvent<{
+        tab: string;
+        subTab: string;
+        className?: string;
+        section?: string;
+      }>;
       if (
         custom.detail?.tab === 'attendance' &&
         custom.detail?.subTab &&
         isSubTabAllowedForRole(userRole, accessControl.permissions, 'attendance', custom.detail.subTab)
       ) {
         setSubTab(custom.detail.subTab as AttendanceSubTab);
+        if (custom.detail.className) {
+          const canSelect =
+            !isTeacherUser ||
+            teacherAttendanceAccess.allowedClassNames.includes(custom.detail.className);
+          if (canSelect) {
+            setSelectedClass(custom.detail.className);
+            if (custom.detail.section && custom.detail.section !== 'ALL') {
+              setSelectedSection(custom.detail.section);
+            }
+          }
+        }
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, [userRole, accessControl.permissions]);
+  }, [userRole, accessControl.permissions, isTeacherUser, teacherAttendanceAccess]);
 
   const [selectedDate, setSelectedDate] = useState(todayIso());
   const [selectedMonth, setSelectedMonth] = useState(todayIso().slice(0, 7));
-  const [selectedClass, setSelectedClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
+  const [selectedClass, setSelectedClass] = useState(
+    () =>
+      (isTeacherUser
+        ? teacherAttendanceAccess.allowedClassNames[0]
+        : coreDirectory.classes[0]?.name) || ''
+  );
   const [selectedSection, setSelectedSection] = useState('A');
+
+  const visibleSections = useMemo(() => {
+    if (!isTeacherUser) return coreDirectory.sections;
+    const allowedSecs = teacherAttendanceAccess.getAllowedSectionsForClass(selectedClass);
+    return coreDirectory.sections.filter((s) => allowedSecs.includes(s.name));
+  }, [isTeacherUser, coreDirectory.sections, teacherAttendanceAccess, selectedClass]);
+
+  useEffect(() => {
+    if (!isTeacherUser) return;
+    if (visibleClasses.length === 0) {
+      if (selectedClass !== '') setSelectedClass('');
+      return;
+    }
+    if (!visibleClasses.some((c) => c.name === selectedClass)) {
+      setSelectedClass(visibleClasses[0].name);
+    }
+  }, [isTeacherUser, visibleClasses, selectedClass]);
+
+  useEffect(() => {
+    if (!isTeacherUser || !selectedClass) return;
+    if (visibleSections.length > 0 && !visibleSections.some((s) => s.name === selectedSection)) {
+      setSelectedSection(visibleSections[0].name);
+    }
+  }, [isTeacherUser, selectedClass, visibleSections, selectedSection]);
 
   // Register layout: Full-Month Day-by-Day (manual school register style) vs Single-Day quick list
   const [registerViewStyle, setRegisterViewStyle] = useState<'MONTH_GRID' | 'SINGLE_DAY'>('MONTH_GRID');
@@ -248,13 +321,14 @@ export const AttendanceView: React.FC = () => {
   );
 
   const classStudents = useMemo(() => {
+    if (isTeacherAttendanceLocked || !selectedClass) return [];
     return studentsData.students.filter(
       (s) =>
         s.status !== 'TC_ISSUED' &&
         s.className === selectedClass &&
         ((s.section || 'A').trim() === selectedSection.trim())
     );
-  }, [studentsData.students, selectedClass, selectedSection]);
+  }, [studentsData.students, selectedClass, selectedSection, isTeacherAttendanceLocked]);
 
   const autoTargetStudents = useMemo(() => {
     if (autoScope === 'ALL_STUDENTS') return activeStudentsAll;
@@ -362,6 +436,12 @@ export const AttendanceView: React.FC = () => {
   };
 
   const handleSaveStudentAttendanceChanges = () => {
+    if (isTeacherAttendanceLocked) {
+      setSaveBanner(
+        '🔒 आपको अभी कोई कक्षा आवंटित नहीं है। कृपया एडमिन से अपनी कक्षा आवंटित करवाएं।'
+      );
+      return;
+    }
     const entries = Object.entries(studentDrafts);
     if (entries.length === 0) {
       setSaveBanner(
@@ -381,6 +461,14 @@ export const AttendanceView: React.FC = () => {
         if (sepIdx <= 0) return;
         const studentId = compositeKey.slice(0, sepIdx);
         const dateStr = compositeKey.slice(sepIdx + 2);
+        const stu = studentLookup.get(studentId);
+        if (isTeacherUser && stu) {
+          const allowedCls = teacherAttendanceAccess.allowedClassNames.includes(stu.className);
+          const allowedSec = teacherAttendanceAccess
+            .getAllowedSectionsForClass(stu.className)
+            .includes((stu.section || 'A').trim());
+          if (!allowedCls || !allowedSec) return;
+        }
         touchedDates.add(dateStr);
 
         const idx = next.findIndex((a) => a.studentId === studentId && a.date === dateStr);
@@ -388,7 +476,6 @@ export const AttendanceView: React.FC = () => {
           if (idx >= 0) next.splice(idx, 1);
           return;
         }
-        const stu = studentLookup.get(studentId);
         const record = {
           id: idx >= 0 ? next[idx].id : generateId('att'),
           studentId,
@@ -827,6 +914,10 @@ export const AttendanceView: React.FC = () => {
   const handleQrTokenSubmit = (tokenOrQuery: string) => {
     const q = tokenOrQuery.trim().toLowerCase();
     if (!q) return;
+    if (isTeacherAttendanceLocked) {
+      setQrMessage('🔒 आपको अभी कोई कक्षा आवंटित नहीं की गई है। कृपया स्कूल एडमिन से संपर्क करें।');
+      return;
+    }
     const found = studentsData.students.find(
       (s) =>
         (s.qrCodeToken || '').toLowerCase() === q ||
@@ -836,6 +927,18 @@ export const AttendanceView: React.FC = () => {
     if (!found) {
       setQrMessage(`No student matched "${tokenOrQuery}".`);
       return;
+    }
+    if (isTeacherUser) {
+      const allowedCls = teacherAttendanceAccess.allowedClassNames.includes(found.className);
+      const allowedSec = teacherAttendanceAccess
+        .getAllowedSectionsForClass(found.className)
+        .includes((found.section || 'A').trim());
+      if (!allowedCls || !allowedSec) {
+        setQrMessage(
+          `⛔ ${found.firstName} ${found.lastName} (${found.className}-${found.section}) आपकी आवंटित कक्षा में नहीं है। आप केवल अपनी आवंटित कक्षा की हाजिरी ले सकते हैं।`
+        );
+        return;
+      }
     }
     markStudentAttendanceDirectQr(found.id, found.className, found.section, 'PRESENT');
     setQrMessage(`Marked PRESENT: ${found.firstName} ${found.lastName} (${found.className}-${found.section})`);
@@ -1074,6 +1177,42 @@ export const AttendanceView: React.FC = () => {
         </div>
       )}
 
+      {/* Teacher Assigned Class Restriction Banner */}
+      {isTeacherUser && (subTab === 'register' || subTab === 'qr' || subTab === 'monthly') && (
+        isTeacherAttendanceLocked ? (
+          <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-4 flex items-start gap-3 text-amber-950 shadow-xs">
+            <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-xs space-y-1">
+              <p className="font-extrabold text-sm">
+                🔒 अभी आपको कोई कक्षा आवंटित नहीं की गई है (No Class Assigned for Attendance)
+              </p>
+              <p className="text-amber-900">
+                कृपया स्कूल एडमिन से <b>Faculty → Assign Class</b> के माध्यम से अपनी कक्षा व विषय आवंटित करवाएं। कक्षा आवंटन के बाद आप यहाँ अपनी आवंटित कक्षा के विद्यार्थियों की हाजिरी ले सकेंगे।
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-extrabold text-indigo-950">
+                ✓ आपकी आवंटित हाजिरी कक्षाएं (Assigned Attendance Classes):
+              </span>
+              {teacherAttendanceAccess.allowedClassNames.map((cls) => (
+                <span
+                  key={cls}
+                  className="px-2 py-0.5 rounded bg-white border border-indigo-300 text-indigo-900 font-bold text-[11px]"
+                >
+                  {cls}
+                </span>
+              ))}
+            </div>
+            <span className="text-[11px] font-semibold text-indigo-700">
+              केवल आवंटित कक्षाओं की ही हाजिरी ली जा सकती है
+            </span>
+          </div>
+        )
+      )}
+
       {/* Filters for Register, QR, Teachers & Monthly */}
       {subTab !== 'holidays' && subTab !== 'auto_generator' && (
         <div className="bg-white/95 border-2 border-emerald-200/80 rounded-xl p-4 space-y-3 shadow-xs">
@@ -1109,31 +1248,43 @@ export const AttendanceView: React.FC = () => {
             {(subTab === 'register' || (subTab === 'monthly' && monthlyReportEntity === 'STUDENT')) && (
               <>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-600 mb-1">Class</label>
+                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                    Class {isTeacherUser ? '(आवंटित)' : ''}
+                  </label>
                   <select
                     value={selectedClass}
+                    disabled={isTeacherAttendanceLocked}
                     onChange={(e) => setSelectedClass(e.target.value)}
-                    className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
+                    className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-400"
                   >
-                    {coreDirectory.classes.map((c) => (
-                      <option key={c.id} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
+                    {visibleClasses.length === 0 ? (
+                      <option value="">No Assigned Class</option>
+                    ) : (
+                      visibleClasses.map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 mb-1">Section</label>
                   <select
                     value={selectedSection}
+                    disabled={isTeacherAttendanceLocked}
                     onChange={(e) => setSelectedSection(e.target.value)}
-                    className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white"
+                    className="h-9 px-3 text-xs font-medium border border-slate-200 rounded-lg bg-white disabled:bg-slate-100 disabled:text-slate-400"
                   >
-                    {coreDirectory.sections.map((sec) => (
-                      <option key={sec.id} value={sec.name}>
-                        Section {sec.name}
-                      </option>
-                    ))}
+                    {visibleSections.length === 0 ? (
+                      <option value="A">Section A</option>
+                    ) : (
+                      visibleSections.map((sec) => (
+                        <option key={sec.id} value={sec.name}>
+                          Section {sec.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </>
@@ -1176,18 +1327,21 @@ export const AttendanceView: React.FC = () => {
 
             {subTab === 'register' && (
               <div className="ml-auto flex flex-wrap items-center gap-2">
+                {allowedAttendanceSubTabs.includes('auto_generator') && (
+                  <button
+                    type="button"
+                    onClick={() => setSubTab('auto_generator')}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-indigo-700 via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
+                  >
+                    <Wand2 className="w-3.5 h-3.5" />
+                    <span>⚡ ऑटो 75%–90%</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setSubTab('auto_generator')}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-indigo-700 via-[#0018A8] to-[#D90429] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
-                >
-                  <Wand2 className="w-3.5 h-3.5" />
-                  <span>⚡ ऑटो 75%–90%</span>
-                </button>
-                <button
-                  type="button"
+                  disabled={isTeacherAttendanceLocked}
                   onClick={() => stageAllStudentsPresent(selectedDate)}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-emerald-600 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-extrabold cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>{selectedDate.slice(8)} तारीख सभी P</span>
@@ -1204,8 +1358,9 @@ export const AttendanceView: React.FC = () => {
                 )}
                 <button
                   type="button"
+                  disabled={isTeacherAttendanceLocked}
                   onClick={handleSaveStudentAttendanceChanges}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all ${
+                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-sm transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                     pendingStudentCount > 0
                       ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] ring-2 ring-amber-300'
                       : 'bg-[#0018A8] hover:bg-[#0B1D51]'

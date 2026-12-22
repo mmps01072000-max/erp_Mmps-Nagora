@@ -18,8 +18,6 @@ import { printExactA4Sheets, saveElementToPdf } from '../../lib/printUtils';
 import {
   CheckBullet,
   ManualRole,
-  ShotAdminAdvancedModules,
-  ShotAdminCoreModules,
   ShotCopyPasteChrome,
   ShotPasswordChange,
   ShotProfileAndPhoto,
@@ -29,6 +27,7 @@ import {
   ShotTeacherAttendanceAndLeave,
   ShotWebsiteAndLogin,
 } from './ManualVisualScreenshots';
+import { AdminManualCompletePages } from './AdminManualCompletePages';
 
 interface UserManualPdfModalProps {
   isOpen: boolean;
@@ -51,13 +50,13 @@ const ROLE_META: Record<
   }
 > = {
   ADMIN: {
-    titleHi: 'Admin / Principal यूज़र मैनुअल',
-    titleEn: 'Admin & Principal User Manual',
-    fileName: 'MMPS_Admin_User_Manual_Hindi_English',
-    subtitleHi: 'वेबसाइट लिंक, Chrome लॉगिन, स्कूल प्रोफ़ाइल, फोटो/लोगो, PIN सुरक्षा एवं सभी 16 ERP मॉड्यूल्स की संपूर्ण गाइड',
+    titleHi: 'Admin / Principal संपूर्ण यूज़र मैनुअल',
+    titleEn: 'Admin & Principal Complete User Manual',
+    fileName: 'MMPS_Admin_Complete_User_Manual_Hindi_English',
+    subtitleHi: 'वेबसाइट लिंक, Chrome लॉगिन, स्कूल प्रोफ़ाइल, फोटो/लोगो, PIN सुरक्षा एवं सभी 17 ERP मॉड्यूल्स व हर सब-मेनू की संपूर्ण A-to-Z गाइड',
     badgeBg: 'bg-[#0B1D51] text-white',
     headerGradient: 'from-[#0B1D51] via-[#0018A8] to-[#D90429]',
-    totalPages: 4,
+    totalPages: 12,
   },
   TEACHER: {
     titleHi: 'Teacher / Staff यूज़र मैनुअल',
@@ -360,7 +359,7 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                   <Icon className="w-3.5 h-3.5" />
                   <span>
                     {r === 'ADMIN'
-                      ? '1. Admin Manual (4 Pages)'
+                      ? '1. Admin Complete Manual (12 Pages)'
                       : r === 'TEACHER'
                       ? '2. Teacher Manual (3 Pages)'
                       : '3. Student / Parent Manual (3 Pages)'}
@@ -661,188 +660,56 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                 </ul>
               </div>
 
-              {/* Helpful Security Note Box */}
-              <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-[10px] text-amber-950 leading-snug">
-                <strong>महत्वपूर्ण सुरक्षा सुझाव (Security Tip):</strong> अपना लॉगिन पासवर्ड/PIN किसी अनजान व्यक्ति से साझा न करें। यदि आप किसी साझा कंप्यूटर या दूसरे के मोबाइल पर लॉगिन करते हैं, तो काम समाप्त होने के बाद ऊपर दाईं ओर लाल <strong>Logout (लॉगआउट)</strong> बटन ज़रूर दबाएं।
-              </div>
+              {/* Helpful Security Note Box + Admin 17-Module Quick Index */}
+              {activeRole === 'ADMIN' ? (
+                <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-2.5 space-y-1.5">
+                  <div className="text-[10px] font-black text-[#0B1D51]">
+                    विषय-सूची (Complete 17-Module Admin Manual Index — Page 3 से Page 12):
+                  </div>
+                  <div className="grid grid-cols-3 gap-x-3 gap-y-0.5 text-[8.5px] font-bold text-slate-800">
+                    <span>• Page 3: 1. Dashboard & 2. Smart Hub</span>
+                    <span>• Page 4: 3. Students (All 8 Tabs)</span>
+                    <span>• Page 5: 4. Attendance & Auto 75–90%</span>
+                    <span>• Page 6: 5. Finance & 6. Passbook</span>
+                    <span>• Page 7: 7. Exams & Report Cards</span>
+                    <span>• Page 8: 8. Faculty & 9. Academics</span>
+                    <span>• Page 9: 10. Operations (6 Tabs)</span>
+                    <span>• Page 10: 11. Pro Documents (8 Tabs)</span>
+                    <span>• Page 11: 12. MP Govt & 13. Reports</span>
+                    <span className="col-span-3 text-[#0018A8]">
+                      • Page 12: 14. Website Settings, 15. FB/Instagram Ads Promotion, 16. Admin Center Permissions & 17. Multi-School Backup
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-[10px] text-amber-950 leading-snug">
+                  <strong>महत्वपूर्ण सुरक्षा सुझाव (Security Tip):</strong> अपना लॉगिन पासवर्ड/PIN किसी अनजान व्यक्ति से साझा न करें। यदि आप किसी साझा कंप्यूटर या दूसरे के मोबाइल पर लॉगिन करते हैं, तो काम समाप्त होने के बाद ऊपर दाईं ओर लाल <strong>Logout (लॉगआउट)</strong> बटन ज़रूर दबाएं।
+                </div>
+              )}
             </ManualPageShell>
 
             {/* ==============================================================
                 ROLE-SPECIFIC REMAINING PAGES (ALL OTHER MODULES)
                ============================================================== */}
             {activeRole === 'ADMIN' && (
-              <>
-                {/* ADMIN PAGE 3: Core Daily Operations Modules */}
-                <ManualPageShell
-                  pageNum={3}
-                  totalPages={4}
-                  role="ADMIN"
-                  sectionTitle="Step 6: Core Daily Admin Modules"
-                  schoolName={schoolName}
-                  schoolAddress={schoolAddress}
-                  schoolPhone={schoolPhone}
-                  schoolLogo={schoolLogo}
-                  websiteUrl={websiteUrl}
-                >
-                  <div className="space-y-2.5">
-                    <div className="border-b border-slate-200 pb-1">
-                      <h2 className="text-[13.5px] font-black text-[#0B1D51]">
-                        चरण 6: Admin के मुख्य दैनिक मॉड्यूल्स का उपयोग (Core Daily ERP Modules)
-                      </h2>
-                    </div>
-
-                    <ShotAdminCoreModules />
-
-                    <div className="grid grid-cols-1 gap-2.5 pt-1">
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11.5px] font-black text-[#0B1D51]">
-                          1. Executive Dashboard व 5-in-1 Smart Hub (मुख्य डैशबोर्ड व स्मार्ट टूल्स)
-                        </div>
-                        <p className="text-[10px] text-slate-700 leading-snug">
-                          लॉगिन करते ही कुल छात्र, आज की उपस्थिति, आज का फीस कलेक्शन व बकाया का लाइव सारांश दिखता है। <strong>Smart Hub</strong> में एक ही जगह <strong>Family/Sibling Fee, 1-Click 6 Certificates, द्विभाषी Question Paper Maker, QR Gate Pass</strong> और <strong>1-Click WhatsApp Center</strong> मिलते हैं।
-                        </p>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11.5px] font-black text-[#0284C7]">
-                          2. Students (छात्र प्रबंधन — Directory, Bulk Edit, Siblings, Online Admissions, Promotion)
-                        </div>
-                        <ul className="space-y-1">
-                          <CheckBullet>
-                            <strong>नया प्रवेश / एडिट:</strong> "+ Add Student" से नया छात्र जोड़ें या किसी भी छात्र पर क्लिक कर फोटो, आधार, समग्र ID, गाँव व फीस ग्रुप बदलें।
-                          </CheckBullet>
-                          <CheckBullet>
-                            <strong>Bulk Edit व Siblings Linker:</strong> पूरी कक्षा का डेटा एक साथ एक्सेल-जैसी टेबल में सुधारें और सगे भाई-बहनों को आपस में लिंक करें।
-                          </CheckBullet>
-                          <CheckBullet>
-                            <strong>Online Admissions व Promotion:</strong> वेबसाइट से आए ऑनलाइन फॉर्म को 1 क्लिक में एडमिशन दें और नए सत्र में बच्चों को अगली कक्षा में प्रमोट करें।
-                          </CheckBullet>
-                        </ul>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11.5px] font-black text-[#059669]">
-                          3. Smart Attendance (दैनिक उपस्थिति, Staff Half-Day/Late/Reason, Holidays व Auto 75%–90%)
-                        </div>
-                        <ul className="space-y-1">
-                          <CheckBullet>
-                            <strong>Class Register व QR Scanner:</strong> पूरे महीने के 1–31 दिन की टेबल में P/A/L लगाएं या QR ID कार्ड स्कैन कर तुरंत हाजिरी लगाएं।
-                          </CheckBullet>
-                          <CheckBullet>
-                            <strong>Staff Attendance:</strong> शिक्षकों के लिए <strong>Present, Absent, Half Day (HD), Late (Lt)</strong> व <strong>Leave</strong> चुनें और अनुपस्थिति का <strong>कारण (Reason)</strong> लिखें (जो शिक्षक के पोर्टल पर भी दिखेगा)।
-                          </CheckBullet>
-                          <CheckBullet>
-                            <strong>Holiday Calendar व Auto 75%–90%:</strong> छुट्टियाँ सेट करें और <strong>Auto 75%–90%</strong> से रविवार व छुट्टियाँ छोड़कर सभी छात्रों या किसी कक्षा की ऑटो उपस्थिति 1 क्लिक में जनरेट करें।
-                          </CheckBullet>
-                        </ul>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11.5px] font-black text-[#B45309]">
-                          4. Finance (फीस काउंटर, भाई-बहन संयुक्त रसीद, भुगतान नोट/हिसाब) व School Accounts (पासबुक)
-                        </div>
-                        <ul className="space-y-1">
-                          <CheckBullet>
-                            <strong>Smart Fee Counter व Siblings Receipt:</strong> छात्र चुनें, जमा राशि डालें और नीचे दिए <strong>"भुगतान नोट / अभिभावक का पूरा हिसाब"</strong> बॉक्स में भुगतान का स्थान, समय व व्यक्ति का नाम लिखें — यह PDF रसीद व WhatsApp संदेश के अंत में साफ प्रिंट होगा।
-                          </CheckBullet>
-                          <CheckBullet>
-                            <strong>Village × Class Fee Matrix, Dues, Expenses व Payroll:</strong> गाँव व कक्षा अनुसार फीस दरें सेट करें, बकाया सूची देखें, स्कूल खर्च व स्टाफ वेतन (Salary Slip) बनाएं तथा <strong>Accounts Passbook</strong> में कुल आय-व्यय व मासिक लाभ-हानि देखें।
-                          </CheckBullet>
-                        </ul>
-                      </div>
-                    </div>
-                  </div>
-                </ManualPageShell>
-
-                {/* ADMIN PAGE 4: Academic, Documents, Govt Registers, Excel Reports & Promotion */}
-                <ManualPageShell
-                  pageNum={4}
-                  totalPages={4}
-                  role="ADMIN"
-                  sectionTitle="Step 7: Exams, Docs, Govt & Promotion"
-                  schoolName={schoolName}
-                  schoolAddress={schoolAddress}
-                  schoolPhone={schoolPhone}
-                  schoolLogo={schoolLogo}
-                  websiteUrl={websiteUrl}
-                >
-                  <div className="space-y-2.5">
-                    <div className="border-b border-slate-200 pb-1">
-                      <h2 className="text-[13.5px] font-black text-[#0B1D51]">
-                        चरण 7: परीक्षा, दस्तावेज़, म.प्र. शासकीय पंजी, रंगीन Excel रिपोर्ट्स व सोशल मीडिया प्रचार
-                      </h2>
-                    </div>
-
-                    <ShotAdminAdvancedModules />
-
-                    <div className="grid grid-cols-2 gap-2.5 pt-1">
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11px] font-black text-[#6D28D9]">
-                          5. Exams & Results (परीक्षा व प्रगति पत्रक)
-                        </div>
-                        <p className="text-[9.5px] text-slate-700 leading-snug">
-                          <strong>Exam Master</strong> में परीक्षा बनाएं → <strong>Date Sheet व Admit Card</strong> प्रिंट करें → <strong>Seating Plan</strong> निकालें → <strong>Marks Entry</strong> में विषयवार अंक भरें → 1 क्लिक में <strong>Report Cards व Toppers Merit List</strong> (PDF/Print) तैयार करें।
-                        </p>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11px] font-black text-[#0B1D51]">
-                          6. Faculty, Academics & Operations
-                        </div>
-                        <p className="text-[9.5px] text-slate-700 leading-snug">
-                          <strong>Faculty:</strong> स्टाफ जोड़ें व लॉगिन दें। <strong>Academics:</strong> सेशन, कक्षा/विषय, साप्ताहिक Timetable, Homework (PDF/JPG), Syllabus व PTM। <strong>Operations:</strong> द्विभाषी Notices, बस रूट (Transport), Library, Leave Approval, Visitor Gate Pass व Inventory।
-                        </p>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11px] font-black text-[#BE123C]">
-                          7. Pro Documents Studio (ID Card, Report Card, TC, 16 Certificates)
-                        </div>
-                        <p className="text-[9.5px] text-slate-700 leading-snug">
-                          कस्टम <strong>ID Card, Report Card, Transfer Certificate (TC), Bonafide, Character, Fee Clearance</strong> आदि 16 प्रमाणपत्र एक छात्र या पूरी कक्षा के लिए एक साथ (1, 2, 3 या 4 प्रति A4) प्रिंट व WhatsApp PDF भेजें।
-                        </p>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11px] font-black text-[#047857]">
-                          8. MP Govt Registers (म.प्र. शासकीय पंजियाँ)
-                        </div>
-                        <p className="text-[9.5px] text-slate-700 leading-snug">
-                          <strong>दाखिल-खारिज पंजी (Panjika-01), TC निर्गमन पंजी (Panjika-02), समग्र/छात्रवृत्ति पंजी, U-DISE+ नामांकन प्रपत्र, RTE 25% प्रतिपूर्ति, RSKMP गोश्वारा</strong> व <strong>BEO/DEO निरीक्षण प्रपत्र</strong> सीधे प्रिंट व Excel में निकालें।
-                        </p>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11px] font-black text-[#1D4ED8]">
-                          9. Reports (रंगीन प्रिंट-रेडी Excel डाउनलोड)
-                        </div>
-                        <p className="text-[9.5px] text-slate-700 leading-snug">
-                          जाति वर्ग, बकाया शुल्क, गाँव-वार, भाई-बहन, उपस्थिति, समग्र/आधार ऑडिट व परीक्षा मेरिट की सभी रिपोर्ट्स <strong>उसी रंगीन डिज़ाइन में Excel (.xlsx)</strong> डाउनलोड होती हैं ताकि रंगीन प्रिंट साफ निकले।
-                        </p>
-                      </div>
-
-                      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1">
-                        <div className="text-[11px] font-black text-[#D90429]">
-                          10. Website Settings & FB/Instagram Promotion
-                        </div>
-                        <p className="text-[9.5px] text-slate-700 leading-snug">
-                          <strong>Website Settings</strong> से स्कूल वेबसाइट की थीम, एडमिशन बैनर, फोटो गैलरी व नोटिस अपडेट करें। <strong>Promotion Studio</strong> से Facebook/Instagram के लिए HD पोस्टर, एड कॉपी, हैशटैग व Meta Pixel लीड ट्रैकिंग चलाएं।
-                        </p>
-                      </div>
-                    </div>
-
-                    {/* Backup & Cloud Sync Quick Box */}
-                    <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-3 space-y-1">
-                      <div className="text-[10.5px] font-black text-emerald-950">
-                        Cloud Sync, Backup एवं हेल्पलाइन (Data Safety Checklist)
-                      </div>
-                      <p className="text-[9.5px] text-emerald-900 leading-snug">
-                        आपका पूरा डेटा सुरक्षित रूप से Cloud से सिंक होता है। किसी भी बड़े अपडेट के बाद ऊपर दिए <strong>Backup / Export</strong> विकल्प से लोकल बैकअप भी रखा जा सकता है। नए शिक्षकों व अभिभावकों को ऊपर दिए <strong>Teacher PDF</strong> व <strong>Student PDF</strong> मैनुअल WhatsApp ग्रुप में भेजें।
-                      </p>
-                    </div>
-                  </div>
-                </ManualPageShell>
-              </>
+              <AdminManualCompletePages
+                renderPageShell={({ pageNum, totalPages, sectionTitle, children }) => (
+                  <ManualPageShell
+                    key={`admin_p_${pageNum}`}
+                    pageNum={pageNum}
+                    totalPages={totalPages}
+                    role="ADMIN"
+                    sectionTitle={sectionTitle}
+                    schoolName={schoolName}
+                    schoolAddress={schoolAddress}
+                    schoolPhone={schoolPhone}
+                    schoolLogo={schoolLogo}
+                    websiteUrl={websiteUrl}
+                  >
+                    {children}
+                  </ManualPageShell>
+                )}
+              />
             )}
 
             {activeRole === 'TEACHER' && (

@@ -53,6 +53,12 @@ import { DEFAULT_MP_SCHOOL_HOLIDAYS } from '../../lib/academicAutoGenerators';
 import { formatMonthLabel, getMonthDayColumns } from '../../lib/attendanceRegisterUtils';
 import { printElementWithStyles } from '../../lib/printUtils';
 import { exportStyledExcelWorkbook } from '../../lib/styledExcelUtils';
+import {
+  WEEKDAY_HI_LABELS,
+  buildTeacherPersonalSchedule,
+  formatTime12h,
+  getTodayWeekdayName,
+} from '../../lib/teacherAssignmentUtils';
 
 interface TeacherPortalDashboardProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -790,15 +796,17 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     [teacherSalaries]
   );
 
-  // Teacher's Timetable Periods
-  const myTimetable = useMemo(() => {
-    const tName = (currentTeacher?.name || member?.displayName || '').trim().toLowerCase();
-    if (!tName) return academicOps.timetableEntries.slice(0, 8);
-    const matched = academicOps.timetableEntries.filter((tt) =>
-      tt.teacherName.trim().toLowerCase().includes(tName)
-    );
-    return matched.length > 0 ? matched : academicOps.timetableEntries.slice(0, 6);
-  }, [academicOps.timetableEntries, currentTeacher, member]);
+  // Teacher's Personal Assigned Classes, Subjects & Timetable Periods (strictly scoped to this teacher)
+  const myScheduleSlots = useMemo(
+    () => buildTeacherPersonalSchedule(currentTeacher, academicOps.timetableEntries),
+    [currentTeacher, academicOps.timetableEntries]
+  );
+
+  const todayWeekday = useMemo(() => getTodayWeekdayName(), []);
+  const todayScheduleSlots = useMemo(
+    () => myScheduleSlots.filter((s) => s.day === 'ALL_DAYS' || s.day === todayWeekday),
+    [myScheduleSlots, todayWeekday]
+  );
 
   // Allowed modules from Super Admin permissions matrix (strict single source of truth)
   const allowedModules = useMemo(
@@ -900,6 +908,30 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       dispatchModuleSubTab(modId, subId);
       setTimeout(() => dispatchModuleSubTab(modId, subId), 40);
     }
+  };
+
+  const openClassAttendance = (className: string, section?: string) => {
+    onNavigate('attendance');
+    const fire = () =>
+      window.dispatchEvent(
+        new CustomEvent('erp:select-subtab', {
+          detail: { tab: 'attendance', subTab: 'register', className, section },
+        })
+      );
+    fire();
+    setTimeout(fire, 60);
+  };
+
+  const openClassMarksEntry = (className: string, subject?: string) => {
+    onNavigate('exams');
+    const fire = () =>
+      window.dispatchEvent(
+        new CustomEvent('erp:select-subtab', {
+          detail: { tab: 'exams', subTab: 'marks', className, subject },
+        })
+      );
+    fire();
+    setTimeout(fire, 60);
   };
 
   const managementOfficialPhone =
@@ -1681,6 +1713,133 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       </div>
 
       {/* =====================================================================
+          1A. ASSIGNED CLASSES, SUBJECTS & CLASS TIMINGS (किस समय किस कक्षा में क्लास लेना है)
+         ===================================================================== */}
+      <div className="bg-white border-2 border-indigo-200 rounded-2xl shadow-sm overflow-hidden">
+        <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#312E81] via-[#4338CA] to-[#6D28D9] text-white flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <Clock className="w-5 h-5 text-amber-300 shrink-0" />
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-extrabold tracking-tight text-white">
+                {lang === 'hi'
+                  ? '📚 मेरी आवंटित कक्षाएं, विषय एवं क्लास टाइमिंग (My Assigned Classes & Timings)'
+                  : '📚 My Assigned Classes, Subjects & Class Timings'}
+              </h2>
+              <p className="text-[11px] text-indigo-100 font-medium">
+                {todayWeekday === 'Sunday'
+                  ? 'रविवार (Sunday — Weekly Off) · आपका साप्ताहिक शिक्षण शेड्यूल नीचे दिया गया है'
+                  : `आज (${WEEKDAY_HI_LABELS[todayWeekday] || todayWeekday}) आपको किस समय किस कक्षा में पढ़ाना है`}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 text-[11px] font-extrabold">
+            <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/25 text-white">
+              आज के पीरियड: {todayScheduleSlots.length}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950">
+              कुल स्लॉट: {myScheduleSlots.length}
+            </span>
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-4">
+          {myScheduleSlots.length === 0 ? (
+            <div className="p-5 rounded-xl bg-amber-50/70 border border-amber-200 text-center space-y-2">
+              <p className="text-xs sm:text-sm font-extrabold text-amber-950">
+                अभी एडमिन द्वारा आपकी क्लास टाइमिंग व कक्षा-विषय शेड्यूल आवंटित नहीं किया गया है।
+              </p>
+              <p className="text-xs text-amber-800">
+                कृपया स्कूल एडमिन (Faculty → Assign Class) से अपनी कक्षाएं, विषय और समय आवंटित करवाएं। आवंटन होते ही यहाँ आपके सभी पीरियड का समय और सीधे हाजिरी/अंक भरने के बटन दिखने लगेंगे।
+              </p>
+              {((currentTeacher?.assignedClasses?.length || 0) > 0 ||
+                (currentTeacher?.subjects?.length || 0) > 0) && (
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1 text-[11px]">
+                  {(currentTeacher?.assignedClasses || []).map((cls) => (
+                    <span
+                      key={cls}
+                      className="px-2.5 py-0.5 rounded bg-white border border-amber-300 text-amber-950 font-bold"
+                    >
+                      {cls}
+                    </span>
+                  ))}
+                  {(currentTeacher?.subjects || []).map((sub) => (
+                    <span
+                      key={sub}
+                      className="px-2.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-900 font-bold"
+                    >
+                      {sub}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(todayScheduleSlots.length > 0 ? todayScheduleSlots : myScheduleSlots).map((slot) => (
+                <div
+                  key={slot.id}
+                  className="rounded-xl border-2 border-indigo-100 bg-gradient-to-br from-white via-indigo-50/30 to-purple-50/30 p-3.5 shadow-2xs flex flex-col justify-between gap-3"
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0B1D51] text-white font-mono text-[10px] font-extrabold">
+                        Period #{slot.periodNo}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-100 border border-amber-300 text-amber-950 font-mono text-[11px] font-extrabold">
+                        <Clock className="w-3 h-3 text-amber-700" />
+                        {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
+                      </span>
+                    </div>
+
+                    <div>
+                      <div className="text-base font-black text-[#0B1D51]">
+                        {slot.className}{' '}
+                        <span className="text-xs font-bold text-slate-600">
+                          ({slot.section === 'ALL' ? 'All Sections' : `Section ${slot.section}`})
+                        </span>
+                      </div>
+                      <div className="text-xs font-extrabold text-purple-800 flex items-center gap-1.5 mt-0.5">
+                        <BookOpen className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                        <span>
+                          {slot.subject === 'ALL' ? 'All Subjects (क्लास टीचर)' : slot.subject}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-slate-500 font-semibold mt-1">
+                        दिन: {WEEKDAY_HI_LABELS[slot.day] || slot.day}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-indigo-100">
+                    {slot.canTakeAttendance && allowedModules.includes('attendance') && (
+                      <button
+                        type="button"
+                        onClick={() => openClassAttendance(slot.className, slot.section)}
+                        className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer shadow-2xs"
+                      >
+                        <CalendarCheck className="w-3.5 h-3.5" />
+                        <span>हाजिरी लें</span>
+                      </button>
+                    )}
+                    {slot.canEnterMarks && allowedModules.includes('exams') && (
+                      <button
+                        type="button"
+                        onClick={() => openClassMarksEntry(slot.className, slot.subject)}
+                        className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-[11px] font-extrabold cursor-pointer shadow-2xs"
+                      >
+                        <Award className="w-3.5 h-3.5" />
+                        <span>अंक भरें</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* =====================================================================
           1B. TEACHER'S OWN FULL-MONTH DAILY ATTENDANCE REGISTER (1–31 CALENDAR)
          ===================================================================== */}
       <div
@@ -2121,7 +2280,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                 {coreDirectory.homework.length} {lang === 'hi' ? 'होमवर्क' : 'Homework'}
               </div>
               <p className="text-[11px] text-slate-600 mt-0.5">
-                मेरे पीरियड्स: {myTimetable.length} · कुल कक्षाएं: {coreDirectory.classes.length}
+                मेरे पीरियड्स: {myScheduleSlots.length} · कुल कक्षाएं: {coreDirectory.classes.length}
               </p>
             </div>
             {allowedModules.includes('academics') && (
@@ -2230,38 +2389,58 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
               <Clock className="w-4 h-4 text-[#0018A8]" />
               <span>
                 {lang === 'hi'
-                  ? '⏰ मेरी शिक्षण समय-सारणी (My Teaching Schedule)'
-                  : '⏰ My Teaching Timetable'}
+                  ? '⏰ मेरी संपूर्ण शिक्षण समय-सारणी (My Full Teaching Schedule)'
+                  : '⏰ My Full Teaching Timetable'}
               </span>
             </h3>
-            {myTimetable.length === 0 ? (
+            {myScheduleSlots.length === 0 ? (
               <p className="text-xs text-slate-500 py-4 text-center">
-                No timetable periods assigned yet.
+                अभी कोई क्लास टाइम-टेबल आवंटित नहीं किया गया है (No timetable periods assigned yet).
               </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
                     <tr className="bg-slate-100 text-slate-700">
-                      <th className="py-2 px-3">Day</th>
+                      <th className="py-2 px-3">Day (दिन)</th>
                       <th className="py-2 px-3">Period</th>
-                      <th className="py-2 px-3">Time</th>
+                      <th className="py-2 px-3">Time (समय)</th>
                       <th className="py-2 px-3">Class</th>
                       <th className="py-2 px-3">Subject</th>
+                      <th className="py-2 px-3 text-center">Access</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {myTimetable.map((tt) => (
-                      <tr key={tt.id}>
-                        <td className="py-2 px-3 font-semibold">{tt.day}</td>
-                        <td className="py-2 px-3 font-mono">#{tt.periodNo}</td>
-                        <td className="py-2 px-3 font-mono">
-                          {tt.startTime} - {tt.endTime}
+                    {myScheduleSlots.map((slot) => (
+                      <tr key={slot.id} className="hover:bg-slate-50/80">
+                        <td className="py-2 px-3 font-semibold whitespace-nowrap">
+                          {WEEKDAY_HI_LABELS[slot.day] || slot.day}
                         </td>
-                        <td className="py-2 px-3 font-bold text-[#D90429]">
-                          {tt.className}-{tt.section}
+                        <td className="py-2 px-3 font-mono font-bold">P-{slot.periodNo}</td>
+                        <td className="py-2 px-3 font-mono whitespace-nowrap text-indigo-900 font-semibold">
+                          {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
                         </td>
-                        <td className="py-2 px-3 font-bold text-[#0018A8]">{tt.subject}</td>
+                        <td className="py-2 px-3 font-bold text-[#D90429] whitespace-nowrap">
+                          {slot.className}
+                          {slot.section && slot.section !== 'ALL' ? `-${slot.section}` : ' (All)'}
+                        </td>
+                        <td className="py-2 px-3 font-bold text-[#0018A8]">
+                          {slot.subject === 'ALL' ? 'All Subjects' : slot.subject}
+                        </td>
+                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1">
+                            {slot.canTakeAttendance && (
+                              <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
+                                हाजिरी
+                              </span>
+                            )}
+                            {slot.canEnterMarks && (
+                              <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
+                                अंक
+                              </span>
+                            )}
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>

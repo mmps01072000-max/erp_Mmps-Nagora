@@ -1,0 +1,338 @@
+import {
+  Teacher,
+  TeacherClassAssignment,
+  TimetableEntry,
+} from '../types/erp';
+import { sanitizeMobile10 } from './validationUtils';
+
+export const SCHOOL_WEEKDAYS: Array<
+  'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday'
+> = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+export const WEEKDAY_HI_LABELS: Record<string, string> = {
+  ALL_DAYS: 'सोम से शनि (Daily)',
+  Monday: 'सोमवार (Mon)',
+  Tuesday: 'मंगलवार (Tue)',
+  Wednesday: 'बुधवार (Wed)',
+  Thursday: 'गुरुवार (Thu)',
+  Friday: 'शुक्रवार (Fri)',
+  Saturday: 'शनिवार (Sat)',
+};
+
+const norm = (val?: string | null) => (val || '').trim().toLowerCase();
+
+/**
+ * Strictly resolves the logged-in Teacher profile from coreDirectory.teachers
+ * using unique entityId, 10-digit mobile, loginUsername, employeeId, or email.
+ */
+export function resolveLoggedInTeacher(
+  teachers: Teacher[],
+  member: { entityId?: string; loginId?: string; authEmailKey?: string } | null | undefined
+): Teacher | null {
+  if (!member || teachers.length === 0) return null;
+  const entityId = (member.entityId || '').trim();
+  const loginId = (member.loginId || member.authEmailKey || '').trim().toLowerCase();
+  const loginDigits = sanitizeMobile10(loginId);
+
+  return (
+    teachers.find((t) => entityId && t.id === entityId) ||
+    teachers.find((t) => loginDigits.length === 10 && sanitizeMobile10(t.phone) === loginDigits) ||
+    teachers.find((t) => loginId && norm(t.loginUsername) === loginId) ||
+    teachers.find((t) => loginId && norm(t.employeeId) === loginId) ||
+    teachers.find((t) => loginId && norm(t.email) === loginId) ||
+    null
+  );
+}
+
+/**
+ * Returns the exact set of classes & sections a Teacher is authorized to take Attendance for.
+ */
+export function getTeacherAttendanceAccess(
+  teacher: Teacher | null,
+  allClassNames: string[],
+  allSectionNames: string[]
+): {
+  hasAnyAssignment: boolean;
+  allowedClassNames: string[];
+  getAllowedSectionsForClass: (className: string) => string[];
+} {
+  const fallbackSections = allSectionNames.length > 0 ? allSectionNames : ['A'];
+  if (!teacher) {
+    return {
+      hasAnyAssignment: false,
+      allowedClassNames: [],
+      getAllowedSectionsForClass: () => [],
+    };
+  }
+
+  const structured = (teacher.classSubjectAssignments || []).filter(
+    (a) => a.className && a.canTakeAttendance !== false
+  );
+
+  const classSet = new Set<string>();
+  const sectionMap = new Map<string, Set<string>>();
+
+  const addClassSec = (clsName: string, sec: string) => {
+    // Match canonical class casing if present in school classes list
+    const canonical =
+      allClassNames.find((c) => norm(c) === norm(clsName)) || clsName.trim();
+    if (!canonical) return;
+    classSet.add(canonical);
+    if (!sectionMap.has(canonical)) sectionMap.set(canonical, new Set<string>());
+    const targetSet = sectionMap.get(canonical)!;
+    if (!sec || sec.toUpperCase() === 'ALL') {
+      fallbackSections.forEach((s) => targetSet.add(s));
+    } else {
+      targetSet.add(sec.trim());
+    }
+  };
+
+  if (structured.length > 0) {
+    structured.forEach((a) => addClassSec(a.className, a.section || 'ALL'));
+  } else {
+    // Backward compatibility with legacy assignedClasses[]
+    (teacher.assignedClasses || []).forEach((cls) => addClassSec(cls, 'ALL'));
+  }
+
+  const allowedClassNames = Array.from(classSet);
+  return {
+    hasAnyAssignment: allowedClassNames.length > 0,
+    allowedClassNames,
+    getAllowedSectionsForClass: (className: string) => {
+      const canonical =
+        allowedClassNames.find((c) => norm(c) === norm(className)) || className;
+      const secs = sectionMap.get(canonical);
+      if (!secs || secs.size === 0) return fallbackSections;
+      return Array.from(secs);
+    },
+  };
+}
+
+/**
+ * Returns the exact set of classes & per-class subjects a Teacher is authorized to enter Exam Marks for.
+ */
+export function getTeacherExamAccess(
+  teacher: Teacher | null,
+  allClassNames: string[],
+  allSubjectNames: string[]
+): {
+  hasAnyAssignment: boolean;
+  allowedClassNames: string[];
+  getAllowedSubjectsForClass: (className: string) => string[];
+  canAccessClass: (className: string) => boolean;
+  canAccessClassSubject: (className: string, subjectName: string) => boolean;
+} {
+  if (!teacher) {
+    return {
+      hasAnyAssignment: false,
+      allowedClassNames: [],
+      getAllowedSubjectsForClass: () => [],
+      canAccessClass: () => false,
+      canAccessClassSubject: () => false,
+    };
+  }
+
+  const structured = (teacher.classSubjectAssignments || []).filter(
+    (a) => a.className && a.canEnterMarks !== false
+  );
+
+  const classSubjectsMap = new Map<string, Set<string>>();
+
+  const addPair = (clsName: string, subjName: string) => {
+    const canonicalCls =
+      allClassNames.find((c) => norm(c) === norm(clsName)) || clsName.trim();
+    if (!canonicalCls) return;
+    if (!classSubjectsMap.has(canonicalCls)) {
+      classSubjectsMap.set(canonicalCls, new Set<string>());
+    }
+    if (subjName && subjName.trim()) {
+      const canonicalSub =
+        allSubjectNames.find((s) => norm(s) === norm(subjName)) || subjName.trim();
+      classSubjectsMap.get(canonicalCls)!.add(canonicalSub);
+    }
+  };
+
+  if (structured.length > 0) {
+    structured.forEach((a) => {
+      if (a.subject && a.subject.toUpperCase() !== 'ALL') {
+        addPair(a.className, a.subject);
+      } else {
+        // Class teacher assigned 'ALL' subjects for that class
+        allSubjectNames.forEach((sub) => addPair(a.className, sub));
+      }
+    });
+  } else if ((teacher.assignedClasses || []).length > 0) {
+    // Legacy fallback: assignedClasses × subjects (or all subjects if subjects[] empty)
+    const legacySubs =
+      (teacher.subjects || []).filter(Boolean).length > 0
+        ? (teacher.subjects || []).filter(Boolean)
+        : allSubjectNames;
+    (teacher.assignedClasses || []).forEach((cls) => {
+      legacySubs.forEach((sub) => addPair(cls, sub));
+    });
+  }
+
+  const allowedClassNames = Array.from(classSubjectsMap.keys());
+
+  const getAllowedSubjectsForClass = (className: string): string[] => {
+    const canonicalCls = allowedClassNames.find((c) => norm(c) === norm(className));
+    if (!canonicalCls) return [];
+    const set = classSubjectsMap.get(canonicalCls);
+    return set ? Array.from(set) : [];
+  };
+
+  return {
+    hasAnyAssignment: allowedClassNames.length > 0,
+    allowedClassNames,
+    getAllowedSubjectsForClass,
+    canAccessClass: (className: string) =>
+      allowedClassNames.some((c) => norm(c) === norm(className)),
+    canAccessClassSubject: (className: string, subjectName: string) =>
+      getAllowedSubjectsForClass(className).some((s) => norm(s) === norm(subjectName)),
+  };
+}
+
+/**
+ * Synchronizes a Teacher's classSubjectAssignments into academicOps.timetableEntries
+ * so the school timetable and teacher portal schedule stay 100% aligned.
+ */
+export function syncTeacherAssignmentsToTimetable(
+  teacher: Pick<Teacher, 'id' | 'name'>,
+  assignments: TeacherClassAssignment[],
+  existingTimetable: TimetableEntry[]
+): TimetableEntry[] {
+  const prefix = `tt_asg_${teacher.id}_`;
+  const retained = existingTimetable.filter(
+    (entry) =>
+      !entry.id.startsWith(prefix) &&
+      !(entry.teacherId === teacher.id && Boolean(entry.assignmentId))
+  );
+
+  const generated: TimetableEntry[] = [];
+  assignments.forEach((asg) => {
+    if (!asg.className || !asg.subject) return;
+    const daysToExpand = asg.day === 'ALL_DAYS' ? SCHOOL_WEEKDAYS : [asg.day];
+    daysToExpand.forEach((dayName) => {
+      generated.push({
+        id: `${prefix}${asg.id}_${dayName}`,
+        className: asg.className,
+        section: asg.section === 'ALL' ? 'A' : asg.section || 'A',
+        day: dayName,
+        periodNo: Number(asg.periodNo) || 1,
+        startTime: asg.startTime || '09:00',
+        endTime: asg.endTime || '09:40',
+        subject: asg.subject,
+        teacherName: teacher.name,
+        teacherId: teacher.id,
+        assignmentId: asg.id,
+      });
+    });
+  });
+
+  return [...retained, ...generated];
+}
+
+export interface TeacherDisplaySlot {
+  id: string;
+  day: string;
+  periodNo: number;
+  startTime: string;
+  endTime: string;
+  className: string;
+  section: string;
+  subject: string;
+  canTakeAttendance: boolean;
+  canEnterMarks: boolean;
+  source: 'ASSIGNMENT' | 'TIMETABLE';
+}
+
+/**
+ * Builds the exact personal teaching timetable for a Teacher from their
+ * classSubjectAssignments + any manual timetable entries matching this teacher.
+ * NEVER falls back to showing other teachers' periods!
+ */
+export function buildTeacherPersonalSchedule(
+  teacher: Teacher | null,
+  timetableEntries: TimetableEntry[]
+): TeacherDisplaySlot[] {
+  if (!teacher) return [];
+
+  const slots: TeacherDisplaySlot[] = [];
+  const seen = new Set<string>();
+
+  // 1. Structured Admin Class-Subject-Timing assignments first
+  (teacher.classSubjectAssignments || []).forEach((asg) => {
+    const key = `${asg.day}__${asg.periodNo}__${norm(asg.className)}__${norm(asg.section)}__${norm(asg.subject)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    slots.push({
+      id: asg.id,
+      day: asg.day,
+      periodNo: Number(asg.periodNo) || 1,
+      startTime: asg.startTime || '09:00',
+      endTime: asg.endTime || '09:40',
+      className: asg.className,
+      section: asg.section || 'A',
+      subject: asg.subject,
+      canTakeAttendance: asg.canTakeAttendance !== false,
+      canEnterMarks: asg.canEnterMarks !== false,
+      source: 'ASSIGNMENT',
+    });
+  });
+
+  // 2. Manual Timetable entries created in Academics -> Timetable for this teacher (skip auto-synced duplicates)
+  const tNameNorm = norm(teacher.name);
+  timetableEntries.forEach((tt) => {
+    if (tt.assignmentId) return; // Already represented cleanly above
+    const matchesTeacher =
+      (tt.teacherId && tt.teacherId === teacher.id) ||
+      (tNameNorm && norm(tt.teacherName) === tNameNorm);
+    if (!matchesTeacher) return;
+
+    const key = `${tt.day}__${tt.periodNo}__${norm(tt.className)}__${norm(tt.section)}__${norm(tt.subject)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    slots.push({
+      id: tt.id,
+      day: tt.day,
+      periodNo: Number(tt.periodNo) || 1,
+      startTime: tt.startTime || '09:00',
+      endTime: tt.endTime || '09:40',
+      className: tt.className,
+      section: tt.section || 'A',
+      subject: tt.subject,
+      canTakeAttendance: true,
+      canEnterMarks: true,
+      source: 'TIMETABLE',
+    });
+  });
+
+  const dayRank = (d: string) => {
+    if (d === 'ALL_DAYS') return 0;
+    const idx = SCHOOL_WEEKDAYS.indexOf(d as (typeof SCHOOL_WEEKDAYS)[number]);
+    return idx >= 0 ? idx + 1 : 99;
+  };
+
+  return slots.sort((a, b) => {
+    const dr = dayRank(a.day) - dayRank(b.day);
+    if (dr !== 0) return dr;
+    if (a.periodNo !== b.periodNo) return a.periodNo - b.periodNo;
+    return a.startTime.localeCompare(b.startTime);
+  });
+}
+
+export function getTodayWeekdayName(): string {
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  return days[new Date().getDay()] || 'Monday';
+}
+
+export function formatTime12h(hhmm: string): string {
+  const parts = (hhmm || '').split(':');
+  if (parts.length < 2) return hhmm || '—';
+  const h = Number(parts[0]);
+  const m = parts[1];
+  if (!Number.isFinite(h)) return hhmm;
+  const suffix = h >= 12 ? 'PM' : 'AM';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${m} ${suffix}`;
+}

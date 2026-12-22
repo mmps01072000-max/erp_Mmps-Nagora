@@ -61,6 +61,28 @@ export interface SubjectItem {
   maxMarks?: number;
 }
 
+export type TeachingDayScope =
+  | 'ALL_DAYS'
+  | 'Monday'
+  | 'Tuesday'
+  | 'Wednesday'
+  | 'Thursday'
+  | 'Friday'
+  | 'Saturday';
+
+export interface TeacherClassAssignment {
+  id: string;
+  className: string;
+  section: string;
+  subject: string;
+  day: TeachingDayScope;
+  periodNo: number;
+  startTime: string;
+  endTime: string;
+  canTakeAttendance?: boolean;
+  canEnterMarks?: boolean;
+}
+
 export interface Teacher {
   id: string;
   employeeId?: string;
@@ -76,6 +98,7 @@ export interface Teacher {
   qualification?: string;
   subjects?: string[];
   assignedClasses?: string[];
+  classSubjectAssignments?: TeacherClassAssignment[];
   joiningDate?: string;
   salary?: number;
   photoUrl?: string;
@@ -616,6 +639,8 @@ export interface TimetableEntry {
   endTime: string;
   subject: string;
   teacherName: string;
+  teacherId?: string;
+  assignmentId?: string;
 }
 
 export interface LeaveRequest {

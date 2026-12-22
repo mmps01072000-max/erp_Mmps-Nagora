@@ -38,6 +38,10 @@ import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { generateAutoHalfYearlyAndAnnualMarks } from '../../lib/academicAutoGenerators';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { exportStyledExcelWorkbook } from '../../lib/styledExcelUtils';
+import {
+  getTeacherExamAccess,
+  resolveLoggedInTeacher,
+} from '../../lib/teacherAssignmentUtils';
 
 function computeGrade(pct: number): string {
   if (pct >= 91) return 'A1';
@@ -95,6 +99,7 @@ export const ExamsView: React.FC = () => {
   const {
     lang,
     userRole,
+    member,
     accessControl,
     activeSession,
     coreDirectory,
@@ -106,6 +111,25 @@ export const ExamsView: React.FC = () => {
   } = useErp();
 
   const isAdminUser = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
+  const isTeacherUser = userRole === 'TEACHER';
+  const loggedInTeacher = useMemo(
+    () => (isTeacherUser ? resolveLoggedInTeacher(coreDirectory.teachers, member) : null),
+    [isTeacherUser, coreDirectory.teachers, member]
+  );
+  const teacherExamAccess = useMemo(
+    () =>
+      getTeacherExamAccess(
+        loggedInTeacher,
+        coreDirectory.classes.map((c) => c.name),
+        coreDirectory.subjects.map((s) => s.name)
+      ),
+    [loggedInTeacher, coreDirectory.classes, coreDirectory.subjects]
+  );
+  const isTeacherExamLocked = isTeacherUser && !teacherExamAccess.hasAnyAssignment;
+  const visibleExams = useMemo(() => {
+    if (!isTeacherUser) return academicOps.exams;
+    return academicOps.exams.filter((ex) => teacherExamAccess.canAccessClass(ex.className));
+  }, [isTeacherUser, academicOps.exams, teacherExamAccess]);
   const allowedExamSubTabs = useMemo<ExamSubTab[]>(() => {
     const all: ExamSubTab[] = [
       'exams',
@@ -131,18 +155,35 @@ export const ExamsView: React.FC = () => {
 
   React.useEffect(() => {
     const handler = (e: Event) => {
-      const custom = e as CustomEvent<{ tab: string; subTab: string }>;
+      const custom = e as CustomEvent<{
+        tab: string;
+        subTab: string;
+        className?: string;
+        subject?: string;
+      }>;
       if (
         custom.detail?.tab === 'exams' &&
         custom.detail?.subTab &&
         isSubTabAllowedForRole(userRole, accessControl.permissions, 'exams', custom.detail.subTab)
       ) {
         setSubTab(custom.detail.subTab as ExamSubTab);
+        if (custom.detail.className) {
+          const matchingExam = visibleExams.find(
+            (ex) => ex.className.trim().toLowerCase() === custom.detail.className!.trim().toLowerCase()
+          );
+          if (matchingExam) {
+            setSelectedExamId(matchingExam.id);
+          }
+        }
+        if (custom.detail.subject && custom.detail.subject.toUpperCase() !== 'ALL') {
+          setSelectedSubject(custom.detail.subject);
+          setAttSubject(custom.detail.subject);
+        }
       }
     };
     window.addEventListener('erp:select-subtab', handler);
     return () => window.removeEventListener('erp:select-subtab', handler);
-  }, [userRole, accessControl.permissions]);
+  }, [userRole, accessControl.permissions, visibleExams]);
 
   // 1. Exam creation state (supports picking any exact set of classes, e.g. Class 3–8)
   const [examName, setExamName] = useState('Half Yearly Examination 2026');
@@ -286,17 +327,41 @@ export const ExamsView: React.FC = () => {
   }, [academicOps.exams]);
 
   const filteredScheduledExams = useMemo(() => {
-    if (examListFilter === 'ALL') return academicOps.exams;
+    if (examListFilter === 'ALL') return visibleExams;
     if (examListFilter === 'FLAGGED') {
-      return academicOps.exams.filter((ex) => flaggedAutoOrDuplicateIds.has(ex.id));
+      return visibleExams.filter((ex) => flaggedAutoOrDuplicateIds.has(ex.id));
     }
-    return academicOps.exams.filter((ex) => ex.className === examListFilter);
-  }, [academicOps.exams, examListFilter, flaggedAutoOrDuplicateIds]);
+    return visibleExams.filter((ex) => ex.className === examListFilter);
+  }, [visibleExams, examListFilter, flaggedAutoOrDuplicateIds]);
 
   const activeExam = useMemo(
-    () => academicOps.exams.find((e) => e.id === selectedExamId) || academicOps.exams[0],
-    [academicOps.exams, selectedExamId]
+    () => visibleExams.find((e) => e.id === selectedExamId) || visibleExams[0],
+    [visibleExams, selectedExamId]
   );
+
+  const visibleSubjectsForActiveExam = useMemo(() => {
+    if (!isTeacherUser) return coreDirectory.subjects;
+    if (!activeExam) return [];
+    const allowedNames = teacherExamAccess.getAllowedSubjectsForClass(activeExam.className);
+    return coreDirectory.subjects.filter((sub) =>
+      allowedNames.some((n) => n.trim().toLowerCase() === sub.name.trim().toLowerCase())
+    );
+  }, [isTeacherUser, activeExam, coreDirectory.subjects, teacherExamAccess]);
+
+  React.useEffect(() => {
+    if (!isTeacherUser) return;
+    if (visibleSubjectsForActiveExam.length === 0) {
+      if (selectedSubject !== '') setSelectedSubject('');
+      if (attSubject !== '') setAttSubject('');
+      return;
+    }
+    if (!visibleSubjectsForActiveExam.some((s) => s.name === selectedSubject)) {
+      setSelectedSubject(visibleSubjectsForActiveExam[0].name);
+    }
+    if (!visibleSubjectsForActiveExam.some((s) => s.name === attSubject)) {
+      setAttSubject(visibleSubjectsForActiveExam[0].name);
+    }
+  }, [isTeacherUser, visibleSubjectsForActiveExam, selectedSubject, attSubject]);
 
   const activeExamSchedules = useMemo(() => {
     if (!activeExam) return [];
@@ -795,6 +860,12 @@ export const ExamsView: React.FC = () => {
     remarksText?: string
   ) => {
     if (!activeExam) return;
+    if (isTeacherUser && !teacherExamAccess.canAccessClassSubject(activeExam.className, subjectName)) {
+      setExamSaveBanner(
+        `⛔ आप केवल अपनी आवंटित कक्षा व विषय के ही अंक भर सकते हैं (${activeExam.className} - ${subjectName} आवंटित नहीं है)।`
+      );
+      return;
+    }
     setExamSaveBanner(null);
     const key = `${activeExam.id}:::${studentId}:::${subjectName}`;
     setMarksDrafts((prev) => ({
@@ -814,7 +885,16 @@ export const ExamsView: React.FC = () => {
 
   const handleCommitMarksChanges = () => {
     if (!activeExam) return;
-    const entries = Object.values(marksDrafts);
+    if (isTeacherExamLocked) {
+      setExamSaveBanner('🔒 अभी आपको कोई कक्षा/विषय आवंटित नहीं है। कृपया स्कूल एडमिन से संपर्क करें।');
+      return;
+    }
+    const rawEntries = Object.values(marksDrafts);
+    const entries = isTeacherUser
+      ? rawEntries.filter((item) =>
+          teacherExamAccess.canAccessClassSubject(activeExam.className, item.subjectName)
+        )
+      : rawEntries;
     if (entries.length === 0) {
       setExamSaveBanner('कोई नया अंक बदलाव नहीं है (No unsaved marks changes).');
       return;
@@ -1092,8 +1172,12 @@ export const ExamsView: React.FC = () => {
               onChange={(e) => setSelectedExamId(e.target.value)}
               className="h-9 px-3 text-xs font-bold border border-blue-300 rounded-lg bg-white text-[#0B1D51]"
             >
-              {academicOps.exams.length === 0 && <option value="">No Exam Created Yet</option>}
-              {academicOps.exams.map((ex) => (
+              {visibleExams.length === 0 && (
+                <option value="">
+                  {isTeacherUser ? 'No Assigned Class Exam Available' : 'No Exam Created Yet'}
+                </option>
+              )}
+              {visibleExams.map((ex) => (
                 <option key={ex.id} value={ex.id}>
                   {ex.name} — {ex.className} ({ex.academicYear})
                 </option>
@@ -1132,6 +1216,60 @@ export const ExamsView: React.FC = () => {
             </button>
           ))}
         </div>
+
+        {/* Teacher Assigned Class & Subject Marks Restriction Banner */}
+        {isTeacherUser && (
+          <div className="pt-2.5 border-t border-rose-200/60">
+            {isTeacherExamLocked ? (
+              <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3.5 flex items-start gap-2.5 text-amber-950 text-xs">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-extrabold">
+                    🔒 अभी आपको कोई कक्षा या विषय परीक्षा अंक प्रविष्टि के लिए आवंटित नहीं किया गया है।
+                  </p>
+                  <p className="text-amber-900 mt-0.5">
+                    कृपया स्कूल एडमिन (Faculty → Assign Class) से अपनी कक्षा व विषय आवंटित करवाएं, ताकि आप अपनी आवंटित कक्षा के परीक्षा अंक भर सकें।
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="bg-indigo-50/90 border border-indigo-200 rounded-xl px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-extrabold text-indigo-950">
+                    ✓ आवंटित परीक्षा कक्षाएं:
+                  </span>
+                  {teacherExamAccess.allowedClassNames.map((cls) => (
+                    <span
+                      key={cls}
+                      className="px-2 py-0.5 rounded bg-white border border-indigo-300 text-indigo-900 font-bold text-[11px]"
+                    >
+                      {cls}
+                    </span>
+                  ))}
+                  {activeExam && (
+                    <>
+                      <span className="text-indigo-400 font-bold mx-1">|</span>
+                      <span className="font-extrabold text-purple-950">
+                        {activeExam.className} के आवंटित विषय:
+                      </span>
+                      {visibleSubjectsForActiveExam.map((sub) => (
+                        <span
+                          key={sub.id}
+                          className="px-2 py-0.5 rounded bg-purple-100 border border-purple-300 text-purple-900 font-bold text-[11px]"
+                        >
+                          {sub.name}
+                        </span>
+                      ))}
+                    </>
+                  )}
+                </div>
+                <span className="text-[11px] font-semibold text-indigo-700">
+                  केवल आवंटित कक्षा व विषय के ही अंक भरे जा सकते हैं
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Admin-Only Collapsible Auto Marks Tool (Safely restricted to Active Exam ONLY — never creates new exams or alters Date Sheets) */}
         {isAdminUser && activeExam && (
@@ -1944,11 +2082,15 @@ export const ExamsView: React.FC = () => {
                         onChange={(e) => setAttSubject(e.target.value)}
                         className="h-9 px-3 text-xs font-bold border border-slate-300 rounded-lg bg-white text-[#0B1D51] mt-0.5"
                       >
-                        {coreDirectory.subjects.map((sub) => (
-                          <option key={sub.id} value={sub.name}>
-                            {sub.name}
-                          </option>
-                        ))}
+                        {visibleSubjectsForActiveExam.length === 0 ? (
+                          <option value="">No Assigned Subject</option>
+                        ) : (
+                          visibleSubjectsForActiveExam.map((sub) => (
+                            <option key={sub.id} value={sub.name}>
+                              {sub.name}
+                            </option>
+                          ))
+                        )}
                       </select>
                     </div>
 
@@ -2354,11 +2496,15 @@ export const ExamsView: React.FC = () => {
                     }}
                     className="h-9 px-3 text-xs font-bold border border-slate-300 rounded-lg bg-white text-[#0B1D51]"
                   >
-                    {coreDirectory.subjects.map((sub) => (
-                      <option key={sub.id} value={sub.name}>
-                        {sub.name}
-                      </option>
-                    ))}
+                    {visibleSubjectsForActiveExam.length === 0 ? (
+                      <option value="">No Assigned Subject</option>
+                    ) : (
+                      visibleSubjectsForActiveExam.map((sub) => (
+                        <option key={sub.id} value={sub.name}>
+                          {sub.name}
+                        </option>
+                      ))
+                    )}
                   </select>
 
                   <div className="flex items-center gap-1.5 text-xs">
@@ -2596,7 +2742,7 @@ export const ExamsView: React.FC = () => {
                   <tr className="bg-[#0B1D51] text-white text-[11px] uppercase">
                     <th className="py-3 px-3">Roll</th>
                     <th className="py-3 px-3">Student Name</th>
-                    {coreDirectory.subjects.map((sub) => (
+                    {visibleSubjectsForActiveExam.map((sub) => (
                       <th key={sub.id} className="py-3 px-2 text-center">
                         {sub.name}
                         <span className="block text-[9px] font-mono text-blue-200">/100</span>
@@ -2613,7 +2759,7 @@ export const ExamsView: React.FC = () => {
                       <td className="py-2 px-3 font-bold text-slate-900 whitespace-nowrap">
                         {row.student.firstName} {row.student.lastName}
                       </td>
-                      {coreDirectory.subjects.map((sub) => {
+                      {visibleSubjectsForActiveExam.map((sub) => {
                         const existing = academicOps.examMarks.find(
                           (m) =>
                             m.examId === activeExam.id &&
