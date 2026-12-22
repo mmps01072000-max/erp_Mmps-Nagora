@@ -1552,8 +1552,46 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             true
           ),
           examAttendance: unionById(c.examAttendance || [], l.examAttendance || []),
-          studentAttendance: unionById(c.studentAttendance || [], l.studentAttendance || []),
-          teacherAttendance: unionById(c.teacherAttendance || [], l.teacherAttendance || []),
+          studentAttendance: (() => {
+            const map = new Map<string, AcademicOpsPayload['studentAttendance'][number]>();
+            const order: string[] = [];
+            const put = (
+              rec: AcademicOpsPayload['studentAttendance'][number],
+              allowOverwrite: boolean
+            ) => {
+              if (!rec?.studentId || !rec?.date) return;
+              const k = `${rec.studentId}__${rec.date}`;
+              if (!map.has(k)) {
+                order.push(k);
+                map.set(k, rec);
+              } else if (allowOverwrite) {
+                map.set(k, rec);
+              }
+            };
+            (c.studentAttendance || []).forEach((r) => put(r, true));
+            (l.studentAttendance || []).forEach((r) => put(r, localTs >= cloudTs));
+            return order.map((k) => map.get(k)!).filter(Boolean);
+          })(),
+          teacherAttendance: (() => {
+            const map = new Map<string, AcademicOpsPayload['teacherAttendance'][number]>();
+            const order: string[] = [];
+            const put = (
+              rec: AcademicOpsPayload['teacherAttendance'][number],
+              allowOverwrite: boolean
+            ) => {
+              if (!rec?.teacherId || !rec?.date) return;
+              const k = `${rec.teacherId}__${rec.date}`;
+              if (!map.has(k)) {
+                order.push(k);
+                map.set(k, rec);
+              } else if (allowOverwrite) {
+                map.set(k, rec);
+              }
+            };
+            (c.teacherAttendance || []).forEach((r) => put(r, true));
+            (l.teacherAttendance || []).forEach((r) => put(r, localTs >= cloudTs));
+            return order.map((k) => map.get(k)!).filter(Boolean);
+          })(),
           leaveRequests: unionById(c.leaveRequests || [], l.leaveRequests || []),
           holidays: mergeRecordsWithLedger(
             unionById(c.holidays || [], l.holidays || []),

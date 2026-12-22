@@ -194,10 +194,27 @@ export const DEFAULT_MP_SCHOOL_HOLIDAYS: SchoolHoliday[] = [
   },
 ];
 
+function parseLocalYmd(dateIso: string): Date | null {
+  if (!dateIso) return null;
+  const m = String(dateIso).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  return new Date(y, mo - 1, d);
+}
+
+export function formatLocalDateIso(d: Date): string {
+  const y = d.getFullYear();
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${mo}-${day}`;
+}
+
 export function isSundayIso(dateIso: string): boolean {
-  if (!dateIso) return false;
-  const d = new Date(`${dateIso}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return false;
+  const d = parseLocalYmd(dateIso);
+  if (!d) return false;
   return d.getDay() === 0;
 }
 
@@ -241,9 +258,9 @@ export function getWorkingDaysInRange(
   workingDates: string[];
   offDaysList: Array<{ date: string; label: string; type: 'SUNDAY' | HolidayCategory }>;
 } {
-  const start = new Date(`${fromDate}T00:00:00`);
-  const end = new Date(`${toDate}T00:00:00`);
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
+  const start = parseLocalYmd(fromDate);
+  const end = parseLocalYmd(toDate);
+  if (!start || !end || start > end) {
     return {
       totalCalendarDays: 0,
       sundaysCount: 0,
@@ -259,10 +276,10 @@ export function getWorkingDaysInRange(
   const workingDates: string[] = [];
   const offDaysList: Array<{ date: string; label: string; type: 'SUNDAY' | HolidayCategory }> = [];
 
-  const cur = new Date(start);
+  const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
   while (cur <= end) {
     totalCalendarDays += 1;
-    const iso = cur.toISOString().slice(0, 10);
+    const iso = formatLocalDateIso(cur);
     const isSun = cur.getDay() === 0;
     const hol = getHolidayForDate(iso, holidays);
 
@@ -308,7 +325,8 @@ function hashSeed(input: string): number {
 /**
  * Generates automatic student attendance for all target students in [fromDate, toDate],
  * skipping all Sundays and declared SchoolHolidays, ensuring each student's attendance
- * percentage across the working days in that range is strictly > 75% and < 90% (default 76%–89%).
+ * percentage across the working days in that range stays cleanly within [minPercent, maxPercent]
+ * (default 76%–89%, strictly between 75% and 90%).
  */
 export function generateAutoStudentAttendance(params: {
   students: Student[];
@@ -327,6 +345,14 @@ export function generateAutoStudentAttendance(params: {
   holidaysSkipped: number;
   studentsUpdated: number;
   recordsGenerated: number;
+  studentSummaries: Array<{
+    studentId: string;
+    studentName: string;
+    className: string;
+    presentDays: number;
+    workingDays: number;
+    percentage: number;
+  }>;
 } {
   const {
     students,
@@ -353,6 +379,7 @@ export function generateAutoStudentAttendance(params: {
       holidaysSkipped: holidaysCount,
       studentsUpdated: 0,
       recordsGenerated: 0,
+      studentSummaries: [],
     };
   }
 
@@ -373,31 +400,30 @@ export function generateAutoStudentAttendance(params: {
     return true;
   });
 
-  // Compute strict bounds for present days count so (presentCount / W) * 100 is > 75% and < 90%
-  const safeMinPct = Math.max(75.1, Math.min(89.5, minPercent));
-  const safeMaxPct = Math.max(safeMinPct, Math.min(89.9, maxPercent));
+  // Compute exact present-day bounds inside [safeMinPct, safeMaxPct] (supports 75% to 90%)
+  const safeMinPct = Math.max(75, Math.min(90, minPercent));
+  const safeMaxPct = Math.max(safeMinPct, Math.min(90, maxPercent));
 
-  let minPresent = Math.floor((W * 75) / 100) + 1;
-  let maxPresent = Math.ceil((W * 90) / 100) - 1;
-
-  // Respect custom bounds if tighter inside (75, 90)
-  const customMinP = Math.ceil((W * safeMinPct) / 100);
-  const customMaxP = Math.floor((W * safeMaxPct) / 100);
-  if (customMinP >= minPresent && customMinP <= maxPresent) {
-    minPresent = customMinP;
-  }
-  if (customMaxP >= minPresent && customMaxP <= maxPresent) {
-    maxPresent = customMaxP;
-  }
+  let minPresent = Math.ceil((W * safeMinPct) / 100);
+  let maxPresent = Math.floor((W * safeMaxPct) / 100);
 
   if (minPresent > maxPresent) {
-    // Only happens when W < 7 working days
-    const midP = Math.max(1, Math.min(W, Math.round(W * 0.83)));
+    // Only happens on very short ranges (e.g. 1–6 working days)
+    const targetRatio = ((safeMinPct + safeMaxPct) / 2) / 100;
+    const midP = Math.max(1, Math.min(W, Math.round(W * targetRatio)));
     minPresent = midP;
     maxPresent = midP;
   }
 
   const generatedRecords: StudentAttendanceRecord[] = [];
+  const studentSummaries: Array<{
+    studentId: string;
+    studentName: string;
+    className: string;
+    presentDays: number;
+    workingDays: number;
+    percentage: number;
+  }> = [];
   const span = Math.max(1, maxPresent - minPresent + 1);
 
   activeStudents.forEach((stu, stuIdx) => {
@@ -428,20 +454,46 @@ export function generateAutoStudentAttendance(params: {
         method: 'REGISTER',
       });
     });
+
+    studentSummaries.push({
+      studentId: stu.id,
+      studentName: `${stu.firstName} ${stu.lastName || ''}`.trim(),
+      className: stu.className,
+      presentDays: presentCount,
+      workingDays: W,
+      percentage: Math.round((presentCount / W) * 1000) / 10,
+    });
   });
 
-  // Combine and sort by date descending; cap total records to 7,500 to keep Firestore doc well under 1MB
-  const combined = [...generatedRecords, ...retainedAttendance];
-  combined.sort((a, b) => b.date.localeCompare(a.date));
-  const capped = combined.slice(0, 7500);
+  // Deduplicate by studentId + date, always preserving newly generated records first
+  const dedupMap = new Map<string, StudentAttendanceRecord>();
+  generatedRecords.forEach((r) => dedupMap.set(`${r.studentId}__${r.date}`, r));
+  retainedAttendance.forEach((r) => {
+    const k = `${r.studentId}__${r.date}`;
+    if (!dedupMap.has(k)) dedupMap.set(k, r);
+  });
+
+  // Keep all newly generated records intact; only apply a very high safety ceiling (80,000) on legacy retained tail
+  const combined = Array.from(dedupMap.values());
+  const finalRecords =
+    combined.length > 80000
+      ? [
+          ...generatedRecords,
+          ...combined
+            .filter((r) => !targetStudentIds.has(r.studentId) || r.date < fromDate || r.date > toDate)
+            .sort((a, b) => b.date.localeCompare(a.date))
+            .slice(0, Math.max(0, 80000 - generatedRecords.length)),
+        ]
+      : combined;
 
   return {
-    nextAttendance: capped,
+    nextAttendance: finalRecords,
     workingDaysCount: W,
     sundaysSkipped: sundaysCount,
     holidaysSkipped: holidaysCount,
     studentsUpdated: activeStudents.length,
     recordsGenerated: generatedRecords.length,
+    studentSummaries,
   };
 }
 

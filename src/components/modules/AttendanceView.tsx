@@ -30,6 +30,7 @@ import {
 } from '../../lib/mediaUtils';
 import {
   DEFAULT_MP_SCHOOL_HOLIDAYS,
+  formatLocalDateIso,
   generateAutoStudentAttendance,
   getWorkingDaysInRange,
   isSundayOrHoliday,
@@ -196,14 +197,40 @@ export const AttendanceView: React.FC = () => {
   const defaultAutoStart = useMemo(() => {
     const endObj = new Date(`${todayIso()}T00:00:00`);
     endObj.setDate(endObj.getDate() - 34);
-    return endObj.toISOString().slice(0, 10);
+    return formatLocalDateIso(endObj);
   }, []);
 
   const [autoFromDate, setAutoFromDate] = useState(defaultAutoStart);
   const [autoToDate, setAutoToDate] = useState(todayIso());
   const [autoScope, setAutoScope] = useState<'ALL_STUDENTS' | 'SELECTED_CLASS'>('ALL_STUDENTS');
+  const [autoTargetClass, setAutoTargetClass] = useState(
+    coreDirectory.classes[0]?.name || 'Class 1'
+  );
+  const [autoTargetSection, setAutoTargetSection] = useState<string>('ALL');
   const [autoMinPct, setAutoMinPct] = useState(76);
   const [autoMaxPct, setAutoMaxPct] = useState(89);
+  const [autoLastResult, setAutoLastResult] = useState<{
+    fromDate: string;
+    toDate: string;
+    scopeLabel: string;
+    minPct: number;
+    maxPct: number;
+    workingDaysCount: number;
+    sundaysSkipped: number;
+    holidaysSkipped: number;
+    studentsUpdated: number;
+    recordsGenerated: number;
+    generatedAt: string;
+    studentSummaries: Array<{
+      studentId: string;
+      studentName: string;
+      className: string;
+      presentDays: number;
+      workingDays: number;
+      percentage: number;
+    }>;
+  } | null>(null);
+  const [autoErrorMsg, setAutoErrorMsg] = useState<string | null>(null);
 
   const selectedDateHolidayInfo = useMemo(
     () => isSundayOrHoliday(selectedDate, holidays),
@@ -222,9 +249,21 @@ export const AttendanceView: React.FC = () => {
 
   const classStudents = useMemo(() => {
     return studentsData.students.filter(
-      (s) => s.status !== 'TC_ISSUED' && s.className === selectedClass && s.section === selectedSection
+      (s) =>
+        s.status !== 'TC_ISSUED' &&
+        s.className === selectedClass &&
+        ((s.section || 'A').trim() === selectedSection.trim())
     );
   }, [studentsData.students, selectedClass, selectedSection]);
+
+  const autoTargetStudents = useMemo(() => {
+    if (autoScope === 'ALL_STUDENTS') return activeStudentsAll;
+    return activeStudentsAll.filter((s) => {
+      if (s.className !== autoTargetClass) return false;
+      if (autoTargetSection === 'ALL') return true;
+      return (s.section || 'A').trim() === autoTargetSection.trim();
+    });
+  }, [activeStudentsAll, autoScope, autoTargetClass, autoTargetSection]);
 
   const studentMonthRecordsMap = useMemo(() => {
     const map = new Map<string, AttendanceStatus>();
@@ -640,41 +679,126 @@ export const AttendanceView: React.FC = () => {
 
   // Automatic 75% - 90% Attendance Generator Handler
   const handleRunAutoAttendance = (customScope?: 'ALL_STUDENTS' | 'SELECTED_CLASS') => {
+    setAutoErrorMsg(null);
     const scopeToUse = customScope || autoScope;
-    const targetList = scopeToUse === 'ALL_STUDENTS' ? activeStudentsAll : classStudents;
+    const targetList =
+      scopeToUse === 'ALL_STUDENTS'
+        ? activeStudentsAll
+        : activeStudentsAll.filter((s) => {
+            if (s.className !== autoTargetClass) return false;
+            if (autoTargetSection === 'ALL') return true;
+            return (s.section || 'A').trim() === autoTargetSection.trim();
+          });
+
     if (targetList.length === 0) {
-      setSaveBanner('⚠️ कोई सक्रिय छात्र नहीं मिला। कृपया पहले छात्र सूची जांचें।');
+      const msg =
+        scopeToUse === 'ALL_STUDENTS'
+          ? '⚠️ कोई सक्रिय छात्र नहीं मिला। कृपया पहले छात्र सूची जांचें।'
+          : `⚠️ ${autoTargetClass}${autoTargetSection !== 'ALL' ? ` (Section ${autoTargetSection})` : ''} में कोई सक्रिय छात्र नहीं मिला। कृपया सही कक्षा/सेक्शन या "सभी छात्र" चुनें।`;
+      setAutoErrorMsg(msg);
+      setSaveBanner(msg);
       return;
     }
 
-    const safeMin = Math.max(76, Math.min(89, Number(autoMinPct) || 76));
-    const safeMax = Math.max(safeMin, Math.min(89, Number(autoMaxPct) || 89));
+    if (!autoFromDate || !autoToDate) {
+      const msg = '⚠️ कृपया सही Start Date और End Date चुनें।';
+      setAutoErrorMsg(msg);
+      setSaveBanner(msg);
+      return;
+    }
 
-    const result = generateAutoStudentAttendance({
+    const effectiveFrom = autoFromDate <= autoToDate ? autoFromDate : autoToDate;
+    const effectiveTo = autoFromDate <= autoToDate ? autoToDate : autoFromDate;
+    if (effectiveFrom !== autoFromDate || effectiveTo !== autoToDate) {
+      setAutoFromDate(effectiveFrom);
+      setAutoToDate(effectiveTo);
+    }
+
+    const rawMin = Number.isFinite(Number(autoMinPct)) ? Number(autoMinPct) : 76;
+    const rawMax = Number.isFinite(Number(autoMaxPct)) ? Number(autoMaxPct) : 89;
+    const safeMin = Math.max(75, Math.min(90, Math.round(rawMin)));
+    const safeMax = Math.max(safeMin, Math.min(90, Math.round(rawMax)));
+    if (safeMin !== autoMinPct) setAutoMinPct(safeMin);
+    if (safeMax !== autoMaxPct) setAutoMaxPct(safeMax);
+
+    const salt = String(Date.now()).slice(-5);
+    const rangeCheck = getWorkingDaysInRange(effectiveFrom, effectiveTo, holidays);
+    if (rangeCheck.workingDates.length === 0) {
+      const msg =
+        '⚠️ चुनी गई तारीखों के बीच कोई कार्य दिवस (Working Day) नहीं है (सभी दिन रविवार या घोषित अवकाश हैं)। कृपया दूसरी तारीख चुनें।';
+      setAutoErrorMsg(msg);
+      setSaveBanner(msg);
+      return;
+    }
+
+    const previewResult = generateAutoStudentAttendance({
       students: targetList,
-      fromDate: autoFromDate,
-      toDate: autoToDate,
+      fromDate: effectiveFrom,
+      toDate: effectiveTo,
       holidays,
       existingAttendance: academicOps.studentAttendance,
       minPercent: safeMin,
       maxPercent: safeMax,
       markedBy: user?.email || 'Auto 75-90% Engine',
-      variationSalt: String(Date.now()).slice(-4),
+      variationSalt: salt,
     });
 
-    if (result.workingDaysCount === 0) {
-      setSaveBanner('⚠️ चुनी गई तारीखों के बीच कोई कार्य दिवस (Working Day) नहीं है (सभी दिन रविवार या अवकाश हैं)।');
-      return;
+    updateAcademicOps((prev) => {
+      const currentHolidays = Array.isArray(prev.holidays) ? prev.holidays : holidays;
+      const freshResult = generateAutoStudentAttendance({
+        students: targetList,
+        fromDate: effectiveFrom,
+        toDate: effectiveTo,
+        holidays: currentHolidays,
+        existingAttendance: prev.studentAttendance || [],
+        minPercent: safeMin,
+        maxPercent: safeMax,
+        markedBy: user?.email || 'Auto 75-90% Engine',
+        variationSalt: salt,
+      });
+      return {
+        ...prev,
+        holidays: currentHolidays,
+        studentAttendance: freshResult.nextAttendance,
+      };
+    });
+
+    // Clear any stale manual register drafts and align Register/Monthly view with the generated month
+    setStudentDrafts({});
+    const lastWorkDate = rangeCheck.workingDates[rangeCheck.workingDates.length - 1] || effectiveTo;
+    setSelectedMonth(lastWorkDate.slice(0, 7));
+    setSelectedDate(lastWorkDate);
+    if (scopeToUse === 'SELECTED_CLASS') {
+      setSelectedClass(autoTargetClass);
+      if (autoTargetSection !== 'ALL') {
+        setSelectedSection(autoTargetSection);
+      } else if (targetList[0]?.section) {
+        setSelectedSection(targetList[0].section);
+      }
     }
 
-    updateAcademicOps((prev) => ({
-      ...prev,
-      holidays,
-      studentAttendance: result.nextAttendance,
-    }));
+    const scopeLabel =
+      scopeToUse === 'ALL_STUDENTS'
+        ? `सभी कक्षाएं (${previewResult.studentsUpdated} छात्र)`
+        : `${autoTargetClass}${autoTargetSection !== 'ALL' ? ` - Section ${autoTargetSection}` : ' (सभी सेक्शन)'} (${previewResult.studentsUpdated} छात्र)`;
+
+    setAutoLastResult({
+      fromDate: effectiveFrom,
+      toDate: effectiveTo,
+      scopeLabel,
+      minPct: safeMin,
+      maxPct: safeMax,
+      workingDaysCount: previewResult.workingDaysCount,
+      sundaysSkipped: previewResult.sundaysSkipped,
+      holidaysSkipped: previewResult.holidaysSkipped,
+      studentsUpdated: previewResult.studentsUpdated,
+      recordsGenerated: previewResult.recordsGenerated,
+      generatedAt: new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      studentSummaries: previewResult.studentSummaries,
+    });
 
     setSaveBanner(
-      `✓ सफल! ${result.studentsUpdated} छात्रों के लिए ${result.workingDaysCount} कार्य दिवसों (रविवार: ${result.sundaysSkipped} व छुट्टियाँ: ${result.holidaysSkipped} छोड़कर) की ${safeMin}% से ${safeMax}% के बीच ऑटोमैटिक उपस्थिति (${result.recordsGenerated} रिकॉर्ड्स) जोड़ दी गई है!`
+      `✓ सफल! ${previewResult.studentsUpdated} छात्रों के लिए ${effectiveFrom} से ${effectiveTo} (${previewResult.workingDaysCount} कार्य दिवस, रविवार: ${previewResult.sundaysSkipped} व छुट्टियाँ: ${previewResult.holidaysSkipped} छोड़कर) की ${safeMin}%–${safeMax}% ऑटो उपस्थिति (${previewResult.recordsGenerated} रिकॉर्ड्स) सेव हो गई है!`
     );
   };
 
@@ -689,6 +813,15 @@ export const AttendanceView: React.FC = () => {
     const today = todayIso();
     setAutoFromDate(firstDay);
     setAutoToDate(lastDay > today && ym === today.slice(0, 7) ? today : lastDay);
+    setAutoErrorMsg(null);
+  };
+
+  const setAutoPreviousMonth = () => {
+    const today = todayIso();
+    const [y, m] = today.split('-').map(Number);
+    const prevDate = new Date(y, m - 2, 1);
+    const prevYm = `${prevDate.getFullYear()}-${String(prevDate.getMonth() + 1).padStart(2, '0')}`;
+    setAutoPresetMonth(prevYm);
   };
 
   const handleQrTokenSubmit = (tokenOrQuery: string) => {
@@ -1532,12 +1665,20 @@ export const AttendanceView: React.FC = () => {
               </button>
               <button
                 type="button"
+                onClick={setAutoPreviousMonth}
+                className="px-3 py-1.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-xs font-bold text-indigo-900 cursor-pointer"
+              >
+                पिछला महीना (Previous Month)
+              </button>
+              <button
+                type="button"
                 onClick={() => {
                   const endIso = todayIso();
                   const startObj = new Date(`${endIso}T00:00:00`);
                   startObj.setDate(startObj.getDate() - 34);
-                  setAutoFromDate(startObj.toISOString().slice(0, 10));
+                  setAutoFromDate(formatLocalDateIso(startObj));
                   setAutoToDate(endIso);
+                  setAutoErrorMsg(null);
                 }}
                 className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-emerald-900 cursor-pointer"
               >
@@ -1549,13 +1690,25 @@ export const AttendanceView: React.FC = () => {
                   const endIso = todayIso();
                   const startObj = new Date(`${endIso}T00:00:00`);
                   startObj.setDate(startObj.getDate() - 59);
-                  setAutoFromDate(startObj.toISOString().slice(0, 10));
+                  setAutoFromDate(formatLocalDateIso(startObj));
                   setAutoToDate(endIso);
+                  setAutoErrorMsg(null);
                 }}
                 className="px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-200 text-xs font-bold text-purple-900 cursor-pointer"
               >
                 पिछले 60 दिन (~45 कार्य दिवस)
               </button>
+              <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-bold text-slate-700">
+                <span>कोई भी माह:</span>
+                <input
+                  type="month"
+                  value={autoToDate.slice(0, 7)}
+                  onChange={(e) => {
+                    if (e.target.value) setAutoPresetMonth(e.target.value);
+                  }}
+                  className="bg-white border border-slate-300 rounded px-1.5 py-0.5 text-xs font-mono text-[#0B1D51]"
+                />
+              </label>
             </div>
 
             {/* Controls Grid */}
@@ -1567,7 +1720,14 @@ export const AttendanceView: React.FC = () => {
                 <input
                   type="date"
                   value={autoFromDate}
-                  onChange={(e) => setAutoFromDate(e.target.value)}
+                  onChange={(e) => {
+                    const nextFrom = e.target.value;
+                    setAutoFromDate(nextFrom);
+                    if (nextFrom && autoToDate && nextFrom > autoToDate) {
+                      setAutoToDate(nextFrom);
+                    }
+                    setAutoErrorMsg(null);
+                  }}
                   className="w-full h-10 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                 />
               </div>
@@ -1579,7 +1739,10 @@ export const AttendanceView: React.FC = () => {
                   type="date"
                   value={autoToDate}
                   min={autoFromDate}
-                  onChange={(e) => setAutoToDate(e.target.value)}
+                  onChange={(e) => {
+                    setAutoToDate(e.target.value);
+                    setAutoErrorMsg(null);
+                  }}
                   className="w-full h-10 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                 />
               </div>
@@ -1589,27 +1752,28 @@ export const AttendanceView: React.FC = () => {
                 </label>
                 <select
                   value={autoScope}
-                  onChange={(e) =>
-                    setAutoScope(e.target.value as 'ALL_STUDENTS' | 'SELECTED_CLASS')
-                  }
+                  onChange={(e) => {
+                    setAutoScope(e.target.value as 'ALL_STUDENTS' | 'SELECTED_CLASS');
+                    setAutoErrorMsg(null);
+                  }}
                   className="w-full h-10 px-3 text-xs font-bold border border-slate-300 rounded-lg bg-white text-[#0B1D51]"
                 >
                   <option value="ALL_STUDENTS">
                     सभी कक्षाओं के सभी छात्र ({activeStudentsAll.length} Students)
                   </option>
                   <option value="SELECTED_CLASS">
-                    केवल {selectedClass} - {selectedSection} ({classStudents.length} Students)
+                    किसी एक कक्षा के छात्र चुनें (Select Class)
                   </option>
                 </select>
               </div>
               <div>
                 <label className="block text-xs font-extrabold text-[#0B1D51] mb-1">
-                  न्यूनतम % (&gt;75%)
+                  न्यूनतम % (75%–90%)
                 </label>
                 <input
                   type="number"
-                  min={76}
-                  max={89}
+                  min={75}
+                  max={90}
                   value={autoMinPct}
                   onChange={(e) => setAutoMinPct(Number(e.target.value))}
                   className="w-full h-10 px-3 text-xs font-mono font-bold border border-slate-300 rounded-lg bg-white text-emerald-800"
@@ -1617,17 +1781,69 @@ export const AttendanceView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-extrabold text-[#0B1D51] mb-1">
-                  अधिकतम % (&lt;90%)
+                  अधिकतम % (75%–90%)
                 </label>
                 <input
                   type="number"
-                  min={76}
-                  max={89}
+                  min={75}
+                  max={90}
                   value={autoMaxPct}
                   onChange={(e) => setAutoMaxPct(Number(e.target.value))}
                   className="w-full h-10 px-3 text-xs font-mono font-bold border border-slate-300 rounded-lg bg-white text-[#0018A8]"
                 />
               </div>
+
+              {autoScope === 'SELECTED_CLASS' && (
+                <div className="md:col-span-5 grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-200">
+                  <div>
+                    <label className="block text-xs font-extrabold text-indigo-900 mb-1">
+                      कक्षा चुनें (Class)
+                    </label>
+                    <select
+                      value={autoTargetClass}
+                      onChange={(e) => {
+                        setAutoTargetClass(e.target.value);
+                        setAutoErrorMsg(null);
+                      }}
+                      className="w-full h-10 px-3 text-xs font-bold border border-indigo-300 rounded-lg bg-white text-[#0B1D51]"
+                    >
+                      {coreDirectory.classes.map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-extrabold text-indigo-900 mb-1">
+                      सेक्शन चुनें (Section)
+                    </label>
+                    <select
+                      value={autoTargetSection}
+                      onChange={(e) => {
+                        setAutoTargetSection(e.target.value);
+                        setAutoErrorMsg(null);
+                      }}
+                      className="w-full h-10 px-3 text-xs font-bold border border-indigo-300 rounded-lg bg-white text-[#0B1D51]"
+                    >
+                      <option value="ALL">सभी सेक्शन (All Sections)</option>
+                      {coreDirectory.sections.map((sec) => (
+                        <option key={sec.id} value={sec.name}>
+                          Section {sec.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="flex items-end">
+                    <div className="w-full h-10 px-3 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-between text-xs font-extrabold text-indigo-950">
+                      <span>चुने गए छात्र:</span>
+                      <span className="font-mono text-sm text-[#0018A8]">
+                        {autoTargetStudents.length} Students
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Working Days Breakdown Cards */}
@@ -1683,28 +1899,135 @@ export const AttendanceView: React.FC = () => {
               </div>
             )}
 
-            {/* Action Buttons */}
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-              <div className="text-xs font-bold text-slate-600">
-                प्रत्येक छात्र की उपस्थिति <strong>{autoRangePreview.workingDates.length} कार्य दिवसों</strong> में से{' '}
-                <strong className="text-emerald-700">
-                  {Math.max(1, Math.floor((autoRangePreview.workingDates.length * 75) / 100) + 1)} से{' '}
-                  {Math.max(1, Math.ceil((autoRangePreview.workingDates.length * 90) / 100) - 1)} दिन PRESENT
-                </strong>{' '}
-                (अर्थात 75% से ऊपर और 90% के अंदर) दर्ज की जाएगी।
+            {/* Inline Error Alert if any */}
+            {autoErrorMsg && (
+              <div className="p-3.5 rounded-xl bg-rose-50 border-2 border-rose-300 text-xs font-extrabold text-rose-900 flex items-center justify-between gap-2">
+                <span>{autoErrorMsg}</span>
+                <button
+                  type="button"
+                  onClick={() => setAutoErrorMsg(null)}
+                  className="px-2 py-0.5 rounded bg-rose-200 text-rose-950 cursor-pointer"
+                >
+                  ✕
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => handleRunAutoAttendance()}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#D90429] via-[#9333EA] to-[#0018A8] text-white text-sm font-black cursor-pointer shadow-md hover:opacity-95"
-              >
-                <Wand2 className="w-4 h-4" />
-                <span>
-                  ⚡ अभी सभी छात्रों की 75%–90% ऑटो उपस्थिति जनरेट व सेव करें (
-                  {autoScope === 'ALL_STUDENTS' ? activeStudentsAll.length : classStudents.length} Students)
-                </span>
-              </button>
-            </div>
+            )}
+
+            {/* Action Buttons */}
+            {(() => {
+              const W = autoRangePreview.workingDates.length;
+              const clampedMin = Math.max(75, Math.min(90, Number(autoMinPct) || 76));
+              const clampedMax = Math.max(clampedMin, Math.min(90, Number(autoMaxPct) || 89));
+              let estMinP = W > 0 ? Math.ceil((W * clampedMin) / 100) : 0;
+              let estMaxP = W > 0 ? Math.floor((W * clampedMax) / 100) : 0;
+              if (W > 0 && estMinP > estMaxP) {
+                const mid = Math.max(1, Math.min(W, Math.round((W * ((clampedMin + clampedMax) / 2)) / 100)));
+                estMinP = mid;
+                estMaxP = mid;
+              }
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
+                  <div className="text-xs font-bold text-slate-600">
+                    प्रत्येक छात्र की उपस्थिति <strong>{W} कार्य दिवसों</strong> में से{' '}
+                    <strong className="text-emerald-700">
+                      {estMinP === estMaxP ? `${estMinP} दिन` : `${estMinP} से ${estMaxP} दिन`} PRESENT
+                    </strong>{' '}
+                    (लक्ष्य: {clampedMin}%–{clampedMax}%) दर्ज की जाएगी।
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRunAutoAttendance()}
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#D90429] via-[#9333EA] to-[#0018A8] text-white text-sm font-black cursor-pointer shadow-md hover:opacity-95"
+                  >
+                    <Wand2 className="w-4 h-4" />
+                    <span>
+                      ⚡ अभी 75%–90% ऑटो उपस्थिति जनरेट व सेव करें ({autoTargetStudents.length} Students)
+                    </span>
+                  </button>
+                </div>
+              );
+            })()}
+
+            {/* Live Verification Result Box right below button */}
+            {autoLastResult && (
+              <div className="mt-4 p-4 rounded-2xl bg-emerald-50 border-2 border-emerald-400 space-y-3 shadow-xs">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-black text-emerald-950">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <span>
+                        ऑटो उपस्थिति सफलतापूर्वक सेव हो गई! ({autoLastResult.fromDate} से {autoLastResult.toDate})
+                      </span>
+                    </div>
+                    <p className="text-xs font-bold text-emerald-900 mt-0.5">
+                      {autoLastResult.scopeLabel} · {autoLastResult.workingDaysCount} कार्य दिवस ·{' '}
+                      {autoLastResult.recordsGenerated.toLocaleString('en-IN')} रिकॉर्ड्स सेव · रविवार छोड़े:{' '}
+                      {autoLastResult.sundaysSkipped}, छुट्टियाँ छोड़ीं: {autoLastResult.holidaysSkipped} · समय:{' '}
+                      {autoLastResult.generatedAt}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSubTab('register')}
+                      className="px-3.5 py-2 rounded-xl bg-[#047857] hover:bg-[#065F46] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                    >
+                      📋 क्लास रजिस्टर में देखें ({autoLastResult.toDate.slice(0, 7)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMonthlyReportEntity('STUDENT');
+                        setSubTab('monthly');
+                      }}
+                      className="px-3.5 py-2 rounded-xl bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                    >
+                      📊 मासिक रिपोर्ट देखें
+                    </button>
+                  </div>
+                </div>
+
+                {autoLastResult.studentSummaries.length > 0 && (
+                  <div className="bg-white rounded-xl border border-emerald-200 overflow-hidden">
+                    <div className="px-3 py-1.5 bg-emerald-100/70 text-[11px] font-extrabold text-emerald-950 flex items-center justify-between">
+                      <span>लाइव सत्यापन सैंपल (Generated Attendance Verification Preview)</span>
+                      <span>
+                        Showing {Math.min(8, autoLastResult.studentSummaries.length)} of{' '}
+                        {autoLastResult.studentSummaries.length} Students
+                      </span>
+                    </div>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead>
+                          <tr className="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px]">
+                            <th className="text-left px-3 py-1.5 font-bold">छात्र का नाम (Student)</th>
+                            <th className="text-left px-3 py-1.5 font-bold">कक्षा</th>
+                            <th className="text-center px-3 py-1.5 font-bold">उपस्थित / कार्य दिवस</th>
+                            <th className="text-center px-3 py-1.5 font-bold">प्रतिशत (%)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {autoLastResult.studentSummaries.slice(0, 8).map((row) => (
+                            <tr key={row.studentId} className="hover:bg-emerald-50/40">
+                              <td className="px-3 py-1.5 font-bold text-slate-900">{row.studentName}</td>
+                              <td className="px-3 py-1.5 text-slate-600">{row.className}</td>
+                              <td className="px-3 py-1.5 text-center font-mono font-bold text-slate-800">
+                                {row.presentDays} / {row.workingDays}
+                              </td>
+                              <td className="px-3 py-1.5 text-center">
+                                <span className="inline-block px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-mono font-black">
+                                  {row.percentage}%
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         </div>
       )}
