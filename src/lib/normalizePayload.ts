@@ -13,6 +13,7 @@ import {
   UserRole,
 } from '../types/erp';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS } from './academicAutoGenerators';
+import { normalizeTeacherPayoutDetails } from './payoutSecurityUtils';
 
 export interface CoreDirectoryFormatMeta {
   sessionsAsStrings: boolean;
@@ -225,6 +226,7 @@ export function normalizeCoreDirectory(
         : Array.isArray(obj.classes)
         ? obj.classes.map(String)
         : [],
+      payoutDetails: normalizeTeacherPayoutDetails(obj.payoutDetails),
     };
   });
 

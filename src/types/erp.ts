@@ -105,6 +105,49 @@ export interface Teacher {
   isActive?: boolean;
   loginUsername?: string;
   loginPassword?: string;
+  payoutDetails?: TeacherPayoutDetails;
+}
+
+export type PayoutVerificationStatus =
+  | 'NOT_SUBMITTED'
+  | 'PENDING_VERIFICATION'
+  | 'VERIFIED'
+  | 'REJECTED';
+
+export interface PayoutAuditEntry {
+  id: string;
+  action: 'SUBMITTED' | 'UPDATED' | 'VERIFIED' | 'REJECTED' | 'UNLOCKED';
+  actorRole: 'TEACHER' | 'ADMIN' | 'SUPER_ADMIN';
+  actorName: string;
+  timestamp: string;
+  summary: string;
+  maskedAccount?: string;
+  upiId?: string;
+}
+
+export interface TeacherPayoutDetails {
+  accountHolderName: string;
+  bankName: string;
+  branchName?: string;
+  accountNumber: string;
+  accountType: 'SAVINGS' | 'CURRENT';
+  ifscCode: string;
+  upiId?: string;
+  upiQrUrl?: string;
+  passbookProofUrl?: string;
+  preferredMode: 'BANK_TRANSFER' | 'UPI' | 'BOTH';
+  verificationStatus: PayoutVerificationStatus;
+  isLocked?: boolean;
+  submittedAt?: string;
+  verifiedAt?: string;
+  verifiedBy?: string;
+  rejectionReason?: string;
+  lastChangedAt?: string;
+  selfDeclared?: boolean;
+  pennyDropConfirmed?: boolean;
+  pennyDropUtr?: string;
+  pennyDropConfirmedAt?: string;
+  auditLog?: PayoutAuditEntry[];
 }
 
 export type NoticeCategory = 'NOTICE' | 'CIRCULAR' | 'ORDER' | 'EVENT';
@@ -514,6 +557,9 @@ export interface SalaryRecord {
   paymentMode: string;
   voucherNo: string;
   status: 'PAID' | 'PENDING';
+  utrNumber?: string;
+  payoutTargetMasked?: string;
+  payoutVerificationAtPayment?: PayoutVerificationStatus;
 }
 
 export interface SchoolIncomeRecord {

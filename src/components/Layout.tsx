@@ -87,6 +87,7 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'modules_menu', labelHi: '3. अधिकृत मॉड्यूल्स व सब-मेनू', labelEn: '3. Allowed Modules & Sub-Menus' },
     { id: 'schedule', labelHi: '4. समय-सारणी एवं वेतन रिकॉर्ड', labelEn: '4. Timetable & Salary Record' },
     { id: 'leave', labelHi: '5. अवकाश आवेदन (Apply Leave)', labelEn: '5. Apply for Leave' },
+    { id: 'bank_upi', labelHi: '6. बैंक, UPI व QR भुगतान विवरण', labelEn: '6. Bank, UPI & QR Payout' },
   ],
   smart_hub: [
     { id: 'family_fee', labelHi: '1. परिवार व भाई-बहन संयुक्त फीस', labelEn: '1. Family & Sibling Combined Fee' },

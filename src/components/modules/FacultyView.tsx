@@ -10,6 +10,7 @@ import {
   Plus,
   Clock,
   BookOpen,
+  Building2,
   CheckCircle2,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
@@ -35,6 +36,8 @@ import {
   syncTeacherAssignmentsToTimetable,
 } from '../../lib/teacherAssignmentUtils';
 import { t } from '../../lib/i18n';
+import { getPayoutStatusMeta, isWithinCoolingOffWindow } from '../../lib/payoutSecurityUtils';
+import { AdminPayoutVerifyModal } from '../AdminPayoutVerifyModal';
 
 const DEFAULT_PERIOD_TIMES: Record<number, { start: string; end: string }> = {
   1: { start: '09:00', end: '09:40' },
@@ -93,6 +96,7 @@ export const FacultyView: React.FC = () => {
   const [slotEndTime, setSlotEndTime] = useState('09:40');
   const [slotCanAttendance, setSlotCanAttendance] = useState(true);
   const [slotCanMarks, setSlotCanMarks] = useState(true);
+  const [payoutVerifyTeacher, setPayoutVerifyTeacher] = useState<Teacher | null>(null);
 
   const openAssignModal = (tch: Teacher) => {
     const existing = tch.classSubjectAssignments ? [...tch.classSubjectAssignments] : [];
@@ -670,10 +674,43 @@ export const FacultyView: React.FC = () => {
                         <div className="text-slate-400">Pass: {tch.loginPassword || '—'}</div>
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900">
-                        {formatCurrency(tch.salary || 0)}
+                        <div>{formatCurrency(tch.salary || 0)}</div>
+                        {(() => {
+                          const pm = getPayoutStatusMeta(tch.payoutDetails?.verificationStatus);
+                          const cooling = isWithinCoolingOffWindow(tch.payoutDetails?.lastChangedAt, 24);
+                          return (
+                            <div className="mt-1 flex flex-col items-end gap-0.5">
+                              <span
+                                className={`inline-flex items-center px-1.5 py-0.5 rounded border text-[9px] font-sans font-extrabold ${pm.badgeClass}`}
+                              >
+                                {tch.payoutDetails?.verificationStatus === 'VERIFIED'
+                                  ? '✓ Bank Verified'
+                                  : tch.payoutDetails?.verificationStatus === 'PENDING_VERIFICATION'
+                                  ? '⏳ Bank Pending'
+                                  : tch.payoutDetails?.verificationStatus === 'REJECTED'
+                                  ? '✗ Bank Rejected'
+                                  : 'Bank Not Added'}
+                              </span>
+                              {cooling && tch.payoutDetails?.verificationStatus !== 'VERIFIED' && (
+                                <span className="text-[9px] font-sans font-black text-amber-700">
+                                  ⚠ 24h Hold
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="py-2.5 px-4 text-right">
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setPayoutVerifyTeacher(tch)}
+                            title="बैंक खाता, UPI एवं QR कोड सत्यापित करें"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold cursor-pointer shadow-xs"
+                          >
+                            <Building2 className="w-3.5 h-3.5" />
+                            <span>Bank/UPI</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => openAssignModal(tch)}
@@ -1471,6 +1508,17 @@ export const FacultyView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {payoutVerifyTeacher && (
+        <AdminPayoutVerifyModal
+          teacher={
+            coreDirectory.teachers.find((t) => t.id === payoutVerifyTeacher.id) ||
+            payoutVerifyTeacher
+          }
+          onClose={() => setPayoutVerifyTeacher(null)}
+          onActionDone={(msg) => setNoticeText(msg)}
+        />
       )}
     </div>
   );

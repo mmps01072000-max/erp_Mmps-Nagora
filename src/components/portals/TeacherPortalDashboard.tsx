@@ -3,6 +3,7 @@ import {
   Award,
   BookOpen,
   Briefcase,
+  Building2,
   Calendar,
   CalendarCheck,
   Camera,
@@ -59,6 +60,7 @@ import {
   formatTime12h,
   getTodayWeekdayName,
 } from '../../lib/teacherAssignmentUtils';
+import { TeacherPayoutDetailsCard } from '../TeacherPayoutDetailsCard';
 
 interface TeacherPortalDashboardProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -127,6 +129,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   const modulesMenuRef = useRef<HTMLDivElement>(null);
   const scheduleRef = useRef<HTMLDivElement>(null);
   const leaveRef = useRef<HTMLDivElement>(null);
+  const bankPayoutRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handler = (e: Event) => {
@@ -140,6 +143,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           modules_menu: modulesMenuRef,
           schedule: scheduleRef,
           leave: leaveRef,
+          bank_upi: bankPayoutRef,
         };
         const target = refMap[sub]?.current;
         if (target) {
@@ -1235,6 +1239,19 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                     <span>{lang === 'hi' ? 'पासवर्ड बदलना बंद' : 'Password Change Locked'}</span>
                   </span>
                 )}
+                {canShowDashboardSub('bank_upi') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveDashboardSub('bank_upi');
+                      bankPayoutRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-300 hover:bg-sky-200 text-slate-950 text-[11px] font-black cursor-pointer shadow-xs"
+                  >
+                    <Building2 className="w-3 h-3" />
+                    <span>{lang === 'hi' ? 'बैंक / UPI / QR' : 'Bank / UPI / QR'}</span>
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -2251,20 +2268,43 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                 वेतन वाउचर: {teacherSalaries.length} · स्कूल फीस रसीदें: {financeData.feeRecords.length}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (allowedModules.includes('finance')) {
-                  openModuleSubMenu('finance', 'collect');
-                } else {
-                  scheduleRef.current?.scrollIntoView({ behavior: 'smooth' });
-                }
-              }}
-              className="w-full py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
-            >
-              <span>वेतन व फीस विवरण देखें</span>
-              <ChevronRight className="w-3.5 h-3.5" />
-            </button>
+            <div className="space-y-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  if (allowedModules.includes('finance')) {
+                    openModuleSubMenu('finance', 'collect');
+                  } else {
+                    scheduleRef.current?.scrollIntoView({ behavior: 'smooth' });
+                  }
+                }}
+                className="w-full py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
+              >
+                <span>वेतन व फीस विवरण देखें</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+              {currentTeacher && canShowDashboardSub('bank_upi') && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveDashboardSub('bank_upi');
+                    bankPayoutRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className="w-full py-1.5 px-3 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 text-emerald-900 text-[11px] font-extrabold cursor-pointer flex items-center justify-center gap-1"
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>
+                    {currentTeacher.payoutDetails?.verificationStatus === 'VERIFIED'
+                      ? lang === 'hi'
+                        ? 'बैंक/UPI सत्यापित ✓'
+                        : 'Bank/UPI Verified ✓'
+                      : lang === 'hi'
+                      ? 'बैंक / UPI / QR जोड़ें'
+                      : 'Add Bank / UPI / QR'}
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Card 4: Homework & Timetable Summary */}
@@ -2651,6 +2691,20 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
         </div>
         )}
       </div>
+      )}
+
+      {/* =====================================================================
+          5. SECURE BANK, UPI & QR CODE PAYOUT DETAILS (ANTI-FRAUD PROTECTED)
+         ===================================================================== */}
+      {currentTeacher && canShowDashboardSub('bank_upi') && (
+        <div ref={bankPayoutRef} className="scroll-mt-20">
+          <TeacherPayoutDetailsCard
+            teacher={currentTeacher}
+            onRequestPasswordChange={
+              canChangeTeacherPassword ? openTeacherPasswordEditor : undefined
+            }
+          />
+        </div>
       )}
     </div>
   );

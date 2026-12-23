@@ -25,6 +25,11 @@ import {
   Save,
   X,
   Copy,
+  Building2,
+  ShieldCheck,
+  ShieldAlert,
+  QrCode,
+  ExternalLink,
 } from 'lucide-react';
 import {
   FeeRecord,
@@ -48,9 +53,21 @@ import {
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
   formatDateDMY,
+  resolveMediaUri,
 } from '../../lib/mediaUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { exportObjectsToStyledExcel } from '../../lib/styledExcelUtils';
+import {
+  buildPayoutTargetSummary,
+  buildSafeUpiPayUrl,
+  escapeHtmlText,
+  getCoolingOffHoursRemaining,
+  getPayoutStatusMeta,
+  isSafeQrImageUri,
+  isWithinCoolingOffWindow,
+  maskAccountNumber,
+  maskUpiId,
+} from '../../lib/payoutSecurityUtils';
 
 type SubTab = 'collect' | 'siblings' | 'dues' | 'structures' | 'expenses' | 'salaries';
 
@@ -428,6 +445,9 @@ export const FinanceView: React.FC = () => {
   const [salBonus, setSalBonus] = useState('0');
   const [salDeduction, setSalDeduction] = useState('0');
   const [salMode, setSalMode] = useState('BANK_TRANSFER');
+  const [salUtr, setSalUtr] = useState('');
+  const [salCopiedField, setSalCopiedField] = useState<string | null>(null);
+  const [salUnverifiedAck, setSalUnverifiedAck] = useState(false);
 
   // ---------------- MASTER STUDENT FEE LEDGER COMPUTATION ----------------
   const studentLedgerMap = useMemo(() => {
@@ -2310,6 +2330,18 @@ export const FinanceView: React.FC = () => {
     const ded = Number(salDeduction || 0);
     const net = basic + bonus - ded;
 
+    const payout = teacher?.payoutDetails;
+    const isDigitalMode = salMode === 'BANK_TRANSFER' || salMode === 'UPI';
+    const isVerifiedPayout = payout?.verificationStatus === 'VERIFIED';
+
+    if (!editingSalId && isDigitalMode && !isVerifiedPayout && !salUnverifiedAck) {
+      showToast(
+        'Anti-Fraud Guard: Selected staff Bank/UPI details are NOT verified yet. Verify in Faculty module or confirm manual check checkbox.',
+        'error'
+      );
+      return;
+    }
+
     const salObj: SalaryRecord = {
       id: editingSalId || `sal_${Date.now()}`,
       teacherId: teacher?.id || existingSal?.teacherId || '',
@@ -2327,6 +2359,11 @@ export const FinanceView: React.FC = () => {
         existingSal?.voucherNo ||
         `SAL-${new Date().getFullYear()}-${financeData.salaries.length + 101}`,
       status: 'PAID',
+      utrNumber: salUtr.trim() ? salUtr.trim().slice(0, 64) : undefined,
+      payoutTargetMasked:
+        buildPayoutTargetSummary(payout, salMode) || existingSal?.payoutTargetMasked || undefined,
+      payoutVerificationAtPayment:
+        payout?.verificationStatus || existingSal?.payoutVerificationAtPayment || 'NOT_SUBMITTED',
     };
 
     const nextSalaries = editingSalId
@@ -2348,12 +2385,23 @@ export const FinanceView: React.FC = () => {
     setSalBasic('');
     setSalBonus('0');
     setSalDeduction('0');
+    setSalUtr('');
+    setSalUnverifiedAck(false);
   };
 
   const handlePrintSalarySlip = (sal: SalaryRecord) => {
     const s = coreDirectory.settings;
     const docLogo = resolveDocumentLogo(s, mediaCache);
-    const schoolTitleEn = (s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL').toUpperCase();
+    const schoolTitleEn = escapeHtmlText((s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL').toUpperCase());
+    const safePhone = escapeHtmlText(s.phone || '');
+    const safeUdise = escapeHtmlText(s.uDiseCode || '');
+    const safeVoucher = escapeHtmlText(sal.voucherNo);
+    const safeTeacher = escapeHtmlText(sal.teacherName);
+    const safeMonth = escapeHtmlText(sal.month);
+    const safeYear = escapeHtmlText(sal.year);
+    const safeMode = escapeHtmlText(sal.paymentMode);
+    const safeUtr = sal.utrNumber ? escapeHtmlText(sal.utrNumber) : '';
+    const safeTarget = sal.payoutTargetMasked ? escapeHtmlText(sal.payoutTargetMasked) : '';
     const html = `
       <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 680px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
         <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; mix-blend-mode: multiply;">
@@ -2366,14 +2414,14 @@ export const FinanceView: React.FC = () => {
             <img src="${docLogo}" alt="School Crest" style="width: 76px; height: 76px; object-fit: contain; border-radius: 50%; border: 2.5px solid #D97706; background: #fff; padding: 2px; flex-shrink: 0;" />
             <img src="${DEFAULT_SCHOOL_CREST}" alt="${schoolTitleEn}" style="height: 86px; width: 84%; max-width: 600px; object-fit: fill; display: block;" />
           </div>
-          <div style="font-size: 11px; color: #334155; font-weight: 700;">Phone: ${s.phone} • U-DISE: ${s.uDiseCode}</div>
+          <div style="font-size: 11px; color: #334155; font-weight: 700;">Phone: ${safePhone} • U-DISE: ${safeUdise}</div>
           <div style="display: inline-block; background: linear-gradient(90deg, #0B1D51, #0018A8, #D90429); color: #fff; border: 1.5px solid #FCD34D; padding: 4px 18px; border-radius: 8px; font-size: 11.5px; font-weight: 900;">
-            OFFICIAL STAFF SALARY VOUCHER (${sal.month} ${sal.year})
+            OFFICIAL STAFF SALARY VOUCHER (${safeMonth} ${safeYear})
           </div>
         </div>
         <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px; background:transparent; padding:10px; border-radius:10px; border:1px solid #93C5FD;">
-          <div><strong>Voucher No:</strong> <b style="color:#D90429;">${sal.voucherNo}</b><br/><strong>Staff Name:</strong> <b style="color:#0B1D51;">${sal.teacherName}</b></div>
-          <div style="text-align:right;"><strong>Date:</strong> ${formatDateDMY(sal.paymentDate)}<br/><strong>Mode:</strong> <b style="color:#0018A8;">${sal.paymentMode}</b></div>
+          <div><strong>Voucher No:</strong> <b style="color:#D90429;">${safeVoucher}</b><br/><strong>Staff Name:</strong> <b style="color:#0B1D51;">${safeTeacher}</b>${safeTarget ? `<br/><strong>Account/UPI:</strong> <span style="font-family:monospace;">${safeTarget}</span>` : ''}</div>
+          <div style="text-align:right;"><strong>Date:</strong> ${escapeHtmlText(formatDateDMY(sal.paymentDate))}<br/><strong>Mode:</strong> <b style="color:#0018A8;">${safeMode}</b>${safeUtr ? `<br/><strong>UTR/Ref:</strong> <span style="font-family:monospace;">${safeUtr}</span>` : ''}</div>
         </div>
         <table style="width:100%; border-collapse:collapse; font-size:12px; background:transparent;">
           <tr><td style="padding:8px; border:1px solid #cbd5e1;">Basic Salary</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">₹${sal.basicSalary.toLocaleString('en-IN')}</td></tr>
@@ -2388,7 +2436,7 @@ export const FinanceView: React.FC = () => {
         </div>
       </div>
     `;
-    printHtmlDocument(`Salary Slip ${sal.voucherNo}`, html, {
+    printHtmlDocument(`Salary Slip ${safeVoucher}`, html, {
       orientation: receiptOrientation,
       perPage: receiptPerPage,
       duplicateSingle: true,
@@ -5426,6 +5474,8 @@ export const FinanceView: React.FC = () => {
                     setSalBasic('');
                     setSalBonus('0');
                     setSalDeduction('0');
+                    setSalUtr('');
+                    setSalUnverifiedAck(false);
                   }}
                   className="text-xs text-rose-600 font-bold"
                 >
@@ -5443,8 +5493,11 @@ export const FinanceView: React.FC = () => {
                 onChange={(e) => {
                   const id = e.target.value;
                   setSalTeacherId(id);
+                  setSalUnverifiedAck(false);
                   const t = coreDirectory.teachers.find((tc) => tc.id === id);
                   if (t?.salary) setSalBasic(String(t.salary));
+                  if (t?.payoutDetails?.preferredMode === 'UPI') setSalMode('UPI');
+                  else if (t?.payoutDetails?.preferredMode === 'BANK_TRANSFER') setSalMode('BANK_TRANSFER');
                 }}
                 className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
               >
@@ -5452,6 +5505,7 @@ export const FinanceView: React.FC = () => {
                 {coreDirectory.teachers.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.name} ({t.designation || 'Teacher'})
+                    {t.payoutDetails?.verificationStatus === 'VERIFIED' ? ' ✓' : ''}
                   </option>
                 ))}
               </select>
@@ -5523,6 +5577,246 @@ export const FinanceView: React.FC = () => {
                 />
               </div>
             </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Payment Mode
+                </label>
+                <select
+                  value={salMode}
+                  onChange={(e) => {
+                    setSalMode(e.target.value);
+                    setSalUnverifiedAck(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                >
+                  <option value="BANK_TRANSFER">Bank Transfer (NEFT/IMPS)</option>
+                  <option value="UPI">UPI / QR Code</option>
+                  <option value="CASH">Cash</option>
+                  <option value="CHEQUE">Cheque</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  UTR / Txn Ref No.
+                </label>
+                <input
+                  type="text"
+                  value={salUtr}
+                  onChange={(e) => setSalUtr(e.target.value.slice(0, 64))}
+                  placeholder="Optional ref no."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+                />
+              </div>
+            </div>
+
+            {/* Verified Direct Payout Destination Card */}
+            {(() => {
+              const selTeacher = coreDirectory.teachers.find((tc) => tc.id === salTeacherId);
+              if (!selTeacher) return null;
+              const payout = selTeacher.payoutDetails;
+              const pm = getPayoutStatusMeta(payout?.verificationStatus);
+              const isVerified = payout?.verificationStatus === 'VERIFIED';
+              const cooling = isWithinCoolingOffWindow(payout?.lastChangedAt, 24);
+              const coolingHours = getCoolingOffHoursRemaining(payout?.lastChangedAt, 24);
+              const netAmount =
+                Number(salBasic || selTeacher.salary || 0) +
+                Number(salBonus || 0) -
+                Number(salDeduction || 0);
+              const upiUrl = isVerified
+                ? buildSafeUpiPayUrl({
+                    upiId: payout?.upiId,
+                    payeeName: payout?.accountHolderName || selTeacher.name,
+                    amount: netAmount,
+                    note: `Salary ${salMonth} ${new Date().getFullYear()}`,
+                  })
+                : null;
+              const qrImg =
+                payout?.upiQrUrl && isSafeQrImageUri(payout.upiQrUrl)
+                  ? resolveMediaUri(payout.upiQrUrl, mediaCache)
+                  : '';
+
+              const copyText = async (field: string, val?: string) => {
+                if (!val) return;
+                try {
+                  await navigator.clipboard.writeText(val);
+                  setSalCopiedField(field);
+                  setTimeout(() => setSalCopiedField(null), 1500);
+                } catch {
+                  // Ignore clipboard restrictions
+                }
+              };
+
+              return (
+                <div
+                  className={`rounded-xl border-2 p-3 space-y-2 text-xs ${
+                    isVerified
+                      ? 'bg-emerald-50/70 border-emerald-300'
+                      : 'bg-amber-50 border-amber-300'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-1.5">
+                    <span className="font-black text-slate-900 flex items-center gap-1.5">
+                      <Building2 className="w-3.5 h-3.5 text-emerald-700" />
+                      <span>Payout Account Details</span>
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-extrabold ${pm.badgeClass}`}
+                    >
+                      {isVerified ? (
+                        <ShieldCheck className="w-3 h-3" />
+                      ) : (
+                        <ShieldAlert className="w-3 h-3" />
+                      )}
+                      <span>
+                        {isVerified
+                          ? payout?.pennyDropConfirmed
+                            ? 'Verified + ₹1 Test ✓'
+                            : 'Verified'
+                          : payout?.verificationStatus || 'Not Added'}
+                      </span>
+                    </span>
+                  </div>
+                  {isVerified && payout?.pennyDropUtr && (
+                    <p className="text-[10px] font-mono text-emerald-800 font-bold">
+                      ₹1 Test UTR: {payout.pennyDropUtr}
+                    </p>
+                  )}
+
+                  {cooling && !isVerified && (
+                    <p className="text-[11px] font-bold text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2 py-1">
+                      ⚠ Alert: Recently updated ({coolingHours}h left in 24h security hold). Confirm by phone before transfer!
+                    </p>
+                  )}
+
+                  {!payout || (!payout.accountNumber && !payout.upiId && !payout.upiQrUrl) ? (
+                    <p className="text-[11px] text-amber-900 font-semibold">
+                      Staff member has not added Bank/UPI/QR details in Teacher Portal yet.
+                    </p>
+                  ) : (
+                    <div className="space-y-1.5 text-[11px]">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-slate-600">Holder:</span>
+                        <strong className="text-slate-900">{payout.accountHolderName || '—'}</strong>
+                      </div>
+                      {payout.accountNumber && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-600">A/C ({payout.bankName || 'Bank'}):</span>
+                          <div className="flex items-center gap-1">
+                            <strong className="font-mono text-[#0018A8]">
+                              {isVerified ? payout.accountNumber : maskAccountNumber(payout.accountNumber)}
+                            </strong>
+                            {isVerified && (
+                              <button
+                                type="button"
+                                onClick={() => copyText('acc', payout.accountNumber)}
+                                className="p-0.5 rounded bg-white border border-slate-200 cursor-pointer"
+                                title="Copy Account Number"
+                              >
+                                <Copy className="w-3 h-3 text-slate-600" />
+                              </button>
+                            )}
+                            {salCopiedField === 'acc' && (
+                              <span className="text-[9px] text-emerald-700 font-bold">Copied</span>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {payout.ifscCode && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-600">IFSC:</span>
+                          <div className="flex items-center gap-1">
+                            <strong className="font-mono text-slate-900">{payout.ifscCode}</strong>
+                            {isVerified && (
+                              <button
+                                type="button"
+                                onClick={() => copyText('ifsc', payout.ifscCode)}
+                                className="p-0.5 rounded bg-white border border-slate-200 cursor-pointer"
+                                title="Copy IFSC"
+                              >
+                                <Copy className="w-3 h-3 text-slate-600" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                      {payout.upiId && (
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-slate-600">UPI ID:</span>
+                          <div className="flex items-center gap-1">
+                            <strong className="font-mono text-emerald-800">
+                              {isVerified ? payout.upiId : maskUpiId(payout.upiId)}
+                            </strong>
+                            {isVerified && (
+                              <button
+                                type="button"
+                                onClick={() => copyText('upi', payout.upiId)}
+                                className="p-0.5 rounded bg-white border border-slate-200 cursor-pointer"
+                                title="Copy UPI ID"
+                              >
+                                <Copy className="w-3 h-3 text-slate-600" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {qrImg && (
+                        <div className="pt-2 flex flex-col items-center gap-1">
+                          <span className="text-[10px] font-bold text-slate-600 flex items-center gap-1">
+                            <QrCode className="w-3 h-3 text-emerald-700" /> UPI QR Code
+                          </span>
+                          <div className="relative">
+                            <img
+                              src={qrImg}
+                              alt="Staff UPI QR"
+                              className={`w-28 h-28 object-contain bg-white border border-slate-300 rounded-lg p-1 ${
+                                isVerified ? '' : 'blur-xs opacity-60'
+                              }`}
+                            />
+                            {!isVerified && (
+                              <div className="absolute inset-0 flex items-center justify-center p-1 text-center">
+                                <span className="px-1.5 py-0.5 rounded bg-rose-700 text-white text-[9px] font-black">
+                                  Verify in Faculty First
+                                </span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+
+                      {upiUrl && netAmount > 0 && (
+                        <a
+                          href={upiUrl}
+                          className="w-full mt-1 py-1.5 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-extrabold flex items-center justify-center gap-1.5"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Pay ₹{netAmount.toLocaleString('en-IN')} via UPI App</span>
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  {!editingSalId &&
+                    (salMode === 'BANK_TRANSFER' || salMode === 'UPI') &&
+                    !isVerified && (
+                      <label className="flex items-start gap-2 pt-2 border-t border-amber-300/80 cursor-pointer text-[11px] font-bold text-rose-900">
+                        <input
+                          type="checkbox"
+                          checked={salUnverifiedAck}
+                          onChange={(e) => setSalUnverifiedAck(e.target.checked)}
+                          className="mt-0.5 accent-rose-600"
+                        />
+                        <span>
+                          Account is not verified in Faculty yet. I confirm I verified the payee manually before recording this transfer.
+                        </span>
+                      </label>
+                    )}
+                </div>
+              );
+            })()}
+
             <button
               type="submit"
               className="w-full py-2.5 bg-slate-900 hover:bg-slate-800 text-white rounded-xl text-xs font-bold transition cursor-pointer"
@@ -5543,7 +5837,7 @@ export const FinanceView: React.FC = () => {
                   <tr className="bg-slate-50 text-[11px] font-bold uppercase text-slate-500 border-b border-slate-200">
                     <th className="py-3 px-4">Voucher</th>
                     <th className="py-3 px-4">Staff Name</th>
-                    <th className="py-3 px-4">Month</th>
+                    <th className="py-3 px-4">Month &amp; Mode</th>
                     <th className="py-3 px-4 text-right">Net Paid</th>
                     <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
@@ -5554,11 +5848,22 @@ export const FinanceView: React.FC = () => {
                       <td className="py-2.5 px-4 font-mono font-bold text-slate-700">
                         {sal.voucherNo}
                       </td>
-                      <td className="py-2.5 px-4 font-bold text-slate-900">
-                        {sal.teacherName}
+                      <td className="py-2.5 px-4">
+                        <div className="font-bold text-slate-900">{sal.teacherName}</div>
+                        {sal.payoutTargetMasked && (
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {sal.payoutTargetMasked}
+                          </div>
+                        )}
                       </td>
                       <td className="py-2.5 px-4">
-                        {sal.month} {sal.year}
+                        <div>
+                          {sal.month} {sal.year}
+                        </div>
+                        <div className="text-[10px] text-slate-500 font-semibold">
+                          {sal.paymentMode}
+                          {sal.utrNumber ? ` · UTR: ${sal.utrNumber}` : ''}
+                        </div>
                       </td>
                       <td className="py-2.5 px-4 text-right font-extrabold text-emerald-700">
                         ₹{Number(sal.netPaid).toLocaleString('en-IN')}
@@ -5575,6 +5880,8 @@ export const FinanceView: React.FC = () => {
                               setSalBonus(String(sal.bonus));
                               setSalDeduction(String(sal.deductions));
                               setSalMode(sal.paymentMode);
+                              setSalUtr(sal.utrNumber || '');
+                              setSalUnverifiedAck(false);
                             }}
                             className="p-1.5 bg-blue-50 text-[#0018A8] hover:bg-[#0018A8] hover:text-white rounded-lg cursor-pointer"
                             title="Edit Salary Slip"
