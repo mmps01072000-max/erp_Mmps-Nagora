@@ -754,6 +754,52 @@ export interface InventoryAssetItem {
   remarks?: string;
 }
 
+export type SchoolBellTone =
+  | 'ELECTRIC_SCHOOL_BELL'
+  | 'BRASS_HAND_BELL'
+  | 'DIGITAL_CHIME'
+  | 'LONG_DISMISSAL_BELL'
+  | 'EMERGENCY_SIREN';
+
+export type SchoolBellType =
+  | 'ASSEMBLY'
+  | 'PERIOD'
+  | 'RECESS'
+  | 'WARNING'
+  | 'DISMISSAL'
+  | 'EXAM'
+  | 'CUSTOM';
+
+export type SchoolBellPresetId =
+  | 'REGULAR'
+  | 'SUMMER_MORNING'
+  | 'HALF_DAY_SATURDAY'
+  | 'EXAM_DAY';
+
+export interface SchoolBellSlot {
+  id: string;
+  time: string; // HH:MM (24-hour format)
+  labelHi: string;
+  labelEn: string;
+  type: SchoolBellType;
+  tone: SchoolBellTone;
+  ringCount: number; // 1..5 (for LONG_DISMISSAL_BELL controls extended ring cycles)
+  durationSec?: number;
+  voiceAnnouncement?: string;
+  enabled: boolean;
+}
+
+export interface SchoolBellConfig {
+  autoEnabled: boolean;
+  volume: number; // 0 to 100
+  voiceEnabled: boolean;
+  skipSundays: boolean;
+  skipHolidays: boolean;
+  activePreset: SchoolBellPresetId;
+  slots: SchoolBellSlot[];
+  lastUpdated?: string;
+}
+
 export interface AcademicOpsPayload {
   exams: Exam[];
   examSchedules?: ExamScheduleItem[];
@@ -770,6 +816,7 @@ export interface AcademicOpsPayload {
   ptmEvents?: PtmEventItem[];
   visitorGatePasses?: VisitorGatePassItem[];
   inventoryAssets?: InventoryAssetItem[];
+  bellConfig?: SchoolBellConfig;
 }
 
 export interface RoleDefinition {

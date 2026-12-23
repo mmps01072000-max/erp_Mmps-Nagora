@@ -81,12 +81,12 @@ export const FacultyView: React.FC = () => {
   const [rowUploadingId, setRowUploadingId] = useState<string | null>(null);
   const [noticeText, setNoticeText] = useState<string | null>(null);
 
-  // Class, Subject & Timing Assignment Modal state
+  // Class, Subject & Timing Assignment Modal state (supports selecting multiple classes & multiple subjects at once)
   const [assignTeacher, setAssignTeacher] = useState<Teacher | null>(null);
   const [draftAssignments, setDraftAssignments] = useState<TeacherClassAssignment[]>([]);
-  const [slotClass, setSlotClass] = useState('');
+  const [selectedSlotClasses, setSelectedSlotClasses] = useState<string[]>([]);
   const [slotSection, setSlotSection] = useState('ALL');
-  const [slotSubject, setSlotSubject] = useState('');
+  const [selectedSlotSubjects, setSelectedSlotSubjects] = useState<string[]>([]);
   const [slotDay, setSlotDay] = useState<TeachingDayScope>('ALL_DAYS');
   const [slotPeriodNo, setSlotPeriodNo] = useState<number>(1);
   const [slotStartTime, setSlotStartTime] = useState('09:00');
@@ -102,15 +102,45 @@ export const FacultyView: React.FC = () => {
     const defaultSubject = coreDirectory.subjects[0]?.name || tch.subjects?.[0] || 'Mathematics';
     const nextPeriod = Math.min(8, existing.length + 1);
     const pt = DEFAULT_PERIOD_TIMES[nextPeriod] || DEFAULT_PERIOD_TIMES[1];
-    setSlotClass(defaultClass);
+    setSelectedSlotClasses(defaultClass ? [defaultClass] : []);
     setSlotSection('ALL');
-    setSlotSubject(defaultSubject);
+    setSelectedSlotSubjects(defaultSubject ? [defaultSubject] : []);
     setSlotDay('ALL_DAYS');
     setSlotPeriodNo(nextPeriod);
     setSlotStartTime(pt.start);
     setSlotEndTime(pt.end);
     setSlotCanAttendance(true);
     setSlotCanMarks(true);
+  };
+
+  const toggleSlotClass = (className: string) => {
+    setSelectedSlotClasses((prev) =>
+      prev.includes(className) ? prev.filter((c) => c !== className) : [...prev, className]
+    );
+  };
+
+  const toggleSlotSubject = (subjectName: string) => {
+    setSelectedSlotSubjects((prev) => {
+      if (subjectName === 'ALL') {
+        return prev.includes('ALL') ? [] : ['ALL'];
+      }
+      const withoutAll = prev.filter((s) => s !== 'ALL');
+      return withoutAll.includes(subjectName)
+        ? withoutAll.filter((s) => s !== subjectName)
+        : [...withoutAll, subjectName];
+    });
+  };
+
+  const toggleCommaListValue = (currentText: string, value: string): string => {
+    const items = currentText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const exists = items.some((i) => i.toLowerCase() === value.toLowerCase());
+    const next = exists
+      ? items.filter((i) => i.toLowerCase() !== value.toLowerCase())
+      : [...items, value];
+    return next.join(', ');
   };
 
   const handlePeriodNoChange = (pNo: number) => {
@@ -122,28 +152,80 @@ export const FacultyView: React.FC = () => {
     }
   };
 
-  const handleAddAssignmentSlot = () => {
-    if (!slotClass.trim() || !slotSubject.trim()) return;
-    const newSlot: TeacherClassAssignment = {
-      id: generateId('asg'),
-      className: slotClass.trim(),
-      section: slotSection || 'ALL',
-      subject: slotSubject.trim(),
-      day: slotDay,
-      periodNo: Number(slotPeriodNo) || 1,
-      startTime: slotStartTime || '09:00',
-      endTime: slotEndTime || '09:40',
-      canTakeAttendance: slotCanAttendance,
-      canEnterMarks: slotCanMarks,
-    };
-    setDraftAssignments((prev) => [...prev, newSlot]);
-    const nextP = slotPeriodNo < 8 ? slotPeriodNo + 1 : 1;
-    setSlotPeriodNo(nextP);
-    const pt = DEFAULT_PERIOD_TIMES[nextP];
-    if (pt) {
-      setSlotStartTime(pt.start);
-      setSlotEndTime(pt.end);
+  const handleAddAssignmentSlots = () => {
+    if (selectedSlotClasses.length === 0 || selectedSlotSubjects.length === 0) return;
+
+    const existingKeys = new Set(
+      draftAssignments.map(
+        (a) =>
+          `${a.className.trim().toLowerCase()}__${(a.section || 'ALL').toUpperCase()}__${a.subject.trim().toLowerCase()}__${a.day}`
+      )
+    );
+
+    const newSlots: TeacherClassAssignment[] = [];
+    let currentPeriod = Number(slotPeriodNo) || 1;
+    let isFirstSlot = true;
+
+    selectedSlotClasses.forEach((cls) => {
+      selectedSlotSubjects.forEach((sub) => {
+        const key = `${cls.trim().toLowerCase()}__${(slotSection || 'ALL').toUpperCase()}__${sub.trim().toLowerCase()}__${slotDay}`;
+        if (existingKeys.has(key)) return;
+        existingKeys.add(key);
+
+        const defaultTime = DEFAULT_PERIOD_TIMES[currentPeriod] || DEFAULT_PERIOD_TIMES[1];
+        const start = isFirstSlot ? slotStartTime || defaultTime.start : defaultTime.start;
+        const end = isFirstSlot ? slotEndTime || defaultTime.end : defaultTime.end;
+
+        newSlots.push({
+          id: generateId('asg'),
+          className: cls.trim(),
+          section: slotSection || 'ALL',
+          subject: sub.trim(),
+          day: slotDay,
+          periodNo: currentPeriod,
+          startTime: start,
+          endTime: end,
+          canTakeAttendance: slotCanAttendance,
+          canEnterMarks: slotCanMarks,
+        });
+
+        isFirstSlot = false;
+        currentPeriod = currentPeriod < 8 ? currentPeriod + 1 : 1;
+      });
+    });
+
+    if (newSlots.length === 0) return;
+
+    setDraftAssignments((prev) => [...prev, ...newSlots]);
+    setSlotPeriodNo(currentPeriod);
+    const nextPt = DEFAULT_PERIOD_TIMES[currentPeriod];
+    if (nextPt) {
+      setSlotStartTime(nextPt.start);
+      setSlotEndTime(nextPt.end);
     }
+  };
+
+  const handleUpdateSlotField = <K extends keyof TeacherClassAssignment>(
+    slotId: string,
+    field: K,
+    value: TeacherClassAssignment[K]
+  ) => {
+    setDraftAssignments((prev) =>
+      prev.map((item) => {
+        if (item.id !== slotId) return item;
+        if (field === 'periodNo') {
+          const pNo = Number(value) || 1;
+          const pt = DEFAULT_PERIOD_TIMES[pNo];
+          return {
+            ...item,
+            periodNo: pNo,
+            startTime: pt ? pt.start : item.startTime,
+            endTime: pt ? pt.end : item.endTime,
+          };
+        }
+        return { ...item, [field]: value };
+      })
+    );
   };
 
   const handleToggleSlotPermission = (
@@ -777,12 +859,80 @@ export const FacultyView: React.FC = () => {
                 </div>
               </div>
               <div>
-                <label className="block text-xs text-slate-600 mb-1">Subjects (comma-separated)</label>
-                <input value={subjectsText} onChange={(e) => setSubjectsText(e.target.value)} placeholder="Mathematics, Science" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Subjects (एक से ज़्यादा विषय चुनें / comma-separated)
+                </label>
+                <input
+                  value={subjectsText}
+                  onChange={(e) => setSubjectsText(e.target.value)}
+                  placeholder="Mathematics, Science, Hindi"
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg"
+                />
+                {coreDirectory.subjects.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {coreDirectory.subjects.map((sub) => {
+                      const active = subjectsText
+                        .split(',')
+                        .map((s) => s.trim().toLowerCase())
+                        .includes(sub.name.trim().toLowerCase());
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() =>
+                            setSubjectsText((prev) => toggleCommaListValue(prev, sub.name))
+                          }
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-purple-700 border-purple-700 text-white'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-purple-50'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {sub.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
               <div>
-                <label className="block text-xs text-slate-600 mb-1">Assigned Classes (comma-separated)</label>
-                <input value={classesText} onChange={(e) => setClassesText(e.target.value)} placeholder="Class 6, Class 7, Class 8" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Assigned Classes (एक से ज़्यादा कक्षाएं चुनें / comma-separated)
+                </label>
+                <input
+                  value={classesText}
+                  onChange={(e) => setClassesText(e.target.value)}
+                  placeholder="Class 6, Class 7, Class 8"
+                  className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg"
+                />
+                {coreDirectory.classes.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 mt-1.5">
+                    {coreDirectory.classes.map((cls) => {
+                      const active = classesText
+                        .split(',')
+                        .map((s) => s.trim().toLowerCase())
+                        .includes(cls.name.trim().toLowerCase());
+                      return (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          onClick={() =>
+                            setClassesText((prev) => toggleCommaListValue(prev, cls.name))
+                          }
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-indigo-700 border-indigo-700 text-white'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-indigo-50'
+                          }`}
+                        >
+                          {active ? '✓ ' : '+ '}
+                          {cls.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
               <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                 <div className="flex items-center justify-between">
@@ -856,36 +1006,152 @@ export const FacultyView: React.FC = () => {
             </div>
 
             <div className="p-5 space-y-5 overflow-y-auto flex-1">
-              {/* Add New Slot Form */}
-              <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+              {/* Add New Multi-Class & Multi-Subject Slot Form */}
+              <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-4">
                 <div className="flex items-center justify-between flex-wrap gap-2">
                   <h3 className="text-xs font-extrabold text-indigo-950 flex items-center gap-1.5">
                     <Plus className="w-3.5 h-3.5 text-indigo-700" />
-                    <span>नया क्लास / विषय / टाइमिंग स्लॉट जोड़ें (Add Teaching Period Slot)</span>
+                    <span>
+                      1 या उससे ज़्यादा कक्षाएं और विषय एक साथ चुनें (Select Multiple Classes &amp; Subjects)
+                    </span>
                   </h3>
                   <span className="text-[10px] font-bold text-indigo-700 bg-white px-2 py-0.5 rounded border border-indigo-200">
-                    Timetable Auto-Sync Active
+                    Multi-Select · Timetable Auto-Sync
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Class (कक्षा) *
+                {/* Multi-Select Classes Grid */}
+                <div className="bg-white rounded-xl border border-indigo-200 p-3 space-y-2">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <label className="text-[11px] font-extrabold text-indigo-950">
+                      1. Classes चुनें (1 या अधिक कक्षाएं टिक करें) * —{' '}
+                      <span className="text-indigo-700">
+                        {selectedSlotClasses.length} selected
+                      </span>
                     </label>
-                    <select
-                      value={slotClass}
-                      onChange={(e) => setSlotClass(e.target.value)}
-                      className="w-full h-9 px-2.5 text-xs font-semibold border border-indigo-200 rounded-lg bg-white"
-                    >
-                      {coreDirectory.classes.map((cls) => (
-                        <option key={cls.id} value={cls.name}>
-                          {cls.name}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedSlotClasses(coreDirectory.classes.map((c) => c.name))
+                        }
+                        className="px-2 py-0.5 rounded bg-indigo-100 hover:bg-indigo-200 text-indigo-900 cursor-pointer"
+                      >
+                        Select All
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSlotClasses([])}
+                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
                   </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {coreDirectory.classes.map((cls) => {
+                      const isChecked = selectedSlotClasses.includes(cls.name);
+                      return (
+                        <button
+                          key={cls.id}
+                          type="button"
+                          onClick={() => toggleSlotClass(cls.name)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                            isChecked
+                              ? 'bg-indigo-600 border-indigo-700 text-white shadow-2xs'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/50'
+                          }`}
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[10px] font-black ${
+                              isChecked
+                                ? 'bg-white text-indigo-700'
+                                : 'border border-slate-400 bg-white'
+                            }`}
+                          >
+                            {isChecked ? '✓' : ''}
+                          </span>
+                          <span>{cls.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
+                {/* Multi-Select Subjects Grid */}
+                <div className="bg-white rounded-xl border border-purple-200 p-3 space-y-2">
+                  <div className="flex items-center justify-between flex-wrap gap-2">
+                    <label className="text-[11px] font-extrabold text-purple-950">
+                      2. Subjects चुनें (1 या अधिक विषय टिक करें) * —{' '}
+                      <span className="text-purple-700">
+                        {selectedSlotSubjects.includes('ALL')
+                          ? 'All Subjects (सभी विषय)'
+                          : `${selectedSlotSubjects.length} selected`}
+                      </span>
+                    </label>
+                    <div className="flex items-center gap-1.5 text-[10px] font-bold">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedSlotSubjects(coreDirectory.subjects.map((s) => s.name))
+                        }
+                        className="px-2 py-0.5 rounded bg-purple-100 hover:bg-purple-200 text-purple-900 cursor-pointer"
+                      >
+                        Select All Subjects
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedSlotSubjects([])}
+                        className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => toggleSlotSubject('ALL')}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-extrabold border transition-all cursor-pointer ${
+                        selectedSlotSubjects.includes('ALL')
+                          ? 'bg-amber-500 border-amber-600 text-slate-950 shadow-2xs'
+                          : 'bg-amber-50 border-amber-200 text-amber-900 hover:bg-amber-100'
+                      }`}
+                    >
+                      <span>{selectedSlotSubjects.includes('ALL') ? '✓' : '+'}</span>
+                      <span>All Subjects (क्लास टीचर / सभी विषय)</span>
+                    </button>
+                    {coreDirectory.subjects.map((sub) => {
+                      const isChecked = selectedSlotSubjects.includes(sub.name);
+                      return (
+                        <button
+                          key={sub.id}
+                          type="button"
+                          onClick={() => toggleSlotSubject(sub.name)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                            isChecked
+                              ? 'bg-purple-700 border-purple-800 text-white shadow-2xs'
+                              : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-purple-300 hover:bg-purple-50/50'
+                          }`}
+                        >
+                          <span
+                            className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[10px] font-black ${
+                              isChecked
+                                ? 'bg-white text-purple-800'
+                                : 'border border-slate-400 bg-white'
+                            }`}
+                          >
+                            {isChecked ? '✓' : ''}
+                          </span>
+                          <span>{sub.name}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Section, Day, Starting Period & Timing Controls */}
+                <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 items-end">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
                       Section (सेक्शन)
@@ -893,30 +1159,12 @@ export const FacultyView: React.FC = () => {
                     <select
                       value={slotSection}
                       onChange={(e) => setSlotSection(e.target.value)}
-                      className="w-full h-9 px-2.5 text-xs font-semibold border border-indigo-200 rounded-lg bg-white"
+                      className="w-full h-9 px-2 text-xs font-semibold border border-indigo-200 rounded-lg bg-white"
                     >
-                      <option value="ALL">All Sections (सभी)</option>
+                      <option value="ALL">All Sections</option>
                       {coreDirectory.sections.map((sec) => (
                         <option key={sec.id} value={sec.name}>
                           Section {sec.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Subject (विषय) *
-                    </label>
-                    <select
-                      value={slotSubject}
-                      onChange={(e) => setSlotSubject(e.target.value)}
-                      className="w-full h-9 px-2.5 text-xs font-semibold border border-indigo-200 rounded-lg bg-white"
-                    >
-                      <option value="ALL">All Subjects (क्लास टीचर / सभी विषय)</option>
-                      {coreDirectory.subjects.map((sub) => (
-                        <option key={sub.id} value={sub.name}>
-                          {sub.name}
                         </option>
                       ))}
                     </select>
@@ -929,7 +1177,7 @@ export const FacultyView: React.FC = () => {
                     <select
                       value={slotDay}
                       onChange={(e) => setSlotDay(e.target.value as TeachingDayScope)}
-                      className="w-full h-9 px-2.5 text-xs font-semibold border border-indigo-200 rounded-lg bg-white"
+                      className="w-full h-9 px-2 text-xs font-semibold border border-indigo-200 rounded-lg bg-white"
                     >
                       <option value="ALL_DAYS">{WEEKDAY_HI_LABELS.ALL_DAYS}</option>
                       {SCHOOL_WEEKDAYS.map((d) => (
@@ -939,17 +1187,15 @@ export const FacultyView: React.FC = () => {
                       ))}
                     </select>
                   </div>
-                </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Period No. (पीरियड)
+                      Start Period
                     </label>
                     <select
                       value={slotPeriodNo}
                       onChange={(e) => handlePeriodNoChange(Number(e.target.value))}
-                      className="w-full h-9 px-2.5 text-xs font-mono font-bold border border-indigo-200 rounded-lg bg-white"
+                      className="w-full h-9 px-2 text-xs font-mono font-bold border border-indigo-200 rounded-lg bg-white"
                     >
                       {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => (
                         <option key={p} value={p}>
@@ -961,36 +1207,44 @@ export const FacultyView: React.FC = () => {
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      Start Time (शुरू समय)
+                      Start Time
                     </label>
                     <input
                       type="time"
                       value={slotStartTime}
                       onChange={(e) => setSlotStartTime(e.target.value)}
-                      className="w-full h-9 px-2.5 text-xs font-mono border border-indigo-200 rounded-lg bg-white"
+                      className="w-full h-9 px-2 text-xs font-mono border border-indigo-200 rounded-lg bg-white"
                     />
                   </div>
 
                   <div>
                     <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      End Time (समाप्ति समय)
+                      End Time
                     </label>
                     <input
                       type="time"
                       value={slotEndTime}
                       onChange={(e) => setSlotEndTime(e.target.value)}
-                      className="w-full h-9 px-2.5 text-xs font-mono border border-indigo-200 rounded-lg bg-white"
+                      className="w-full h-9 px-2 text-xs font-mono border border-indigo-200 rounded-lg bg-white"
                     />
                   </div>
 
                   <div>
                     <button
                       type="button"
-                      onClick={handleAddAssignmentSlot}
-                      className="w-full h-9 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      disabled={
+                        selectedSlotClasses.length === 0 || selectedSlotSubjects.length === 0
+                      }
+                      onClick={handleAddAssignmentSlots}
+                      className="w-full h-9 px-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-extrabold flex items-center justify-center gap-1 cursor-pointer shadow-xs whitespace-nowrap"
                     >
                       <Plus className="w-3.5 h-3.5" />
-                      <span>+ Add Slot (जोड़ें)</span>
+                      <span>
+                        Add{' '}
+                        {selectedSlotClasses.length * selectedSlotSubjects.length > 0
+                          ? `(${selectedSlotClasses.length * selectedSlotSubjects.length})`
+                          : ''}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -1003,7 +1257,7 @@ export const FacultyView: React.FC = () => {
                       onChange={(e) => setSlotCanAttendance(e.target.checked)}
                       className="w-4 h-4 accent-emerald-600 rounded"
                     />
-                    <span>Allow Student Attendance (इस कक्षा की हाजिरी लेने की अनुमति)</span>
+                    <span>Allow Student Attendance (हाजिरी लेने की अनुमति)</span>
                   </label>
                   <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-800 cursor-pointer">
                     <input
@@ -1012,74 +1266,141 @@ export const FacultyView: React.FC = () => {
                       onChange={(e) => setSlotCanMarks(e.target.checked)}
                       className="w-4 h-4 accent-indigo-600 rounded"
                     />
-                    <span>Allow Exam Marks Entry (इस विषय के अंक भरने की अनुमति)</span>
+                    <span>Allow Exam Marks Entry (परीक्षा अंक भरने की अनुमति)</span>
                   </label>
                 </div>
               </div>
 
-              {/* Assigned Slots Table */}
+              {/* Assigned Slots Table (with inline Period, Timing, Day & Permission editing) */}
               <div>
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex items-center justify-between flex-wrap gap-2 mb-2">
                   <h3 className="text-xs font-extrabold text-slate-900 flex items-center gap-1.5">
                     <BookOpen className="w-3.5 h-3.5 text-purple-700" />
                     <span>
-                      आवंटित कक्षाएं व समय-सारणी ({draftAssignments.length} Slots Assigned)
+                      आवंटित कक्षाएं व समय-सारणी ({draftAssignments.length} Slots ·{' '}
+                      {new Set(draftAssignments.map((a) => a.className)).size} Classes ·{' '}
+                      {new Set(draftAssignments.map((a) => a.subject)).size} Subjects)
                     </span>
                   </h3>
-                  {draftAssignments.length === 0 &&
-                    ((assignTeacher.assignedClasses?.length || 0) > 0 ||
-                      (assignTeacher.subjects?.length || 0) > 0) && (
-                      <span className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded">
-                        पुराना रिकॉर्ड: {(assignTeacher.assignedClasses || []).join(', ') || '—'} ·{' '}
-                        {(assignTeacher.subjects || []).join(', ') || '—'}
+                  <div className="flex items-center gap-2">
+                    {draftAssignments.length > 0 && (
+                      <span className="text-[10px] text-indigo-700 font-semibold flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        <span>नीचे किसी भी रो का Period या Time सीधे बदल सकते हैं</span>
                       </span>
                     )}
+                    {draftAssignments.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => setDraftAssignments([])}
+                        className="text-[10px] font-bold px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 cursor-pointer"
+                      >
+                        Clear All
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {draftAssignments.length === 0 ? (
                   <div className="p-6 rounded-xl border-2 border-dashed border-slate-200 text-center text-xs text-slate-500">
-                    अभी कोई क्लास / विषय / टाइमिंग स्लॉट नहीं जोड़ा गया है। ऊपर से Class, Subject और Time चुनकर &ldquo;+ Add Slot&rdquo; दबाएं।
+                    अभी कोई क्लास / विषय स्लॉट नहीं जोड़ा गया है। ऊपर से 1 या अधिक Classes और Subjects चुनकर &ldquo;+ Add&rdquo; बटन दबाएं।
                   </div>
                 ) : (
                   <div className="border border-slate-200 rounded-xl overflow-x-auto">
                     <table className="w-full text-left border-collapse text-xs">
                       <thead>
                         <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold text-slate-700 uppercase">
-                          <th className="py-2.5 px-3">Day (दिन)</th>
-                          <th className="py-2.5 px-3">Period &amp; Timing</th>
-                          <th className="py-2.5 px-3">Class &amp; Section</th>
-                          <th className="py-2.5 px-3">Subject (विषय)</th>
-                          <th className="py-2.5 px-3 text-center">Permissions (अधिकार)</th>
-                          <th className="py-2.5 px-3 text-right">Remove</th>
+                          <th className="py-2.5 px-2.5">Class &amp; Section</th>
+                          <th className="py-2.5 px-2.5">Subject (विषय)</th>
+                          <th className="py-2.5 px-2.5">Day (दिन)</th>
+                          <th className="py-2.5 px-2.5">Period &amp; Timing</th>
+                          <th className="py-2.5 px-2.5 text-center">Permissions</th>
+                          <th className="py-2.5 px-2.5 text-right">Del</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {draftAssignments.map((slot) => (
                           <tr key={slot.id} className="hover:bg-slate-50/70">
-                            <td className="py-2.5 px-3 font-semibold text-slate-800 whitespace-nowrap">
-                              {WEEKDAY_HI_LABELS[slot.day] || slot.day}
+                            <td className="py-2 px-2.5 whitespace-nowrap">
+                              <div className="font-extrabold text-slate-900">{slot.className}</div>
+                              <select
+                                value={slot.section || 'ALL'}
+                                onChange={(e) =>
+                                  handleUpdateSlotField(slot.id, 'section', e.target.value)
+                                }
+                                className="mt-0.5 h-6 px-1.5 text-[10px] font-semibold border border-slate-200 rounded bg-white text-slate-700"
+                              >
+                                <option value="ALL">All Sec</option>
+                                {coreDirectory.sections.map((sec) => (
+                                  <option key={sec.id} value={sec.name}>
+                                    Sec {sec.name}
+                                  </option>
+                                ))}
+                              </select>
                             </td>
-                            <td className="py-2.5 px-3 whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5 font-mono text-[11px] font-bold text-indigo-900">
-                                <Clock className="w-3 h-3 text-indigo-600" />
-                                <span>P-{slot.periodNo}</span>
-                                <span className="text-slate-400">|</span>
-                                <span>
-                                  {formatTime12h(slot.startTime)} – {formatTime12h(slot.endTime)}
-                                </span>
+                            <td className="py-2 px-2.5 font-bold text-purple-900 whitespace-nowrap">
+                              {slot.subject === 'ALL' ? 'All Subjects (सभी)' : slot.subject}
+                            </td>
+                            <td className="py-2 px-2.5 whitespace-nowrap">
+                              <select
+                                value={slot.day}
+                                onChange={(e) =>
+                                  handleUpdateSlotField(
+                                    slot.id,
+                                    'day',
+                                    e.target.value as TeachingDayScope
+                                  )
+                                }
+                                className="h-7 px-1.5 text-[11px] font-semibold border border-slate-200 rounded bg-white text-slate-800"
+                              >
+                                <option value="ALL_DAYS">Daily (सोम-शनि)</option>
+                                {SCHOOL_WEEKDAYS.map((d) => (
+                                  <option key={d} value={d}>
+                                    {WEEKDAY_HI_LABELS[d]}
+                                  </option>
+                                ))}
+                              </select>
+                            </td>
+                            <td className="py-2 px-2.5 whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <select
+                                  value={slot.periodNo}
+                                  onChange={(e) =>
+                                    handleUpdateSlotField(
+                                      slot.id,
+                                      'periodNo',
+                                      Number(e.target.value)
+                                    )
+                                  }
+                                  className="h-7 px-1 text-[11px] font-mono font-bold border border-indigo-200 rounded bg-indigo-50/50 text-indigo-900"
+                                >
+                                  {[1, 2, 3, 4, 5, 6, 7, 8].map((p) => (
+                                    <option key={p} value={p}>
+                                      P-{p}
+                                    </option>
+                                  ))}
+                                </select>
+                                <input
+                                  type="time"
+                                  value={slot.startTime}
+                                  onChange={(e) =>
+                                    handleUpdateSlotField(slot.id, 'startTime', e.target.value)
+                                  }
+                                  className="h-7 px-1 text-[11px] font-mono border border-slate-200 rounded bg-white"
+                                />
+                                <span className="text-slate-400">–</span>
+                                <input
+                                  type="time"
+                                  value={slot.endTime}
+                                  onChange={(e) =>
+                                    handleUpdateSlotField(slot.id, 'endTime', e.target.value)
+                                  }
+                                  className="h-7 px-1 text-[11px] font-mono border border-slate-200 rounded bg-white"
+                                />
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 font-extrabold text-slate-900 whitespace-nowrap">
-                              {slot.className}{' '}
-                              <span className="text-[11px] font-semibold text-slate-500">
-                                ({slot.section === 'ALL' ? 'All Sec' : `Sec ${slot.section}`})
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-3 font-bold text-purple-900">
-                              {slot.subject === 'ALL' ? 'All Subjects (सभी विषय)' : slot.subject}
-                            </td>
-                            <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                              <div className="inline-flex items-center gap-1.5">
+                            <td className="py-2 px-2.5 text-center whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
                                 <button
                                   type="button"
                                   onClick={() =>
@@ -1091,7 +1412,7 @@ export const FacultyView: React.FC = () => {
                                       : 'bg-slate-100 border-slate-200 text-slate-400 line-through'
                                   }`}
                                 >
-                                  ✓ Attendance
+                                  ✓ Att
                                 </button>
                                 <button
                                   type="button"
@@ -1104,11 +1425,11 @@ export const FacultyView: React.FC = () => {
                                       : 'bg-slate-100 border-slate-200 text-slate-400 line-through'
                                   }`}
                                 >
-                                  ✓ Exam Marks
+                                  ✓ Marks
                                 </button>
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 text-right">
+                            <td className="py-2 px-2.5 text-right">
                               <button
                                 type="button"
                                 onClick={() => handleRemoveSlot(slot.id)}

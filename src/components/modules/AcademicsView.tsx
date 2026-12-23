@@ -29,6 +29,7 @@ import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { copyTextSafe, HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { SchoolBellControlView } from './SchoolBellControlView';
 
 const DAYS: TimetableEntry['day'][] = [
   'Monday',
@@ -39,7 +40,7 @@ const DAYS: TimetableEntry['day'][] = [
   'Saturday',
 ];
 
-type AcademicsSubTab = 'sessions' | 'classes' | 'timetable' | 'homework' | 'syllabus' | 'ptm';
+type AcademicsSubTab = 'sessions' | 'classes' | 'timetable' | 'homework' | 'syllabus' | 'ptm' | 'bell';
 
 export const AcademicsView: React.FC = () => {
   const {
@@ -69,6 +70,7 @@ export const AcademicsView: React.FC = () => {
       'homework',
       'syllabus',
       'ptm',
+      'bell',
     ];
     return all.filter((id) =>
       isSubTabAllowedForRole(userRole, accessControl.permissions, 'academics', id)
@@ -691,6 +693,7 @@ export const AcademicsView: React.FC = () => {
               ['homework', '4. गृहकार्य (Homework)', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
               ['syllabus', '5. पाठ्यक्रम (Syllabus)', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
               ['ptm', '6. PTM व कैलेंडर', 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100'],
+              ['bell', '7. 🔔 स्कूल घंटी (Auto Bell)', 'bg-orange-50 text-orange-900 border-orange-300 hover:bg-orange-100'],
             ] as const
           )
             .filter(([id]) => allowedAcademicsSubTabs.includes(id))
@@ -2579,6 +2582,9 @@ export const AcademicsView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* SubTab 7: Advanced Automatic School Bell Ring System (Period & Chutti) */}
+      {subTab === 'bell' && <SchoolBellControlView />}
     </div>
   );
 };

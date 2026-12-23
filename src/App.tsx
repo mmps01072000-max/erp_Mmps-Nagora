@@ -23,6 +23,7 @@ import { StudentPortalView } from './components/portals/StudentPortalView';
 import { TeacherPortalDashboard } from './components/portals/TeacherPortalDashboard';
 import { PublicAdmissionPortal } from './components/PublicAdmissionPortal';
 import { OfflineIndicator } from './components/PWAControls';
+import { SchoolBellRunner } from './components/SchoolBellRunner';
 import { ActiveTab } from './types/erp';
 import { getBrowserRouteSegments } from './lib/routeUtils';
 import { getAllowedTabsForRole } from './lib/permissionsUtils';
@@ -112,30 +113,33 @@ function ErpWorkspace() {
   }
 
   return (
-    <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
-      {activeTab === 'dashboard' &&
-        (userRole === 'TEACHER' ? (
-          <TeacherPortalDashboard onNavigate={setActiveTab} />
-        ) : (
-          <DashboardView onNavigate={setActiveTab} />
-        ))}
-      {activeTab === 'students' && allowedTabs.includes('students') && <StudentsView />}
-      {activeTab === 'attendance' && allowedTabs.includes('attendance') && <AttendanceView />}
-      {activeTab === 'finance' && allowedTabs.includes('finance') && <FinanceView />}
-      {activeTab === 'accounts' && allowedTabs.includes('accounts') && <SchoolAccountsView />}
-      {activeTab === 'exams' && allowedTabs.includes('exams') && <ExamsView />}
-      {activeTab === 'faculty' && allowedTabs.includes('faculty') && <FacultyView />}
-      {activeTab === 'academics' && allowedTabs.includes('academics') && <AcademicsView />}
-      {activeTab === 'operations' && allowedTabs.includes('operations') && <OperationsView />}
-      {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
-      {activeTab === 'mp_registers' && allowedTabs.includes('mp_registers') && <MpGovtRegistersView />}
-      {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
-      {activeTab === 'smart_hub' && allowedTabs.includes('smart_hub') && <SmartAdvancedHubView />}
-      {activeTab === 'website' && allowedTabs.includes('website') && <WebsiteSettingsView />}
-      {activeTab === 'promotion' && allowedTabs.includes('promotion') && <SocialPromotionView />}
-      {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && <SchoolsView />}
-      {activeTab === 'admin' && allowedTabs.includes('admin') && <AdminCenterView />}
-    </Layout>
+    <>
+      <Layout activeTab={activeTab} setActiveTab={setActiveTab}>
+        {activeTab === 'dashboard' &&
+          (userRole === 'TEACHER' ? (
+            <TeacherPortalDashboard onNavigate={setActiveTab} />
+          ) : (
+            <DashboardView onNavigate={setActiveTab} />
+          ))}
+        {activeTab === 'students' && allowedTabs.includes('students') && <StudentsView />}
+        {activeTab === 'attendance' && allowedTabs.includes('attendance') && <AttendanceView />}
+        {activeTab === 'finance' && allowedTabs.includes('finance') && <FinanceView />}
+        {activeTab === 'accounts' && allowedTabs.includes('accounts') && <SchoolAccountsView />}
+        {activeTab === 'exams' && allowedTabs.includes('exams') && <ExamsView />}
+        {activeTab === 'faculty' && allowedTabs.includes('faculty') && <FacultyView />}
+        {activeTab === 'academics' && allowedTabs.includes('academics') && <AcademicsView />}
+        {activeTab === 'operations' && allowedTabs.includes('operations') && <OperationsView />}
+        {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
+        {activeTab === 'mp_registers' && allowedTabs.includes('mp_registers') && <MpGovtRegistersView />}
+        {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
+        {activeTab === 'smart_hub' && allowedTabs.includes('smart_hub') && <SmartAdvancedHubView />}
+        {activeTab === 'website' && allowedTabs.includes('website') && <WebsiteSettingsView />}
+        {activeTab === 'promotion' && allowedTabs.includes('promotion') && <SocialPromotionView />}
+        {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && <SchoolsView />}
+        {activeTab === 'admin' && allowedTabs.includes('admin') && <AdminCenterView />}
+      </Layout>
+      <SchoolBellRunner />
+    </>
   );
 }
 

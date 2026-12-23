@@ -143,6 +143,7 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'homework', labelHi: '4. गृहकार्य (PDF / Word / JPG)', labelEn: '4. Homework (PDF / Word / JPG)' },
     { id: 'syllabus', labelHi: '5. पाठ्यक्रम ट्रैकर (Syllabus Tracker)', labelEn: '5. Syllabus & Lesson Planner' },
     { id: 'ptm', labelHi: '6. PTM एवं शैक्षणिक कैलेंडर', labelEn: '6. PTM & Academic Events' },
+    { id: 'bell', labelHi: '7. 🔔 स्कूल घंटी सिस्टम (Period & Chutti Bell)', labelEn: '7. 🔔 Auto School Bell (Period & Chutti)' },
   ],
   operations: [
     { id: 'notices', labelHi: '1. द्विभाषी सूचना पटल (Notices)', labelEn: '1. Bilingual Notice Board' },
@@ -1138,6 +1139,23 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   {lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}
                 </span>
               </button>
+
+              {allowedTabs.includes('academics') &&
+                isSubTabAllowedForRole(userRole, accessControl.permissions, 'academics', 'bell') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveTab('academics');
+                      dispatchModuleSubTab('academics', 'bell');
+                      setTimeout(() => dispatchModuleSubTab('academics', 'bell'), 50);
+                    }}
+                    title="स्वचालित स्कूल घंटी सिस्टम खोलें (Period & Chutti Bell)"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-indigo-700 via-purple-700 to-[#D90429] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs whitespace-nowrap"
+                  >
+                    <Bell className="w-3 h-3 text-amber-300 shrink-0" />
+                    <span>{lang === 'hi' ? '🔔 स्कूल घंटी' : '🔔 School Bell'}</span>
+                  </button>
+                )}
 
               {/* Quick 1-Click Open Website Settings & Theme Studio Button (Only if permitted) */}
               {allowedTabs.includes('website') && (
