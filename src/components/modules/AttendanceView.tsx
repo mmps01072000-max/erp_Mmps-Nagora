@@ -1193,10 +1193,14 @@ export const AttendanceView: React.FC = () => {
             <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
             <div className="text-xs space-y-1">
               <p className="font-extrabold text-sm">
-                🔒 अभी आपको कोई कक्षा आवंटित नहीं की गई है (No Class Assigned for Attendance)
+                {(loggedInTeacher?.classSubjectAssignments || []).length > 0
+                  ? '🔒 आपको छात्र उपस्थिति (Attendance) लेने की अनुमति नहीं दी गई है'
+                  : '🔒 अभी आपको कोई कक्षा आवंटित नहीं की गई है (No Class Assigned for Attendance)'}
               </p>
               <p className="text-amber-900">
-                कृपया स्कूल एडमिन से <b>Faculty → Assign Class</b> के माध्यम से अपनी कक्षा व विषय आवंटित करवाएं। कक्षा आवंटन के बाद आप यहाँ अपनी आवंटित कक्षा के विद्यार्थियों की हाजिरी ले सकेंगे।
+                {(loggedInTeacher?.classSubjectAssignments || []).length > 0
+                  ? <>कृपया स्कूल एडमिन से <b>Faculty &amp; Staff → Assign Class</b> में जाकर आपकी कक्षा के लिए <b>✓ Att (Attendance)</b> अनुमति चालू करवाएं।</>
+                  : <>कृपया स्कूल एडमिन से <b>Faculty → Assign Class</b> के माध्यम से अपनी कक्षा व विषय आवंटित करवाएं। कक्षा आवंटन के बाद आप यहाँ अपनी आवंटित कक्षा के विद्यार्थियों की हाजिरी ले सकेंगे।</>}
               </p>
             </div>
           </div>

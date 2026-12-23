@@ -65,7 +65,9 @@ export function getTeacherAttendanceAccess(
     };
   }
 
-  const structured = (teacher.classSubjectAssignments || []).filter(
+  const allStructured = teacher.classSubjectAssignments || [];
+  const hasStructuredAssignments = allStructured.length > 0;
+  const structured = allStructured.filter(
     (a) => a.className && a.canTakeAttendance !== false
   );
 
@@ -87,10 +89,11 @@ export function getTeacherAttendanceAccess(
     }
   };
 
-  if (structured.length > 0) {
+  if (hasStructuredAssignments) {
+    // Strictly obey per-slot canTakeAttendance permissions — never fall back to assignedClasses!
     structured.forEach((a) => addClassSec(a.className, a.section || 'ALL'));
   } else {
-    // Backward compatibility with legacy assignedClasses[]
+    // Backward compatibility only when teacher has no structured classSubjectAssignments yet
     (teacher.assignedClasses || []).forEach((cls) => addClassSec(cls, 'ALL'));
   }
 
@@ -132,7 +135,9 @@ export function getTeacherExamAccess(
     };
   }
 
-  const structured = (teacher.classSubjectAssignments || []).filter(
+  const allStructured = teacher.classSubjectAssignments || [];
+  const hasStructuredAssignments = allStructured.length > 0;
+  const structured = allStructured.filter(
     (a) => a.className && a.canEnterMarks !== false
   );
 
@@ -152,7 +157,8 @@ export function getTeacherExamAccess(
     }
   };
 
-  if (structured.length > 0) {
+  if (hasStructuredAssignments) {
+    // Strictly obey per-slot canEnterMarks permissions — never fall back to assignedClasses!
     structured.forEach((a) => {
       if (a.subject && a.subject.toUpperCase() !== 'ALL') {
         addPair(a.className, a.subject);
@@ -293,6 +299,18 @@ export function buildTeacherPersonalSchedule(
   });
 
   // 2. Manual Timetable entries created in Academics -> Timetable for this teacher (skip auto-synced duplicates)
+  const hasStructuredAsg = (teacher.classSubjectAssignments || []).length > 0;
+  const asgAllowedAttClasses = new Set(
+    (teacher.classSubjectAssignments || [])
+      .filter((a) => a.canTakeAttendance !== false)
+      .map((a) => norm(a.className))
+  );
+  const asgAllowedMarksClasses = new Set(
+    (teacher.classSubjectAssignments || [])
+      .filter((a) => a.canEnterMarks !== false)
+      .map((a) => norm(a.className))
+  );
+
   const tNameNorm = norm(teacher.name);
   timetableEntries.forEach((tt) => {
     if (tt.assignmentId) return; // Already represented cleanly above
@@ -308,6 +326,16 @@ export function buildTeacherPersonalSchedule(
       : `${tt.day}__${tt.periodNo}__${norm(tt.className)}__${norm(tt.section)}__${norm(tt.subject)}`;
     if (seen.has(batchKey)) return;
     seen.add(batchKey);
+
+    const linkedClasses =
+      tt.combinedClasses && tt.combinedClasses.length > 0 ? tt.combinedClasses : [tt.className];
+    const canAtt = hasStructuredAsg
+      ? linkedClasses.some((c) => asgAllowedAttClasses.has(norm(c)))
+      : true;
+    const canMarks = hasStructuredAsg
+      ? linkedClasses.some((c) => asgAllowedMarksClasses.has(norm(c)))
+      : true;
+
     slots.push({
       id: tt.id,
       day: tt.day,
@@ -317,8 +345,8 @@ export function buildTeacherPersonalSchedule(
       className: tt.combinedGroupLabel || tt.className,
       section: tt.section || 'A',
       subject: tt.subject,
-      canTakeAttendance: true,
-      canEnterMarks: true,
+      canTakeAttendance: canAtt,
+      canEnterMarks: canMarks,
       source: 'TIMETABLE',
       combinedGroupLabel: tt.combinedGroupLabel,
       combinedClasses: tt.combinedClasses,

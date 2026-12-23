@@ -43,6 +43,7 @@ import { t } from '../lib/i18n';
 import { getBrowserRouteSegments, setBrowserRoute } from '../lib/routeUtils';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../lib/permissionsUtils';
+import { getTeacherAttendanceAccess, resolveLoggedInTeacher } from '../lib/teacherAssignmentUtils';
 import { PWAInstallButton } from './PWAControls';
 import { UserManualPdfModal } from './manual/UserManualPdfModal';
 
@@ -611,7 +612,25 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
       : []),
   ];
 
-  const visibleNav = navItems.filter((item) => allowedTabs.includes(item.id));
+  const teacherCanTakeAttendance = (() => {
+    if (userRole !== 'TEACHER') return true;
+    const resolved = resolveLoggedInTeacher(coreDirectory.teachers, member);
+    if (!resolved) return false;
+    const access = getTeacherAttendanceAccess(
+      resolved,
+      coreDirectory.classes.map((c) => c.name),
+      coreDirectory.sections.map((s) => s.name)
+    );
+    return access.hasAnyAssignment;
+  })();
+
+  const visibleNav = navItems.filter((item) => {
+    if (!allowedTabs.includes(item.id)) return false;
+    if (item.id === 'attendance' && userRole === 'TEACHER' && !teacherCanTakeAttendance) {
+      return false;
+    }
+    return true;
+  });
   const sessions = coreDirectory.sessions?.length
     ? coreDirectory.sessions
     : [

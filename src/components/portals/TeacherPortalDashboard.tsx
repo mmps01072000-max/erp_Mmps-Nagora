@@ -58,6 +58,7 @@ import {
   WEEKDAY_HI_LABELS,
   buildTeacherPersonalSchedule,
   formatTime12h,
+  getTeacherAttendanceAccess,
   getTodayWeekdayName,
 } from '../../lib/teacherAssignmentUtils';
 import { TeacherPayoutDetailsCard } from '../TeacherPayoutDetailsCard';
@@ -818,6 +819,22 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     [accessControl.permissions, userRole]
   );
 
+  // Per-teacher attendance permission (respects Admin's canTakeAttendance toggle on assigned classes)
+  const teacherAttendanceAccess = useMemo(
+    () =>
+      getTeacherAttendanceAccess(
+        currentTeacher,
+        coreDirectory.classes.map((c) => c.name),
+        coreDirectory.sections.map((s) => s.name)
+      ),
+    [currentTeacher, coreDirectory.classes, coreDirectory.sections]
+  );
+
+  const canTakeAnyAttendance =
+    userRole !== 'TEACHER'
+      ? allowedModules.includes('attendance')
+      : allowedModules.includes('attendance') && teacherAttendanceAccess.hasAnyAssignment;
+
   const canShowDashboardSub = (subId: string) =>
     isSubTabAllowedForRole(userRole, accessControl.permissions, 'dashboard', subId);
 
@@ -904,7 +921,11 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     },
   ];
 
-  const permittedCards = QUICK_MODULES.filter((m) => allowedModules.includes(m.id));
+  const permittedCards = QUICK_MODULES.filter((m) => {
+    if (!allowedModules.includes(m.id)) return false;
+    if (m.id === 'attendance' && !canTakeAnyAttendance) return false;
+    return true;
+  });
 
   const openModuleSubMenu = (modId: ActiveTab, subId?: string) => {
     onNavigate(modId);
@@ -1828,10 +1849,15 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-indigo-100">
-                    {slot.canTakeAttendance && allowedModules.includes('attendance') && (
+                    {slot.canTakeAttendance && canTakeAnyAttendance && (
                       <button
                         type="button"
-                        onClick={() => openClassAttendance(slot.className, slot.section)}
+                        onClick={() =>
+                          openClassAttendance(
+                            slot.combinedClasses?.[0] || slot.className,
+                            slot.section
+                          )
+                        }
                         className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer shadow-2xs"
                       >
                         <CalendarCheck className="w-3.5 h-3.5" />
@@ -2212,7 +2238,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                 मेरी उपस्थिति: {teacherAttendanceStats.present}/{teacherAttendanceStats.total} दिन · कुल छात्र उपस्थिति रिकॉर्ड: {academicOps.studentAttendance.length}
               </p>
             </div>
-            {allowedModules.includes('attendance') && (
+            {canTakeAnyAttendance && (
               <button
                 type="button"
                 onClick={() => openModuleSubMenu('attendance', 'register')}
@@ -2469,16 +2495,22 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                         </td>
                         <td className="py-2 px-3 text-center whitespace-nowrap">
                           <div className="inline-flex items-center gap-1">
-                            {slot.canTakeAttendance && (
+                            {slot.canTakeAttendance && canTakeAnyAttendance && (
                               <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold">
                                 हाजिरी
                               </span>
                             )}
-                            {slot.canEnterMarks && (
+                            {slot.canEnterMarks && allowedModules.includes('exams') && (
                               <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
                                 अंक
                               </span>
                             )}
+                            {!(slot.canTakeAttendance && canTakeAnyAttendance) &&
+                              !(slot.canEnterMarks && allowedModules.includes('exams')) && (
+                                <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-semibold">
+                                  सिर्फ देखें
+                                </span>
+                              )}
                           </div>
                         </td>
                       </tr>
