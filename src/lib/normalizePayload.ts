@@ -14,6 +14,7 @@ import {
 } from '../types/erp';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS } from './academicAutoGenerators';
 import { normalizeTeacherPayoutDetails } from './payoutSecurityUtils';
+import { normalizeOnlineResultConfig } from './onlineResultUtils';
 
 export interface CoreDirectoryFormatMeta {
   sessionsAsStrings: boolean;
@@ -870,6 +871,8 @@ export function normalizeAcademicOps(
     inventoryAssets: Array.isArray(raw.inventoryAssets)
       ? (raw.inventoryAssets as AcademicOpsPayload['inventoryAssets'])
       : [],
+    bellConfig: raw.bellConfig,
+    onlineResultConfig: normalizeOnlineResultConfig(raw.onlineResultConfig),
   });
 }
 

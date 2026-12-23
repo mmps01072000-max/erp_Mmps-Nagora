@@ -22,6 +22,7 @@ import { AdminCenterView } from './components/modules/AdminCenterView';
 import { StudentPortalView } from './components/portals/StudentPortalView';
 import { TeacherPortalDashboard } from './components/portals/TeacherPortalDashboard';
 import { PublicAdmissionPortal } from './components/PublicAdmissionPortal';
+import { PublicResultPortal } from './components/PublicResultPortal';
 import { OfflineIndicator } from './components/PWAControls';
 import { SchoolBellRunner } from './components/SchoolBellRunner';
 import { ActiveTab } from './types/erp';
@@ -153,6 +154,19 @@ export default function App() {
     }
   });
 
+  const [isResultPortal, setIsResultPortal] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return (
+        params.get('portal') === 'result' ||
+        params.get('result') === '1' ||
+        window.location.hash.toLowerCase() === '#result'
+      );
+    } catch {
+      return false;
+    }
+  });
+
   if (isAdmissionPortal) {
     return (
       <ErrorBoundary>
@@ -162,6 +176,22 @@ export default function App() {
             setIsAdmissionPortal(false);
           }}
         />
+      </ErrorBoundary>
+    );
+  }
+
+  if (isResultPortal) {
+    return (
+      <ErrorBoundary>
+        <ErpProvider>
+          <PublicResultPortal
+            onBackToWebsite={() => {
+              window.history.replaceState({}, '', window.location.pathname);
+              setIsResultPortal(false);
+            }}
+          />
+        </ErpProvider>
+        <OfflineIndicator />
       </ErrorBoundary>
     );
   }

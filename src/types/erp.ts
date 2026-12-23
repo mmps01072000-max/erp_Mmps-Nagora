@@ -846,6 +846,22 @@ export interface SchoolBellConfig {
   lastUpdated?: string;
 }
 
+export interface OnlineResultConfig {
+  isPortalEnabled: boolean;
+  requireFeesClear: boolean;
+  requireIdentityCheck: boolean;
+  publishedExamIds: string[];
+  allowStudentIds: string[];
+  blockStudentIds: string[];
+  studentRemarks?: Record<string, string>;
+  portalHeadingHi?: string;
+  portalHeadingEn?: string;
+  releaseDateLabel?: string;
+  customNoticeHi?: string;
+  customNoticeEn?: string;
+  updatedAt?: string;
+}
+
 export interface AcademicOpsPayload {
   exams: Exam[];
   examSchedules?: ExamScheduleItem[];
@@ -863,6 +879,7 @@ export interface AcademicOpsPayload {
   visitorGatePasses?: VisitorGatePassItem[];
   inventoryAssets?: InventoryAssetItem[];
   bellConfig?: SchoolBellConfig;
+  onlineResultConfig?: OnlineResultConfig;
 }
 
 export interface RoleDefinition {

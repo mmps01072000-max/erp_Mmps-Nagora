@@ -19,6 +19,7 @@ import {
   RotateCcw,
   MessageCircle,
   X,
+  Globe,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { Exam, ExamAttendanceRecord, ExamScheduleItem, Student } from '../../types/erp';
@@ -42,6 +43,7 @@ import {
   getTeacherExamAccess,
   resolveLoggedInTeacher,
 } from '../../lib/teacherAssignmentUtils';
+import { OnlineResultAdminPanel } from '../OnlineResultAdminPanel';
 
 function computeGrade(pct: number): string {
   if (pct >= 91) return 'A1';
@@ -96,7 +98,7 @@ function addDaysSkippingSunday(startIso: string, offsetAcademicDays: number): st
   return `${y}-${m}-${d}`;
 }
 
-type ExamSubTab = 'exams' | 'datesheet' | 'attendance' | 'seating' | 'marks' | 'results' | 'tc';
+type ExamSubTab = 'exams' | 'datesheet' | 'attendance' | 'seating' | 'marks' | 'results' | 'tc' | 'online_portal';
 
 export const ExamsView: React.FC = () => {
   const {
@@ -142,11 +144,12 @@ export const ExamsView: React.FC = () => {
       'marks',
       'results',
       'tc',
+      ...(isAdminUser ? (['online_portal'] as ExamSubTab[]) : []),
     ];
     return all.filter((id) =>
       isSubTabAllowedForRole(userRole, accessControl.permissions, 'exams', id)
     );
-  }, [userRole, accessControl.permissions]);
+  }, [userRole, accessControl.permissions, isAdminUser]);
 
   const [subTab, setSubTab] = useState<ExamSubTab>(() => allowedExamSubTabs[0] || 'exams');
 
@@ -1200,6 +1203,7 @@ export const ExamsView: React.FC = () => {
               ['marks', '5. Marks Entry (अंक प्रविष्टि)', FileText, 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
               ['results', '6. Broadsheet, Admit & Report Cards', Trophy, 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'],
               ['tc', '7. Transfer Certificate (TC)', Users, 'bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100'],
+              ['online_portal', '8. Online Result Link (फीस गेट)', Globe, 'bg-sky-50 text-sky-900 border-sky-300 hover:bg-sky-100'],
             ] as const
           )
             .filter(([id]) => allowedExamSubTabs.includes(id))
@@ -3348,6 +3352,13 @@ export const ExamsView: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* =====================================================================
+          SUB-TAB 8: ONLINE RESULT LINK & FEE-CLEARANCE GATE (ADMIN CONTROL)
+         ===================================================================== */}
+      {subTab === 'online_portal' && isAdminUser && (
+        <OnlineResultAdminPanel />
       )}
 
       {/* =====================================================================

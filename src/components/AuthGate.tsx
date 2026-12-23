@@ -733,6 +733,12 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     {lang === 'hi' ? 'सुविधाएं व बस रूट' : 'Facilities'}
                   </button>
                 )}
+                <a
+                  href="/?portal=result"
+                  className="px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-400 text-[#0B1D51] hover:bg-amber-200 text-xs font-black cursor-pointer"
+                >
+                  {lang === 'hi' ? '🎓 ऑनलाइन रिजल्ट' : '🎓 Online Result'}
+                </a>
                 <button
                   type="button"
                   onClick={() => navigateWebsiteSection('verify', verifySectionRef)}
@@ -960,6 +966,16 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       </button>
                     )}
                   </div>
+                  <a
+                    href="/?portal=result"
+                    className="w-full py-2.5 px-4 rounded-xl bg-gradient-to-r from-[#D90429] to-[#B91C1C] hover:opacity-95 text-white text-xs font-black shadow-sm flex items-center justify-center gap-1.5"
+                  >
+                    <span>
+                      {lang === 'hi'
+                        ? '🎓 ऑनलाइन परीक्षा परिणाम देखें / मार्कशीट डाउनलोड करें'
+                        : '🎓 Check Online Exam Result / Download Marksheet'}
+                    </span>
+                  </a>
                 </div>
               </div>
             </div>

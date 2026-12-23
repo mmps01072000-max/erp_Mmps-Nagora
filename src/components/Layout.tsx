@@ -136,6 +136,7 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'marks', labelHi: '5. अंक प्रविष्टि (Marks Entry)', labelEn: '5. Marks Entry Sheet' },
     { id: 'results', labelHi: '6. प्रगति पत्रक (Report Cards & Merit)', labelEn: '6. Report Cards & Merit' },
     { id: 'tc', labelHi: '7. TC एवं चरित्र प्रमाणपत्र', labelEn: '7. TC & Certificates' },
+    { id: 'online_portal', labelHi: '8. ऑनलाइन रिजल्ट लिंक व फीस गेट', labelEn: '8. Online Result Link & Fee Gate' },
   ],
   academics: [
     { id: 'sessions', labelHi: '1. शैक्षणिक सत्र मास्टर (Academic Sessions)', labelEn: '1. Academic Sessions & Roll-Over' },
