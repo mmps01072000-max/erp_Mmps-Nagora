@@ -1159,6 +1159,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           noticeLedgerRef.current
         );
         setCoreDirectory(normCore);
+        latestStateRef.current.coreDirectory = normCore;
         if (normCore.settings?.activeAcademicYear) {
           setActiveSessionState(normCore.settings.activeAcademicYear);
         }
@@ -1175,6 +1176,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           studentLedgerRef.current
         );
         setStudentsData(normStu);
+        latestStateRef.current.studentsData = normStu;
         normalizedObj = normStu;
       } else if (moduleId === 'finance_data') {
         const normFin = normalizeFinanceData(
@@ -1187,6 +1189,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           feeLedgerRef.current
         );
         setFinanceData(normFin);
+        latestStateRef.current.financeData = normFin;
         normalizedObj = normFin;
       } else if (moduleId === 'academic_ops') {
         const normAcad = normalizeAcademicOps(
@@ -1219,6 +1222,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           true
         ).sort((a, b) => (a.fromDate || '').localeCompare(b.fromDate || ''));
         setAcademicOps(normAcad);
+        latestStateRef.current.academicOps = normAcad;
         normalizedObj = normAcad;
       } else {
         const normAcc = normalizeAccessControl(
@@ -1226,6 +1230,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           DEFAULT_ACCESS_CONTROL
         );
         setAccessControl(normAcc);
+        latestStateRef.current.accessControl = normAcc;
         normalizedObj = normAcc;
       }
 
@@ -1849,47 +1854,55 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         quotaWritePausedRef.current = true;
       }
 
-      // Step 3: Read Express Server DB (/api/web-erp-db) if running inside AI Studio / Node server
+      // Step 3: Read Express Server DB (/api/web-erp-db) with a strict 2.5s timeout if running inside AI Studio / Node server
       let expressModules: Record<string, unknown> = {};
       let expressTimestamps: Record<string, number> = {};
       let expressAvailable = false;
       try {
-        const resp = await fetch(`/api/web-erp-db?schoolId=${encodeURIComponent(targetSchoolId)}`);
-        const contentType = resp.headers.get('content-type') || '';
-        if (resp.ok && contentType.includes('application/json')) {
-          const json = (await resp.json()) as {
-            ok?: boolean;
-            modules?: Record<string, unknown>;
-            moduleTimestamps?: Record<string, number>;
-            media?: Record<string, MediaDoc>;
-            authorizedEmails?: AuthorizedEmailDoc[];
-            schoolsRegistry?: SchoolTenantDoc[];
-          };
-          expressAvailable = true;
-          expressModules = json.modules || {};
-          expressTimestamps = json.moduleTimestamps || {};
+        const expressController = new AbortController();
+        const expressTimer = setTimeout(() => expressController.abort(), 2500);
+        try {
+          const resp = await fetch(`/api/web-erp-db?schoolId=${encodeURIComponent(targetSchoolId)}`, {
+            signal: expressController.signal,
+          });
+          const contentType = resp.headers.get('content-type') || '';
+          if (resp.ok && contentType.includes('application/json')) {
+            const json = (await resp.json()) as {
+              ok?: boolean;
+              modules?: Record<string, unknown>;
+              moduleTimestamps?: Record<string, number>;
+              media?: Record<string, MediaDoc>;
+              authorizedEmails?: AuthorizedEmailDoc[];
+              schoolsRegistry?: SchoolTenantDoc[];
+            };
+            expressAvailable = true;
+            expressModules = json.modules || {};
+            expressTimestamps = json.moduleTimestamps || {};
 
-          if (Array.isArray(json.schoolsRegistry) && json.schoolsRegistry.length > 0) {
-            setSchoolsRegistry(json.schoolsRegistry);
+            if (Array.isArray(json.schoolsRegistry) && json.schoolsRegistry.length > 0) {
+              setSchoolsRegistry(json.schoolsRegistry);
+            }
+            if (json.media && typeof json.media === 'object') {
+              setMediaCache((prev) => {
+                const merged = { ...prev, ...json.media };
+                try {
+                  localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
+                } catch {
+                  // Ignore quota
+                }
+                return merged;
+              });
+            } else if (!isPrimarySchool) {
+              setMediaCache({});
+            }
+            if (Array.isArray(json.authorizedEmails)) {
+              setAuthorizedEmails(json.authorizedEmails);
+            } else if (!isPrimarySchool) {
+              setAuthorizedEmails([]);
+            }
           }
-          if (json.media && typeof json.media === 'object') {
-            setMediaCache((prev) => {
-              const merged = { ...prev, ...json.media };
-              try {
-                localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
-              } catch {
-                // Ignore quota
-              }
-              return merged;
-            });
-          } else if (!isPrimarySchool) {
-            setMediaCache({});
-          }
-          if (Array.isArray(json.authorizedEmails)) {
-            setAuthorizedEmails(json.authorizedEmails);
-          } else if (!isPrimarySchool) {
-            setAuthorizedEmails([]);
-          }
+        } finally {
+          clearTimeout(expressTimer);
         }
       } catch {
         // Expected on static hosting (https://mmpsnagora.in)
@@ -2153,45 +2166,52 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }).catch(() => {});
       }
 
-      // Pull uploaded photos from Cloud media store ONLY if local media cache is empty
+      // Pull uploaded photos from Cloud media store ASYNCHRONOUSLY in background so startup & login NEVER block on bulk base64 photos!
       const hasCachedMedia = Boolean(localStorage.getItem('mmps_media_cache_v1'));
       if (anyCloudReachable && !hasCachedMedia) {
-        try {
-          let cloudMedia: Record<string, MediaDoc> = {};
-          if (isSupabaseEnabled()) {
-            cloudMedia = await loadMediaFromSupabase(targetSchoolId);
-          } else {
-            const mediaSnap = await getDocs(collection(db, 'schools', SCHOOL_ID, 'media'));
-            if (!mediaSnap.empty) {
-              mediaSnap.forEach((mDoc) => {
-                const rawMedia = mDoc.data() as MediaDoc;
-                if (rawMedia && rawMedia.dataUri) {
-                  cloudMedia[mDoc.id] = { ...rawMedia, mediaId: rawMedia.mediaId || mDoc.id };
+        void (async () => {
+          try {
+            let cloudMedia: Record<string, MediaDoc> = {};
+            if (isSupabaseEnabled()) {
+              cloudMedia = await loadMediaFromSupabase(targetSchoolId);
+            } else {
+              const mediaSnap = await Promise.race([
+                getDocs(collection(db, 'schools', SCHOOL_ID, 'media')),
+                new Promise<null>((resolve) => setTimeout(() => resolve(null), 10_000)),
+              ]);
+              if (mediaSnap && !mediaSnap.empty) {
+                mediaSnap.forEach((mDoc) => {
+                  const rawMedia = mDoc.data() as MediaDoc;
+                  if (rawMedia && rawMedia.dataUri) {
+                    cloudMedia[mDoc.id] = { ...rawMedia, mediaId: rawMedia.mediaId || mDoc.id };
+                  }
+                });
+              }
+            }
+            if (Object.keys(cloudMedia).length > 0) {
+              setMediaCache((prev) => {
+                const merged = { ...prev, ...cloudMedia };
+                try {
+                  localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
+                } catch {
+                  // Ignore quota
                 }
+                return merged;
               });
             }
+          } catch {
+            // Ignore media fetch error if offline
           }
-          if (Object.keys(cloudMedia).length > 0) {
-            setMediaCache((prev) => {
-              const merged = { ...prev, ...cloudMedia };
-              try {
-                localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
-              } catch {
-                // Ignore quota
-              }
-              return merged;
-            });
-          }
-        } catch {
-          // Ignore media fetch error if offline
-        }
+        })();
       }
 
-      // Flush any unsynced local edits / first-time Cloud seeds now (only if Cloud is reachable)
-      if (anyCloudReachable && !isLocalOnlyMode) {
-        for (const p of pendingPushes) {
-          await pushModuleUpdate(p.moduleId, p.data, targetSchoolId, p.updatedAtMs, true);
-        }
+      // Flush any unsynced local edits / first-time Cloud seeds in background (only if Cloud is reachable)
+      if (anyCloudReachable && !isLocalOnlyMode && pendingPushes.length > 0) {
+        void (async () => {
+          for (const p of pendingPushes) {
+            await pushModuleUpdate(p.moduleId, p.data, targetSchoolId, p.updatedAtMs, true);
+          }
+        })();
       }
 
       initialCloudHydratedRef.current = true;
@@ -3604,6 +3624,94 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [member, accessControl.credentials, studentsData.students, coreDirectory.teachers]);
 
+  // Ultra-fast, bounded-timeout auth credential loader for Teacher / Student Login.
+  // Only fetches the minimal modules needed for sign-in (core_directory + access_control for Teacher,
+  // students_data + access_control for Student) so mobile logins NEVER hang on finance/exams/ledgers/photos.
+  const refreshAuthModulesForLogin = useCallback(
+    async (
+      explicitSchoolId?: string,
+      portalMode?: 'ADMIN' | 'TEACHER' | 'STUDENT'
+    ): Promise<{ cloudReachable: boolean }> => {
+      const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
+      const targetModules: ModuleId[] =
+        portalMode === 'TEACHER'
+          ? ['core_directory', 'access_control']
+          : portalMode === 'STUDENT'
+          ? ['students_data', 'access_control']
+          : ['core_directory', 'students_data', 'access_control'];
+
+      let cloudReachable = false;
+      const isLocalOnlyMode = storageModeRef.current === 'LOCAL_UNLIMITED';
+
+      const fetchWork = async () => {
+        await Promise.all(
+          targetModules.map(async (mId) => {
+            const localRec = await readBestLocalModuleBackup<Record<string, unknown>>(
+              mId,
+              targetSchoolId
+            );
+            let applied = false;
+
+            if (!isLocalOnlyMode && !quotaWritePausedRef.current) {
+              const cloudRec = await readModuleFromFirestore(targetSchoolId, mId, true, 0, true);
+              if (cloudRec.reachable) {
+                cloudReachable = true;
+              }
+              if (cloudRec.exists && cloudRec.data) {
+                if (
+                  localRec?.data &&
+                  localRec.pendingCloudWrite &&
+                  localRec.updatedAtMs > cloudRec.updatedAtMs
+                ) {
+                  applySingleModuleToState(mId, localRec.data, targetSchoolId, localRec.updatedAtMs, true);
+                } else {
+                  applySingleModuleToState(mId, cloudRec.data, targetSchoolId, cloudRec.updatedAtMs, false);
+                }
+                applied = true;
+              }
+            }
+
+            if (!applied && localRec?.data) {
+              applySingleModuleToState(
+                mId,
+                localRec.data,
+                targetSchoolId,
+                localRec.updatedAtMs,
+                Boolean(localRec.pendingCloudWrite)
+              );
+              applied = true;
+            }
+
+            if (!applied && typeof window !== 'undefined') {
+              const w = window as unknown as {
+                __MMPS_EMBEDDED_DB__?: {
+                  modules?: Record<string, unknown>;
+                  moduleTimestamps?: Record<string, number>;
+                };
+              };
+              const embedded = w.__MMPS_EMBEDDED_DB__?.modules?.[mId] as
+                | Record<string, unknown>
+                | undefined;
+              if (embedded) {
+                const embeddedTs = w.__MMPS_EMBEDDED_DB__?.moduleTimestamps?.[mId] || 1;
+                applySingleModuleToState(mId, embedded, targetSchoolId, embeddedTs, false);
+              }
+            }
+          })
+        );
+      };
+
+      // Strict 8-second hard cap so "Signing In..." can NEVER hang on slow/offline mobile networks
+      await Promise.race([
+        fetchWork().catch(() => {}),
+        new Promise<void>((resolve) => setTimeout(resolve, 8000)),
+      ]);
+
+      return { cloudReachable };
+    },
+    [applySingleModuleToState]
+  );
+
   const signInWithIdPin = useCallback(
     async (
       loginIdInput: string,
@@ -3620,9 +3728,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      // If user explicitly chose a target school on Login screen, switch to it first
+      // If user explicitly chose a target school on Login screen, switch to it first (bounded)
       if (targetSchoolId && targetSchoolId !== activeSchoolIdRef.current) {
-        await switchActiveSchool(targetSchoolId);
+        await Promise.race([
+          switchActiveSchool(targetSchoolId),
+          new Promise<void>((resolve) => setTimeout(resolve, 6000)),
+        ]);
       }
 
       // Check if Login ID matches any registered School Tenant Admin Login ID in schoolsRegistry
@@ -3649,7 +3760,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (activeSchoolIdRef.current !== matchedTenantSchool.id) {
-          await switchActiveSchool(matchedTenantSchool.id);
+          void switchActiveSchool(matchedTenantSchool.id);
         }
 
         const sessionObj = {
@@ -3692,42 +3803,66 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return;
       }
 
-      // Ensure latest server data is loaded if local state is empty OR doesn't yet contain the entered Student/Teacher mobile
+      // Fast check: only refresh minimal auth modules from Cloud if local memory does not yet contain this Student/Teacher
       const initialStudents = latestStateRef.current.studentsData.students;
       const initialTeachers = latestStateRef.current.coreDirectory.teachers;
+      const initialCreds = latestStateRef.current.accessControl.credentials;
       const normalizeMobile10Pre = (raw?: string): string => {
         const digits = (raw || '').replace(/\D/g, '');
         return digits.length >= 10 ? digits.slice(-10) : digits;
       };
       const preDigits = normalizeMobile10Pre(loginIdInput);
-      const needsCloudRefreshForStudent =
-        portalMode === 'STUDENT' &&
-        (initialStudents.length === 0 ||
-          (preDigits.length === 10 &&
-            !initialStudents.some(
-              (s) =>
-                s.status !== 'INACTIVE' &&
-                normalizeMobile10Pre(s.guardianPhone) === preDigits
-            )));
-      const needsCloudRefreshForTeacher =
-        portalMode === 'TEACHER' &&
-        (initialTeachers.length === 0 ||
-          (preDigits.length === 10 &&
-            !initialTeachers.some(
-              (t) => t.isActive !== false && normalizeMobile10Pre(t.phone) === preDigits
-            )));
 
+      const hasMatchingLocalStudent =
+        initialStudents.some((s) => {
+          if (s.status === 'INACTIVE') return false;
+          if (preDigits.length === 10 && normalizeMobile10Pre(s.guardianPhone) === preDigits) {
+            return true;
+          }
+          return Boolean(s.admissionNo && s.admissionNo.trim().toLowerCase() === cleanId);
+        }) ||
+        initialCreds.some(
+          (c) =>
+            c.isActive &&
+            c.entityType === 'STUDENT' &&
+            ((preDigits.length === 10 && normalizeMobile10Pre(c.username) === preDigits) ||
+              c.username.trim().toLowerCase() === cleanId)
+        );
+
+      const hasMatchingLocalTeacher =
+        initialTeachers.some((t) => {
+          if (t.isActive === false) return false;
+          if (preDigits.length === 10 && normalizeMobile10Pre(t.phone) === preDigits) return true;
+          if (t.loginUsername && t.loginUsername.trim().toLowerCase() === cleanId) return true;
+          if (t.employeeId && t.employeeId.trim().toLowerCase() === cleanId) return true;
+          return false;
+        }) ||
+        initialCreds.some(
+          (c) =>
+            c.isActive &&
+            c.entityType === 'TEACHER' &&
+            ((preDigits.length === 10 && normalizeMobile10Pre(c.username) === preDigits) ||
+              c.username.trim().toLowerCase() === cleanId)
+        );
+
+      const needsCloudRefreshForStudent =
+        portalMode === 'STUDENT' && (initialStudents.length === 0 || !hasMatchingLocalStudent);
+      const needsCloudRefreshForTeacher =
+        portalMode === 'TEACHER' && (initialTeachers.length === 0 || !hasMatchingLocalTeacher);
+
+      let didFastAuthRefresh = false;
       if (
         (initialStudents.length === 0 && initialTeachers.length === 0) ||
         needsCloudRefreshForStudent ||
         needsCloudRefreshForTeacher
       ) {
-        await loadFromWebsiteServerDb(activeSchoolIdRef.current);
+        await refreshAuthModulesForLogin(activeSchoolIdRef.current, portalMode);
+        didFastAuthRefresh = true;
       }
 
-      const normAcc = latestStateRef.current.accessControl;
-      const allStudents = latestStateRef.current.studentsData.students;
-      const allTeachers = latestStateRef.current.coreDirectory.teachers;
+      let normAcc = latestStateRef.current.accessControl;
+      let allStudents = latestStateRef.current.studentsData.students;
+      let allTeachers = latestStateRef.current.coreDirectory.teachers;
       const storedAdminPin = localStorage.getItem('mmps_admin_access_pin');
 
       const normalizeMobile10 = (raw?: string): string => {
@@ -3827,7 +3962,28 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
           const credForStu = customCreds[0] || matchedStuCred || familyCreds[0];
 
-          const isValidPin = matchesPortalPassword(cleanPin, credForStu?.password);
+          let isValidPin = matchesPortalPassword(cleanPin, credForStu?.password);
+
+          if (!isValidPin && !didFastAuthRefresh) {
+            await refreshAuthModulesForLogin(activeSchoolIdRef.current, 'STUDENT');
+            didFastAuthRefresh = true;
+            normAcc = latestStateRef.current.accessControl;
+            allStudents = latestStateRef.current.studentsData.students;
+            const freshStuCreds = normAcc.credentials.filter(
+              (c) => c.isActive && c.entityType === 'STUDENT'
+            );
+            const freshFamilyCreds = freshStuCreds.filter(
+              (c) =>
+                familySiblingIds.has(c.entityId) ||
+                (cleanDigits.length === 10 && normalizeMobile10(c.username) === cleanDigits) ||
+                c.username.trim().toLowerCase() === cleanId
+            );
+            const freshCustom = freshFamilyCreds
+              .filter((c) => c.password && !isLegacyAutoPassword(c.password))
+              .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+            const freshCredForStu = freshCustom[0] || freshFamilyCreds[0];
+            isValidPin = matchesPortalPassword(cleanPin, freshCredForStu?.password);
+          }
 
           if (!isValidPin) {
             setAuthError(
@@ -3890,6 +4046,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             roleOrClass,
           });
           setUnauthorizedAccount(false);
+          if (!initialCloudHydratedRef.current) {
+            void loadFromWebsiteServerDb(activeSchoolIdRef.current);
+          }
           return;
         }
 
@@ -3940,7 +4099,39 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             );
 
           const effectivePassword = credForTch?.password || matchedTeacher?.loginPassword;
-          const isValidPin = matchesPortalPassword(cleanPin, effectivePassword);
+          let isValidPin = matchesPortalPassword(cleanPin, effectivePassword);
+
+          // If cached password failed and we haven't pulled fresh cloud credentials yet, do ONE fast refresh
+          // in case Admin recently updated/reset this teacher's password from another device.
+          if (!isValidPin && !didFastAuthRefresh) {
+            await refreshAuthModulesForLogin(activeSchoolIdRef.current, 'TEACHER');
+            didFastAuthRefresh = true;
+            normAcc = latestStateRef.current.accessControl;
+            allTeachers = latestStateRef.current.coreDirectory.teachers;
+            const freshTchCreds = normAcc.credentials.filter(
+              (c) => c.isActive && c.entityType === 'TEACHER'
+            );
+            const freshTch = allTeachers.find((tItem) => {
+              if (tItem.isActive === false) return false;
+              const tDigits = normalizeMobile10(tItem.phone);
+              const uname = (tItem.loginUsername || '').trim().toLowerCase();
+              const empId = (tItem.employeeId || '').trim().toLowerCase();
+              return (
+                (matchedTeacher && tItem.id === matchedTeacher.id) ||
+                (cleanDigits.length === 10 && tDigits === cleanDigits) ||
+                (uname && uname === cleanId) ||
+                (empId && empId === cleanId)
+              );
+            });
+            const freshCred = freshTchCreds.find(
+              (c) =>
+                (freshTch && c.entityId === freshTch.id) ||
+                (cleanDigits.length === 10 && normalizeMobile10(c.username) === cleanDigits) ||
+                c.username.trim().toLowerCase() === cleanId
+            );
+            const freshPassword = freshCred?.password || freshTch?.loginPassword;
+            isValidPin = matchesPortalPassword(cleanPin, freshPassword);
+          }
 
           if (!isValidPin) {
             setAuthError(
@@ -4007,6 +4198,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             roleOrClass,
           });
           setUnauthorizedAccount(false);
+          if (!initialCloudHydratedRef.current) {
+            void loadFromWebsiteServerDb(activeSchoolIdRef.current);
+          }
           return;
         }
 
@@ -4125,7 +4319,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAuthError(err instanceof Error ? err.message : 'Login failed');
       }
     },
-    [verifyAndProvisionWorkspace, loadFromWebsiteServerDb]
+    [
+      verifyAndProvisionWorkspace,
+      loadFromWebsiteServerDb,
+      refreshAuthModulesForLogin,
+      switchActiveSchool,
+    ]
   );
 
   const resetSuperAdminPin = useCallback((newPin: string) => {

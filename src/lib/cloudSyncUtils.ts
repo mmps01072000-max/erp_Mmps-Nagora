@@ -128,6 +128,24 @@ function withWriteTimeout<T>(promise: Promise<T>, ms = 12000): Promise<T> {
   });
 }
 
+function withReadTimeout<T>(promise: Promise<T>, ms = 6000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('READ_NETWORK_TIMEOUT: Cloud read timed out.'));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export async function writeModuleToFirestore(
   targetSchoolId: string,
   moduleId: ModuleId,
@@ -254,11 +272,18 @@ export async function reassembleModuleSnapshot(
   if (chunkCount > 1) {
     const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
     const parts: string[] = [raw.payloadJson];
-    const chunkSnaps = await Promise.all(
-      Array.from({ length: chunkCount - 1 }, (_, idx) => {
-        const chunkRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', `${cloudDocId}__p${idx + 1}`);
-        return preferServer ? getDocFromServer(chunkRef).catch(() => getDoc(chunkRef)) : getDoc(chunkRef);
-      })
+    const chunkSnaps = await withReadTimeout(
+      Promise.all(
+        Array.from({ length: chunkCount - 1 }, (_, idx) => {
+          const chunkRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', `${cloudDocId}__p${idx + 1}`);
+          return preferServer
+            ? withReadTimeout(getDocFromServer(chunkRef), 5000).catch(() =>
+                withReadTimeout(getDoc(chunkRef), 4000)
+              )
+            : withReadTimeout(getDoc(chunkRef), 4000);
+        })
+      ),
+      8000
     );
 
     for (const cSnap of chunkSnaps) {
@@ -294,10 +319,16 @@ export async function readModuleFromFirestore(
   targetSchoolId: string,
   moduleId: ModuleId,
   preferServer = true,
-  knownUpdatedAtMs = 0
+  knownUpdatedAtMs = 0,
+  fastMode = false
 ): Promise<FirestoreReadResult> {
   if (isSupabaseEnabled()) {
-    const supaRes = await readModuleFromSupabase(targetSchoolId, moduleId, knownUpdatedAtMs);
+    const supaRes = await readModuleFromSupabase(
+      targetSchoolId,
+      moduleId,
+      knownUpdatedAtMs,
+      fastMode ? 1 : 2
+    );
     if (supaRes.reachable && supaRes.exists) {
       return {
         reachable: true,
@@ -309,16 +340,18 @@ export async function readModuleFromFirestore(
       };
     }
     // If Supabase is reachable and empty (first-time setup), automatically migrate existing data from Firebase Firestore once!
+    // Bound this migration check tightly so Firestore quota/network stalls can never hang login or startup.
     if (supaRes.reachable && !supaRes.exists) {
       const fbFallback = await readModuleFromFirestoreInternal(
         targetSchoolId,
         moduleId,
         preferServer,
-        0
+        0,
+        fastMode ? 3500 : 5000
       );
       if (fbFallback.exists && fbFallback.serializedJson) {
         const migrateTs = Math.max(fbFallback.updatedAtMs, Date.now());
-        await writeModuleToSupabase(targetSchoolId, moduleId, fbFallback.serializedJson, migrateTs);
+        void writeModuleToSupabase(targetSchoolId, moduleId, fbFallback.serializedJson, migrateTs);
         return {
           ...fbFallback,
           updatedAtMs: migrateTs,
@@ -334,14 +367,21 @@ export async function readModuleFromFirestore(
     };
   }
 
-  return readModuleFromFirestoreInternal(targetSchoolId, moduleId, preferServer, knownUpdatedAtMs);
+  return readModuleFromFirestoreInternal(
+    targetSchoolId,
+    moduleId,
+    preferServer,
+    knownUpdatedAtMs,
+    fastMode ? 4500 : 6500
+  );
 }
 
 async function readModuleFromFirestoreInternal(
   targetSchoolId: string,
   moduleId: ModuleId,
   preferServer = true,
-  knownUpdatedAtMs = 0
+  knownUpdatedAtMs = 0,
+  timeoutMs = 6000
 ): Promise<FirestoreReadResult> {
   const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
   const path = `schools/${SCHOOL_ID}/sync_modules/${cloudDocId}`;
@@ -351,21 +391,26 @@ async function readModuleFromFirestoreInternal(
     let snap: DocumentSnapshot;
     if (preferServer) {
       try {
-        snap = await getDocFromServer(docRef);
+        snap = await withReadTimeout(getDocFromServer(docRef), timeoutMs);
       } catch (serverErr) {
-        if (isNetworkOfflineError(serverErr) || isFirestoreQuotaError(serverErr)) {
+        const errMsg = serverErr instanceof Error ? serverErr.message : String(serverErr);
+        if (
+          errMsg.includes('READ_NETWORK_TIMEOUT') ||
+          isNetworkOfflineError(serverErr) ||
+          isFirestoreQuotaError(serverErr)
+        ) {
           return {
             reachable: false,
             exists: false,
             updatedAtMs: 0,
-            errorMessage: serverErr instanceof Error ? serverErr.message : String(serverErr),
+            errorMessage: errMsg,
             isQuotaError: isFirestoreQuotaError(serverErr),
           };
         }
-        snap = await getDoc(docRef);
+        snap = await withReadTimeout(getDoc(docRef), 4000);
       }
     } else {
-      snap = await getDoc(docRef);
+      snap = await withReadTimeout(getDoc(docRef), timeoutMs);
     }
 
     if (!snap.exists()) {

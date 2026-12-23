@@ -22,6 +22,35 @@ export function isSupabaseEnabled(): boolean {
   );
 }
 
+const SUPABASE_HTTP_TIMEOUT_MS = 10_000;
+
+function createTimedSupabaseFetch(): typeof fetch {
+  return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    // Allow slightly longer timeout for bulk media downloads, strict 10s for regular module/login queries
+    const timeoutMs = urlStr.includes('mmps_erp_media') ? 18_000 : SUPABASE_HTTP_TIMEOUT_MS;
+    const controller = new AbortController();
+    const existingSignal = init?.signal;
+    const onExternalAbort = () => controller.abort();
+    if (existingSignal) {
+      if (existingSignal.aborted) {
+        controller.abort();
+      } else {
+        existingSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timer);
+      if (existingSignal) {
+        existingSignal.removeEventListener('abort', onExternalAbort);
+      }
+    }
+  };
+}
+
 export function getSupabaseClient(): SupabaseClient | null {
   if (!isSupabaseEnabled()) return null;
   if (!cachedClient) {
@@ -29,6 +58,9 @@ export function getSupabaseClient(): SupabaseClient | null {
       auth: {
         persistSession: false,
         autoRefreshToken: false,
+      },
+      global: {
+        fetch: createTimedSupabaseFetch(),
       },
       realtime: {
         params: {
@@ -84,7 +116,8 @@ function waitMs(ms: number): Promise<void> {
 export async function readModuleFromSupabase(
   targetSchoolId: string,
   moduleId: ModuleId,
-  knownUpdatedAtMs = 0
+  knownUpdatedAtMs = 0,
+  maxAttempts = 2
 ): Promise<SupabaseReadResult> {
   const client = getSupabaseClient();
   if (!client) {
@@ -92,9 +125,9 @@ export async function readModuleFromSupabase(
   }
 
   const docId = getSupabaseModuleDocId(targetSchoolId, moduleId);
-  const maxAttempts = 3;
+  const attempts = Math.max(1, maxAttempts);
 
-  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
       // Fast metadata check for large modules (like academic_ops) when local IndexedDB already has data
       if (knownUpdatedAtMs > 0 && moduleId === 'academic_ops') {
@@ -105,8 +138,8 @@ export async function readModuleFromSupabase(
           .maybeSingle();
 
         if (metaRes.error) {
-          if (attempt < maxAttempts && isTransientSupabaseNetworkError(metaRes.error.message)) {
-            await waitMs(500 * attempt);
+          if (attempt < attempts && isTransientSupabaseNetworkError(metaRes.error.message)) {
+            await waitMs(400 * attempt);
             continue;
           }
           return {
@@ -137,8 +170,8 @@ export async function readModuleFromSupabase(
         .maybeSingle();
 
       if (error) {
-        if (attempt < maxAttempts && isTransientSupabaseNetworkError(error.message)) {
-          await waitMs(600 * attempt);
+        if (attempt < attempts && isTransientSupabaseNetworkError(error.message)) {
+          await waitMs(450 * attempt);
           continue;
         }
         return {
@@ -164,8 +197,8 @@ export async function readModuleFromSupabase(
       };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (attempt < maxAttempts && isTransientSupabaseNetworkError(msg)) {
-        await waitMs(600 * attempt);
+      if (attempt < attempts && isTransientSupabaseNetworkError(msg)) {
+        await waitMs(450 * attempt);
         continue;
       }
       return {
@@ -284,22 +317,32 @@ export async function writeModuleToSupabase(
   };
 }
 
-export async function readAuxiliaryDocFromSupabase<T>(docId: string): Promise<T | null> {
+export async function readAuxiliaryDocFromSupabaseWithStatus<T>(
+  docId: string
+): Promise<{ reachable: boolean; exists: boolean; data: T | null }> {
   const client = getSupabaseClient();
-  if (!client) return null;
+  if (!client) return { reachable: false, exists: false, data: null };
   try {
     const { data, error } = await client
       .from('mmps_erp_modules')
       .select('payload')
       .eq('doc_id', docId)
       .maybeSingle();
-    if (error || !data || data.payload === undefined || data.payload === null) {
-      return null;
+    if (error) {
+      return { reachable: false, exists: false, data: null };
     }
-    return data.payload as T;
+    if (!data || data.payload === undefined || data.payload === null) {
+      return { reachable: true, exists: false, data: null };
+    }
+    return { reachable: true, exists: true, data: data.payload as T };
   } catch {
-    return null;
+    return { reachable: false, exists: false, data: null };
   }
+}
+
+export async function readAuxiliaryDocFromSupabase<T>(docId: string): Promise<T | null> {
+  const res = await readAuxiliaryDocFromSupabaseWithStatus<T>(docId);
+  return res.data;
 }
 
 export async function writeAuxiliaryDocToSupabase(

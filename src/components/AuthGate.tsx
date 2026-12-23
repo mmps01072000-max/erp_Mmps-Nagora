@@ -129,6 +129,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const [resetEmailVerify, setResetEmailVerify] = useState(SUPER_ADMIN_EMAIL);
   const [newResetPin, setNewResetPin] = useState('');
   const [resetNotice, setResetNotice] = useState<string | null>(null);
+  const [localLoginError, setLocalLoginError] = useState<string | null>(null);
   const [manualModalOpen, setManualModalOpen] = useState(false);
 
   // Teacher Login Forgot Password via Registered Mobile 6-Digit Verification Code
@@ -252,6 +253,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
   const openLoginScreen = (mode: 'ADMIN' | 'TEACHER' | 'STUDENT') => {
     setPortalLoginMode(mode);
     setResetNotice(null);
+    setLocalLoginError(null);
     setShowPinReset(false);
     if (mode === 'ADMIN') {
       setLoginId(currentSchoolTenant?.adminLoginId || SUPER_ADMIN_EMAIL);
@@ -284,8 +286,33 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     e.preventDefault();
     setSubmitting(true);
     setResetNotice(null);
+    setLocalLoginError(null);
+    let timedOut = false;
     try {
-      await signInWithIdPin(loginId.trim(), pinCode.trim(), portalLoginMode, activeSchoolId);
+      await Promise.race([
+        signInWithIdPin(loginId.trim(), pinCode.trim(), portalLoginMode, activeSchoolId),
+        new Promise<void>((resolve) =>
+          setTimeout(() => {
+            timedOut = true;
+            resolve();
+          }, 15_000)
+        ),
+      ]);
+      if (timedOut) {
+        setLocalLoginError(
+          lang === 'hi'
+            ? 'इंटरनेट कनेक्शन धीमा होने के कारण लॉगिन में समय लग रहा है। कृपया नेटवर्क जांचकर दोबारा प्रयास करें।'
+            : 'Login is taking too long due to a slow network. Please check your internet and try again.'
+        );
+      }
+    } catch (err) {
+      setLocalLoginError(
+        err instanceof Error
+          ? err.message
+          : lang === 'hi'
+          ? 'लॉगिन में समस्या आई, कृपया दोबारा प्रयास करें।'
+          : 'Login failed. Please try again.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -1986,6 +2013,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     setPortalLoginMode('STUDENT');
                     setLoginId('');
                     setPinCode('');
+                    setLocalLoginError(null);
                     setShowPinReset(false);
                     setShowTeacherOtpReset(false);
                     setBrowserRoute('/login/student');
@@ -2004,6 +2032,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     setPortalLoginMode('TEACHER');
                     setLoginId('');
                     setPinCode('');
+                    setLocalLoginError(null);
                     setShowPinReset(false);
                     setShowTeacherOtpReset(false);
                     setBrowserRoute('/login/teacher');
@@ -2022,6 +2051,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     setPortalLoginMode('ADMIN');
                     setLoginId('');
                     setPinCode('');
+                    setLocalLoginError(null);
                     setShowPinReset(false);
                     setShowTeacherOtpReset(false);
                     setBrowserRoute('/login/admin');
@@ -2036,9 +2066,9 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </button>
               </div>
 
-              {authError && (
+              {(authError || localLoginError) && (
                 <div className="mb-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-semibold">
-                  {authError}
+                  {localLoginError || authError}
                 </div>
               )}
 

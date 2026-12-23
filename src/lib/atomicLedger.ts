@@ -17,7 +17,7 @@ import { splitJsonIntoByteChunks } from './cloudSyncUtils';
 import { stripUndefinedDeep } from './normalizePayload';
 import {
   isSupabaseEnabled,
-  readAuxiliaryDocFromSupabase,
+  readAuxiliaryDocFromSupabaseWithStatus,
   writeAuxiliaryDocToSupabase,
 } from './supabaseClient';
 
@@ -480,16 +480,48 @@ async function writeChunkedSyncDoc(
   }
 }
 
+const checkedMissingFirestoreLedgers = new Set<string>();
+
+function withLedgerReadTimeout<T>(promise: Promise<T>, ms = 4000): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error('LEDGER_READ_TIMEOUT'));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promise<T | null> {
   if (isSupabaseEnabled()) {
-    const supaDoc = await readAuxiliaryDocFromSupabase<T>(docId);
-    if (supaDoc !== null) return supaDoc;
+    const supaRes = await readAuxiliaryDocFromSupabaseWithStatus<T>(docId);
+    if (supaRes.reachable && supaRes.exists && supaRes.data !== null) {
+      return supaRes.data;
+    }
+    // If Supabase is reachable and this ledger has already been checked once against legacy Firestore,
+    // skip repeated Firestore fallbacks so page load & login stay instant.
+    if (supaRes.reachable && !supaRes.exists && checkedMissingFirestoreLedgers.has(docId)) {
+      return null;
+    }
+    if (supaRes.reachable && !supaRes.exists) {
+      checkedMissingFirestoreLedgers.add(docId);
+    }
   }
 
   const path = `schools/${SCHOOL_ID}/sync_modules/${docId}`;
   const ref = doc(db, 'schools', SCHOOL_ID, 'sync_modules', docId);
   try {
-    const snap = preferServer ? await getDocFromServer(ref) : await getDoc(ref);
+    const snap = preferServer
+      ? await withLedgerReadTimeout(getDocFromServer(ref), 3500)
+      : await withLedgerReadTimeout(getDoc(ref), 3500);
     if (!snap.exists()) return null;
 
     const raw = snap.data() as {
@@ -504,11 +536,16 @@ async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promi
 
     if (chunkCount > 1) {
       const parts: string[] = [raw.payloadJson];
-      const chunkSnaps = await Promise.all(
-        Array.from({ length: chunkCount - 1 }, (_, idx) => {
-          const cRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', `${docId}__p${idx + 1}`);
-          return preferServer ? getDocFromServer(cRef) : getDoc(cRef);
-        })
+      const chunkSnaps = await withLedgerReadTimeout(
+        Promise.all(
+          Array.from({ length: chunkCount - 1 }, (_, idx) => {
+            const cRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', `${docId}__p${idx + 1}`);
+            return preferServer
+              ? withLedgerReadTimeout(getDocFromServer(cRef), 3500)
+              : withLedgerReadTimeout(getDoc(cRef), 3500);
+          })
+        ),
+        5000
       );
       for (const cSnap of chunkSnaps) {
         if (!cSnap.exists()) return null;
@@ -522,7 +559,10 @@ async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promi
 
     return JSON.parse(fullJson) as T;
   } catch (err) {
-    handleFirestoreError(err, OperationType.GET, path, false);
+    const msg = err instanceof Error ? err.message : String(err || '');
+    if (!msg.includes('LEDGER_READ_TIMEOUT')) {
+      handleFirestoreError(err, OperationType.GET, path, false);
+    }
     return null;
   }
 }
