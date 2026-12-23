@@ -12,9 +12,12 @@ import {
   BookOpen,
   Building2,
   CheckCircle2,
+  Link2,
+  Layers,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
+  CombinedClassGroup,
   DEFAULT_PORTAL_PASSWORD,
   Teacher,
   TeacherClassAssignment,
@@ -54,12 +57,24 @@ export const FacultyView: React.FC = () => {
   const {
     lang,
     coreDirectory,
+    academicOps,
     mediaCache,
     updateCoreDirectory,
     updateAcademicOps,
     updateAccessControl,
     uploadMediaPhoto,
   } = useErp();
+
+  const combinedGroups = academicOps.combinedClassGroups || [];
+  const sortByClassOrder = (list: string[]) => {
+    const orderMap = new Map<string, number>();
+    coreDirectory.classes.forEach((c, idx) => orderMap.set(c.name.trim().toLowerCase(), c.order ?? idx + 1));
+    return [...list].sort(
+      (a, b) =>
+        (orderMap.get(a.trim().toLowerCase()) ?? 999) -
+        (orderMap.get(b.trim().toLowerCase()) ?? 999)
+    );
+  };
 
   const [showModal, setShowModal] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -96,6 +111,8 @@ export const FacultyView: React.FC = () => {
   const [slotEndTime, setSlotEndTime] = useState('09:40');
   const [slotCanAttendance, setSlotCanAttendance] = useState(true);
   const [slotCanMarks, setSlotCanMarks] = useState(true);
+  const [slotAsCombined, setSlotAsCombined] = useState(false);
+  const [slotCombinedGroupId, setSlotCombinedGroupId] = useState('');
   const [payoutVerifyTeacher, setPayoutVerifyTeacher] = useState<Teacher | null>(null);
 
   const openAssignModal = (tch: Teacher) => {
@@ -115,12 +132,48 @@ export const FacultyView: React.FC = () => {
     setSlotEndTime(pt.end);
     setSlotCanAttendance(true);
     setSlotCanMarks(true);
+    setSlotAsCombined(false);
+    setSlotCombinedGroupId('');
   };
 
   const toggleSlotClass = (className: string) => {
-    setSelectedSlotClasses((prev) =>
-      prev.includes(className) ? prev.filter((c) => c !== className) : [...prev, className]
-    );
+    setSlotCombinedGroupId('');
+    setSelectedSlotClasses((prev) => {
+      const next = prev.includes(className) ? prev.filter((c) => c !== className) : [...prev, className];
+      if (next.length < 2) setSlotAsCombined(false);
+      return next;
+    });
+  };
+
+  const handleSelectCombinedGroupForSlot = (grp: CombinedClassGroup) => {
+    const sorted = sortByClassOrder(grp.classes);
+    setSelectedSlotClasses(sorted);
+    setSlotCombinedGroupId(grp.id);
+    setSlotAsCombined(true);
+    if (grp.section && grp.section !== 'ALL') {
+      setSlotSection(grp.section);
+    }
+  };
+
+  const toggleCommaGroupValues = (currentText: string, values: string[]): string => {
+    const items = currentText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const lowerItems = new Set(items.map((i) => i.toLowerCase()));
+    const allPresent = values.every((v) => lowerItems.has(v.trim().toLowerCase()));
+    if (allPresent) {
+      const removeSet = new Set(values.map((v) => v.trim().toLowerCase()));
+      return items.filter((i) => !removeSet.has(i.toLowerCase())).join(', ');
+    }
+    const next = [...items];
+    values.forEach((v) => {
+      if (!lowerItems.has(v.trim().toLowerCase())) {
+        next.push(v.trim());
+        lowerItems.add(v.trim().toLowerCase());
+      }
+    });
+    return next.join(', ');
   };
 
   const toggleSlotSubject = (subjectName: string) => {
@@ -166,37 +219,94 @@ export const FacultyView: React.FC = () => {
       )
     );
 
+    const orderedClasses = sortByClassOrder(Array.from(new Set(selectedSlotClasses.filter(Boolean))));
+    const useCombined = slotAsCombined && orderedClasses.length >= 2;
+    const activeGroup = slotCombinedGroupId
+      ? combinedGroups.find((g) => g.id === slotCombinedGroupId)
+      : undefined;
+    const combinedLabel = useCombined
+      ? activeGroup &&
+        sortByClassOrder(activeGroup.classes)
+          .map((c) => c.trim().toLowerCase())
+          .join('|') === orderedClasses.map((c) => c.trim().toLowerCase()).join('|')
+        ? activeGroup.label
+        : orderedClasses.join(' + ')
+      : undefined;
+    const combinedGroupIdFinal = useCombined
+      ? activeGroup?.id || `custom_${orderedClasses.map((c) => c.trim().toLowerCase()).join('_')}`
+      : undefined;
+
     const newSlots: TeacherClassAssignment[] = [];
     let currentPeriod = Number(slotPeriodNo) || 1;
     let isFirstSlot = true;
 
-    selectedSlotClasses.forEach((cls) => {
+    if (useCombined) {
+      // Combined mode: ALL selected classes share the SAME period & timing per subject!
       selectedSlotSubjects.forEach((sub) => {
-        const key = `${cls.trim().toLowerCase()}__${(slotSection || 'ALL').toUpperCase()}__${sub.trim().toLowerCase()}__${slotDay}`;
-        if (existingKeys.has(key)) return;
-        existingKeys.add(key);
-
         const defaultTime = DEFAULT_PERIOD_TIMES[currentPeriod] || DEFAULT_PERIOD_TIMES[1];
         const start = isFirstSlot ? slotStartTime || defaultTime.start : defaultTime.start;
         const end = isFirstSlot ? slotEndTime || defaultTime.end : defaultTime.end;
+        const batchId = generateId('cb');
+        let addedAnyForSub = false;
 
-        newSlots.push({
-          id: generateId('asg'),
-          className: cls.trim(),
-          section: slotSection || 'ALL',
-          subject: sub.trim(),
-          day: slotDay,
-          periodNo: currentPeriod,
-          startTime: start,
-          endTime: end,
-          canTakeAttendance: slotCanAttendance,
-          canEnterMarks: slotCanMarks,
+        orderedClasses.forEach((cls) => {
+          const key = `${cls.trim().toLowerCase()}__${(slotSection || 'ALL').toUpperCase()}__${sub.trim().toLowerCase()}__${slotDay}`;
+          if (existingKeys.has(key)) return;
+          existingKeys.add(key);
+          addedAnyForSub = true;
+
+          newSlots.push({
+            id: generateId('asg'),
+            className: cls.trim(),
+            section: slotSection || 'ALL',
+            subject: sub.trim(),
+            day: slotDay,
+            periodNo: currentPeriod,
+            startTime: start,
+            endTime: end,
+            canTakeAttendance: slotCanAttendance,
+            canEnterMarks: slotCanMarks,
+            combinedGroupId: combinedGroupIdFinal,
+            combinedGroupLabel: combinedLabel,
+            combinedClasses: orderedClasses,
+            combinedBatchId: batchId,
+          });
         });
 
-        isFirstSlot = false;
-        currentPeriod = currentPeriod < 8 ? currentPeriod + 1 : 1;
+        if (addedAnyForSub) {
+          isFirstSlot = false;
+          currentPeriod = currentPeriod < 8 ? currentPeriod + 1 : 1;
+        }
       });
-    });
+    } else {
+      orderedClasses.forEach((cls) => {
+        selectedSlotSubjects.forEach((sub) => {
+          const key = `${cls.trim().toLowerCase()}__${(slotSection || 'ALL').toUpperCase()}__${sub.trim().toLowerCase()}__${slotDay}`;
+          if (existingKeys.has(key)) return;
+          existingKeys.add(key);
+
+          const defaultTime = DEFAULT_PERIOD_TIMES[currentPeriod] || DEFAULT_PERIOD_TIMES[1];
+          const start = isFirstSlot ? slotStartTime || defaultTime.start : defaultTime.start;
+          const end = isFirstSlot ? slotEndTime || defaultTime.end : defaultTime.end;
+
+          newSlots.push({
+            id: generateId('asg'),
+            className: cls.trim(),
+            section: slotSection || 'ALL',
+            subject: sub.trim(),
+            day: slotDay,
+            periodNo: currentPeriod,
+            startTime: start,
+            endTime: end,
+            canTakeAttendance: slotCanAttendance,
+            canEnterMarks: slotCanMarks,
+          });
+
+          isFirstSlot = false;
+          currentPeriod = currentPeriod < 8 ? currentPeriod + 1 : 1;
+        });
+      });
+    }
 
     if (newSlots.length === 0) return;
 
@@ -214,9 +324,20 @@ export const FacultyView: React.FC = () => {
     field: K,
     value: TeacherClassAssignment[K]
   ) => {
-    setDraftAssignments((prev) =>
-      prev.map((item) => {
-        if (item.id !== slotId) return item;
+    setDraftAssignments((prev) => {
+      const target = prev.find((i) => i.id === slotId);
+      const batchId = target?.combinedBatchId;
+      const syncAcrossBatch =
+        Boolean(batchId) &&
+        (field === 'periodNo' ||
+          field === 'startTime' ||
+          field === 'endTime' ||
+          field === 'day' ||
+          field === 'section');
+
+      return prev.map((item) => {
+        const shouldUpdate = item.id === slotId || (syncAcrossBatch && item.combinedBatchId === batchId);
+        if (!shouldUpdate) return item;
         if (field === 'periodNo') {
           const pNo = Number(value) || 1;
           const pt = DEFAULT_PERIOD_TIMES[pNo];
@@ -228,8 +349,8 @@ export const FacultyView: React.FC = () => {
           };
         }
         return { ...item, [field]: value };
-      })
-    );
+      });
+    });
   };
 
   const handleToggleSlotPermission = (
@@ -246,7 +367,30 @@ export const FacultyView: React.FC = () => {
   };
 
   const handleRemoveSlot = (slotId: string) => {
-    setDraftAssignments((prev) => prev.filter((item) => item.id !== slotId));
+    setDraftAssignments((prev) => {
+      const target = prev.find((i) => i.id === slotId);
+      const batchId = target?.combinedBatchId;
+      const remaining = prev.filter((item) => item.id !== slotId);
+      if (!batchId) return remaining;
+      const batchRest = remaining.filter((x) => x.combinedBatchId === batchId);
+      const nextClasses = sortByClassOrder(batchRest.map((x) => x.className));
+      return remaining.map((x) => {
+        if (x.combinedBatchId !== batchId) return x;
+        return nextClasses.length >= 2
+          ? { ...x, combinedClasses: nextClasses, combinedGroupLabel: nextClasses.join(' + ') }
+          : {
+              ...x,
+              combinedClasses: undefined,
+              combinedGroupLabel: undefined,
+              combinedGroupId: undefined,
+              combinedBatchId: undefined,
+            };
+      });
+    });
+  };
+
+  const handleRemoveCombinedBatch = (batchId: string) => {
+    setDraftAssignments((prev) => prev.filter((item) => item.combinedBatchId !== batchId));
   };
 
   const handleSaveAssignments = () => {
@@ -631,35 +775,57 @@ export const FacultyView: React.FC = () => {
                         <div className="font-mono text-slate-500">{tch.phone}</div>
                       </td>
                       <td className="py-2.5 px-3 max-w-xs">
-                        {tch.classSubjectAssignments && tch.classSubjectAssignments.length > 0 ? (
-                          <div className="space-y-1">
-                            <div className="flex flex-wrap gap-1">
-                              {tch.classSubjectAssignments.slice(0, 3).map((slot) => (
-                                <span
-                                  key={slot.id}
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-[10px] font-bold text-indigo-900"
-                                >
-                                  <span>
-                                    {slot.className}
-                                    {slot.section && slot.section !== 'ALL' ? `-${slot.section}` : ''}
+                        {tch.classSubjectAssignments && tch.classSubjectAssignments.length > 0 ? (() => {
+                          const collapsed: TeacherClassAssignment[] = [];
+                          const seenBatch = new Set<string>();
+                          tch.classSubjectAssignments.forEach((slot) => {
+                            const key = slot.combinedBatchId
+                              ? `b__${slot.combinedBatchId}`
+                              : slot.combinedGroupId
+                              ? `g__${slot.combinedGroupId}__${slot.day}__${slot.periodNo}__${slot.subject}`
+                              : slot.id;
+                            if (seenBatch.has(key)) return;
+                            seenBatch.add(key);
+                            collapsed.push(slot);
+                          });
+                          return (
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap gap-1">
+                                {collapsed.slice(0, 3).map((slot) => {
+                                  const isComb = Boolean(slot.combinedGroupLabel);
+                                  return (
+                                    <span
+                                      key={slot.id}
+                                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold ${
+                                        isComb
+                                          ? 'bg-violet-50 border-violet-300 text-violet-900'
+                                          : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                                      }`}
+                                    >
+                                      {isComb && <Link2 className="w-2.5 h-2.5 shrink-0" />}
+                                      <span>
+                                        {slot.combinedGroupLabel || slot.className}
+                                        {slot.section && slot.section !== 'ALL' ? `-${slot.section}` : ''}
+                                      </span>
+                                      <span className="text-indigo-400">·</span>
+                                      <span className="text-purple-800">
+                                        {slot.subject === 'ALL' ? 'All Sub' : slot.subject}
+                                      </span>
+                                      <span className="text-slate-500 font-mono text-[9px]">
+                                        ({formatTime12h(slot.startTime)})
+                                      </span>
+                                    </span>
+                                  );
+                                })}
+                                {collapsed.length > 3 && (
+                                  <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-600">
+                                    +{collapsed.length - 3} more
                                   </span>
-                                  <span className="text-indigo-400">·</span>
-                                  <span className="text-purple-800">
-                                    {slot.subject === 'ALL' ? 'All Sub' : slot.subject}
-                                  </span>
-                                  <span className="text-slate-500 font-mono text-[9px]">
-                                    ({formatTime12h(slot.startTime)})
-                                  </span>
-                                </span>
-                              ))}
-                              {tch.classSubjectAssignments.length > 3 && (
-                                <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-slate-600">
-                                  +{tch.classSubjectAssignments.length - 3} more
-                                </span>
-                              )}
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        ) : (
+                          );
+                        })() : (
                           <div>
                             <div className="text-slate-800">{(tch.subjects || []).join(', ') || '—'}</div>
                             <div className="text-slate-500">{(tch.assignedClasses || []).join(', ') || 'No class assigned'}</div>
@@ -943,6 +1109,40 @@ export const FacultyView: React.FC = () => {
                   placeholder="Class 6, Class 7, Class 8"
                   className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg"
                 />
+                {combinedGroups.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5 p-2 rounded-lg bg-violet-50/70 border border-violet-200">
+                    <span className="text-[10px] font-extrabold text-violet-900 inline-flex items-center gap-1 mr-0.5">
+                      <Layers className="w-3 h-3" />
+                      Combined:
+                    </span>
+                    {combinedGroups.map((grp) => {
+                      const lowerSet = new Set(
+                        classesText
+                          .split(',')
+                          .map((s) => s.trim().toLowerCase())
+                          .filter(Boolean)
+                      );
+                      const allActive = grp.classes.every((c) => lowerSet.has(c.trim().toLowerCase()));
+                      return (
+                        <button
+                          key={grp.id}
+                          type="button"
+                          onClick={() =>
+                            setClassesText((prev) => toggleCommaGroupValues(prev, grp.classes))
+                          }
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border cursor-pointer transition-colors ${
+                            allActive
+                              ? 'bg-violet-700 border-violet-700 text-white'
+                              : 'bg-white border-violet-300 text-violet-800 hover:bg-violet-100'
+                          }`}
+                        >
+                          <Link2 className="w-3 h-3" />
+                          <span>{allActive ? '✓ ' : ''}{grp.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
                 {coreDirectory.classes.length > 0 && (
                   <div className="flex flex-wrap gap-1.5 mt-1.5">
                     {coreDirectory.classes.map((cls) => {
@@ -1085,6 +1285,58 @@ export const FacultyView: React.FC = () => {
                       </button>
                     </div>
                   </div>
+                  {/* Combined Class Groups Quick Picker */}
+                  {combinedGroups.length > 0 ? (
+                    <div className="p-2.5 rounded-lg bg-violet-50 border border-violet-200 space-y-1.5">
+                      <span className="text-[11px] font-extrabold text-violet-950 inline-flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-violet-700" />
+                        <span>
+                          {lang === 'hi'
+                            ? 'संयुक्त कक्षा ग्रुप चुनें (1-Click Combined Classes):'
+                            : 'Select Combined Class Group (1-Click):'}
+                        </span>
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {combinedGroups.map((grp) => {
+                          const selected =
+                            slotAsCombined && slotCombinedGroupId === grp.id;
+                          return (
+                            <button
+                              key={grp.id}
+                              type="button"
+                              onClick={() => handleSelectCombinedGroupForSlot(grp)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-extrabold border cursor-pointer transition-all ${
+                                selected
+                                  ? 'bg-violet-700 border-violet-800 text-white shadow-xs'
+                                  : 'bg-white border-violet-300 text-violet-900 hover:bg-violet-100'
+                              }`}
+                            >
+                              <Link2 className="w-3.5 h-3.5" />
+                              <span>{grp.label}</span>
+                              {grp.section && grp.section !== 'ALL' && (
+                                <span
+                                  className={`text-[10px] px-1 rounded ${
+                                    selected
+                                      ? 'bg-violet-600 text-white'
+                                      : 'bg-violet-100 text-violet-700'
+                                  }`}
+                                >
+                                  Sec {grp.section}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-slate-50 border border-dashed border-slate-300 text-[11px] text-slate-600">
+                      {lang === 'hi'
+                        ? 'टिप: आप नीचे 2 या अधिक कक्षाएं टिक करके "Combined Class" चालू कर सकते हैं, या Academics → Timetable में स्थायी ग्रुप बना सकते हैं।'
+                        : 'Tip: Tick 2+ classes below and enable "Combined Class", or save reusable groups in Academics → Timetable.'}
+                    </div>
+                  )}
+
                   <div className="flex flex-wrap gap-1.5">
                     {coreDirectory.classes.map((cls) => {
                       const isChecked = selectedSlotClasses.includes(cls.name);
@@ -1095,14 +1347,18 @@ export const FacultyView: React.FC = () => {
                           onClick={() => toggleSlotClass(cls.name)}
                           className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
                             isChecked
-                              ? 'bg-indigo-600 border-indigo-700 text-white shadow-2xs'
+                              ? slotAsCombined
+                                ? 'bg-violet-700 border-violet-800 text-white shadow-2xs'
+                                : 'bg-indigo-600 border-indigo-700 text-white shadow-2xs'
                               : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/50'
                           }`}
                         >
                           <span
                             className={`w-3.5 h-3.5 rounded flex items-center justify-center text-[10px] font-black ${
                               isChecked
-                                ? 'bg-white text-indigo-700'
+                                ? slotAsCombined
+                                  ? 'bg-white text-violet-700'
+                                  : 'bg-white text-indigo-700'
                                 : 'border border-slate-400 bg-white'
                             }`}
                           >
@@ -1113,6 +1369,33 @@ export const FacultyView: React.FC = () => {
                       );
                     })}
                   </div>
+
+                  {/* Same-period Combined Toggle when 2+ classes selected */}
+                  {selectedSlotClasses.length >= 2 && (
+                    <label
+                      className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs font-bold cursor-pointer select-none transition-colors ${
+                        slotAsCombined
+                          ? 'bg-violet-50 border-violet-300 text-violet-950'
+                          : 'bg-amber-50/60 border-amber-200 text-amber-900'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={slotAsCombined}
+                        onChange={(e) => {
+                          setSlotAsCombined(e.target.checked);
+                          if (!e.target.checked) setSlotCombinedGroupId('');
+                        }}
+                        className="w-4 h-4 accent-violet-700 rounded"
+                      />
+                      <Link2 className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {lang === 'hi'
+                          ? `Combined Class के रूप में जोड़ें: सभी चुनी कक्षाएं (${sortByClassOrder(selectedSlotClasses).join(' + ')}) एक साथ एक ही Period में जुड़ेंगी`
+                          : `Treat as Combined Class: assign all (${sortByClassOrder(selectedSlotClasses).join(' + ')}) together in the SAME Period`}
+                      </span>
+                    </label>
+                  )}
                 </div>
 
                 {/* Multi-Select Subjects Grid */}
@@ -1277,10 +1560,13 @@ export const FacultyView: React.FC = () => {
                     >
                       <Plus className="w-3.5 h-3.5" />
                       <span>
-                        Add{' '}
-                        {selectedSlotClasses.length * selectedSlotSubjects.length > 0
-                          ? `(${selectedSlotClasses.length * selectedSlotSubjects.length})`
-                          : ''}
+                        {slotAsCombined && selectedSlotClasses.length >= 2
+                          ? `Add Combined (${selectedSlotSubjects.length})`
+                          : `Add ${
+                              selectedSlotClasses.length * selectedSlotSubjects.length > 0
+                                ? `(${selectedSlotClasses.length * selectedSlotSubjects.length})`
+                                : ''
+                            }`}
                       </span>
                     </button>
                   </div>
@@ -1357,9 +1643,23 @@ export const FacultyView: React.FC = () => {
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {draftAssignments.map((slot) => (
-                          <tr key={slot.id} className="hover:bg-slate-50/70">
+                          <tr
+                            key={slot.id}
+                            className={slot.combinedBatchId ? 'bg-violet-50/35 hover:bg-violet-50/70' : 'hover:bg-slate-50/70'}
+                          >
                             <td className="py-2 px-2.5 whitespace-nowrap">
-                              <div className="font-extrabold text-slate-900">{slot.className}</div>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-extrabold text-slate-900">{slot.className}</span>
+                                {slot.combinedGroupLabel && (
+                                  <span
+                                    title={`Combined Group: ${slot.combinedGroupLabel} (Period व Time एक साथ Sync होते हैं)`}
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded bg-violet-100 border border-violet-200 text-[9px] font-extrabold text-violet-800"
+                                  >
+                                    <Link2 className="w-2.5 h-2.5" />
+                                    {slot.combinedGroupLabel}
+                                  </span>
+                                )}
+                              </div>
                               <select
                                 value={slot.section || 'ALL'}
                                 onChange={(e) =>
@@ -1466,14 +1766,27 @@ export const FacultyView: React.FC = () => {
                                 </button>
                               </div>
                             </td>
-                            <td className="py-2 px-2.5 text-right">
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveSlot(slot.id)}
-                                className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                            <td className="py-2 px-2.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                {slot.combinedBatchId && (
+                                  <button
+                                    type="button"
+                                    title="पूरे Combined ग्रुप को हटाएं"
+                                    onClick={() => handleRemoveCombinedBatch(slot.combinedBatchId!)}
+                                    className="px-1.5 py-1 rounded border border-violet-300 bg-violet-50 text-violet-800 hover:bg-violet-100 text-[9px] font-extrabold cursor-pointer"
+                                  >
+                                    All
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  title="सिर्फ यह कक्षा हटाएं"
+                                  onClick={() => handleRemoveSlot(slot.id)}
+                                  className="p-1.5 rounded border border-rose-200 text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))}

@@ -81,6 +81,10 @@ export interface TeacherClassAssignment {
   endTime: string;
   canTakeAttendance?: boolean;
   canEnterMarks?: boolean;
+  combinedGroupId?: string;
+  combinedGroupLabel?: string;
+  combinedClasses?: string[];
+  combinedBatchId?: string;
 }
 
 export interface Teacher {

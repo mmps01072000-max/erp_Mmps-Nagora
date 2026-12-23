@@ -225,6 +225,10 @@ export function syncTeacherAssignmentsToTimetable(
         teacherName: teacher.name,
         teacherId: teacher.id,
         assignmentId: asg.id,
+        combinedGroupId: asg.combinedGroupId,
+        combinedGroupLabel: asg.combinedGroupLabel,
+        combinedClasses: asg.combinedClasses,
+        combinedBatchId: asg.combinedBatchId ? `${asg.combinedBatchId}_${dayName}` : undefined,
       });
     });
   });
@@ -262,9 +266,13 @@ export function buildTeacherPersonalSchedule(
   const slots: TeacherDisplaySlot[] = [];
   const seen = new Set<string>();
 
-  // 1. Structured Admin Class-Subject-Timing assignments first
+  // 1. Structured Admin Class-Subject-Timing assignments first (collapse combined batch into 1 slot)
   (teacher.classSubjectAssignments || []).forEach((asg) => {
-    const key = `${asg.day}__${asg.periodNo}__${norm(asg.className)}__${norm(asg.section)}__${norm(asg.subject)}`;
+    const key = asg.combinedBatchId
+      ? `${asg.day}__${asg.periodNo}__asg_batch__${asg.combinedBatchId}`
+      : asg.combinedGroupId
+      ? `${asg.day}__${asg.periodNo}__asg_grp__${asg.combinedGroupId}__${norm(asg.subject)}`
+      : `${asg.day}__${asg.periodNo}__${norm(asg.className)}__${norm(asg.section)}__${norm(asg.subject)}`;
     if (seen.has(key)) return;
     seen.add(key);
     slots.push({
@@ -273,12 +281,14 @@ export function buildTeacherPersonalSchedule(
       periodNo: Number(asg.periodNo) || 1,
       startTime: asg.startTime || '09:00',
       endTime: asg.endTime || '09:40',
-      className: asg.className,
+      className: asg.combinedGroupLabel || asg.className,
       section: asg.section || 'A',
       subject: asg.subject,
       canTakeAttendance: asg.canTakeAttendance !== false,
       canEnterMarks: asg.canEnterMarks !== false,
       source: 'ASSIGNMENT',
+      combinedGroupLabel: asg.combinedGroupLabel,
+      combinedClasses: asg.combinedClasses,
     });
   });
 
