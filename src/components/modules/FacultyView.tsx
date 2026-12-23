@@ -14,6 +14,8 @@ import {
   CheckCircle2,
   Link2,
   Layers,
+  Printer,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
@@ -41,6 +43,11 @@ import {
 import { t } from '../../lib/i18n';
 import { getPayoutStatusMeta, isWithinCoolingOffWindow } from '../../lib/payoutSecurityUtils';
 import { AdminPayoutVerifyModal } from '../AdminPayoutVerifyModal';
+import {
+  exportAllTeachersTimetableExcel,
+  printAllTeachersTimetable,
+  printSingleTeacherTimetable,
+} from '../../lib/timetableExportUtils';
 
 const DEFAULT_PERIOD_TIMES: Record<number, { start: string; end: string }> = {
   1: { start: '09:00', end: '09:40' },
@@ -691,6 +698,57 @@ export const FacultyView: React.FC = () => {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {coreDirectory.teachers.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() =>
+                  printAllTeachersTimetable(
+                    coreDirectory.teachers,
+                    academicOps.timetableEntries,
+                    coreDirectory.settings,
+                    'BOOKLET'
+                  )
+                }
+                title="सभी शिक्षकों का अलग-अलग व मास्टर टाइम-टेबल एक साथ डाउनलोड/प्रिंट करें"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-white text-[#3B0764] hover:bg-amber-100 text-xs font-extrabold cursor-pointer shadow-sm"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'सभी टाइम-टेबल (PDF)' : 'All Timetables (PDF)'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  printAllTeachersTimetable(
+                    coreDirectory.teachers,
+                    academicOps.timetableEntries,
+                    coreDirectory.settings,
+                    'MATRIX'
+                  )
+                }
+                title="एक ही पेज पर सभी शिक्षकों का मास्टर मैट्रिक्स प्रिंट करें"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-indigo-500/90 hover:bg-indigo-400 border border-white/25 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+              >
+                <CalendarClock className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'मास्टर शीट' : 'Master Sheet'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  exportAllTeachersTimetableExcel(
+                    coreDirectory.teachers,
+                    academicOps.timetableEntries,
+                    coreDirectory.settings
+                  )
+                }
+                title="सभी शिक्षकों का मल्टी-शीट Excel (.xlsx) डाउनलोड करें"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>All Excel</span>
+              </button>
+            </>
+          )}
           <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-extrabold cursor-pointer shadow-sm">
             <Camera className="w-3.5 h-3.5 text-amber-300" />
             <span>
@@ -890,6 +948,21 @@ export const FacultyView: React.FC = () => {
                                 {tch.classSubjectAssignments.length}
                               </span>
                             )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              printSingleTeacherTimetable(
+                                tch,
+                                academicOps.timetableEntries,
+                                coreDirectory.settings
+                              )
+                            }
+                            title="इस शिक्षक का टाइम-टेबल प्रिंट / PDF डाउनलोड करें"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#0F2744] hover:bg-[#1E3A8A] text-white text-[11px] font-extrabold cursor-pointer shadow-xs"
+                          >
+                            <Printer className="w-3.5 h-3.5" />
+                            <span>TT PDF</span>
                           </button>
                           <button type="button" onClick={() => openEdit(tch)} className="p-1.5 rounded border border-slate-200 hover:bg-slate-50 cursor-pointer">
                             <Edit2 className="w-3.5 h-3.5" />
@@ -1801,7 +1874,21 @@ export const FacultyView: React.FC = () => {
               <p className="text-[11px] text-slate-600">
                 सेव करने पर यह शेड्यूल अपने आप <b>Teacher Portal</b>, <b>Attendance</b>, <b>Exam Marks</b> और <b>Timetable</b> में लागू हो जाएगा।
               </p>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    printSingleTeacherTimetable(
+                      { ...assignTeacher, classSubjectAssignments: draftAssignments },
+                      academicOps.timetableEntries,
+                      coreDirectory.settings
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0F2744] hover:bg-[#1E3A8A] text-white text-xs font-bold cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'टाइम-टेबल PDF' : 'Print Timetable'}</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setAssignTeacher(null)}

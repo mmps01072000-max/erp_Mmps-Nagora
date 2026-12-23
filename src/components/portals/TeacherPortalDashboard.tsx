@@ -62,6 +62,10 @@ import {
   getTodayWeekdayName,
 } from '../../lib/teacherAssignmentUtils';
 import { TeacherPayoutDetailsCard } from '../TeacherPayoutDetailsCard';
+import {
+  exportSingleTeacherTimetableExcel,
+  printSingleTeacherTimetable,
+} from '../../lib/timetableExportUtils';
 
 interface TeacherPortalDashboardProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -1770,13 +1774,47 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 text-[11px] font-extrabold">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold">
             <span className="px-2.5 py-1 rounded-lg bg-white/15 border border-white/25 text-white">
               आज के पीरियड: {todayScheduleSlots.length}
             </span>
             <span className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950">
               कुल स्लॉट: {myScheduleSlots.length}
             </span>
+            {currentTeacher && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    printSingleTeacherTimetable(
+                      currentTeacher,
+                      academicOps.timetableEntries,
+                      coreDirectory.settings
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white text-[#1E1B4B] hover:bg-amber-100 cursor-pointer shadow-xs"
+                  title="अपना टाइम-टेबल प्रिंट या PDF डाउनलोड करें"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'प्रिंट / PDF' : 'Print / PDF'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    exportSingleTeacherTimetableExcel(
+                      currentTeacher,
+                      academicOps.timetableEntries,
+                      coreDirectory.settings
+                    )
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white cursor-pointer shadow-xs"
+                  title="Excel (.xlsx) में टाइम-टेबल डाउनलोड करें"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5" />
+                  <span>Excel</span>
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -2451,14 +2489,48 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
         <div ref={scheduleRef} className={canShowDashboardSub('leave') ? 'lg:col-span-7 space-y-5' : 'lg:col-span-12 space-y-5'}>
           {/* Teacher Timetable */}
           <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-3">
-            <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
-              <Clock className="w-4 h-4 text-[#0018A8]" />
-              <span>
-                {lang === 'hi'
-                  ? '⏰ मेरी संपूर्ण शिक्षण समय-सारणी (My Full Teaching Schedule)'
-                  : '⏰ My Full Teaching Timetable'}
-              </span>
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#0018A8]" />
+                <span>
+                  {lang === 'hi'
+                    ? '⏰ मेरी संपूर्ण शिक्षण समय-सारणी (My Full Teaching Schedule)'
+                    : '⏰ My Full Teaching Timetable'}
+                </span>
+              </h3>
+              {currentTeacher && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      printSingleTeacherTimetable(
+                        currentTeacher,
+                        academicOps.timetableEntries,
+                        coreDirectory.settings
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0F2744] hover:bg-[#1E3A8A] text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>{lang === 'hi' ? 'प्रिंट / PDF' : 'Print / PDF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      exportSingleTeacherTimetableExcel(
+                        currentTeacher,
+                        academicOps.timetableEntries,
+                        coreDirectory.settings
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer"
+                  >
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                    <span>Excel</span>
+                  </button>
+                </div>
+              )}
+            </div>
             {myScheduleSlots.length === 0 ? (
               <p className="text-xs text-slate-500 py-4 text-center">
                 अभी कोई क्लास टाइम-टेबल आवंटित नहीं किया गया है (No timetable periods assigned yet).

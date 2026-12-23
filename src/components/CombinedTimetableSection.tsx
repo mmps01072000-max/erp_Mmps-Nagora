@@ -12,6 +12,9 @@ import {
   Trash2,
   Users,
   X,
+  Printer,
+  FileSpreadsheet,
+  Download,
 } from 'lucide-react';
 import {
   CombinedClassGroup,
@@ -19,6 +22,15 @@ import {
   TimetableEntry,
 } from '../types/erp';
 import { generateId } from '../lib/mediaUtils';
+import {
+  exportAllTeachersTimetableExcel,
+  exportClassTimetableExcel,
+  exportSingleTeacherTimetableExcel,
+  printAllClassesBooklet,
+  printAllTeachersTimetable,
+  printSingleClassTimetable,
+  printSingleTeacherTimetable,
+} from '../lib/timetableExportUtils';
 
 const DAYS: TimetableEntry['day'][] = [
   'Monday',
@@ -191,6 +203,9 @@ export const CombinedTimetableSection: React.FC<CombinedTimetableSectionProps> =
 
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
+  const [printTeacherId, setPrintTeacherId] = useState<string>(
+    () => coreDirectory.teachers[0]?.id || ''
+  );
 
   const showFeedback = (type: 'ok' | 'err', text: string) => {
     setFeedback({ type, text });
@@ -1315,6 +1330,223 @@ export const CombinedTimetableSection: React.FC<CombinedTimetableSectionProps> =
               {viewStats.conflicts} {lang === 'hi' ? 'क्लैश' : 'Clash'}
             </span>
           )}
+        </div>
+      </div>
+
+      {/* 3B. Timetable Download & Print Center (Class / Teacher / All Together) */}
+      <div className="bg-gradient-to-r from-slate-900 via-[#0F2744] to-indigo-950 text-white rounded-2xl p-4 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Download className="w-4 h-4 text-amber-300 shrink-0" />
+            <h4 className="text-xs sm:text-sm font-extrabold">
+              {lang === 'hi'
+                ? 'टाइम-टेबल डाउनलोड एवं प्रिंट सेंटर (PDF / Print / Excel)'
+                : 'Timetable Download & Print Center (PDF / Print / Excel)'}
+            </h4>
+          </div>
+          <span className="text-[10px] font-bold text-indigo-200">
+            {lang === 'hi'
+              ? 'हर शिक्षक का अलग-अलग या पूरा एक साथ मास्टर पैक प्रिंट करें'
+              : 'Download individual teachers or the entire master booklet'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
+          {/* Box A: Current Class / Combined Group */}
+          <div className="bg-white/10 border border-white/15 rounded-xl p-2.5 space-y-2">
+            <div className="text-[10px] font-bold text-amber-200 uppercase tracking-wide">
+              {lang === 'hi' ? '1. चुनी हुई कक्षा / ग्रुप' : '1. Selected Class / Group'}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const label = activeViewGroup
+                    ? `${activeViewGroup.label}${activeViewGroup.section && activeViewGroup.section !== 'ALL' ? ` (Sec ${activeViewGroup.section})` : ''}`
+                    : `${activeViewClass}-${viewSection}`;
+                  const filtered = timetableEntries.filter((entry) => {
+                    if (activeViewGroup) {
+                      const clsMatch = activeViewGroup.classes.some(
+                        (c) => norm(c) === norm(entry.className)
+                      );
+                      const secMatch =
+                        !activeViewGroup.section ||
+                        activeViewGroup.section === 'ALL' ||
+                        norm(entry.section) === norm(activeViewGroup.section);
+                      return (entry.combinedGroupId === activeViewGroup.id || clsMatch) && secMatch;
+                    }
+                    return (
+                      norm(entry.className) === norm(activeViewClass) &&
+                      norm(entry.section) === norm(viewSection)
+                    );
+                  });
+                  printSingleClassTimetable(
+                    label,
+                    filtered,
+                    coreDirectory.settings,
+                    Boolean(activeViewGroup)
+                  );
+                }}
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white text-[#0F2744] hover:bg-amber-100 text-[11px] font-extrabold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'PDF / प्रिंट' : 'PDF / Print'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const label = activeViewGroup
+                    ? activeViewGroup.label
+                    : `${activeViewClass}-${viewSection}`;
+                  const filtered = timetableEntries.filter((entry) => {
+                    if (activeViewGroup) {
+                      return (
+                        entry.combinedGroupId === activeViewGroup.id ||
+                        activeViewGroup.classes.some((c) => norm(c) === norm(entry.className))
+                      );
+                    }
+                    return (
+                      norm(entry.className) === norm(activeViewClass) &&
+                      norm(entry.section) === norm(viewSection)
+                    );
+                  });
+                  exportClassTimetableExcel(label, filtered, coreDirectory.settings);
+                }}
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-white text-[11px] font-extrabold cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Excel</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  printAllClassesBooklet(
+                    coreDirectory.classes.map((c) => c.name),
+                    combinedClassGroups,
+                    timetableEntries,
+                    coreDirectory.settings
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/80 hover:bg-indigo-400 text-white text-[11px] font-bold cursor-pointer"
+              >
+                <span>{lang === 'hi' ? 'सभी कक्षाएं' : 'All Classes'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Box B: Single Teacher Picker */}
+          <div className="bg-white/10 border border-white/15 rounded-xl p-2.5 space-y-2">
+            <div className="text-[10px] font-bold text-amber-200 uppercase tracking-wide">
+              {lang === 'hi' ? '2. किसी एक शिक्षक का टाइम-टेबल' : '2. Single Teacher Timetable'}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <select
+                value={printTeacherId || coreDirectory.teachers[0]?.id || ''}
+                onChange={(e) => setPrintTeacherId(e.target.value)}
+                disabled={coreDirectory.teachers.length === 0}
+                className="flex-1 min-w-[120px] h-8 px-2 rounded-lg bg-white text-slate-900 text-[11px] font-bold"
+              >
+                {coreDirectory.teachers.length === 0 ? (
+                  <option value="">No teachers</option>
+                ) : (
+                  coreDirectory.teachers.map((tch) => (
+                    <option key={tch.id} value={tch.id}>
+                      {tch.name}
+                    </option>
+                  ))
+                )}
+              </select>
+              <button
+                type="button"
+                disabled={coreDirectory.teachers.length === 0}
+                onClick={() => {
+                  const tch =
+                    coreDirectory.teachers.find((t) => t.id === printTeacherId) ||
+                    coreDirectory.teachers[0];
+                  if (tch) {
+                    printSingleTeacherTimetable(tch, timetableEntries, coreDirectory.settings);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white text-[#0F2744] hover:bg-amber-100 disabled:opacity-40 text-[11px] font-extrabold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                disabled={coreDirectory.teachers.length === 0}
+                onClick={() => {
+                  const tch =
+                    coreDirectory.teachers.find((t) => t.id === printTeacherId) ||
+                    coreDirectory.teachers[0];
+                  if (tch) {
+                    exportSingleTeacherTimetableExcel(tch, timetableEntries, coreDirectory.settings);
+                  }
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-white text-[11px] font-extrabold cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Excel</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Box C: ALL Teachers Together */}
+          <div className="bg-white/10 border border-white/15 rounded-xl p-2.5 space-y-2">
+            <div className="text-[10px] font-bold text-amber-200 uppercase tracking-wide">
+              {lang === 'hi'
+                ? '3. सभी शिक्षकों का एक साथ (All Staff)'
+                : '3. All Teachers Together'}
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                disabled={coreDirectory.teachers.length === 0}
+                onClick={() =>
+                  printAllTeachersTimetable(
+                    coreDirectory.teachers,
+                    timetableEntries,
+                    coreDirectory.settings,
+                    'BOOKLET'
+                  )
+                }
+                className="flex-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 text-[11px] font-extrabold cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? 'पूरा बुकलेट (PDF)' : 'Full Booklet'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={coreDirectory.teachers.length === 0}
+                onClick={() =>
+                  printAllTeachersTimetable(
+                    coreDirectory.teachers,
+                    timetableEntries,
+                    coreDirectory.settings,
+                    'MATRIX'
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-white text-[#0F2744] hover:bg-indigo-100 disabled:opacity-40 text-[11px] font-extrabold cursor-pointer"
+              >
+                <span>{lang === 'hi' ? 'मास्टर शीट' : 'Matrix'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={coreDirectory.teachers.length === 0}
+                onClick={() =>
+                  exportAllTeachersTimetableExcel(
+                    coreDirectory.teachers,
+                    timetableEntries,
+                    coreDirectory.settings
+                  )
+                }
+                className="inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-white text-[11px] font-extrabold cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Excel</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
 
