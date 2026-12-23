@@ -857,6 +857,15 @@ export interface OnlineResultConfig {
   portalHeadingHi?: string;
   portalHeadingEn?: string;
   releaseDateLabel?: string;
+  scheduledReleaseAt?: string;
+  showCountdown?: boolean;
+  showStatsRibbon?: boolean;
+  showToppersPreview?: boolean;
+  showGradingScale?: boolean;
+  showFaqHelp?: boolean;
+  tickerTextHi?: string;
+  tickerTextEn?: string;
+  helplineHours?: string;
   customNoticeHi?: string;
   customNoticeEn?: string;
   updatedAt?: string;

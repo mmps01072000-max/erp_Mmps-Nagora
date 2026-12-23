@@ -14,6 +14,7 @@ import {
   Search,
   ShieldCheck,
   Unlock,
+  Clock,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { OnlineResultConfig } from '../types/erp';
@@ -68,9 +69,23 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
   const [noticeText, setNoticeText] = useState<string | null>(null);
 
   const [releaseDateDraft, setReleaseDateDraft] = useState(config.releaseDateLabel || '');
+  const [scheduledDraft, setScheduledDraft] = useState(() => {
+    if (!config.scheduledReleaseAt) return '';
+    const d = new Date(config.scheduledReleaseAt);
+    if (!Number.isFinite(d.getTime())) return '';
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  });
   const [headingHiDraft, setHeadingHiDraft] = useState(config.portalHeadingHi || '');
+  const [tickerHiDraft, setTickerHiDraft] = useState(config.tickerTextHi || '');
+  const [helplineHoursDraft, setHelplineHoursDraft] = useState(config.helplineHours || '');
   const [noticeHiDraft, setNoticeHiDraft] = useState(config.customNoticeHi || '');
   const [remarkDrafts, setRemarkDrafts] = useState<Record<string, string>>({});
+
+  const toLocalDateTimeInput = (d: Date): string => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
 
   const officialUrl = getOfficialOnlineResultUrl();
   const liveUrl = getLiveOnlineResultUrl();
@@ -457,6 +472,55 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-100 text-xs">
+            <div className="sm:col-span-2 p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="font-black text-[#0B1D51] flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[#0018A8]" />
+                  <span>रिजल्ट घोषणा दिनांक व समय (Live Countdown Timer)</span>
+                </label>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = new Date(Date.now() + 60 * 60 * 1000);
+                      setScheduledDraft(toLocalDateTimeInput(d));
+                    }}
+                    className="px-2 py-0.5 rounded bg-white border border-blue-300 text-[#0018A8] text-[10px] font-extrabold cursor-pointer"
+                  >
+                    +1 Hour
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setDate(d.getDate() + 1);
+                      d.setHours(10, 0, 0, 0);
+                      setScheduledDraft(toLocalDateTimeInput(d));
+                    }}
+                    className="px-2 py-0.5 rounded bg-white border border-blue-300 text-[#0018A8] text-[10px] font-extrabold cursor-pointer"
+                  >
+                    Tomorrow 10 AM
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScheduledDraft('')}
+                    className="px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-extrabold cursor-pointer"
+                  >
+                    Live Now (Clear)
+                  </button>
+                </div>
+              </div>
+              <input
+                type="datetime-local"
+                value={scheduledDraft}
+                onChange={(e) => setScheduledDraft(e.target.value)}
+                className="w-full sm:w-72 px-3 py-2 rounded-lg border border-blue-300 bg-white font-mono font-bold"
+              />
+              <p className="text-[11px] text-slate-600">
+                भविष्य का समय सेट करने पर रिजल्ट पोर्टल पर <b>Days / Hours / Minutes / Seconds</b> का लाइव काउंटडाउन चलेगा और समय पूरा होते ही रिजल्ट फॉर्म अपने आप खुल जाएगा।
+              </p>
+            </div>
+
             <div>
               <label className="block font-bold text-slate-700 mb-1">
                 Heading (हिंदी शीर्षक)
@@ -471,13 +535,24 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
             </div>
             <div>
               <label className="block font-bold text-slate-700 mb-1">
-                Result Release Date Label
+                Helpline Timing (सहायता समय)
               </label>
               <input
                 type="text"
-                value={releaseDateDraft}
-                onChange={(e) => setReleaseDateDraft(e.target.value)}
-                placeholder="e.g. 25 April 2027 (10:00 AM)"
+                value={helplineHoursDraft}
+                onChange={(e) => setHelplineHoursDraft(e.target.value)}
+                placeholder="9:00 AM – 2:30 PM (Mon–Sat)"
+                className="w-full px-3 py-2 rounded-lg border border-slate-300"
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="block font-bold text-slate-700 mb-1">
+                Top News Ticker (मुख्य पट्टी संदेश)
+              </label>
+              <input
+                type="text"
+                value={tickerHiDraft}
+                onChange={(e) => setTickerHiDraft(e.target.value)}
                 className="w-full px-3 py-2 rounded-lg border border-slate-300"
               />
             </div>
@@ -492,24 +567,62 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                 className="w-full px-3 py-2 rounded-lg border border-slate-300"
               />
             </div>
+
+            <div className="sm:col-span-2 flex flex-wrap gap-2 pt-1">
+              {[
+                { key: 'showCountdown', label: 'Countdown Timer' },
+                { key: 'showStatsRibbon', label: 'Pass % Stats Ribbon' },
+                { key: 'showToppersPreview', label: 'Merit Toppers Tab' },
+                { key: 'showGradingScale', label: 'Grading Scale' },
+                { key: 'showFaqHelp', label: 'Parent FAQ & Help' },
+              ].map((opt) => {
+                const checked = Boolean(config[opt.key as keyof OnlineResultConfig]);
+                return (
+                  <label
+                    key={opt.key}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                      checked
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                        : 'bg-white border-slate-200 text-slate-600'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        saveConfig({ [opt.key]: e.target.checked } as Partial<OnlineResultConfig>)
+                      }
+                      className="accent-emerald-700"
+                    />
+                    <span>{opt.label}</span>
+                  </label>
+                );
+              })}
+            </div>
           </div>
 
           <button
             type="button"
-            onClick={() =>
+            onClick={() => {
+              const iso = scheduledDraft ? new Date(scheduledDraft).toISOString() : '';
               saveConfig(
                 {
                   portalHeadingHi: headingHiDraft,
                   releaseDateLabel: releaseDateDraft,
+                  scheduledReleaseAt: iso,
+                  tickerTextHi: tickerHiDraft,
+                  helplineHours: helplineHoursDraft,
                   customNoticeHi: noticeHiDraft,
                 },
-                'Online Result Portal notice & settings saved!'
-              )
-            }
+                iso
+                  ? 'Countdown Date/Time & Portal settings saved!'
+                  : 'Portal settings saved (Result is LIVE now)!'
+              );
+            }}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" />
-            <span>Save Notice &amp; Settings</span>
+            <span>Save Schedule, Notice &amp; Settings</span>
           </button>
         </div>
 

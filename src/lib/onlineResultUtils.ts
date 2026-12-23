@@ -20,6 +20,17 @@ export const DEFAULT_ONLINE_RESULT_CONFIG: OnlineResultConfig = {
   portalHeadingHi: 'आधिकारिक ऑनलाइन परीक्षा परिणाम पोर्टल',
   portalHeadingEn: 'Official Online Examination Result Portal',
   releaseDateLabel: '',
+  scheduledReleaseAt: '',
+  showCountdown: true,
+  showStatsRibbon: true,
+  showToppersPreview: false,
+  showGradingScale: true,
+  showFaqHelp: true,
+  tickerTextHi:
+    '📢 आधिकारिक परीक्षा परिणाम लिंक पर अपना रोल नंबर व जन्म तिथि दर्ज कर ऑनलाइन मार्कशीट देखें व PDF डाउनलोड करें। किसी सहायता हेतु विद्यालय कार्यालय से संपर्क करें।',
+  tickerTextEn:
+    '📢 Enter your Roll Number and Date of Birth on this official portal to view & download your provisional marksheet PDF. Contact the school office for help.',
+  helplineHours: '9:00 AM – 2:30 PM (Mon–Sat)',
   customNoticeHi:
     'ऑनलाइन परिणाम देखने एवं डाउनलोड करने के लिए विद्यालय की संपूर्ण फीस जमा (Clear) होना अनिवार्य है। किसी विशेष परिस्थिति में विद्यालय कार्यालय (Admin) से संपर्क करें।',
   customNoticeEn:
@@ -72,6 +83,44 @@ export function normalizeOnlineResultConfig(raw: unknown): OnlineResultConfig {
         : DEFAULT_ONLINE_RESULT_CONFIG.portalHeadingEn,
     releaseDateLabel:
       typeof obj.releaseDateLabel === 'string' ? obj.releaseDateLabel.trim().slice(0, 80) : '',
+    scheduledReleaseAt:
+      typeof obj.scheduledReleaseAt === 'string' &&
+      obj.scheduledReleaseAt.trim() &&
+      Number.isFinite(Date.parse(obj.scheduledReleaseAt.trim()))
+        ? obj.scheduledReleaseAt.trim()
+        : '',
+    showCountdown:
+      typeof obj.showCountdown === 'boolean'
+        ? obj.showCountdown
+        : DEFAULT_ONLINE_RESULT_CONFIG.showCountdown,
+    showStatsRibbon:
+      typeof obj.showStatsRibbon === 'boolean'
+        ? obj.showStatsRibbon
+        : DEFAULT_ONLINE_RESULT_CONFIG.showStatsRibbon,
+    showToppersPreview:
+      typeof obj.showToppersPreview === 'boolean'
+        ? obj.showToppersPreview
+        : DEFAULT_ONLINE_RESULT_CONFIG.showToppersPreview,
+    showGradingScale:
+      typeof obj.showGradingScale === 'boolean'
+        ? obj.showGradingScale
+        : DEFAULT_ONLINE_RESULT_CONFIG.showGradingScale,
+    showFaqHelp:
+      typeof obj.showFaqHelp === 'boolean'
+        ? obj.showFaqHelp
+        : DEFAULT_ONLINE_RESULT_CONFIG.showFaqHelp,
+    tickerTextHi:
+      typeof obj.tickerTextHi === 'string' && obj.tickerTextHi.trim()
+        ? obj.tickerTextHi.trim().slice(0, 260)
+        : DEFAULT_ONLINE_RESULT_CONFIG.tickerTextHi,
+    tickerTextEn:
+      typeof obj.tickerTextEn === 'string' && obj.tickerTextEn.trim()
+        ? obj.tickerTextEn.trim().slice(0, 260)
+        : DEFAULT_ONLINE_RESULT_CONFIG.tickerTextEn,
+    helplineHours:
+      typeof obj.helplineHours === 'string' && obj.helplineHours.trim()
+        ? obj.helplineHours.trim().slice(0, 80)
+        : DEFAULT_ONLINE_RESULT_CONFIG.helplineHours,
     customNoticeHi:
       typeof obj.customNoticeHi === 'string' && obj.customNoticeHi.trim()
         ? obj.customNoticeHi.trim().slice(0, 320)
@@ -83,6 +132,71 @@ export function normalizeOnlineResultConfig(raw: unknown): OnlineResultConfig {
     updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : undefined,
   };
 }
+
+export interface CountdownParts {
+  isScheduled: boolean;
+  isLive: boolean;
+  totalMsRemaining: number;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+}
+
+export function getCountdownParts(
+  scheduledReleaseAt?: string,
+  nowMs = Date.now()
+): CountdownParts {
+  if (!scheduledReleaseAt) {
+    return { isScheduled: false, isLive: true, totalMsRemaining: 0, days: 0, hours: 0, minutes: 0, seconds: 0 };
+  }
+  const targetMs = Date.parse(scheduledReleaseAt);
+  if (!Number.isFinite(targetMs)) {
+    return { isScheduled: false, isLive: true, totalMsRemaining: 0, days: 0, hours: 0, minutes: 0, seconds: 0 };
+  }
+  const diff = targetMs - nowMs;
+  if (diff <= 0) {
+    return { isScheduled: true, isLive: true, totalMsRemaining: 0, days: 0, hours: 0, minutes: 0, seconds: 0 };
+  }
+  const totalSec = Math.floor(diff / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  return { isScheduled: true, isLive: false, totalMsRemaining: diff, days, hours, minutes, seconds };
+}
+
+export function formatScheduledDateTime(
+  scheduledReleaseAt?: string,
+  lang: 'hi' | 'en' = 'hi'
+): string {
+  if (!scheduledReleaseAt) return '';
+  const dt = new Date(scheduledReleaseAt);
+  if (!Number.isFinite(dt.getTime())) return '';
+  try {
+    return dt.toLocaleString(lang === 'hi' ? 'hi-IN' : 'en-IN', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    });
+  } catch {
+    return dt.toLocaleString();
+  }
+}
+
+export const GRADING_SCALE_ROWS = [
+  { range: '91% – 100%', grade: 'A1', labelHi: 'उत्कृष्ट (Outstanding)', labelEn: 'Outstanding' },
+  { range: '81% – 90%', grade: 'A2', labelHi: 'अति उत्तम (Excellent)', labelEn: 'Excellent' },
+  { range: '71% – 80%', grade: 'B1', labelHi: 'बहुत अच्छा (Very Good)', labelEn: 'Very Good' },
+  { range: '61% – 70%', grade: 'B2', labelHi: 'अच्छा (Good)', labelEn: 'Good' },
+  { range: '51% – 60%', grade: 'C1', labelHi: 'संतोषजनक (Above Avg)', labelEn: 'Above Average' },
+  { range: '41% – 50%', grade: 'C2', labelHi: 'औसत (Average)', labelEn: 'Average' },
+  { range: '33% – 40%', grade: 'D', labelHi: 'उत्तीर्ण (Pass)', labelEn: 'Pass' },
+  { range: 'Below 33%', grade: 'E', labelHi: 'सुधार आवश्यक', labelEn: 'Needs Improvement' },
+];
 
 export interface StudentFeeClearanceSummary {
   classAnnualFee: number;
