@@ -771,18 +771,44 @@ export function normalizeAcademicOps(
   }));
 
   const seenTt = new Set<string>();
-  const timetableEntries = asArray<Record<string, unknown>>(raw.timetableEntries, []).map((obj, idx) => ({
-    ...obj,
-    id: ensureUniqueId(obj.id, 'tt', idx, seenTt),
-    className: String(obj.className ?? 'Class 1'),
-    section: String(obj.section ?? 'A'),
-    day: (obj.day as 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday') || 'Monday',
-    periodNo: Number(obj.periodNo ?? idx + 1),
-    startTime: String(obj.startTime ?? '09:00'),
-    endTime: String(obj.endTime ?? '09:40'),
-    subject: String(obj.subject ?? ''),
-    teacherName: String(obj.teacherName ?? ''),
-  }));
+  const timetableEntries = asArray<Record<string, unknown>>(raw.timetableEntries, []).map((obj, idx) => {
+    const rawCombinedClasses = Array.isArray(obj.combinedClasses)
+      ? obj.combinedClasses.map((c) => String(c ?? '').trim()).filter(Boolean)
+      : undefined;
+    return {
+      ...obj,
+      id: ensureUniqueId(obj.id, 'tt', idx, seenTt),
+      className: String(obj.className ?? 'Class 1'),
+      section: String(obj.section ?? 'A'),
+      day: (obj.day as 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday') || 'Monday',
+      periodNo: Number(obj.periodNo ?? idx + 1),
+      startTime: String(obj.startTime ?? '09:00'),
+      endTime: String(obj.endTime ?? '09:40'),
+      subject: String(obj.subject ?? ''),
+      teacherName: String(obj.teacherName ?? ''),
+      combinedGroupId: obj.combinedGroupId ? String(obj.combinedGroupId) : undefined,
+      combinedGroupLabel: obj.combinedGroupLabel ? String(obj.combinedGroupLabel) : undefined,
+      combinedClasses: rawCombinedClasses && rawCombinedClasses.length > 0 ? Array.from(new Set(rawCombinedClasses)) : undefined,
+      combinedBatchId: obj.combinedBatchId ? String(obj.combinedBatchId) : undefined,
+    };
+  });
+
+  const seenCg = new Set<string>();
+  const combinedClassGroups = asArray<Record<string, unknown>>(raw.combinedClassGroups, [])
+    .map((obj, idx) => {
+      const classes = Array.isArray(obj.classes)
+        ? Array.from(new Set(obj.classes.map((c) => String(c ?? '').trim()).filter(Boolean)))
+        : [];
+      const fallbackLabel = classes.join(' + ');
+      return {
+        id: ensureUniqueId(obj.id, 'cg', idx, seenCg),
+        label: String(obj.label ?? fallbackLabel).trim() || fallbackLabel,
+        classes,
+        section: obj.section ? String(obj.section).trim() : undefined,
+        roomNo: obj.roomNo ? String(obj.roomNo).trim() : undefined,
+      };
+    })
+    .filter((grp) => grp.classes.length >= 2);
 
   const seenLv = new Set<string>();
   const leaveRequests = asArray<Record<string, unknown>>(raw.leaveRequests, []).map((obj, idx) => ({
@@ -855,6 +881,7 @@ export function normalizeAcademicOps(
     studentAttendance,
     teacherAttendance,
     timetableEntries,
+    combinedClassGroups,
     leaveRequests,
     libraryBooks,
     libraryIssues,

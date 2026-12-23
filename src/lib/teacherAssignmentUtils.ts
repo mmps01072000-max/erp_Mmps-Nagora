@@ -244,6 +244,8 @@ export interface TeacherDisplaySlot {
   canTakeAttendance: boolean;
   canEnterMarks: boolean;
   source: 'ASSIGNMENT' | 'TIMETABLE';
+  combinedGroupLabel?: string;
+  combinedClasses?: string[];
 }
 
 /**
@@ -289,21 +291,27 @@ export function buildTeacherPersonalSchedule(
       (tNameNorm && norm(tt.teacherName) === tNameNorm);
     if (!matchesTeacher) return;
 
-    const key = `${tt.day}__${tt.periodNo}__${norm(tt.className)}__${norm(tt.section)}__${norm(tt.subject)}`;
-    if (seen.has(key)) return;
-    seen.add(key);
+    const batchKey = tt.combinedBatchId
+      ? `${tt.day}__${tt.periodNo}__batch__${tt.combinedBatchId}`
+      : tt.combinedGroupId
+      ? `${tt.day}__${tt.periodNo}__grp__${tt.combinedGroupId}__${norm(tt.subject)}`
+      : `${tt.day}__${tt.periodNo}__${norm(tt.className)}__${norm(tt.section)}__${norm(tt.subject)}`;
+    if (seen.has(batchKey)) return;
+    seen.add(batchKey);
     slots.push({
       id: tt.id,
       day: tt.day,
       periodNo: Number(tt.periodNo) || 1,
       startTime: tt.startTime || '09:00',
       endTime: tt.endTime || '09:40',
-      className: tt.className,
+      className: tt.combinedGroupLabel || tt.className,
       section: tt.section || 'A',
       subject: tt.subject,
       canTakeAttendance: true,
       canEnterMarks: true,
       source: 'TIMETABLE',
+      combinedGroupLabel: tt.combinedGroupLabel,
+      combinedClasses: tt.combinedClasses,
     });
   });
 

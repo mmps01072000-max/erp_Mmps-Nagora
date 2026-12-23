@@ -23,22 +23,14 @@ import {
   Check,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
-import { HomeworkAttachment, HomeworkItem, PtmEventItem, SyllabusItem, TimetableEntry } from '../../types/erp';
+import { HomeworkAttachment, HomeworkItem, PtmEventItem, SyllabusItem } from '../../types/erp';
 import { formatDateDMY, formatFileSize, generateId, todayIso } from '../../lib/mediaUtils';
 import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { copyTextSafe, HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { SchoolBellControlView } from './SchoolBellControlView';
-
-const DAYS: TimetableEntry['day'][] = [
-  'Monday',
-  'Tuesday',
-  'Wednesday',
-  'Thursday',
-  'Friday',
-  'Saturday',
-];
+import { CombinedTimetableSection } from '../CombinedTimetableSection';
 
 type AcademicsSubTab = 'sessions' | 'classes' | 'timetable' | 'homework' | 'syllabus' | 'ptm' | 'bell';
 
@@ -160,16 +152,7 @@ export const AcademicsView: React.FC = () => {
   const [editSubjectCode, setEditSubjectCode] = useState('');
   const [editSubjectMaxMarks, setEditSubjectMaxMarks] = useState(100);
 
-  // 3. Timetable State
-  const [editingTtId, setEditingTtId] = useState<string | null>(null);
-  const [ttClass, setTtClass] = useState(coreDirectory.classes[0]?.name || 'Class 1');
-  const [ttSection, setTtSection] = useState('A');
-  const [ttDay, setTtDay] = useState<TimetableEntry['day']>('Monday');
-  const [ttPeriod, setTtPeriod] = useState(1);
-  const [ttStart, setTtStart] = useState('09:00');
-  const [ttEnd, setTtEnd] = useState('09:40');
-  const [ttSubject, setTtSubject] = useState(coreDirectory.subjects[0]?.name || 'Hindi');
-  const [ttTeacher, setTtTeacher] = useState('');
+  // 3. Timetable State is managed inside CombinedTimetableSection
 
   // 4. Homework State (Class-wise PDF / Word / JPG Images)
   const [editingHwId, setEditingHwId] = useState<string | null>(null);
@@ -213,12 +196,6 @@ export const AcademicsView: React.FC = () => {
   const [ptmClasses, setPtmClasses] = useState('सभी कक्षाएं (All Classes)');
   const [ptmVenue, setPtmVenue] = useState('विद्यालय मुख्य सभागार (MMPS Main Campus)');
   const [ptmAgenda, setPtmAgenda] = useState('');
-
-  const classTimetable = useMemo(() => {
-    return academicOps.timetableEntries
-      .filter((e) => e.className === ttClass && e.section === ttSection)
-      .sort((a, b) => a.periodNo - b.periodNo);
-  }, [academicOps.timetableEntries, ttClass, ttSection]);
 
   const syllabusList = useMemo(() => {
     const all = academicOps.syllabusItems || [];
@@ -355,31 +332,6 @@ export const AcademicsView: React.FC = () => {
     }));
     setNewSubjectName('');
     setNewSubjectCode('');
-  };
-
-  const handleSaveTimetable = (e: React.FormEvent) => {
-    e.preventDefault();
-    const entry: TimetableEntry = {
-      id: editingTtId || generateId('tt'),
-      className: ttClass,
-      section: ttSection,
-      day: ttDay,
-      periodNo: Number(ttPeriod),
-      startTime: ttStart,
-      endTime: ttEnd,
-      subject: ttSubject,
-      teacherName: ttTeacher.trim() || 'Assigned Teacher',
-    };
-    updateAcademicOps((prev) => {
-      const exists = prev.timetableEntries.some((x) => x.id === entry.id);
-      return {
-        ...prev,
-        timetableEntries: exists
-          ? prev.timetableEntries.map((x) => (x.id === entry.id ? entry : x))
-          : [...prev.timetableEntries, entry],
-      };
-    });
-    setEditingTtId(null);
   };
 
   const handleHomeworkFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1370,125 +1322,26 @@ export const AcademicsView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 3: Weekly Timetable */}
+      {/* SubTab 3: Weekly Timetable (with Combined Class Groups) */}
       {subTab === 'timetable' && (
-        <div className="space-y-4">
-          <form onSubmit={handleSaveTimetable} className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 gap-2.5 items-end">
-            <div>
-              <label className="block text-[11px] text-slate-500 mb-1">Class</label>
-              <select value={ttClass} onChange={(e) => setTtClass(e.target.value)} className="w-full h-9 px-2 text-xs border border-slate-200 rounded-lg bg-white">
-                {coreDirectory.classes.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-500 mb-1">Section</label>
-              <select value={ttSection} onChange={(e) => setTtSection(e.target.value)} className="w-full h-9 px-2 text-xs border border-slate-200 rounded-lg bg-white">
-                {coreDirectory.sections.map((s) => <option key={s.id} value={s.name}>{s.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-500 mb-1">Day</label>
-              <select value={ttDay} onChange={(e) => setTtDay(e.target.value as TimetableEntry['day'])} className="w-full h-9 px-2 text-xs border border-slate-200 rounded-lg bg-white">
-                {DAYS.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-500 mb-1">Period #</label>
-              <input type="number" min={1} max={10} value={ttPeriod} onChange={(e) => setTtPeriod(Number(e.target.value))} className="w-full h-9 px-2 text-xs font-mono border border-slate-200 rounded-lg" />
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-500 mb-1">Start - End</label>
-              <div className="flex gap-1">
-                <input value={ttStart} onChange={(e) => setTtStart(e.target.value)} className="w-1/2 h-9 px-1.5 text-[11px] font-mono border border-slate-200 rounded-lg" />
-                <input value={ttEnd} onChange={(e) => setTtEnd(e.target.value)} className="w-1/2 h-9 px-1.5 text-[11px] font-mono border border-slate-200 rounded-lg" />
-              </div>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-500 mb-1">Subject</label>
-              <select value={ttSubject} onChange={(e) => setTtSubject(e.target.value)} className="w-full h-9 px-2 text-xs border border-slate-200 rounded-lg bg-white">
-                {coreDirectory.subjects.map((sub) => <option key={sub.id} value={sub.name}>{sub.name}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="block text-[11px] text-slate-500 mb-1">Teacher</label>
-              <input value={ttTeacher} onChange={(e) => setTtTeacher(e.target.value)} placeholder="Teacher name" className="w-full h-9 px-2 text-xs border border-slate-200 rounded-lg" />
-            </div>
-            <div className="flex gap-1">
-              <button type="submit" className="flex-1 h-9 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer">
-                {editingTtId ? 'Update' : 'Add Period'}
-              </button>
-              {editingTtId && (
-                <button
-                  type="button"
-                  onClick={() => setEditingTtId(null)}
-                  className="h-9 px-2 rounded-lg border border-slate-200 text-xs cursor-pointer"
-                >
-                  Cancel
-                </button>
-              )}
-            </div>
-          </form>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {DAYS.map((day) => {
-              const items = classTimetable.filter((e) => e.day === day);
-              return (
-                <div key={day} className="bg-white border border-slate-200 rounded-xl p-4">
-                  <h3 className="text-sm font-bold text-slate-900 border-b border-slate-100 pb-2 mb-2">
-                    {day} · {ttClass}-{ttSection}
-                  </h3>
-                  {items.length === 0 ? (
-                    <p className="text-xs text-slate-400">No periods scheduled</p>
-                  ) : (
-                    <div className="space-y-2">
-                      {items.map((item) => (
-                        <div key={item.id} className="flex items-center justify-between text-xs bg-slate-50 p-2 rounded-lg">
-                          <div>
-                            <p className="font-semibold text-slate-900">P{item.periodNo}: {item.subject}</p>
-                            <p className="text-slate-500 font-mono text-[11px]">{item.startTime}–{item.endTime} · {item.teacherName}</p>
-                          </div>
-                          <div className="inline-flex items-center gap-1">
-                            <button
-                              type="button"
-                              title="Edit Period"
-                              onClick={() => {
-                                setEditingTtId(item.id);
-                                setTtClass(item.className);
-                                setTtSection(item.section);
-                                setTtDay(item.day);
-                                setTtPeriod(item.periodNo);
-                                setTtStart(item.startTime);
-                                setTtEnd(item.endTime);
-                                setTtSubject(item.subject);
-                                setTtTeacher(item.teacherName || '');
-                              }}
-                              className="text-[#0018A8] p-1 hover:bg-blue-50 rounded cursor-pointer"
-                            >
-                              <Edit2 className="w-3.5 h-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              title="Delete Period"
-                              onClick={() =>
-                                updateAcademicOps((prev) => ({
-                                  ...prev,
-                                  timetableEntries: prev.timetableEntries.filter((x) => x.id !== item.id),
-                                }))
-                              }
-                              className="text-red-600 p-1 hover:bg-red-50 rounded cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
+        <CombinedTimetableSection
+          lang={lang}
+          coreDirectory={coreDirectory}
+          timetableEntries={academicOps.timetableEntries}
+          combinedClassGroups={academicOps.combinedClassGroups || []}
+          onSaveTimetable={(updater) =>
+            updateAcademicOps((prev) => ({
+              ...prev,
+              timetableEntries: updater(prev.timetableEntries),
+            }))
+          }
+          onSaveGroups={(updater) =>
+            updateAcademicOps((prev) => ({
+              ...prev,
+              combinedClassGroups: updater(prev.combinedClassGroups || []),
+            }))
+          }
+        />
       )}
 
       {/* SubTab 4: Homework (Class-wise PDF / Word / JPG Images) */}

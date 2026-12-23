@@ -1605,6 +1605,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             true
           ).sort((a, b) => (a.fromDate || '').localeCompare(b.fromDate || '')),
           timetableEntries: unionById(c.timetableEntries || [], l.timetableEntries || []),
+          combinedClassGroups: unionById(c.combinedClassGroups || [], l.combinedClassGroups || []),
           syllabusItems: unionById(c.syllabusItems || [], l.syllabusItems || []),
           libraryBooks: unionById(c.libraryBooks || [], l.libraryBooks || []),
           libraryIssues: unionById(c.libraryIssues || [], l.libraryIssues || []),

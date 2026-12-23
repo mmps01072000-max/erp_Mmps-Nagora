@@ -675,6 +675,14 @@ export interface TeacherAttendanceRecord {
   reason?: string;
 }
 
+export interface CombinedClassGroup {
+  id: string;
+  label: string;
+  classes: string[];
+  section?: string;
+  roomNo?: string;
+}
+
 export interface TimetableEntry {
   id: string;
   className: string;
@@ -687,6 +695,10 @@ export interface TimetableEntry {
   teacherName: string;
   teacherId?: string;
   assignmentId?: string;
+  combinedGroupId?: string;
+  combinedGroupLabel?: string;
+  combinedClasses?: string[];
+  combinedBatchId?: string;
 }
 
 export interface LeaveRequest {
@@ -879,6 +891,7 @@ export interface AcademicOpsPayload {
   studentAttendance: StudentAttendanceRecord[];
   teacherAttendance: TeacherAttendanceRecord[];
   timetableEntries: TimetableEntry[];
+  combinedClassGroups?: CombinedClassGroup[];
   leaveRequests: LeaveRequest[];
   libraryBooks: LibraryBook[];
   libraryIssues: LibraryIssue[];
