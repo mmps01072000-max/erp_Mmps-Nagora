@@ -90,7 +90,10 @@ function addDaysSkippingSunday(startIso: string, offsetAcademicDays: number): st
       added += 1;
     }
   }
-  return base.toISOString().slice(0, 10);
+  const y = base.getFullYear();
+  const m = String(base.getMonth() + 1).padStart(2, '0');
+  const d = String(base.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 type ExamSubTab = 'exams' | 'datesheet' | 'attendance' | 'seating' | 'marks' | 'results' | 'tc';

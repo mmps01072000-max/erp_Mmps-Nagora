@@ -290,6 +290,7 @@ export const AttendanceView: React.FC = () => {
     maxPct: number;
     workingDaysCount: number;
     sundaysSkipped: number;
+    saturdaysIncluded: number;
     holidaysSkipped: number;
     studentsUpdated: number;
     recordsGenerated: number;
@@ -877,6 +878,7 @@ export const AttendanceView: React.FC = () => {
       maxPct: safeMax,
       workingDaysCount: previewResult.workingDaysCount,
       sundaysSkipped: previewResult.sundaysSkipped,
+      saturdaysIncluded: previewResult.saturdaysIncluded,
       holidaysSkipped: previewResult.holidaysSkipped,
       studentsUpdated: previewResult.studentsUpdated,
       recordsGenerated: previewResult.recordsGenerated,
@@ -885,7 +887,7 @@ export const AttendanceView: React.FC = () => {
     });
 
     setSaveBanner(
-      `✓ सफल! ${previewResult.studentsUpdated} छात्रों के लिए ${effectiveFrom} से ${effectiveTo} (${previewResult.workingDaysCount} कार्य दिवस, रविवार: ${previewResult.sundaysSkipped} व छुट्टियाँ: ${previewResult.holidaysSkipped} छोड़कर) की ${safeMin}%–${safeMax}% ऑटो उपस्थिति (${previewResult.recordsGenerated} रिकॉर्ड्स) सेव हो गई है!`
+      `✓ सफल! ${previewResult.studentsUpdated} छात्रों के लिए ${effectiveFrom} से ${effectiveTo} (${previewResult.workingDaysCount} कार्य दिवस — ${previewResult.saturdaysIncluded} शनिवार शामिल, केवल रविवार: ${previewResult.sundaysSkipped} व छुट्टियाँ: ${previewResult.holidaysSkipped} छोड़कर) की ${safeMin}%–${safeMax}% ऑटो उपस्थिति (${previewResult.recordsGenerated} रिकॉर्ड्स) सेव हो गई है!`
     );
   };
 
@@ -1006,7 +1008,14 @@ export const AttendanceView: React.FC = () => {
     const y = Number(yStr);
     const m = Number(mStr);
     if (!y || !m) {
-      return { totalCalendarDays: 0, sundaysCount: 0, holidaysCount: 0, workingDates: [], offDaysList: [] };
+      return {
+        totalCalendarDays: 0,
+        sundaysCount: 0,
+        saturdaysCount: 0,
+        holidaysCount: 0,
+        workingDates: [],
+        offDaysList: [],
+      };
     }
     const firstIso = `${selectedMonth}-01`;
     const lastDayNum = new Date(y, m, 0).getDate();
@@ -1793,10 +1802,10 @@ export const AttendanceView: React.FC = () => {
                   Smart Working-Day Attendance Engine (75% से ऊपर और 90% के अंदर)
                 </span>
                 <h2 className="text-lg font-extrabold text-[#0B1D51] mt-1">
-                  ⚡ रविवार (Sunday) एवं विद्यालय अवकाश (Holidays) छोड़कर ऑटोमैटिक 75%–90% उपस्थिति जनरेटर
+                  ⚡ सोमवार–शनिवार (Saturday सहित) — केवल रविवार एवं अवकाश छोड़कर 75%–90% ऑटो उपस्थिति जनरेटर
                 </h2>
                 <p className="text-xs text-slate-600 mt-0.5">
-                  यह टूल चुनी गई तारीखों के बीच सभी रविवार और घोषित छुट्टियों को अपने-आप छोड़ देता है और केवल कार्य दिवसों (Working Days) के हिसाब से प्रत्येक बच्चे की उपस्थिति 75% से अधिक और 90% से कम (76%–89%) के बीच सेट करता है।
+                  यह टूल <strong>शनिवार (Saturday) को भी कार्य दिवस में शामिल</strong> करता है और केवल रविवार (Sunday) एवं घोषित छुट्टियों (Holidays) को छोड़कर प्रत्येक बच्चे की उपस्थिति 75% से 90% के बीच सेट करता है।
                 </p>
               </div>
               <button
@@ -1837,7 +1846,7 @@ export const AttendanceView: React.FC = () => {
                 }}
                 className="px-3 py-1.5 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-bold text-emerald-900 cursor-pointer"
               >
-                पिछले 35 दिन (~26 कार्य दिवस)
+                पिछले 35 दिन (~30 कार्य दिवस)
               </button>
               <button
                 type="button"
@@ -1851,7 +1860,7 @@ export const AttendanceView: React.FC = () => {
                 }}
                 className="px-3 py-1.5 rounded-lg bg-purple-50 hover:bg-purple-100 border border-purple-200 text-xs font-bold text-purple-900 cursor-pointer"
               >
-                पिछले 60 दिन (~45 कार्य दिवस)
+                पिछले 60 दिन (~51 कार्य दिवस)
               </button>
               <label className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-xs font-bold text-slate-700">
                 <span>कोई भी माह:</span>
@@ -2002,11 +2011,17 @@ export const AttendanceView: React.FC = () => {
             </div>
 
             {/* Working Days Breakdown Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
               <div className="p-3.5 rounded-xl bg-slate-100 border border-slate-300 text-center">
                 <div className="text-[11px] font-bold text-slate-600">कुल कैलेंडर दिन (Total Days)</div>
                 <div className="text-2xl font-black font-mono text-slate-900 mt-0.5">
                   {autoRangePreview.totalCalendarDays}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-indigo-50 border border-indigo-300 text-center">
+                <div className="text-[11px] font-bold text-indigo-900">शनिवार शामिल (Saturdays Included)</div>
+                <div className="text-2xl font-black font-mono text-[#0018A8] mt-0.5">
+                  +{autoRangePreview.saturdaysCount}
                 </div>
               </div>
               <div className="p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-center">
@@ -2021,9 +2036,9 @@ export const AttendanceView: React.FC = () => {
                   -{autoRangePreview.holidaysCount}
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-center">
+              <div className="p-3.5 rounded-xl bg-emerald-50 border-2 border-emerald-400 text-center col-span-2 sm:col-span-1">
                 <div className="text-[11px] font-extrabold text-emerald-900">
-                  शुद्ध कार्य दिवस (Net Working Days)
+                  शुद्ध कार्य दिवस (Mon–Sat Working)
                 </div>
                 <div className="text-2xl font-black font-mono text-emerald-700 mt-0.5">
                   {autoRangePreview.workingDates.length}
@@ -2115,7 +2130,7 @@ export const AttendanceView: React.FC = () => {
                       </span>
                     </div>
                     <p className="text-xs font-bold text-emerald-900 mt-0.5">
-                      {autoLastResult.scopeLabel} · {autoLastResult.workingDaysCount} कार्य दिवस ·{' '}
+                      {autoLastResult.scopeLabel} · {autoLastResult.workingDaysCount} कार्य दिवस ({autoLastResult.saturdaysIncluded} शनिवार शामिल) ·{' '}
                       {autoLastResult.recordsGenerated.toLocaleString('en-IN')} रिकॉर्ड्स सेव · रविवार छोड़े:{' '}
                       {autoLastResult.sundaysSkipped}, छुट्टियाँ छोड़ीं: {autoLastResult.holidaysSkipped} · समय:{' '}
                       {autoLastResult.generatedAt}

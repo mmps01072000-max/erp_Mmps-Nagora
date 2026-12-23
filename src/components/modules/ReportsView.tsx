@@ -788,7 +788,14 @@ export const ReportsView: React.FC = () => {
     const y = Number(yStr);
     const m = Number(mStr);
     if (!y || !m) {
-      return { totalCalendarDays: 0, sundaysCount: 0, holidaysCount: 0, workingDates: [], offDaysList: [] };
+      return {
+        totalCalendarDays: 0,
+        sundaysCount: 0,
+        saturdaysCount: 0,
+        holidaysCount: 0,
+        workingDates: [],
+        offDaysList: [],
+      };
     }
     const lastDay = new Date(y, m, 0).getDate();
     return getWorkingDaysInRange(

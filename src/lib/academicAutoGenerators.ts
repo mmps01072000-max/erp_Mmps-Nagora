@@ -194,7 +194,7 @@ export const DEFAULT_MP_SCHOOL_HOLIDAYS: SchoolHoliday[] = [
   },
 ];
 
-function parseLocalYmd(dateIso: string): Date | null {
+function parseCalendarParts(dateIso: string): { y: number; mo: number; d: number } | null {
   if (!dateIso) return null;
   const m = String(dateIso).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
   if (!m) return null;
@@ -202,7 +202,20 @@ function parseLocalYmd(dateIso: string): Date | null {
   const mo = Number(m[2]);
   const d = Number(m[3]);
   if (!y || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
-  return new Date(y, mo - 1, d);
+  return { y, mo, d };
+}
+
+function formatUtcDateIso(d: Date): string {
+  const y = d.getUTCFullYear();
+  const mo = String(d.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(d.getUTCDate()).padStart(2, '0');
+  return `${y}-${mo}-${day}`;
+}
+
+function parseLocalYmd(dateIso: string): Date | null {
+  const parts = parseCalendarParts(dateIso);
+  if (!parts) return null;
+  return new Date(Date.UTC(parts.y, parts.mo - 1, parts.d));
 }
 
 export function formatLocalDateIso(d: Date): string {
@@ -215,7 +228,13 @@ export function formatLocalDateIso(d: Date): string {
 export function isSundayIso(dateIso: string): boolean {
   const d = parseLocalYmd(dateIso);
   if (!d) return false;
-  return d.getDay() === 0;
+  return d.getUTCDay() === 0;
+}
+
+export function isSaturdayIso(dateIso: string): boolean {
+  const d = parseLocalYmd(dateIso);
+  if (!d) return false;
+  return d.getUTCDay() === 6;
 }
 
 export function getHolidayForDate(
@@ -254,6 +273,7 @@ export function getWorkingDaysInRange(
 ): {
   totalCalendarDays: number;
   sundaysCount: number;
+  saturdaysCount: number;
   holidaysCount: number;
   workingDates: string[];
   offDaysList: Array<{ date: string; label: string; type: 'SUNDAY' | HolidayCategory }>;
@@ -264,6 +284,7 @@ export function getWorkingDaysInRange(
     return {
       totalCalendarDays: 0,
       sundaysCount: 0,
+      saturdaysCount: 0,
       holidaysCount: 0,
       workingDates: [],
       offDaysList: [],
@@ -272,15 +293,19 @@ export function getWorkingDaysInRange(
 
   let totalCalendarDays = 0;
   let sundaysCount = 0;
+  let saturdaysCount = 0;
   let holidaysCount = 0;
   const workingDates: string[] = [];
   const offDaysList: Array<{ date: string; label: string; type: 'SUNDAY' | HolidayCategory }> = [];
 
-  const cur = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+  // Iterate strictly in UTC calendar days so IST/UTC/DST offsets can NEVER skip Saturday or mark Sunday
+  const cur = new Date(start.getTime());
   while (cur <= end) {
     totalCalendarDays += 1;
-    const iso = formatLocalDateIso(cur);
-    const isSun = cur.getDay() === 0;
+    const iso = formatUtcDateIso(cur);
+    const dayOfWeek = cur.getUTCDay();
+    const isSun = dayOfWeek === 0;
+    const isSat = dayOfWeek === 6;
     const hol = getHolidayForDate(iso, holidays);
 
     if (isSun) {
@@ -298,15 +323,20 @@ export function getWorkingDaysInRange(
         type: hol.category,
       });
     } else {
+      // Monday through Saturday (including ALL working Saturdays)
+      if (isSat) {
+        saturdaysCount += 1;
+      }
       workingDates.push(iso);
     }
 
-    cur.setDate(cur.getDate() + 1);
+    cur.setUTCDate(cur.getUTCDate() + 1);
   }
 
   return {
     totalCalendarDays,
     sundaysCount,
+    saturdaysCount,
     holidaysCount,
     workingDates,
     offDaysList,
@@ -324,7 +354,8 @@ function hashSeed(input: string): number {
 
 /**
  * Generates automatic student attendance for all target students in [fromDate, toDate],
- * skipping all Sundays and declared SchoolHolidays, ensuring each student's attendance
+ * including Monday through Saturday (ALL working Saturdays included),
+ * skipping ONLY Sundays and declared SchoolHolidays, ensuring each student's attendance
  * percentage across the working days in that range stays cleanly within [minPercent, maxPercent]
  * (default 76%–89%, strictly between 75% and 90%).
  */
@@ -342,6 +373,7 @@ export function generateAutoStudentAttendance(params: {
   nextAttendance: StudentAttendanceRecord[];
   workingDaysCount: number;
   sundaysSkipped: number;
+  saturdaysIncluded: number;
   holidaysSkipped: number;
   studentsUpdated: number;
   recordsGenerated: number;
@@ -368,7 +400,7 @@ export function generateAutoStudentAttendance(params: {
 
   const activeStudents = students.filter((s) => s.status !== 'TC_ISSUED');
   const rangeStats = getWorkingDaysInRange(fromDate, toDate, holidays);
-  const { workingDates, sundaysCount, holidaysCount } = rangeStats;
+  const { workingDates, sundaysCount, saturdaysCount, holidaysCount } = rangeStats;
   const W = workingDates.length;
 
   if (W === 0 || activeStudents.length === 0) {
@@ -376,6 +408,7 @@ export function generateAutoStudentAttendance(params: {
       nextAttendance: existingAttendance,
       workingDaysCount: 0,
       sundaysSkipped: sundaysCount,
+      saturdaysIncluded: saturdaysCount,
       holidaysSkipped: holidaysCount,
       studentsUpdated: 0,
       recordsGenerated: 0,
@@ -490,6 +523,7 @@ export function generateAutoStudentAttendance(params: {
     nextAttendance: finalRecords,
     workingDaysCount: W,
     sundaysSkipped: sundaysCount,
+    saturdaysIncluded: saturdaysCount,
     holidaysSkipped: holidaysCount,
     studentsUpdated: activeStudents.length,
     recordsGenerated: generatedRecords.length,
@@ -509,19 +543,19 @@ function computeGradeFromPct(pct: number): string {
 }
 
 function addDaysSkippingSundaySimple(startIso: string, offsetAcademicDays: number): string {
-  const base = new Date(`${startIso || todayIso()}T00:00:00`);
-  if (Number.isNaN(base.getTime())) return todayIso();
+  const base = parseLocalYmd(startIso || todayIso()) || parseLocalYmd(todayIso());
+  if (!base) return todayIso();
   let added = 0;
-  while (base.getDay() === 0) {
-    base.setDate(base.getDate() + 1);
+  while (base.getUTCDay() === 0) {
+    base.setUTCDate(base.getUTCDate() + 1);
   }
   while (added < offsetAcademicDays) {
-    base.setDate(base.getDate() + 1);
-    if (base.getDay() !== 0) {
+    base.setUTCDate(base.getUTCDate() + 1);
+    if (base.getUTCDay() !== 0) {
       added += 1;
     }
   }
-  return base.toISOString().slice(0, 10);
+  return formatUtcDateIso(base);
 }
 
 function getDayNameBilingualSimple(dateStr: string): string {
