@@ -25,6 +25,7 @@ import { PublicAdmissionPortal } from './components/PublicAdmissionPortal';
 import { PublicResultPortal } from './components/PublicResultPortal';
 import { OfflineIndicator } from './components/PWAControls';
 import { SchoolBellRunner } from './components/SchoolBellRunner';
+import { InstantSaveBanner } from './components/InstantSaveBanner';
 import { ActiveTab } from './types/erp';
 import { getBrowserRouteSegments } from './lib/routeUtils';
 import { getAllowedTabsForRole } from './lib/permissionsUtils';
@@ -110,7 +111,12 @@ function ErpWorkspace() {
 
   // Dedicated Student Portal for Student / Parent Logins
   if (userRole === 'STUDENT') {
-    return <StudentPortalView />;
+    return (
+      <>
+        <StudentPortalView />
+        <InstantSaveBanner />
+      </>
+    );
   }
 
   return (
@@ -140,6 +146,7 @@ function ErpWorkspace() {
         {activeTab === 'admin' && allowedTabs.includes('admin') && <AdminCenterView />}
       </Layout>
       <SchoolBellRunner />
+      <InstantSaveBanner />
     </>
   );
 }

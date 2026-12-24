@@ -32,6 +32,7 @@ import {
   QrCode,
   ExternalLink,
   Calendar,
+  Loader2,
 } from 'lucide-react';
 import {
   FeeRecord,
@@ -204,6 +205,7 @@ export const FinanceView: React.FC = () => {
     user,
     userRole,
     accessControl,
+    waitForCloudSave,
   } = useErp();
 
   const documentLogoUrl = useMemo(
@@ -262,7 +264,10 @@ export const FinanceView: React.FC = () => {
     setTimeout(() => setToastMsg(null), 3500);
   };
 
-  const saveFinanceData = async (next: typeof financeData) => {
+  const [savingFee, setSavingFee] = useState(false);
+  const [savingSalary, setSavingSalary] = useState(false);
+
+  const saveFinanceData = async (next: typeof financeData): Promise<boolean> => {
     const base = financeData;
     updateFinanceData((prev) => {
       const patched = { ...prev };
@@ -273,8 +278,9 @@ export const FinanceView: React.FC = () => {
       });
       return patched;
     });
+    return waitForCloudSave('finance_data');
   };
-  const saveCoreDirectory = async (next: typeof coreDirectory) => {
+  const saveCoreDirectory = async (next: typeof coreDirectory): Promise<boolean> => {
     const base = coreDirectory;
     updateCoreDirectory((prev) => {
       const patched = { ...prev };
@@ -285,8 +291,9 @@ export const FinanceView: React.FC = () => {
       });
       return patched;
     });
+    return waitForCloudSave('core_directory');
   };
-  const saveStudentsData = async (next: typeof studentsData) => {
+  const saveStudentsData = async (next: typeof studentsData): Promise<boolean> => {
     const base = studentsData;
     updateStudentsData((prev) => {
       const patched = { ...prev };
@@ -297,6 +304,7 @@ export const FinanceView: React.FC = () => {
       });
       return patched;
     });
+    return waitForCloudSave('students_data');
   };
 
   const allowedFinanceSubTabs = useMemo<SubTab[]>(() => {
@@ -1145,103 +1153,112 @@ export const FinanceView: React.FC = () => {
       return;
     }
 
-    const student = selectedStudentLedger.student;
-    const existingRecord = existingEditingRecord;
+    if (savingFee) return;
+    setSavingFee(true);
+    try {
+      const student = selectedStudentLedger.student;
+      const existingRecord = existingEditingRecord;
 
-    // If Last Session Dues entered on the counter exceeds the student's stored studentPreviousDues, auto-sync it into studentsData
-    if (extraLastDuesAddedOnCounter > 0) {
-      const updatedLastDuesTotal =
-        selectedStudentLedger.lastDues + extraLastDuesAddedOnCounter;
-      await saveStudentsData({
-        ...studentsData,
-        studentPreviousDues: {
-          ...(studentsData.studentPreviousDues || {}),
-          [student.id]: updatedLastDuesTotal,
-        },
+      // If Last Session Dues entered on the counter exceeds the student's stored studentPreviousDues, auto-sync it into studentsData
+      if (extraLastDuesAddedOnCounter > 0) {
+        const updatedLastDuesTotal =
+          selectedStudentLedger.lastDues + extraLastDuesAddedOnCounter;
+        await saveStudentsData({
+          ...studentsData,
+          studentPreviousDues: {
+            ...(studentsData.studentPreviousDues || {}),
+            [student.id]: updatedLastDuesTotal,
+          },
+        });
+      }
+
+      const cleanCustomRcpt = customReceiptNoInput.trim();
+      const receiptNo =
+        cleanCustomRcpt ||
+        (existingRecord
+          ? existingRecord.receiptNo
+          : `MMPS-${new Date().getFullYear()}-${String(
+              financeData.feeRecords.length + 1001
+            )}`);
+
+      const duesSessionLabel = (previousDuesSession || '2025-26').trim();
+
+      const activeHeads: string[] = [];
+      if (Number(tuitionAmount || 0) > 0)
+        activeHeads.push(
+          `Class Fee (${selectedStudentLedger.villageCategory} - ${student.className})`
+        );
+      if (Number(transportAmount || 0) > 0)
+        activeHeads.push(`Extra Bus Fee`);
+      if (Number(previousDuesAmount || 0) > 0)
+        activeHeads.push(`Old Session Dues (${duesSessionLabel})`);
+      if (Number(otherAmount || 0) > 0)
+        activeHeads.push(otherLabel || 'Other Fee');
+
+      const newRecord: FeeRecord = {
+        id: existingRecord ? existingRecord.id : `fee_${Date.now()}`,
+        studentId: student.id,
+        studentName: `${student.firstName} ${student.lastName}`.trim(),
+        admissionNo: student.admissionNo,
+        className: student.className,
+        receiptNo,
+        amount: currentNetPayable,
+        feeType:
+          activeHeads.length > 0
+            ? activeHeads.join(' + ')
+            : installmentLabel || 'School Fee',
+        paymentMode,
+        paymentDate: paymentDateInput || new Date().toISOString().slice(0, 10),
+        academicYear: coreDirectory.settings.activeAcademicYear,
+        status: currentBalanceAfter === 0 ? 'PAID' : 'PARTIAL',
+        remarks: remarks.trim(),
+        collectedBy: user?.email || 'Super Admin',
+        tuitionAmount: Number(tuitionAmount || 0),
+        transportAmount: Number(transportAmount || 0),
+        previousDuesAmount: Number(previousDuesAmount || 0),
+        previousDuesSession: duesSessionLabel,
+        otherAmount: Number(otherAmount || 0),
+        otherLabel: otherLabel.trim() || 'Other Charges',
+        discountAmount: Number(discountAmount || 0),
+        grossAmount: currentGrossAmount,
+        balanceAfterPayment: currentBalanceAfter,
+        routeName: selectedStudentLedger.villageCategory,
+        installmentLabel,
+      };
+
+      const updatedList = existingRecord
+        ? financeData.feeRecords.map((r) => (r.id === existingRecord.id ? newRecord : r))
+        : [newRecord, ...financeData.feeRecords];
+
+      const savedCloud = await saveFinanceData({
+        ...financeData,
+        feeRecords: updatedList,
       });
-    }
 
-    const cleanCustomRcpt = customReceiptNoInput.trim();
-    const receiptNo =
-      cleanCustomRcpt ||
-      (existingRecord
-        ? existingRecord.receiptNo
-        : `MMPS-${new Date().getFullYear()}-${String(
-            financeData.feeRecords.length + 1001
-          )}`);
-
-    const duesSessionLabel = (previousDuesSession || '2025-26').trim();
-
-    const activeHeads: string[] = [];
-    if (Number(tuitionAmount || 0) > 0)
-      activeHeads.push(
-        `Class Fee (${selectedStudentLedger.villageCategory} - ${student.className})`
+      const cloudNote = savedCloud
+        ? ' · ✓ डेटाबेस में पक्का सेव'
+        : ' · फोन/PC में सुरक्षित (नेटवर्क पर सिंक होगा)';
+      showToast(
+        existingRecord
+          ? `Receipt ${receiptNo} updated${cloudNote}`
+          : `Fee Receipt ${receiptNo} generated (₹${currentNetPayable.toLocaleString('en-IN')})${cloudNote}`,
+        savedCloud ? 'success' : 'info'
       );
-    if (Number(transportAmount || 0) > 0)
-      activeHeads.push(`Extra Bus Fee`);
-    if (Number(previousDuesAmount || 0) > 0)
-      activeHeads.push(`Old Session Dues (${duesSessionLabel})`);
-    if (Number(otherAmount || 0) > 0)
-      activeHeads.push(otherLabel || 'Other Fee');
-
-    const newRecord: FeeRecord = {
-      id: existingRecord ? existingRecord.id : `fee_${Date.now()}`,
-      studentId: student.id,
-      studentName: `${student.firstName} ${student.lastName}`.trim(),
-      admissionNo: student.admissionNo,
-      className: student.className,
-      receiptNo,
-      amount: currentNetPayable,
-      feeType:
-        activeHeads.length > 0
-          ? activeHeads.join(' + ')
-          : installmentLabel || 'School Fee',
-      paymentMode,
-      paymentDate: paymentDateInput || new Date().toISOString().slice(0, 10),
-      academicYear: coreDirectory.settings.activeAcademicYear,
-      status: currentBalanceAfter === 0 ? 'PAID' : 'PARTIAL',
-      remarks: remarks.trim(),
-      collectedBy: user?.email || 'Super Admin',
-      tuitionAmount: Number(tuitionAmount || 0),
-      transportAmount: Number(transportAmount || 0),
-      previousDuesAmount: Number(previousDuesAmount || 0),
-      previousDuesSession: duesSessionLabel,
-      otherAmount: Number(otherAmount || 0),
-      otherLabel: otherLabel.trim() || 'Other Charges',
-      discountAmount: Number(discountAmount || 0),
-      grossAmount: currentGrossAmount,
-      balanceAfterPayment: currentBalanceAfter,
-      routeName: selectedStudentLedger.villageCategory,
-      installmentLabel,
-    };
-
-    const updatedList = existingRecord
-      ? financeData.feeRecords.map((r) => (r.id === existingRecord.id ? newRecord : r))
-      : [newRecord, ...financeData.feeRecords];
-
-    await saveFinanceData({
-      ...financeData,
-      feeRecords: updatedList,
-    });
-
-    showToast(
-      existingRecord
-        ? `Receipt ${receiptNo} updated successfully!`
-        : `Fee Receipt ${receiptNo} generated (₹${currentNetPayable.toLocaleString('en-IN')})`,
-      'success'
-    );
-    if (!existingRecord) {
-      handlePrintReceipt(newRecord, 'A4');
+      if (!existingRecord) {
+        handlePrintReceipt(newRecord, 'A4');
+      }
+      setEditingReceiptId(null);
+      setSelectedStudentId('');
+      setCustomReceiptNoInput('');
+      setTuitionAmount('0');
+      setTransportAmount('0');
+      setPreviousDuesAmount('0');
+      setOtherAmount('0');
+      setDiscountAmount('0');
+      setRemarks('');
+    } finally {
+      setSavingFee(false);
     }
-    setEditingReceiptId(null);
-    setSelectedStudentId('');
-    setCustomReceiptNoInput('');
-    setTuitionAmount('0');
-    setTransportAmount('0');
-    setPreviousDuesAmount('0');
-    setOtherAmount('0');
-    setDiscountAmount('0');
-    setRemarks('');
   };
 
   // ---------------- INLINE UPDATE OF STUDENT VILLAGE CATEGORY, CLASS, LAST DUES & DISCOUNT ----------------
@@ -2577,8 +2594,9 @@ export const FinanceView: React.FC = () => {
       ...prev,
       salaries: (prev.salaries || []).map((s) => (s.id === slipId ? updatedSlip : s)),
     }));
+    const savedCloud = await waitForCloudSave('finance_data');
     showToast(
-      `किस्त हटाई गई · ${slip.month} ${slip.year} कुल जमा: ₹${newNetPaid.toLocaleString('en-IN')} · बकाया: ₹${newDue.toLocaleString('en-IN')}`,
+      `किस्त हटाई गई · ${slip.month} ${slip.year} कुल जमा: ₹${newNetPaid.toLocaleString('en-IN')} · बकाया: ₹${newDue.toLocaleString('en-IN')}${savedCloud ? ' · ✓ डेटाबेस में सेव' : ''}`,
       'info'
     );
   };
@@ -2651,28 +2669,38 @@ export const FinanceView: React.FC = () => {
         installments: allInsts,
       };
 
-      updateFinanceData((prev) => ({
-        ...prev,
-        salaries: (prev.salaries || []).map((s) =>
-          s.id === existingSameMonthSlip.id ? updatedSlip : s
-        ),
-      }));
+      if (savingSalary) return;
+      setSavingSalary(true);
+      try {
+        updateFinanceData((prev) => ({
+          ...prev,
+          salaries: (prev.salaries || []).map((s) =>
+            s.id === existingSameMonthSlip.id ? updatedSlip : s
+          ),
+        }));
+        const savedCloud = await waitForCloudSave('finance_data');
 
-      const balToast =
-        newDue > 0
-          ? ` · शेष बकाया: ₹${newDue.toLocaleString('en-IN')}`
-          : newAdv > 0
-          ? ` · एडवांस: ₹${newAdv.toLocaleString('en-IN')}`
-          : ' · पूर्ण भुगतान ✓';
-      showToast(
-        `${updatedSlip.month} ${updatedSlip.year} में किस्त #${allInsts.length} (₹${partAmt.toLocaleString('en-IN')}) जुड़ गई · कुल जमा: ₹${totalPaidNow.toLocaleString('en-IN')}${balToast}`,
-        'success'
-      );
-      setSalPaidAmount('');
-      setSalPaidManuallyEdited(false);
-      setSalPaymentDescription('');
-      setSalUtr('');
-      setSalUnverifiedAck(false);
+        const balToast =
+          newDue > 0
+            ? ` · शेष बकाया: ₹${newDue.toLocaleString('en-IN')}`
+            : newAdv > 0
+            ? ` · एडवांस: ₹${newAdv.toLocaleString('en-IN')}`
+            : ' · पूर्ण भुगतान ✓';
+        const cloudNote = savedCloud
+          ? ' · ✓ डेटाबेस में पक्का सेव'
+          : ' · फोन/PC में सुरक्षित (नेटवर्क पर सिंक होगा)';
+        showToast(
+          `${updatedSlip.month} ${updatedSlip.year} में किस्त #${allInsts.length} (₹${partAmt.toLocaleString('en-IN')}) जुड़ गई · कुल जमा: ₹${totalPaidNow.toLocaleString('en-IN')}${balToast}${cloudNote}`,
+          savedCloud ? 'success' : 'info'
+        );
+        setSalPaidAmount('');
+        setSalPaidManuallyEdited(false);
+        setSalPaymentDescription('');
+        setSalUtr('');
+        setSalUnverifiedAck(false);
+      } finally {
+        setSavingSalary(false);
+      }
       return;
     }
 
@@ -2786,40 +2814,50 @@ export const FinanceView: React.FC = () => {
       deductionReason: salDeductionReason.trim() || undefined,
     };
 
-    updateFinanceData((prev) => ({
-      ...prev,
-      salaries: editingSalId
-        ? (prev.salaries || []).map((s) => (s.id === editingSalId ? salObj : s))
-        : [salObj, ...(prev.salaries || []).filter((s) => s.id !== salObj.id)],
-    }));
-    const balToast =
-      slipDue > 0
-        ? ` · Due: ₹${slipDue.toLocaleString('en-IN')}`
-        : slipAdvance > 0
-        ? ` · Advance: ₹${slipAdvance.toLocaleString('en-IN')}`
-        : ' · Full Settled ✓';
-    showToast(
-      editingSalId
-        ? `Salary voucher updated for ${salObj.teacherName} (Paid: ₹${paidNow.toLocaleString('en-IN')}${balToast})`
-        : `Salary voucher generated for ${salObj.teacherName} (Paid: ₹${paidNow.toLocaleString('en-IN')}${balToast})`,
-      'success'
-    );
-    setEditingSalId(null);
-    setSalTeacherId('');
-    setSalBasic('');
-    setSalBonus('0');
-    setSalBonusReason('');
-    setSalDeduction('0');
-    setSalDeductionReason('');
-    setSalAutoDeductAbsent(true);
-    setSalDeductLeave(false);
-    setSalAdjustPrevBalance(false);
-    setSalPaidAmount('');
-    setSalPaidManuallyEdited(false);
-    setSalPaymentDate(new Date().toISOString().slice(0, 10));
-    setSalPaymentDescription('');
-    setSalUtr('');
-    setSalUnverifiedAck(false);
+    if (savingSalary) return;
+    setSavingSalary(true);
+    try {
+      updateFinanceData((prev) => ({
+        ...prev,
+        salaries: editingSalId
+          ? (prev.salaries || []).map((s) => (s.id === editingSalId ? salObj : s))
+          : [salObj, ...(prev.salaries || []).filter((s) => s.id !== salObj.id)],
+      }));
+      const savedCloud = await waitForCloudSave('finance_data');
+      const balToast =
+        slipDue > 0
+          ? ` · Due: ₹${slipDue.toLocaleString('en-IN')}`
+          : slipAdvance > 0
+          ? ` · Advance: ₹${slipAdvance.toLocaleString('en-IN')}`
+          : ' · Full Settled ✓';
+      const cloudNote = savedCloud
+        ? ' · ✓ डेटाबेस में पक्का सेव'
+        : ' · फोन/PC में सुरक्षित (नेटवर्क पर सिंक होगा)';
+      showToast(
+        editingSalId
+          ? `Salary voucher updated for ${salObj.teacherName} (Paid: ₹${paidNow.toLocaleString('en-IN')}${balToast})${cloudNote}`
+          : `Salary voucher generated for ${salObj.teacherName} (Paid: ₹${paidNow.toLocaleString('en-IN')}${balToast})${cloudNote}`,
+        savedCloud ? 'success' : 'info'
+      );
+      setEditingSalId(null);
+      setSalTeacherId('');
+      setSalBasic('');
+      setSalBonus('0');
+      setSalBonusReason('');
+      setSalDeduction('0');
+      setSalDeductionReason('');
+      setSalAutoDeductAbsent(true);
+      setSalDeductLeave(false);
+      setSalAdjustPrevBalance(false);
+      setSalPaidAmount('');
+      setSalPaidManuallyEdited(false);
+      setSalPaymentDate(new Date().toISOString().slice(0, 10));
+      setSalPaymentDescription('');
+      setSalUtr('');
+      setSalUnverifiedAck(false);
+    } finally {
+      setSavingSalary(false);
+    }
   };
 
   const handlePrintSalarySlip = (sal: SalaryRecord) => {
@@ -4016,12 +4054,14 @@ export const FinanceView: React.FC = () => {
             <button
               type="submit"
               disabled={
+                savingFee ||
                 isAlreadyFullyPaid ||
                 isOverCollectingTuition ||
                 isOverCollectingLastDues ||
                 isOverCollectingTotal
               }
               className={`w-full py-3 rounded-xl text-xs font-black uppercase tracking-wider shadow-md flex items-center justify-center gap-2 transition ${
+                savingFee ||
                 isAlreadyFullyPaid ||
                 isOverCollectingTuition ||
                 isOverCollectingLastDues ||
@@ -4030,7 +4070,12 @@ export const FinanceView: React.FC = () => {
                   : 'bg-gradient-to-r from-[#D90429] to-[#0018A8] hover:opacity-95 text-white cursor-pointer'
               }`}
             >
-              {isAlreadyFullyPaid ? (
+              {savingFee ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  डेटाबेस में सेव हो रहा है... (Saving to Database)
+                </>
+              ) : isAlreadyFullyPaid ? (
                 <>
                   <CheckCircle2 className="w-4 h-4" />
                   {lang === 'hi'
@@ -6967,17 +7012,27 @@ export const FinanceView: React.FC = () => {
 
             <button
               type="submit"
-              className={`w-full py-2.5 text-white rounded-xl text-xs font-bold transition cursor-pointer ${
-                existingSameMonthSlip
-                  ? 'bg-emerald-700 hover:bg-emerald-800'
-                  : 'bg-slate-900 hover:bg-slate-800'
+              disabled={savingSalary}
+              className={`w-full py-2.5 text-white rounded-xl text-xs font-bold transition flex items-center justify-center gap-2 ${
+                savingSalary
+                  ? 'bg-slate-500 cursor-not-allowed'
+                  : existingSameMonthSlip
+                  ? 'bg-emerald-700 hover:bg-emerald-800 cursor-pointer'
+                  : 'bg-slate-900 hover:bg-slate-800 cursor-pointer'
               }`}
             >
-              {editingSalId
-                ? 'Update Salary Slip'
-                : existingSameMonthSlip
-                ? `➕ इसी माह (${salMonth}) में ₹${sameMonthPartPayAmount.toLocaleString('en-IN')} किस्त जोड़ें (Add Part Payment)`
-                : 'Generate Salary Slip'}
+              {savingSalary ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  डेटाबेस में सेव हो रहा है...
+                </>
+              ) : editingSalId ? (
+                'Update Salary Slip'
+              ) : existingSameMonthSlip ? (
+                `➕ इसी माह (${salMonth}) में ₹${sameMonthPartPayAmount.toLocaleString('en-IN')} किस्त जोड़ें (Add Part Payment)`
+              ) : (
+                'Generate Salary Slip'
+              )}
             </button>
           </form>
 

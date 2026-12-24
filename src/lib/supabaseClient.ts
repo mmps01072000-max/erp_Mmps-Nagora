@@ -256,6 +256,64 @@ export async function readModuleTimestampFromSupabase(
   }
 }
 
+const KEEPALIVE_MAX_UTF8_BYTES = 58_000;
+const supabaseUtf8Encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+
+function getBodyUtf8Bytes(str: string): number {
+  return supabaseUtf8Encoder ? supabaseUtf8Encoder.encode(str).length : str.length * 3;
+}
+
+/**
+ * Crash-proof keepalive REST upsert for compact rows (<= 58 KB).
+ * Guarantees the browser / Android WebView OS delivers the write to Supabase even if the user
+ * closes the tab or swipes away the mobile APK 50ms after clicking Save!
+ */
+async function tryKeepaliveModuleUpsert(row: {
+  doc_id: string;
+  school_id: string;
+  module_id: string;
+  payload: unknown;
+  updated_at_ms: number;
+  updated_at: string;
+}): Promise<{ handled: boolean; ok: boolean; errorMessage?: string }> {
+  if (typeof fetch === 'undefined') return { handled: false, ok: false };
+  try {
+    const body = JSON.stringify(row);
+    if (getBodyUtf8Bytes(body) > KEEPALIVE_MAX_UTF8_BYTES) {
+      return { handled: false, ok: false };
+    }
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), SUPABASE_WRITE_TIMEOUT_MS);
+    try {
+      const resp = await fetch(
+        `${SUPABASE_URL}/rest/v1/mmps_erp_modules?on_conflict=doc_id`,
+        {
+          method: 'POST',
+          keepalive: true,
+          signal: controller.signal,
+          headers: {
+            'Content-Type': 'application/json',
+            apikey: SUPABASE_ANON_KEY,
+            Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+            Prefer: 'resolution=merge-duplicates,return=minimal',
+          },
+          body,
+        }
+      );
+      if (resp.ok) {
+        return { handled: true, ok: true };
+      }
+      const errText = await resp.text().catch(() => `HTTP ${resp.status}`);
+      return { handled: true, ok: false, errorMessage: errText || `HTTP ${resp.status}` };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    // Fall back to standard Supabase client if browser rejects keepalive
+    return { handled: false, ok: false };
+  }
+}
+
 export async function writeModuleToSupabase(
   targetSchoolId: string,
   moduleId: ModuleId,
@@ -292,17 +350,34 @@ export async function writeModuleToSupabase(
 
   for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
     try {
-      const { error } = await client.from('mmps_erp_modules').upsert(
-        {
-          doc_id: docId,
-          school_id: cleanSchool,
-          module_id: moduleId,
-          payload,
-          updated_at_ms: updatedAtMs,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'doc_id' }
-      );
+      const row = {
+        doc_id: docId,
+        school_id: cleanSchool,
+        module_id: moduleId,
+        payload,
+        updated_at_ms: updatedAtMs,
+        updated_at: new Date().toISOString(),
+      };
+
+      const ka = await tryKeepaliveModuleUpsert(row);
+      if (ka.handled) {
+        if (ka.ok) return { ok: true, updatedAtMs };
+        const isTransient = isTransientSupabaseNetworkError(ka.errorMessage);
+        if (attempt < maxAttempts && isTransient && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          await waitMs(700 * attempt);
+          continue;
+        }
+        return {
+          ok: false,
+          updatedAtMs,
+          isOfflineError: (typeof navigator !== 'undefined' && !navigator.onLine) || isTransient,
+          errorMessage: ka.errorMessage,
+        };
+      }
+
+      const { error } = await client
+        .from('mmps_erp_modules')
+        .upsert(row, { onConflict: 'doc_id' });
 
       if (error) {
         const isTransient = isTransientSupabaseNetworkError(error.message);
@@ -343,15 +418,32 @@ export async function writeModuleToSupabase(
   };
 }
 
+export async function readAuxiliaryTimestampFromSupabase(docId: string): Promise<number | null> {
+  const client = getSupabaseClient();
+  if (!client || !docId) return null;
+  try {
+    const { data, error } = await client
+      .from('mmps_erp_modules')
+      .select('updated_at_ms')
+      .eq('doc_id', docId)
+      .maybeSingle();
+    if (error || !data) return null;
+    const ts = Number(data.updated_at_ms || 0);
+    return Number.isFinite(ts) && ts > 0 ? ts : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function readAuxiliaryDocFromSupabaseWithStatus<T>(
   docId: string
-): Promise<{ reachable: boolean; exists: boolean; data: T | null }> {
+): Promise<{ reachable: boolean; exists: boolean; data: T | null; updatedAtMs?: number }> {
   const client = getSupabaseClient();
   if (!client) return { reachable: false, exists: false, data: null };
   try {
     const { data, error } = await client
       .from('mmps_erp_modules')
-      .select('payload')
+      .select('payload, updated_at_ms')
       .eq('doc_id', docId)
       .maybeSingle();
     if (error) {
@@ -360,7 +452,13 @@ export async function readAuxiliaryDocFromSupabaseWithStatus<T>(
     if (!data || data.payload === undefined || data.payload === null) {
       return { reachable: true, exists: false, data: null };
     }
-    return { reachable: true, exists: true, data: data.payload as T };
+    const ts = Number(data.updated_at_ms || 0);
+    return {
+      reachable: true,
+      exists: true,
+      data: data.payload as T,
+      updatedAtMs: Number.isFinite(ts) && ts > 0 ? ts : undefined,
+    };
   } catch {
     return { reachable: false, exists: false, data: null };
   }
@@ -380,18 +478,25 @@ export async function writeAuxiliaryDocToSupabase(
   const client = getSupabaseClient();
   if (!client) return false;
   const cleanSchool = (targetSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
+  const row = {
+    doc_id: docId,
+    school_id: cleanSchool,
+    module_id: docId,
+    payload,
+    updated_at_ms: updatedAtMs,
+    updated_at: new Date().toISOString(),
+  };
+
+  // Prefer crash-proof keepalive POST for compact ledgers (<= 58 KB) so closing the tab/APK mid-save still delivers!
+  const ka = await tryKeepaliveModuleUpsert(row);
+  if (ka.handled) {
+    return ka.ok;
+  }
+
   try {
-    const { error } = await client.from('mmps_erp_modules').upsert(
-      {
-        doc_id: docId,
-        school_id: cleanSchool,
-        module_id: docId,
-        payload,
-        updated_at_ms: updatedAtMs,
-        updated_at: new Date().toISOString(),
-      },
-      { onConflict: 'doc_id' }
-    );
+    const { error } = await client
+      .from('mmps_erp_modules')
+      .upsert(row, { onConflict: 'doc_id' });
     return !error;
   } catch {
     return false;

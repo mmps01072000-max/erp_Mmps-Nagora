@@ -392,6 +392,21 @@ export const DEFAULT_PRIMARY_SCHOOL_TENANT: SchoolTenantDoc = {
 type PayloadFormat = 'payload_object' | 'payload_json' | 'top_level';
 export type StorageQuotaMode = 'HYBRID_SAVER' | 'LOCAL_UNLIMITED';
 
+export interface LiveSaveNotice {
+  state: 'idle' | 'saving' | 'saved' | 'offline';
+  moduleId?: ModuleId;
+  labelHi?: string;
+  updatedAtMs: number;
+}
+
+const MODULE_LABEL_HI: Record<ModuleId, string> = {
+  core_directory: 'स्टाफ / स्कूल डेटा',
+  students_data: 'विद्यार्थी रिकॉर्ड',
+  finance_data: 'फीस / सैलरी / हिसाब',
+  academic_ops: 'परीक्षा / हाजिरी डेटा',
+  access_control: 'सेटिंग्स / लॉगिन',
+};
+
 interface ErpContextValue {
   user: User | null;
   authLoading: boolean;
@@ -408,6 +423,8 @@ interface ErpContextValue {
   lastSyncedAt: string | null;
   syncError: string | null;
   pendingSyncCount: number;
+  liveSaveNotice: LiveSaveNotice;
+  waitForCloudSave: (moduleId?: ModuleId) => Promise<boolean>;
   cloudBackups: CloudDailyBackupMeta[];
   cloudBackupLoading: boolean;
   atomicLedgerStats: {
@@ -742,6 +759,35 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [pendingSyncCount, setPendingSyncCount] = useState<number>(0);
+  const [liveSaveNotice, setLiveSaveNotice] = useState<LiveSaveNotice>({
+    state: 'idle',
+    updatedAtMs: 0,
+  });
+  const liveSaveDismissTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const markLiveSaveState = useCallback(
+    (state: LiveSaveNotice['state'], moduleId?: ModuleId) => {
+      if (liveSaveDismissTimerRef.current) {
+        clearTimeout(liveSaveDismissTimerRef.current);
+        liveSaveDismissTimerRef.current = null;
+      }
+      const now = Date.now();
+      setLiveSaveNotice({
+        state,
+        moduleId,
+        labelHi: moduleId ? MODULE_LABEL_HI[moduleId] : undefined,
+        updatedAtMs: now,
+      });
+      if (state === 'saved') {
+        liveSaveDismissTimerRef.current = setTimeout(() => {
+          liveSaveDismissTimerRef.current = null;
+          setLiveSaveNotice((prev) =>
+            prev.state === 'saved' ? { state: 'idle', updatedAtMs: Date.now() } : prev
+          );
+        }, 2400);
+      }
+    },
+    []
+  );
   const [cloudBackups, setCloudBackups] = useState<CloudDailyBackupMeta[]>([]);
   const [cloudBackupLoading, setCloudBackupLoading] = useState<boolean>(false);
   const [atomicLedgerStats, setAtomicLedgerStats] = useState({
@@ -883,6 +929,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     access_control: loadLocalUniversalLedgerSync(activeSchoolId, 'access_control'),
   });
   const inFlightCloudWritesRef = useRef<Set<Promise<unknown>>>(new Set());
+  const inFlightModulePromisesRef = useRef<Record<string, Promise<boolean>>>({});
+  const latestLedgerSavePromisesRef = useRef<Record<string, Promise<boolean>>>({});
+  const pendingUpdaterFlushRef = useRef<Partial<Record<ModuleId, number>>>({});
+  const updaterFlushedResolversRef = useRef<Partial<Record<ModuleId, Array<() => void>>>>({});
+  const markUpdaterScheduled = useCallback((moduleId: ModuleId) => {
+    pendingUpdaterFlushRef.current[moduleId] = (pendingUpdaterFlushRef.current[moduleId] || 0) + 1;
+  }, []);
+  const markUpdaterExecuted = useCallback((moduleId: ModuleId) => {
+    const prevCount = pendingUpdaterFlushRef.current[moduleId] || 0;
+    pendingUpdaterFlushRef.current[moduleId] = Math.max(0, prevCount - 1);
+    const waiters = updaterFlushedResolversRef.current[moduleId];
+    if (waiters && waiters.length > 0) {
+      updaterFlushedResolversRef.current[moduleId] = [];
+      waiters.forEach((resolve) => resolve());
+    }
+  }, []);
   const trackCloudWrite = useCallback(<T,>(promise: Promise<T>): Promise<T> => {
     inFlightCloudWritesRef.current.add(promise);
     promise.finally(() => {
@@ -1546,6 +1608,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             second: '2-digit',
           })}`
         );
+        markLiveSaveState('saved', moduleId);
         return true;
       }
 
@@ -1562,7 +1625,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // SERIALIZED PER-MODULE LOCK:
       // If a write for this exact module is already in-flight, coalesce this newer snapshot into
-      // queuedModulePayloadsRef so two 2.5MB writes NEVER race, lock-timeout, or overwrite each other out of order!
+      // queuedModulePayloadsRef so two writes NEVER race or overwrite each other out of order,
+      // and return the active in-flight promise so waitForCloudSave() waits until the queued edit also finishes!
       if (inFlightModuleKeysRef.current.has(hashKey)) {
         const existingQueued = queuedModulePayloadsRef.current[hashKey];
         if (!existingQueued || updatedAtMs >= existingQueued.updatedAtMs) {
@@ -1576,7 +1640,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         }
         setSyncStatus('syncing');
-        return true;
+        return inFlightModulePromisesRef.current[hashKey] || Promise.resolve(true);
       }
 
       inFlightModuleKeysRef.current.add(hashKey);
@@ -1597,6 +1661,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       let lastOk = false;
 
+      let runPromise: Promise<boolean> | null = null;
+      runPromise = (async (): Promise<boolean> => {
       try {
         while (currentJob) {
           const job = currentJob;
@@ -1728,6 +1794,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     second: '2-digit',
                   })}`
                 );
+                markLiveSaveState('saved', job.moduleId);
               }
             } else {
               lastOk = false;
@@ -1747,6 +1814,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 );
               }
               setSyncStatus('error');
+              markLiveSaveState('offline', job.moduleId);
               updatePendingCounter();
               // Stop draining queue while offline so we don't spam failed retries; retryPendingCloudSync will resume automatically
               break;
@@ -1762,11 +1830,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       } finally {
         inFlightModuleKeysRef.current.delete(hashKey);
+        if (inFlightModulePromisesRef.current[hashKey] === runPromise) {
+          delete inFlightModulePromisesRef.current[hashKey];
+        }
       }
 
       return lastOk;
+      })();
+
+      inFlightModulePromisesRef.current[hashKey] = runPromise;
+      return runPromise;
     },
-    [applySingleModuleToState, syncModuleLedgersFromCloud, updatePendingCounter]
+    [applySingleModuleToState, markLiveSaveState, syncModuleLedgersFromCloud, updatePendingCounter]
   );
 
   // Safe record-level union merge between Cloud and Local payloads so an offline device
@@ -2993,12 +3068,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         delete debounceTimersRef.current[hashKey];
       }
       setSyncStatus('syncing');
+      if (shouldQueueCloud) {
+        markLiveSaveState('saving', moduleId);
+      }
       // ZERO-DELAY IMMEDIATE CLOUD WRITE FOR ALL 5 ERP MODULES!
       // pushModuleUpdate already serializes per-module writes via inFlightModuleKeysRef + queuedModulePayloadsRef,
       // so rapid clicks coalesce safely with ZERO race conditions AND ZERO 450ms drop window on mobile/tab close.
       void trackCloudWrite(pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs));
     },
-    [pushModuleUpdate, trackCloudWrite, updatePendingCounter]
+    [markLiveSaveState, pushModuleUpdate, trackCloudWrite, updatePendingCounter]
   );
 
   // Flush debounced saves immediately on tab hide/close, warn on beforeunload if unsaved, and auto-retry when online/focused
@@ -3176,7 +3254,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           diff.nextLedger
         );
         if (canPushCloud) {
-          void trackCloudWrite(
+          const hashKey = `${targetSchoolId}__${moduleId}`;
+          const ledgerPromise = trackCloudWrite(
             saveUniversalLedgerToCloud(
               targetSchoolId,
               moduleId,
@@ -3184,6 +3263,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               nowMs
             )
           );
+          latestLedgerSavePromisesRef.current[hashKey] = ledgerPromise;
+          void ledgerPromise.finally(() => {
+            if (latestLedgerSavePromisesRef.current[hashKey] === ledgerPromise) {
+              delete latestLedgerSavePromisesRef.current[hashKey];
+            }
+          });
         }
         scheduleRollingAutoBackup(nowMs);
       }
@@ -3191,8 +3276,68 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [scheduleRollingAutoBackup, trackCloudWrite]
   );
 
+  // Awaits real Dual-Cloud confirmation (both Universal Ledger + Module Snapshot) for an edit just triggered,
+  // including safely waiting if React 18 has not yet flushed the functional state updater callback.
+  const waitForCloudSave = useCallback(async (moduleId?: ModuleId): Promise<boolean> => {
+    if (storageModeRef.current === 'LOCAL_UNLIMITED') return true;
+    const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+    const targetModules: ModuleId[] = moduleId
+      ? [moduleId]
+      : ['core_directory', 'students_data', 'finance_data', 'academic_ops', 'access_control'];
+
+    // 1) If an update*Data() call was just invoked synchronously on the previous line, wait for React to run its updater
+    await Promise.all(
+      targetModules.map((mod) => {
+        if ((pendingUpdaterFlushRef.current[mod] || 0) <= 0) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          let settled = false;
+          const done = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(done, 250);
+          if (!updaterFlushedResolversRef.current[mod]) {
+            updaterFlushedResolversRef.current[mod] = [];
+          }
+          updaterFlushedResolversRef.current[mod]!.push(done);
+        });
+      })
+    );
+
+    // 2) Await both the in-flight module snapshot push AND the Universal CRDT Ledger Cloud commit
+    let allConfirmed = true;
+    for (let pass = 0; pass < 4; pass++) {
+      const activeTasks: Array<Promise<boolean>> = [];
+      for (const mod of targetModules) {
+        const hashKey = `${targetSchoolId}__${mod}`;
+        const modPromise = inFlightModulePromisesRef.current[hashKey];
+        const ledgerPromise = latestLedgerSavePromisesRef.current[hashKey];
+        if (modPromise) activeTasks.push(modPromise);
+        if (ledgerPromise) activeTasks.push(ledgerPromise);
+      }
+      if (activeTasks.length === 0) break;
+      const results = await Promise.allSettled(activeTasks);
+      for (const r of results) {
+        if (r.status === 'rejected' || r.value === false) {
+          allConfirmed = false;
+        }
+      }
+    }
+
+    for (const mod of targetModules) {
+      const hashKey = `${targetSchoolId}__${mod}`;
+      if (dirtyLocalModulesRef.current.has(hashKey)) {
+        allConfirmed = false;
+      }
+    }
+    return allConfirmed;
+  }, []);
+
   const updateCoreDirectory = useCallback(
     (updater: (prev: CoreDirectoryPayload) => CoreDirectoryPayload) => {
+      markUpdaterScheduled('core_directory');
       setCoreDirectory((prev) => {
         const next = updater(prev);
         const nowMs = Date.now();
@@ -3205,11 +3350,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
         if (changed) {
           noticeLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'notices', nextLedger);
-          if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(targetSchoolId, 'notices', noticeLedgerRef.current, nowMs)
-            );
-          }
         }
         latestStateRef.current.coreDirectory = next;
         recordUniversalMutation(
@@ -3219,14 +3359,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         scheduleModulePush('core_directory', next);
+        markUpdaterExecuted('core_directory');
         return next;
       });
     },
-    [recordUniversalMutation, scheduleModulePush, trackCloudWrite]
+    [markUpdaterExecuted, markUpdaterScheduled, recordUniversalMutation, scheduleModulePush]
   );
 
   const updateStudentsData = useCallback(
     (updater: (prev: StudentsDataPayload) => StudentsDataPayload) => {
+      markUpdaterScheduled('students_data');
       setStudentsData((prev) => {
         const next = updater(prev);
         const nowMs = Date.now();
@@ -3240,11 +3382,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (changed) {
           studentLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'students', nextLedger);
           refreshLedgerStats();
-          if (storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(targetSchoolId, 'students', studentLedgerRef.current, nowMs)
-            );
-          }
         }
         latestStateRef.current.studentsData = next;
         recordUniversalMutation(
@@ -3254,20 +3391,26 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         scheduleModulePush('students_data', next);
+        markUpdaterExecuted('students_data');
         return next;
       });
     },
-    [recordUniversalMutation, scheduleModulePush, refreshLedgerStats, trackCloudWrite]
+    [
+      markUpdaterExecuted,
+      markUpdaterScheduled,
+      recordUniversalMutation,
+      scheduleModulePush,
+      refreshLedgerStats,
+    ]
   );
 
   const updateFinanceData = useCallback(
     (updater: (prev: FinanceDataPayload) => FinanceDataPayload) => {
+      markUpdaterScheduled('finance_data');
       setFinanceData((prev) => {
         const next = updater(prev);
         const nowMs = Date.now();
         const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
-        const canPushCloud =
-          storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current;
 
         const { nextLedger, changed } = diffAndUpdateFeeLedger(
           prev.feeRecords,
@@ -3278,11 +3421,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (changed) {
           feeLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'finance', nextLedger);
           refreshLedgerStats();
-          if (canPushCloud) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(targetSchoolId, 'finance', feeLedgerRef.current, nowMs)
-            );
-          }
         }
 
         const salaryDiff = diffAndUpdateGenericLedger(
@@ -3297,11 +3435,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'salaries',
             salaryDiff.nextLedger
           );
-          if (canPushCloud) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(targetSchoolId, 'salaries', salaryLedgerRef.current, nowMs)
-            );
-          }
         }
 
         const expenseDiff = diffAndUpdateGenericLedger(
@@ -3316,11 +3449,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'expenses',
             expenseDiff.nextLedger
           );
-          if (canPushCloud) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(targetSchoolId, 'expenses', expenseLedgerRef.current, nowMs)
-            );
-          }
         }
 
         const incomeDiff = diffAndUpdateGenericLedger(
@@ -3335,16 +3463,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'income_records',
             incomeDiff.nextLedger
           );
-          if (canPushCloud) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(
-                targetSchoolId,
-                'income_records',
-                incomeLedgerRef.current,
-                nowMs
-              )
-            );
-          }
         }
 
         latestStateRef.current.financeData = next;
@@ -3355,20 +3473,26 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         scheduleModulePush('finance_data', next);
+        markUpdaterExecuted('finance_data');
         return next;
       });
     },
-    [recordUniversalMutation, scheduleModulePush, refreshLedgerStats, trackCloudWrite]
+    [
+      markUpdaterExecuted,
+      markUpdaterScheduled,
+      recordUniversalMutation,
+      scheduleModulePush,
+      refreshLedgerStats,
+    ]
   );
 
   const updateAcademicOps = useCallback(
     (updater: (prev: AcademicOpsPayload) => AcademicOpsPayload) => {
+      markUpdaterScheduled('academic_ops');
       setAcademicOps((prev) => {
         const next = updater(prev);
         const nowMs = Date.now();
         const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
-        const canPushCloud =
-          storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current;
 
         const examDiff = diffAndUpdateGenericLedger(
           prev.exams || [],
@@ -3378,11 +3502,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
         if (examDiff.changed) {
           examLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'exams', examDiff.nextLedger);
-          if (canPushCloud) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(targetSchoolId, 'exams', examLedgerRef.current, nowMs)
-            );
-          }
         }
 
         const schedDiff = diffAndUpdateGenericLedger(
@@ -3397,16 +3516,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'exam_schedules',
             schedDiff.nextLedger
           );
-          if (canPushCloud) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(
-                targetSchoolId,
-                'exam_schedules',
-                examScheduleLedgerRef.current,
-                nowMs
-              )
-            );
-          }
         }
 
         const markDiff = diffAndUpdateGenericLedger(
@@ -3421,16 +3530,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'exam_marks',
             markDiff.nextLedger
           );
-          if (canPushCloud) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(
-                targetSchoolId,
-                'exam_marks',
-                examMarkLedgerRef.current,
-                nowMs
-              )
-            );
-          }
         }
 
         const holidayDiff = diffAndUpdateGenericLedger(
@@ -3445,16 +3544,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             'holidays',
             holidayDiff.nextLedger
           );
-          if (canPushCloud) {
-            void trackCloudWrite(
-              saveAtomicLedgerToCloud(
-                targetSchoolId,
-                'holidays',
-                holidayLedgerRef.current,
-                nowMs
-              )
-            );
-          }
         }
 
         latestStateRef.current.academicOps = next;
@@ -3465,10 +3554,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         scheduleModulePush('academic_ops', next);
+        markUpdaterExecuted('academic_ops');
         return next;
       });
     },
-    [recordUniversalMutation, scheduleModulePush, trackCloudWrite]
+    [markUpdaterExecuted, markUpdaterScheduled, recordUniversalMutation, scheduleModulePush]
   );
 
   // NOTE: Automatic background attendance/marks seeding was removed because it wrote ~5 MB (5,000+ Firestore write units)
@@ -3476,6 +3566,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const updateAccessControl = useCallback(
     (updater: (prev: AccessControlPayload) => AccessControlPayload) => {
+      markUpdaterScheduled('access_control');
       setAccessControl((prev) => {
         const next = { ...updater(prev), updatedAt: new Date().toISOString() };
         const nowMs = Date.now();
@@ -3487,10 +3578,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         scheduleModulePush('access_control', next);
+        markUpdaterExecuted('access_control');
         return next;
       });
     },
-    [recordUniversalMutation, scheduleModulePush]
+    [markUpdaterExecuted, markUpdaterScheduled, recordUniversalMutation, scheduleModulePush]
   );
 
   const setActiveSession = useCallback(
@@ -5524,6 +5616,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         lastSyncedAt,
         syncError,
         pendingSyncCount,
+        liveSaveNotice,
+        waitForCloudSave,
         cloudBackups,
         cloudBackupLoading,
         atomicLedgerStats,
