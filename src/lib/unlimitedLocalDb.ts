@@ -209,3 +209,79 @@ export async function loadModuleFromIndexedDb<T>(
   }
   return null;
 }
+
+/**
+ * Persists arbitrary auxiliary records (such as Universal CRDT Ledgers) in Unlimited IndexedDB
+ * so large ledgers NEVER hit the browser's 5 MB localStorage quota.
+ */
+export function saveAuxiliaryToIndexedDb<T>(
+  storageKey: string,
+  data: T,
+  updatedAtMs: number = Date.now()
+): Promise<boolean> {
+  const cleanKey = `aux_${storageKey}`;
+  const record = {
+    key: cleanKey,
+    moduleId: 'core_directory' as ModuleId,
+    schoolId: 'aux',
+    updatedAtMs,
+    pendingCloudWrite: false,
+    data,
+  };
+
+  const prev = keyWriteQueues.get(cleanKey) || Promise.resolve(true);
+  const next = prev
+    .catch(() => true)
+    .then(() => performSingleIdbWrite(cleanKey, record));
+
+  keyWriteQueues.set(cleanKey, next);
+  next.finally(() => {
+    if (keyWriteQueues.get(cleanKey) === next) {
+      keyWriteQueues.delete(cleanKey);
+    }
+  });
+  return next;
+}
+
+export async function loadAuxiliaryFromIndexedDb<T>(
+  storageKey: string
+): Promise<{ data: T; updatedAtMs: number } | null> {
+  const cleanKey = `aux_${storageKey}`;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const db = await openUnlimitedDb();
+      return await new Promise<{ data: T; updatedAtMs: number } | null>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          resolve(null);
+        }, 6000);
+        const tx = db.transaction(STORE_NAME, 'readonly');
+        const store = tx.objectStore(STORE_NAME);
+        const req = store.get(cleanKey);
+        req.onsuccess = () => {
+          clearTimeout(timer);
+          const res = req.result as { data?: T; updatedAtMs?: number } | undefined;
+          if (res && res.data !== undefined) {
+            resolve({ data: res.data, updatedAtMs: Number(res.updatedAtMs || 0) });
+          } else {
+            resolve(null);
+          }
+        };
+        req.onerror = () => {
+          clearTimeout(timer);
+          reject(req.error);
+        };
+        tx.onabort = () => {
+          clearTimeout(timer);
+          resolve(null);
+        };
+      });
+    } catch {
+      resetCachedDb();
+      if (attempt < 2) {
+        await new Promise((r) => setTimeout(r, 150));
+      }
+    }
+  }
+  return null;
+}
+

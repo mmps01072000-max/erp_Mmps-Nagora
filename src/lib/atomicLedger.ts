@@ -425,7 +425,7 @@ export function mergeRecordsWithLedger<T extends { id: string }>(
 /**
  * Byte-safe chunked writer for arbitrary docId inside schools/{SCHOOL_ID}/sync_modules
  */
-async function writeChunkedSyncDoc(
+export async function writeChunkedSyncDoc(
   docId: string,
   serializedJson: string,
   updatedAtMs: number,
@@ -516,7 +516,7 @@ function withLedgerReadTimeout<T>(promise: Promise<T>, ms = 4000): Promise<T> {
   });
 }
 
-async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promise<T | null> {
+export async function readChunkedSyncDoc<T>(docId: string, preferServer = false): Promise<T | null> {
   if (isSupabaseEnabled()) {
     const supaRes = await readAuxiliaryDocFromSupabaseWithStatus<T>(docId);
     if (supaRes.reachable && supaRes.exists && supaRes.data !== null) {

@@ -110,6 +110,19 @@ import {
   StudentLedgerMap,
 } from '../lib/atomicLedger';
 import {
+  absorbLegacyCollectionLedger,
+  applyUniversalLedgerToModule,
+  buildUniversalLedgerFromModule,
+  diffAndUpdateUniversalLedger,
+  loadBestLocalUniversalLedger,
+  loadLocalUniversalLedgerSync,
+  loadUniversalLedgerFromCloud,
+  mergeUniversalLedgers,
+  ModuleUniversalLedger,
+  persistLocalUniversalLedger,
+  saveUniversalLedgerToCloud,
+} from '../lib/universalLedger';
+import {
   CoreDirectoryFormatMeta,
   normalizeAcademicOps,
   normalizeAccessControl,
@@ -861,6 +874,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const holidayLedgerRef = useRef<HolidayLedgerMap>(
     loadLocalLedgerSync(activeSchoolId, 'holidays')
   );
+  // UNIVERSAL MODULE CRDT LEDGERS: covers 100% of all 45 collections, maps, and config objects across all 5 ERP modules
+  const universalLedgersRef = useRef<Record<ModuleId, ModuleUniversalLedger>>({
+    core_directory: loadLocalUniversalLedgerSync(activeSchoolId, 'core_directory'),
+    students_data: loadLocalUniversalLedgerSync(activeSchoolId, 'students_data'),
+    finance_data: loadLocalUniversalLedgerSync(activeSchoolId, 'finance_data'),
+    academic_ops: loadLocalUniversalLedgerSync(activeSchoolId, 'academic_ops'),
+    access_control: loadLocalUniversalLedgerSync(activeSchoolId, 'access_control'),
+  });
   const inFlightCloudWritesRef = useRef<Set<Promise<unknown>>>(new Set());
   const trackCloudWrite = useCallback(<T,>(promise: Promise<T>): Promise<T> => {
     inFlightCloudWritesRef.current.add(promise);
@@ -928,23 +949,46 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             lastKnownCloudTsRef.current[hashKey] = nextKnownTs;
             persistCloudTsEntry(hashKey, nextKnownTs);
           }
+          const localULedger = await loadBestLocalUniversalLedger(currentSchId, moduleId);
+          universalLedgersRef.current[moduleId] = mergeUniversalLedgers(
+            universalLedgersRef.current[moduleId],
+            localULedger
+          );
+          if (!mounted) return;
           if (moduleId === 'core_directory') {
-            const normCore = normalizeCoreDirectory(
+            const baseCore = normalizeCoreDirectory(
               idbRecord.data as Partial<CoreDirectoryPayload> & Record<string, unknown>,
               DEFAULT_CORE_DIRECTORY
             ).data;
-            setter(normCore as unknown as T);
+            const protectedCore = applyUniversalLedgerToModule(
+              'core_directory',
+              baseCore as unknown as Record<string, unknown>,
+              idbRecord.updatedAtMs,
+              universalLedgersRef.current.core_directory
+            );
+            setter(protectedCore as unknown as T);
           } else if (moduleId === 'academic_ops') {
-            const acadData = idbRecord.data as unknown as AcademicOpsPayload;
+            const protectedAcad = applyUniversalLedgerToModule(
+              'academic_ops',
+              idbRecord.data as unknown as Record<string, unknown>,
+              idbRecord.updatedAtMs,
+              universalLedgersRef.current.academic_ops
+            ) as unknown as AcademicOpsPayload;
             const mergedHolidays = mergeRecordsWithLedger(
-              acadData.holidays || [],
+              protectedAcad.holidays || [],
               idbRecord.updatedAtMs,
               holidayLedgerRef.current,
               true
             ).sort((a, b) => (a.fromDate || '').localeCompare(b.fromDate || ''));
-            setter({ ...acadData, holidays: mergedHolidays } as unknown as T);
+            setter({ ...protectedAcad, holidays: mergedHolidays } as unknown as T);
           } else {
-            setter(idbRecord.data);
+            const protectedMod = applyUniversalLedgerToModule(
+              moduleId,
+              idbRecord.data as unknown as Record<string, unknown>,
+              idbRecord.updatedAtMs,
+              universalLedgersRef.current[moduleId]
+            );
+            setter(protectedMod as unknown as T);
           }
         }
       };
@@ -1151,20 +1195,35 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   }, []);
 
-  // Fetches and CRDT-merges the authoritative Cloud delete/edit ledger for a module BEFORE any conflict merge,
-  // guaranteeing that a stale/offline device NEVER resurrects records deleted on another device!
+  // Fetches and CRDT-merges the authoritative Universal + Legacy Cloud ledgers for a module BEFORE any conflict merge,
+  // guaranteeing that a stale/offline device NEVER resurrects deleted records or wipes newer edits in ANY module!
   const syncModuleLedgersFromCloud = useCallback(
     async (targetSchoolId: string, moduleId: ModuleId) => {
       if (storageModeRef.current === 'LOCAL_UNLIMITED' || quotaWritePausedRef.current) return;
       try {
+        const uLedgerPromise = loadUniversalLedgerFromCloud(targetSchoolId, moduleId);
         if (moduleId === 'students_data') {
-          const remote = await loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
-            targetSchoolId,
-            'students'
-          );
+          const [remUniversal, remote] = await Promise.all([
+            uLedgerPromise,
+            loadAtomicLedgerFromCloud<StudentsDataPayload['students'][number]>(
+              targetSchoolId,
+              'students'
+            ),
+          ]);
           studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, remote);
+          universalLedgersRef.current.students_data = persistLocalUniversalLedger(
+            targetSchoolId,
+            'students_data',
+            absorbLegacyCollectionLedger(
+              mergeUniversalLedgers(universalLedgersRef.current.students_data, remUniversal),
+              'students',
+              studentLedgerRef.current
+            ),
+            true
+          );
         } else if (moduleId === 'finance_data') {
-          const [remFees, remSalaries, remExpenses, remIncomes] = await Promise.all([
+          const [remUniversal, remFees, remSalaries, remExpenses, remIncomes] = await Promise.all([
+            uLedgerPromise,
             loadAtomicLedgerFromCloud<FinanceDataPayload['feeRecords'][number]>(
               targetSchoolId,
               'finance'
@@ -1186,14 +1245,39 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           salaryLedgerRef.current = mergeLedgers(salaryLedgerRef.current, remSalaries);
           expenseLedgerRef.current = mergeLedgers(expenseLedgerRef.current, remExpenses);
           incomeLedgerRef.current = mergeLedgers(incomeLedgerRef.current, remIncomes);
-        } else if (moduleId === 'core_directory') {
-          const remote = await loadAtomicLedgerFromCloud<CoreDirectoryPayload['notices'][number]>(
+          let nextFinU = mergeUniversalLedgers(universalLedgersRef.current.finance_data, remUniversal);
+          nextFinU = absorbLegacyCollectionLedger(nextFinU, 'feeRecords', feeLedgerRef.current);
+          nextFinU = absorbLegacyCollectionLedger(nextFinU, 'salaries', salaryLedgerRef.current);
+          nextFinU = absorbLegacyCollectionLedger(nextFinU, 'expenses', expenseLedgerRef.current);
+          nextFinU = absorbLegacyCollectionLedger(nextFinU, 'incomeRecords', incomeLedgerRef.current);
+          universalLedgersRef.current.finance_data = persistLocalUniversalLedger(
             targetSchoolId,
-            'notices'
+            'finance_data',
+            nextFinU,
+            true
           );
+        } else if (moduleId === 'core_directory') {
+          const [remUniversal, remote] = await Promise.all([
+            uLedgerPromise,
+            loadAtomicLedgerFromCloud<CoreDirectoryPayload['notices'][number]>(
+              targetSchoolId,
+              'notices'
+            ),
+          ]);
           noticeLedgerRef.current = mergeLedgers(noticeLedgerRef.current, remote);
+          universalLedgersRef.current.core_directory = persistLocalUniversalLedger(
+            targetSchoolId,
+            'core_directory',
+            absorbLegacyCollectionLedger(
+              mergeUniversalLedgers(universalLedgersRef.current.core_directory, remUniversal),
+              'notices',
+              noticeLedgerRef.current
+            ),
+            true
+          );
         } else if (moduleId === 'academic_ops') {
-          const [remExams, remSched, remMarks, remHolidays] = await Promise.all([
+          const [remUniversal, remExams, remSched, remMarks, remHolidays] = await Promise.all([
+            uLedgerPromise,
             loadAtomicLedgerFromCloud<AcademicOpsPayload['exams'][number]>(targetSchoolId, 'exams'),
             loadAtomicLedgerFromCloud<NonNullable<AcademicOpsPayload['examSchedules']>[number]>(
               targetSchoolId,
@@ -1212,6 +1296,29 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           examScheduleLedgerRef.current = mergeLedgers(examScheduleLedgerRef.current, remSched);
           examMarkLedgerRef.current = mergeLedgers(examMarkLedgerRef.current, remMarks);
           holidayLedgerRef.current = mergeLedgers(holidayLedgerRef.current, remHolidays);
+          let nextAcadU = mergeUniversalLedgers(universalLedgersRef.current.academic_ops, remUniversal);
+          nextAcadU = absorbLegacyCollectionLedger(nextAcadU, 'exams', examLedgerRef.current);
+          nextAcadU = absorbLegacyCollectionLedger(
+            nextAcadU,
+            'examSchedules',
+            examScheduleLedgerRef.current
+          );
+          nextAcadU = absorbLegacyCollectionLedger(nextAcadU, 'examMarks', examMarkLedgerRef.current);
+          nextAcadU = absorbLegacyCollectionLedger(nextAcadU, 'holidays', holidayLedgerRef.current);
+          universalLedgersRef.current.academic_ops = persistLocalUniversalLedger(
+            targetSchoolId,
+            'academic_ops',
+            nextAcadU,
+            true
+          );
+        } else if (moduleId === 'access_control') {
+          const remUniversal = await uLedgerPromise;
+          universalLedgersRef.current.access_control = persistLocalUniversalLedger(
+            targetSchoolId,
+            'access_control',
+            mergeUniversalLedgers(universalLedgersRef.current.access_control, remUniversal),
+            true
+          );
         }
         refreshLedgerStats();
       } catch {
@@ -1234,18 +1341,24 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       let normalizedObj: unknown;
 
       if (moduleId === 'core_directory') {
-        const { data: normCore } = normalizeCoreDirectory(
+        const { data: baseCore } = normalizeCoreDirectory(
           (rawPayload || {}) as Partial<CoreDirectoryPayload> & Record<string, unknown>,
           DEFAULT_CORE_DIRECTORY
         );
+        const normCore = applyUniversalLedgerToModule(
+          'core_directory',
+          baseCore as unknown as Record<string, unknown>,
+          updatedAtMs,
+          universalLedgersRef.current.core_directory
+        ) as unknown as CoreDirectoryPayload;
         if (!normCore.routeFeeGroups || normCore.routeFeeGroups.length === 0) {
           normCore.routeFeeGroups = DEFAULT_CORE_DIRECTORY.routeFeeGroups;
         }
-        // Merge notices against atomic per-notice ledger so newly added notices NEVER disappear
         normCore.notices = mergeRecordsWithLedger(
           normCore.notices || [],
           updatedAtMs,
-          noticeLedgerRef.current
+          noticeLedgerRef.current,
+          true
         );
         setCoreDirectory(normCore);
         latestStateRef.current.coreDirectory = normCore;
@@ -1254,25 +1367,35 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         normalizedObj = normCore;
       } else if (moduleId === 'students_data') {
-        const normStu = normalizeStudentsData(
+        const baseStu = normalizeStudentsData(
           (rawPayload || {}) as Partial<StudentsDataPayload> & Record<string, unknown>,
           DEFAULT_STUDENTS_DATA
         );
-        // Merge against atomic per-student ledger so edits win and deleted students NEVER reappear
+        const normStu = applyUniversalLedgerToModule(
+          'students_data',
+          baseStu as unknown as Record<string, unknown>,
+          updatedAtMs,
+          universalLedgersRef.current.students_data
+        ) as unknown as StudentsDataPayload;
         normStu.students = mergeRecordsWithLedger(
           normStu.students,
           updatedAtMs,
-          studentLedgerRef.current
+          studentLedgerRef.current,
+          true
         );
         setStudentsData(normStu);
         latestStateRef.current.studentsData = normStu;
         normalizedObj = normStu;
       } else if (moduleId === 'finance_data') {
-        const normFin = normalizeFinanceData(
+        const baseFin = normalizeFinanceData(
           (rawPayload || {}) as Partial<FinanceDataPayload> & Record<string, unknown>
         );
-        // Merge ALL finance sub-collections against atomic per-record CRDT ledgers so new salary slips,
-        // part-payments, fee receipts, expenses, and income records can NEVER vanish from stale overwrites!
+        const normFin = applyUniversalLedgerToModule(
+          'finance_data',
+          baseFin as unknown as Record<string, unknown>,
+          updatedAtMs,
+          universalLedgersRef.current.finance_data
+        ) as unknown as FinanceDataPayload;
         normFin.feeRecords = mergeRecordsWithLedger(
           normFin.feeRecords,
           updatedAtMs,
@@ -1301,11 +1424,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         latestStateRef.current.financeData = normFin;
         normalizedObj = normFin;
       } else if (moduleId === 'academic_ops') {
-        const normAcad = normalizeAcademicOps(
+        const baseAcad = normalizeAcademicOps(
           (rawPayload || {}) as Partial<AcademicOpsPayload> & Record<string, unknown>
         );
-        // Merge exams, date sheets, marks, and holidays against atomic per-record CRDT ledgers so
-        // stale teacher/attendance devices or default lists can NEVER revert edits or resurrect deletions.
+        const normAcad = applyUniversalLedgerToModule(
+          'academic_ops',
+          baseAcad as unknown as Record<string, unknown>,
+          updatedAtMs,
+          universalLedgersRef.current.academic_ops
+        ) as unknown as AcademicOpsPayload;
         normAcad.exams = mergeRecordsWithLedger(
           normAcad.exams || [],
           updatedAtMs,
@@ -1334,10 +1461,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         latestStateRef.current.academicOps = normAcad;
         normalizedObj = normAcad;
       } else {
-        const normAcc = normalizeAccessControl(
+        const baseAcc = normalizeAccessControl(
           (rawPayload || {}) as Partial<AccessControlPayload> & Record<string, unknown>,
           DEFAULT_ACCESS_CONTROL
         );
+        const normAcc = applyUniversalLedgerToModule(
+          'access_control',
+          baseAcc as unknown as Record<string, unknown>,
+          updatedAtMs,
+          universalLedgersRef.current.access_control
+        ) as unknown as AccessControlPayload;
         setAccessControl(normAcc);
         latestStateRef.current.accessControl = normAcc;
         normalizedObj = normAcc;
@@ -1668,15 +1801,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return order.map((id) => map.get(id)!).filter(Boolean);
       };
 
+      const maxTs = Math.max(cloudTs, localTs);
+
       if (moduleId === 'students_data') {
         const c = cloudData as Partial<StudentsDataPayload>;
         const l = localData as Partial<StudentsDataPayload>;
         const combinedStudents = mergeRecordsWithLedger(
           unionById(c.students || [], l.students || []),
-          Math.max(cloudTs, localTs),
-          studentLedgerRef.current
+          maxTs,
+          studentLedgerRef.current,
+          true
         );
-        return {
+        const mergedStu: Record<string, unknown> = {
           ...cloudData,
           ...localData,
           students: combinedStudents,
@@ -1686,12 +1822,17 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           studentDiscounts: { ...(c.studentDiscounts || {}), ...(l.studentDiscounts || {}) },
           admissionRequests: unionById(c.admissionRequests || [], l.admissionRequests || []),
         };
+        return applyUniversalLedgerToModule(
+          'students_data',
+          mergedStu,
+          maxTs,
+          universalLedgersRef.current.students_data
+        );
       }
 
       if (moduleId === 'finance_data') {
         const c = cloudData as Partial<FinanceDataPayload>;
         const l = localData as Partial<FinanceDataPayload>;
-        const maxTs = Math.max(cloudTs, localTs);
         const combinedFees = mergeRecordsWithLedger(
           unionById(c.feeRecords || [], l.feeRecords || []),
           maxTs,
@@ -1716,7 +1857,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           incomeLedgerRef.current,
           true
         );
-        return {
+        const mergedFin: Record<string, unknown> = {
           ...cloudData,
           ...localData,
           feeRecords: combinedFees,
@@ -1725,6 +1866,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           salaries: combinedSalaries,
           incomeRecords: combinedIncomes,
         };
+        return applyUniversalLedgerToModule(
+          'finance_data',
+          mergedFin,
+          maxTs,
+          universalLedgersRef.current.finance_data
+        );
       }
 
       if (moduleId === 'core_directory') {
@@ -1732,10 +1879,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const l = localData as Partial<CoreDirectoryPayload>;
         const combinedNotices = mergeRecordsWithLedger(
           unionById(c.notices || [], l.notices || []),
-          Math.max(cloudTs, localTs),
-          noticeLedgerRef.current
+          maxTs,
+          noticeLedgerRef.current,
+          true
         );
-        return {
+        const mergedCore: Record<string, unknown> = {
           ...cloudData,
           ...localData,
           settings: localWins
@@ -1750,14 +1898,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           sessions: unionById(c.sessions || [], l.sessions || []),
           transportRoutes: unionById(c.transportRoutes || [], l.transportRoutes || []),
           routeFeeGroups: unionById(c.routeFeeGroups || [], l.routeFeeGroups || []),
+          customTemplateConfigs: localWins
+            ? { ...(c.customTemplateConfigs || {}), ...(l.customTemplateConfigs || {}) }
+            : { ...(l.customTemplateConfigs || {}), ...(c.customTemplateConfigs || {}) },
         };
+        return applyUniversalLedgerToModule(
+          'core_directory',
+          mergedCore,
+          maxTs,
+          universalLedgersRef.current.core_directory
+        );
       }
 
       if (moduleId === 'academic_ops') {
         const c = cloudData as Partial<AcademicOpsPayload>;
         const l = localData as Partial<AcademicOpsPayload>;
-        const maxTs = Math.max(cloudTs, localTs);
-        return {
+        const mergedAcad: Record<string, unknown> = {
           ...cloudData,
           ...localData,
           exams: mergeRecordsWithLedger(
@@ -1835,6 +1991,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ptmEvents: unionById(c.ptmEvents || [], l.ptmEvents || []),
           visitorGatePasses: unionById(c.visitorGatePasses || [], l.visitorGatePasses || []),
         };
+        return applyUniversalLedgerToModule(
+          'academic_ops',
+          mergedAcad,
+          maxTs,
+          universalLedgersRef.current.academic_ops
+        );
       }
 
       if (moduleId === 'access_control') {
@@ -1849,7 +2011,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             roleMap.set(r.role, r);
           }
         });
-        return {
+        const mergedAcc: Record<string, unknown> = {
           ...cloudData,
           ...localData,
           roles: Array.from(roleMap.values()),
@@ -1869,6 +2031,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ...(c.portalPermissions || {}),
               },
         };
+        return applyUniversalLedgerToModule(
+          'access_control',
+          mergedAcc,
+          maxTs,
+          universalLedgersRef.current.access_control
+        );
       }
 
       return localWins ? localData : cloudData;
@@ -2035,7 +2203,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Awaited<ReturnType<typeof readModuleFromFirestore>>
       > = {} as Record<ModuleId, Awaited<ReturnType<typeof readModuleFromFirestore>>>;
 
-      // Always load local atomic ledgers first so offline/local edits are protected immediately
+      // Always load local atomic + universal ledgers (IndexedDB + localStorage) first so offline edits are protected immediately
       studentLedgerRef.current = mergeLedgers(
         studentLedgerRef.current,
         loadLocalLedgerSync(targetSchoolId, 'students')
@@ -2077,6 +2245,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loadLocalLedgerSync(targetSchoolId, 'holidays')
       );
 
+      await Promise.all(
+        moduleIds.map(async (mId) => {
+          const bestLocalU = await loadBestLocalUniversalLedger(targetSchoolId, mId);
+          universalLedgersRef.current[mId] = mergeUniversalLedgers(
+            universalLedgersRef.current[mId],
+            bestLocalU
+          );
+        })
+      );
+
       const isLocalOnlyMode = storageModeRef.current === 'LOCAL_UNLIMITED';
       if (!isLocalOnlyMode && !quotaWritePausedRef.current) {
         const [
@@ -2091,6 +2269,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           loadedExamSchedLedger,
           loadedExamMarkLedger,
           loadedHolidayLedger,
+          loadedUCore,
+          loadedUStu,
+          loadedUFin,
+          loadedUAcad,
+          loadedUAcc,
         ] = await Promise.all([
           Promise.all(
             moduleIds.map(async (mId) => {
@@ -2143,6 +2326,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             targetSchoolId,
             'holidays'
           ),
+          loadUniversalLedgerFromCloud(targetSchoolId, 'core_directory'),
+          loadUniversalLedgerFromCloud(targetSchoolId, 'students_data'),
+          loadUniversalLedgerFromCloud(targetSchoolId, 'finance_data'),
+          loadUniversalLedgerFromCloud(targetSchoolId, 'academic_ops'),
+          loadUniversalLedgerFromCloud(targetSchoolId, 'access_control'),
         ]);
 
         studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, loadedStuLedger);
@@ -2158,6 +2346,60 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
         examMarkLedgerRef.current = mergeLedgers(examMarkLedgerRef.current, loadedExamMarkLedger);
         holidayLedgerRef.current = mergeLedgers(holidayLedgerRef.current, loadedHolidayLedger);
+
+        // Merge Cloud Universal Ledgers + absorb all legacy ledgers into the Universal Ledger
+        universalLedgersRef.current.core_directory = persistLocalUniversalLedger(
+          targetSchoolId,
+          'core_directory',
+          absorbLegacyCollectionLedger(
+            mergeUniversalLedgers(universalLedgersRef.current.core_directory, loadedUCore),
+            'notices',
+            noticeLedgerRef.current
+          ),
+          true
+        );
+        universalLedgersRef.current.students_data = persistLocalUniversalLedger(
+          targetSchoolId,
+          'students_data',
+          absorbLegacyCollectionLedger(
+            mergeUniversalLedgers(universalLedgersRef.current.students_data, loadedUStu),
+            'students',
+            studentLedgerRef.current
+          ),
+          true
+        );
+        let mergedUFin = mergeUniversalLedgers(universalLedgersRef.current.finance_data, loadedUFin);
+        mergedUFin = absorbLegacyCollectionLedger(mergedUFin, 'feeRecords', feeLedgerRef.current);
+        mergedUFin = absorbLegacyCollectionLedger(mergedUFin, 'salaries', salaryLedgerRef.current);
+        mergedUFin = absorbLegacyCollectionLedger(mergedUFin, 'expenses', expenseLedgerRef.current);
+        mergedUFin = absorbLegacyCollectionLedger(mergedUFin, 'incomeRecords', incomeLedgerRef.current);
+        universalLedgersRef.current.finance_data = persistLocalUniversalLedger(
+          targetSchoolId,
+          'finance_data',
+          mergedUFin,
+          true
+        );
+        let mergedUAcad = mergeUniversalLedgers(universalLedgersRef.current.academic_ops, loadedUAcad);
+        mergedUAcad = absorbLegacyCollectionLedger(mergedUAcad, 'exams', examLedgerRef.current);
+        mergedUAcad = absorbLegacyCollectionLedger(
+          mergedUAcad,
+          'examSchedules',
+          examScheduleLedgerRef.current
+        );
+        mergedUAcad = absorbLegacyCollectionLedger(mergedUAcad, 'examMarks', examMarkLedgerRef.current);
+        mergedUAcad = absorbLegacyCollectionLedger(mergedUAcad, 'holidays', holidayLedgerRef.current);
+        universalLedgersRef.current.academic_ops = persistLocalUniversalLedger(
+          targetSchoolId,
+          'academic_ops',
+          mergedUAcad,
+          true
+        );
+        universalLedgersRef.current.access_control = persistLocalUniversalLedger(
+          targetSchoolId,
+          'access_control',
+          mergeUniversalLedgers(universalLedgersRef.current.access_control, loadedUAcc),
+          true
+        );
         refreshLedgerStats();
       }
 
@@ -2748,20 +2990,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (debounceTimersRef.current[hashKey]) {
         clearTimeout(debounceTimersRef.current[hashKey]);
+        delete debounceTimersRef.current[hashKey];
       }
       setSyncStatus('syncing');
-      // ZERO-DELAY IMMEDIATE CLOUD WRITE for critical financial records (Salary Slips, Fees, Expenses, Income)
-      // so closing the browser/mobile APK right after clicking Generate NEVER loses a slip!
-      if (moduleId === 'finance_data') {
-        delete debounceTimersRef.current[hashKey];
-        void trackCloudWrite(pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs));
-      } else {
-        // 450ms debounce coalesces rapid multi-click edits (e.g. timetable/attendance) into ONE clean Cloud write
-        debounceTimersRef.current[hashKey] = setTimeout(() => {
-          delete debounceTimersRef.current[hashKey];
-          void trackCloudWrite(pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs));
-        }, 450);
-      }
+      // ZERO-DELAY IMMEDIATE CLOUD WRITE FOR ALL 5 ERP MODULES!
+      // pushModuleUpdate already serializes per-module writes via inFlightModuleKeysRef + queuedModulePayloadsRef,
+      // so rapid clicks coalesce safely with ZERO race conditions AND ZERO 450ms drop window on mobile/tab close.
+      void trackCloudWrite(pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs));
     },
     [pushModuleUpdate, trackCloudWrite, updatePendingCounter]
   );
@@ -2858,6 +3093,104 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [pushModuleUpdate, retryPendingCloudSync, trackCloudWrite]);
 
+  // Silent rolling Cloud Backup Vault refresh (throttled every 3 mins) after ANY ERP edit across ALL 5 modules
+  // so today's Cloud Restore Point ALWAYS stays automatically up-to-date without manual backup!
+  const scheduleRollingAutoBackup = useCallback((nowMs: number) => {
+    const canPushCloud =
+      storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current;
+    if (!canPushCloud) return;
+    const elapsed = nowMs - lastAutoBackupRefreshAtRef.current;
+    if (elapsed < 3 * 60 * 1000) return;
+
+    if (autoBackupTimerRef.current) clearTimeout(autoBackupTimerRef.current);
+    autoBackupTimerRef.current = setTimeout(() => {
+      autoBackupTimerRef.current = null;
+      lastAutoBackupRefreshAtRef.current = Date.now();
+      const snap = latestStateRef.current;
+      const schId = activeSchoolIdRef.current || SCHOOL_ID;
+      if (
+        snap.studentsData.students.length === 0 &&
+        snap.financeData.salaries.length === 0 &&
+        snap.coreDirectory.teachers.length === 0
+      ) {
+        return;
+      }
+      void saveCloudDailyBackupSnapshot(
+        schId,
+        {
+          dateKey: todayIso(),
+          createdAtMs: Date.now(),
+          schoolId: schId,
+          core_directory: snap.coreDirectory,
+          students_data: snap.studentsData,
+          finance_data: snap.financeData,
+          access_control: snap.accessControl,
+          academic_ops_exams: {
+            exams: snap.academicOps.exams || [],
+            examSchedules: snap.academicOps.examSchedules || [],
+            examMarks: snap.academicOps.examMarks || [],
+            examAttendance: snap.academicOps.examAttendance || [],
+            studentAttendance: snap.academicOps.studentAttendance || [],
+            teacherAttendance: snap.academicOps.teacherAttendance || [],
+            timetableEntries: snap.academicOps.timetableEntries || [],
+            combinedClassGroups: snap.academicOps.combinedClassGroups || [],
+            holidays: snap.academicOps.holidays || [],
+            leaveRequests: snap.academicOps.leaveRequests || [],
+            libraryBooks: snap.academicOps.libraryBooks || [],
+            libraryIssues: snap.academicOps.libraryIssues || [],
+            syllabusItems: snap.academicOps.syllabusItems || [],
+            ptmEvents: snap.academicOps.ptmEvents || [],
+            visitorGatePasses: snap.academicOps.visitorGatePasses || [],
+            inventoryAssets: snap.academicOps.inventoryAssets || [],
+            bellConfig: snap.academicOps.bellConfig,
+            onlineResultConfig: snap.academicOps.onlineResultConfig,
+          },
+        },
+        'Auto-Synced Full ERP Snapshot'
+      );
+    }, 6000);
+  }, []);
+
+  // Records EVERY add/edit/delete across ALL 45 fields into the Universal CRDT Ledger (IndexedDB + Dual-Cloud)
+  const recordUniversalMutation = useCallback(
+    (
+      moduleId: ModuleId,
+      prevObj: Record<string, unknown>,
+      nextObj: Record<string, unknown>,
+      nowMs: number
+    ) => {
+      const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+      const canPushCloud =
+        storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current;
+      const diff = diffAndUpdateUniversalLedger(
+        moduleId,
+        prevObj,
+        nextObj,
+        universalLedgersRef.current[moduleId],
+        nowMs
+      );
+      if (diff.changed) {
+        universalLedgersRef.current[moduleId] = persistLocalUniversalLedger(
+          targetSchoolId,
+          moduleId,
+          diff.nextLedger
+        );
+        if (canPushCloud) {
+          void trackCloudWrite(
+            saveUniversalLedgerToCloud(
+              targetSchoolId,
+              moduleId,
+              universalLedgersRef.current[moduleId],
+              nowMs
+            )
+          );
+        }
+        scheduleRollingAutoBackup(nowMs);
+      }
+    },
+    [scheduleRollingAutoBackup, trackCloudWrite]
+  );
+
   const updateCoreDirectory = useCallback(
     (updater: (prev: CoreDirectoryPayload) => CoreDirectoryPayload) => {
       setCoreDirectory((prev) => {
@@ -2878,11 +3211,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             );
           }
         }
+        latestStateRef.current.coreDirectory = next;
+        recordUniversalMutation(
+          'core_directory',
+          prev as unknown as Record<string, unknown>,
+          next as unknown as Record<string, unknown>,
+          nowMs
+        );
         scheduleModulePush('core_directory', next);
         return next;
       });
     },
-    [scheduleModulePush, trackCloudWrite]
+    [recordUniversalMutation, scheduleModulePush, trackCloudWrite]
   );
 
   const updateStudentsData = useCallback(
@@ -2906,11 +3246,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             );
           }
         }
+        latestStateRef.current.studentsData = next;
+        recordUniversalMutation(
+          'students_data',
+          prev as unknown as Record<string, unknown>,
+          next as unknown as Record<string, unknown>,
+          nowMs
+        );
         scheduleModulePush('students_data', next);
         return next;
       });
     },
-    [scheduleModulePush, refreshLedgerStats, trackCloudWrite]
+    [recordUniversalMutation, scheduleModulePush, refreshLedgerStats, trackCloudWrite]
   );
 
   const updateFinanceData = useCallback(
@@ -2922,8 +3269,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const canPushCloud =
           storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current;
 
-        let anyCriticalFinanceChange = false;
-
         const { nextLedger, changed } = diffAndUpdateFeeLedger(
           prev.feeRecords,
           next.feeRecords,
@@ -2931,7 +3276,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         if (changed) {
-          anyCriticalFinanceChange = true;
           feeLedgerRef.current = saveLocalLedgerSync(targetSchoolId, 'finance', nextLedger);
           refreshLedgerStats();
           if (canPushCloud) {
@@ -2948,7 +3292,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         if (salaryDiff.changed) {
-          anyCriticalFinanceChange = true;
           salaryLedgerRef.current = saveLocalLedgerSync(
             targetSchoolId,
             'salaries',
@@ -2968,7 +3311,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         if (expenseDiff.changed) {
-          anyCriticalFinanceChange = true;
           expenseLedgerRef.current = saveLocalLedgerSync(
             targetSchoolId,
             'expenses',
@@ -2988,7 +3330,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           nowMs
         );
         if (incomeDiff.changed) {
-          anyCriticalFinanceChange = true;
           incomeLedgerRef.current = saveLocalLedgerSync(
             targetSchoolId,
             'income_records',
@@ -3007,51 +3348,17 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         latestStateRef.current.financeData = next;
+        recordUniversalMutation(
+          'finance_data',
+          prev as unknown as Record<string, unknown>,
+          next as unknown as Record<string, unknown>,
+          nowMs
+        );
         scheduleModulePush('finance_data', next);
-
-        // Silent rolling Cloud Backup Vault refresh (throttled every 3 mins) after salary/fee/expense updates
-        // so today's Cloud Restore Point ALWAYS includes the latest slips automatically — no manual backup needed!
-        if (anyCriticalFinanceChange && canPushCloud) {
-          const elapsed = nowMs - lastAutoBackupRefreshAtRef.current;
-          if (elapsed >= 3 * 60 * 1000) {
-            if (autoBackupTimerRef.current) clearTimeout(autoBackupTimerRef.current);
-            autoBackupTimerRef.current = setTimeout(() => {
-              autoBackupTimerRef.current = null;
-              lastAutoBackupRefreshAtRef.current = Date.now();
-              const snap = latestStateRef.current;
-              const schId = activeSchoolIdRef.current || SCHOOL_ID;
-              if (snap.studentsData.students.length === 0 && snap.financeData.salaries.length === 0) {
-                return;
-              }
-              void saveCloudDailyBackupSnapshot(
-                schId,
-                {
-                  dateKey: todayIso(),
-                  createdAtMs: Date.now(),
-                  schoolId: schId,
-                  core_directory: snap.coreDirectory,
-                  students_data: snap.studentsData,
-                  finance_data: snap.financeData,
-                  access_control: snap.accessControl,
-                  academic_ops_exams: {
-                    exams: snap.academicOps.exams || [],
-                    examSchedules: snap.academicOps.examSchedules || [],
-                    examMarks: snap.academicOps.examMarks || [],
-                    examAttendance: snap.academicOps.examAttendance || [],
-                    holidays: snap.academicOps.holidays || [],
-                    leaveRequests: snap.academicOps.leaveRequests || [],
-                  },
-                },
-                'Auto-Synced Financial Snapshot'
-              );
-            }, 6000);
-          }
-        }
-
         return next;
       });
     },
-    [scheduleModulePush, refreshLedgerStats, trackCloudWrite]
+    [recordUniversalMutation, scheduleModulePush, refreshLedgerStats, trackCloudWrite]
   );
 
   const updateAcademicOps = useCallback(
@@ -3150,11 +3457,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
+        latestStateRef.current.academicOps = next;
+        recordUniversalMutation(
+          'academic_ops',
+          prev as unknown as Record<string, unknown>,
+          next as unknown as Record<string, unknown>,
+          nowMs
+        );
         scheduleModulePush('academic_ops', next);
         return next;
       });
     },
-    [scheduleModulePush, trackCloudWrite]
+    [recordUniversalMutation, scheduleModulePush, trackCloudWrite]
   );
 
   // NOTE: Automatic background attendance/marks seeding was removed because it wrote ~5 MB (5,000+ Firestore write units)
@@ -3164,11 +3478,19 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     (updater: (prev: AccessControlPayload) => AccessControlPayload) => {
       setAccessControl((prev) => {
         const next = { ...updater(prev), updatedAt: new Date().toISOString() };
+        const nowMs = Date.now();
+        latestStateRef.current.accessControl = next;
+        recordUniversalMutation(
+          'access_control',
+          prev as unknown as Record<string, unknown>,
+          next as unknown as Record<string, unknown>,
+          nowMs
+        );
         scheduleModulePush('access_control', next);
         return next;
       });
     },
-    [scheduleModulePush]
+    [recordUniversalMutation, scheduleModulePush]
   );
 
   const setActiveSession = useCallback(
@@ -3543,6 +3865,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       examScheduleLedgerRef.current = loadLocalLedgerSync(targetId, 'exam_schedules');
       examMarkLedgerRef.current = loadLocalLedgerSync(targetId, 'exam_marks');
       holidayLedgerRef.current = loadLocalLedgerSync(targetId, 'holidays');
+      universalLedgersRef.current = {
+        core_directory: loadLocalUniversalLedgerSync(targetId, 'core_directory'),
+        students_data: loadLocalUniversalLedgerSync(targetId, 'students_data'),
+        finance_data: loadLocalUniversalLedgerSync(targetId, 'finance_data'),
+        academic_ops: loadLocalUniversalLedgerSync(targetId, 'academic_ops'),
+        access_control: loadLocalUniversalLedgerSync(targetId, 'access_control'),
+      };
 
       // Load local cache for targetId immediately before pulling from server
       const localCore = readLocalModuleBackup<CoreDirectoryPayload>('core_directory', targetId)?.data;
@@ -3746,6 +4075,36 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       saveAtomicLedgerToCloud(targetSchoolId, 'expenses', expenseLedgerRef.current, nowTs),
       saveAtomicLedgerToCloud(targetSchoolId, 'income_records', incomeLedgerRef.current, nowTs),
       saveAtomicLedgerToCloud(targetSchoolId, 'notices', noticeLedgerRef.current, nowTs),
+      saveUniversalLedgerToCloud(
+        targetSchoolId,
+        'core_directory',
+        universalLedgersRef.current.core_directory,
+        nowTs
+      ),
+      saveUniversalLedgerToCloud(
+        targetSchoolId,
+        'students_data',
+        universalLedgersRef.current.students_data,
+        nowTs
+      ),
+      saveUniversalLedgerToCloud(
+        targetSchoolId,
+        'finance_data',
+        universalLedgersRef.current.finance_data,
+        nowTs
+      ),
+      saveUniversalLedgerToCloud(
+        targetSchoolId,
+        'academic_ops',
+        universalLedgersRef.current.academic_ops,
+        nowTs
+      ),
+      saveUniversalLedgerToCloud(
+        targetSchoolId,
+        'access_control',
+        universalLedgersRef.current.access_control,
+        nowTs
+      ),
     ]);
   }, [pushModuleUpdate]);
 
@@ -3781,8 +4140,20 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             examSchedules: s.academicOps.examSchedules || [],
             examMarks: s.academicOps.examMarks || [],
             examAttendance: s.academicOps.examAttendance || [],
+            studentAttendance: s.academicOps.studentAttendance || [],
+            teacherAttendance: s.academicOps.teacherAttendance || [],
+            timetableEntries: s.academicOps.timetableEntries || [],
+            combinedClassGroups: s.academicOps.combinedClassGroups || [],
             holidays: s.academicOps.holidays || [],
             leaveRequests: s.academicOps.leaveRequests || [],
+            libraryBooks: s.academicOps.libraryBooks || [],
+            libraryIssues: s.academicOps.libraryIssues || [],
+            syllabusItems: s.academicOps.syllabusItems || [],
+            ptmEvents: s.academicOps.ptmEvents || [],
+            visitorGatePasses: s.academicOps.visitorGatePasses || [],
+            inventoryAssets: s.academicOps.inventoryAssets || [],
+            bellConfig: s.academicOps.bellConfig,
+            onlineResultConfig: s.academicOps.onlineResultConfig,
           },
         },
         note || 'Manual / Auto Daily Cloud Backup'
@@ -3859,6 +4230,51 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           DEFAULT_ACCESS_CONTROL
         );
 
+        const uCore = buildUniversalLedgerFromModule(
+          'core_directory',
+          normCore as unknown as Record<string, unknown>,
+          nowMs
+        );
+        const uStu = buildUniversalLedgerFromModule(
+          'students_data',
+          normStu as unknown as Record<string, unknown>,
+          nowMs
+        );
+        const uFin = buildUniversalLedgerFromModule(
+          'finance_data',
+          normFin as unknown as Record<string, unknown>,
+          nowMs
+        );
+        const uAcc = buildUniversalLedgerFromModule(
+          'access_control',
+          normAcc as unknown as Record<string, unknown>,
+          nowMs
+        );
+        universalLedgersRef.current.core_directory = persistLocalUniversalLedger(
+          targetSchoolId,
+          'core_directory',
+          uCore,
+          true
+        );
+        universalLedgersRef.current.students_data = persistLocalUniversalLedger(
+          targetSchoolId,
+          'students_data',
+          uStu,
+          true
+        );
+        universalLedgersRef.current.finance_data = persistLocalUniversalLedger(
+          targetSchoolId,
+          'finance_data',
+          uFin,
+          true
+        );
+        universalLedgersRef.current.access_control = persistLocalUniversalLedger(
+          targetSchoolId,
+          'access_control',
+          uAcc,
+          true
+        );
+
         setCoreDirectory(normCore);
         setStudentsData(normStu);
         setFinanceData(normFin);
@@ -3874,20 +4290,35 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           saveAtomicLedgerToCloud(targetSchoolId, 'salaries', restoredSalaryLedger, nowMs, true),
           saveAtomicLedgerToCloud(targetSchoolId, 'expenses', restoredExpenseLedger, nowMs, true),
           saveAtomicLedgerToCloud(targetSchoolId, 'income_records', restoredIncomeLedger, nowMs, true),
+          saveUniversalLedgerToCloud(targetSchoolId, 'core_directory', uCore, nowMs, true),
+          saveUniversalLedgerToCloud(targetSchoolId, 'students_data', uStu, nowMs, true),
+          saveUniversalLedgerToCloud(targetSchoolId, 'finance_data', uFin, nowMs, true),
+          saveUniversalLedgerToCloud(targetSchoolId, 'access_control', uAcc, nowMs, true),
         ];
 
         if (bundle.academic_ops_exams) {
+          const prevAcad = latestStateRef.current.academicOps;
+          const bAcad = bundle.academic_ops_exams;
           const mergedAcad: AcademicOpsPayload = {
-            ...latestStateRef.current.academicOps,
-            exams: bundle.academic_ops_exams.exams || [],
-            examSchedules: bundle.academic_ops_exams.examSchedules || [],
-            examMarks: bundle.academic_ops_exams.examMarks || [],
-            examAttendance: bundle.academic_ops_exams.examAttendance || [],
-            holidays:
-              bundle.academic_ops_exams.holidays || latestStateRef.current.academicOps.holidays,
-            leaveRequests:
-              bundle.academic_ops_exams.leaveRequests ||
-              latestStateRef.current.academicOps.leaveRequests,
+            ...prevAcad,
+            exams: bAcad.exams || [],
+            examSchedules: bAcad.examSchedules || [],
+            examMarks: bAcad.examMarks || [],
+            examAttendance: bAcad.examAttendance || [],
+            studentAttendance: bAcad.studentAttendance || prevAcad.studentAttendance,
+            teacherAttendance: bAcad.teacherAttendance || prevAcad.teacherAttendance,
+            timetableEntries: bAcad.timetableEntries || prevAcad.timetableEntries,
+            combinedClassGroups: bAcad.combinedClassGroups || prevAcad.combinedClassGroups,
+            holidays: bAcad.holidays || prevAcad.holidays,
+            leaveRequests: bAcad.leaveRequests || prevAcad.leaveRequests,
+            libraryBooks: bAcad.libraryBooks || prevAcad.libraryBooks,
+            libraryIssues: bAcad.libraryIssues || prevAcad.libraryIssues,
+            syllabusItems: bAcad.syllabusItems || prevAcad.syllabusItems,
+            ptmEvents: bAcad.ptmEvents || prevAcad.ptmEvents,
+            visitorGatePasses: bAcad.visitorGatePasses || prevAcad.visitorGatePasses,
+            inventoryAssets: bAcad.inventoryAssets || prevAcad.inventoryAssets,
+            bellConfig: bAcad.bellConfig || prevAcad.bellConfig,
+            onlineResultConfig: bAcad.onlineResultConfig || prevAcad.onlineResultConfig,
           };
           const restoredExamLedger: ExamLedgerMap = {};
           mergedAcad.exams.forEach((ex) => {
@@ -3909,13 +4340,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           examScheduleLedgerRef.current = restoredSchedLedger;
           examMarkLedgerRef.current = restoredMarkLedger;
           holidayLedgerRef.current = restoredHolidayLedger;
+          const uAcad = buildUniversalLedgerFromModule(
+            'academic_ops',
+            mergedAcad as unknown as Record<string, unknown>,
+            nowMs
+          );
+          universalLedgersRef.current.academic_ops = persistLocalUniversalLedger(
+            targetSchoolId,
+            'academic_ops',
+            uAcad,
+            true
+          );
           setAcademicOps(mergedAcad);
           pushTasks.push(
             pushModuleUpdate('academic_ops', mergedAcad, targetSchoolId, nowMs, true, true),
             saveAtomicLedgerToCloud(targetSchoolId, 'exams', restoredExamLedger, nowMs, true),
             saveAtomicLedgerToCloud(targetSchoolId, 'exam_schedules', restoredSchedLedger, nowMs, true),
             saveAtomicLedgerToCloud(targetSchoolId, 'exam_marks', restoredMarkLedger, nowMs, true),
-            saveAtomicLedgerToCloud(targetSchoolId, 'holidays', restoredHolidayLedger, nowMs, true)
+            saveAtomicLedgerToCloud(targetSchoolId, 'holidays', restoredHolidayLedger, nowMs, true),
+            saveUniversalLedgerToCloud(targetSchoolId, 'academic_ops', uAcad, nowMs, true)
           );
         }
 
@@ -3988,9 +4431,30 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             academic_ops?: Partial<AcademicOpsPayload> & Record<string, unknown>;
             access_control?: Partial<AccessControlPayload> & Record<string, unknown>;
           };
+          coreDirectory?: Partial<CoreDirectoryPayload> & Record<string, unknown>;
+          studentsData?: Partial<StudentsDataPayload> & Record<string, unknown>;
+          financeData?: Partial<FinanceDataPayload> & Record<string, unknown>;
+          academicOps?: Partial<AcademicOpsPayload> & Record<string, unknown>;
+          accessControl?: Partial<AccessControlPayload> & Record<string, unknown>;
         };
-        if (!parsed || !parsed.modules) return false;
-        const m = parsed.modules;
+        if (!parsed) return false;
+        // Support BOTH official backup format (`modules.core_directory`) AND AdminCenter camelCase format (`coreDirectory`)
+        const m = {
+          core_directory: parsed.modules?.core_directory || parsed.coreDirectory,
+          students_data: parsed.modules?.students_data || parsed.studentsData,
+          finance_data: parsed.modules?.finance_data || parsed.financeData,
+          academic_ops: parsed.modules?.academic_ops || parsed.academicOps,
+          access_control: parsed.modules?.access_control || parsed.accessControl,
+        };
+        if (
+          !m.core_directory &&
+          !m.students_data &&
+          !m.finance_data &&
+          !m.academic_ops &&
+          !m.access_control
+        ) {
+          return false;
+        }
         const nowMs = Date.now();
         const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
         const canPushCloud =
@@ -4004,12 +4468,24 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (n?.id) restoredNoticeLedger[n.id] = { updatedAtMs: nowMs, isDeleted: false, record: n };
           });
           noticeLedgerRef.current = restoredNoticeLedger;
+          const uCore = buildUniversalLedgerFromModule(
+            'core_directory',
+            normCore as unknown as Record<string, unknown>,
+            nowMs
+          );
+          universalLedgersRef.current.core_directory = persistLocalUniversalLedger(
+            targetSchoolId,
+            'core_directory',
+            uCore,
+            true
+          );
           setCoreDirectory(normCore);
           latestStateRef.current.coreDirectory = normCore;
           restoreTasks.push(pushModuleUpdate('core_directory', normCore, targetSchoolId, nowMs, true, true));
           if (canPushCloud) {
             restoreTasks.push(
-              saveAtomicLedgerToCloud(targetSchoolId, 'notices', restoredNoticeLedger, nowMs, true)
+              saveAtomicLedgerToCloud(targetSchoolId, 'notices', restoredNoticeLedger, nowMs, true),
+              saveUniversalLedgerToCloud(targetSchoolId, 'core_directory', uCore, nowMs, true)
             );
           }
         }
@@ -4020,12 +4496,24 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (st?.id) restoredStuLedger[st.id] = { updatedAtMs: nowMs, isDeleted: false, record: st };
           });
           studentLedgerRef.current = restoredStuLedger;
+          const uStu = buildUniversalLedgerFromModule(
+            'students_data',
+            normStu as unknown as Record<string, unknown>,
+            nowMs
+          );
+          universalLedgersRef.current.students_data = persistLocalUniversalLedger(
+            targetSchoolId,
+            'students_data',
+            uStu,
+            true
+          );
           setStudentsData(normStu);
           latestStateRef.current.studentsData = normStu;
           restoreTasks.push(pushModuleUpdate('students_data', normStu, targetSchoolId, nowMs, true, true));
           if (canPushCloud) {
             restoreTasks.push(
-              saveAtomicLedgerToCloud(targetSchoolId, 'students', restoredStuLedger, nowMs, true)
+              saveAtomicLedgerToCloud(targetSchoolId, 'students', restoredStuLedger, nowMs, true),
+              saveUniversalLedgerToCloud(targetSchoolId, 'students_data', uStu, nowMs, true)
             );
           }
         }
@@ -4051,6 +4539,17 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           salaryLedgerRef.current = restoredSalaryLedger;
           expenseLedgerRef.current = restoredExpenseLedger;
           incomeLedgerRef.current = restoredIncomeLedger;
+          const uFin = buildUniversalLedgerFromModule(
+            'finance_data',
+            normFin as unknown as Record<string, unknown>,
+            nowMs
+          );
+          universalLedgersRef.current.finance_data = persistLocalUniversalLedger(
+            targetSchoolId,
+            'finance_data',
+            uFin,
+            true
+          );
           setFinanceData(normFin);
           latestStateRef.current.financeData = normFin;
           restoreTasks.push(pushModuleUpdate('finance_data', normFin, targetSchoolId, nowMs, true, true));
@@ -4059,7 +4558,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               saveAtomicLedgerToCloud(targetSchoolId, 'finance', restoredFeeLedger, nowMs, true),
               saveAtomicLedgerToCloud(targetSchoolId, 'salaries', restoredSalaryLedger, nowMs, true),
               saveAtomicLedgerToCloud(targetSchoolId, 'expenses', restoredExpenseLedger, nowMs, true),
-              saveAtomicLedgerToCloud(targetSchoolId, 'income_records', restoredIncomeLedger, nowMs, true)
+              saveAtomicLedgerToCloud(targetSchoolId, 'income_records', restoredIncomeLedger, nowMs, true),
+              saveUniversalLedgerToCloud(targetSchoolId, 'finance_data', uFin, nowMs, true)
             );
           }
         }
@@ -4085,6 +4585,17 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           examScheduleLedgerRef.current = restoredSchedLedger;
           examMarkLedgerRef.current = restoredMarkLedger;
           holidayLedgerRef.current = restoredHolidayLedger;
+          const uAcad = buildUniversalLedgerFromModule(
+            'academic_ops',
+            normAcad as unknown as Record<string, unknown>,
+            nowMs
+          );
+          universalLedgersRef.current.academic_ops = persistLocalUniversalLedger(
+            targetSchoolId,
+            'academic_ops',
+            uAcad,
+            true
+          );
           setAcademicOps(normAcad);
           latestStateRef.current.academicOps = normAcad;
           restoreTasks.push(pushModuleUpdate('academic_ops', normAcad, targetSchoolId, nowMs, true, true));
@@ -4093,15 +4604,32 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               saveAtomicLedgerToCloud(targetSchoolId, 'exams', restoredExamLedger, nowMs, true),
               saveAtomicLedgerToCloud(targetSchoolId, 'exam_schedules', restoredSchedLedger, nowMs, true),
               saveAtomicLedgerToCloud(targetSchoolId, 'exam_marks', restoredMarkLedger, nowMs, true),
-              saveAtomicLedgerToCloud(targetSchoolId, 'holidays', restoredHolidayLedger, nowMs, true)
+              saveAtomicLedgerToCloud(targetSchoolId, 'holidays', restoredHolidayLedger, nowMs, true),
+              saveUniversalLedgerToCloud(targetSchoolId, 'academic_ops', uAcad, nowMs, true)
             );
           }
         }
         if (m.access_control) {
           const normAcc = normalizeAccessControl(m.access_control, DEFAULT_ACCESS_CONTROL);
+          const uAcc = buildUniversalLedgerFromModule(
+            'access_control',
+            normAcc as unknown as Record<string, unknown>,
+            nowMs
+          );
+          universalLedgersRef.current.access_control = persistLocalUniversalLedger(
+            targetSchoolId,
+            'access_control',
+            uAcc,
+            true
+          );
           setAccessControl(normAcc);
           latestStateRef.current.accessControl = normAcc;
           restoreTasks.push(pushModuleUpdate('access_control', normAcc, targetSchoolId, nowMs, true, true));
+          if (canPushCloud) {
+            restoreTasks.push(
+              saveUniversalLedgerToCloud(targetSchoolId, 'access_control', uAcc, nowMs, true)
+            );
+          }
         }
         refreshLedgerStats();
         await Promise.all(restoreTasks);

@@ -263,13 +263,40 @@ export const FinanceView: React.FC = () => {
   };
 
   const saveFinanceData = async (next: typeof financeData) => {
-    updateFinanceData(() => next);
+    const base = financeData;
+    updateFinanceData((prev) => {
+      const patched = { ...prev };
+      (Object.keys(next) as Array<keyof typeof financeData>).forEach((k) => {
+        if (next[k] !== base[k]) {
+          (patched as Record<string, unknown>)[k] = next[k];
+        }
+      });
+      return patched;
+    });
   };
   const saveCoreDirectory = async (next: typeof coreDirectory) => {
-    updateCoreDirectory(() => next);
+    const base = coreDirectory;
+    updateCoreDirectory((prev) => {
+      const patched = { ...prev };
+      (Object.keys(next) as Array<keyof typeof coreDirectory>).forEach((k) => {
+        if (next[k] !== base[k]) {
+          (patched as Record<string, unknown>)[k] = next[k];
+        }
+      });
+      return patched;
+    });
   };
   const saveStudentsData = async (next: typeof studentsData) => {
-    updateStudentsData(() => next);
+    const base = studentsData;
+    updateStudentsData((prev) => {
+      const patched = { ...prev };
+      (Object.keys(next) as Array<keyof typeof studentsData>).forEach((k) => {
+        if (next[k] !== base[k]) {
+          (patched as Record<string, unknown>)[k] = next[k];
+        }
+      });
+      return patched;
+    });
   };
 
   const allowedFinanceSubTabs = useMemo<SubTab[]>(() => {

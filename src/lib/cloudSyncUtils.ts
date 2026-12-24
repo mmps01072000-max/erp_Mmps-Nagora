@@ -451,14 +451,14 @@ export async function readModuleFromFirestore(
     );
 
     if (supaRes.reachable && supaRes.exists) {
-      // Cross-device Dual-Cloud Split-Brain Protection:
-      // If another device previously failed over to Firebase Firestore while Supabase was momentarily down,
-      // localStorage on THIS device won't have pendingCatchupTs. For critical financial data (finance_data),
-      // verify against Firestore on full startup sync (preferServer && !fastMode) and auto-heal Supabase if newer!
+      // Cross-device Dual-Cloud Split-Brain Protection for ALL 5 ERP MODULES:
+      // If ANY other device previously failed over to Firebase Firestore while Supabase was momentarily down,
+      // localStorage on THIS device won't have pendingCatchupTs. On full startup sync (preferServer && !fastMode),
+      // verify against Firestore failover cloud for EVERY module and auto-heal Supabase if Firestore is strictly newer!
       const pendingCatchupTs = getSupabaseCatchupTs(targetSchoolId, moduleId);
       const shouldCheckFailoverCloud =
         (pendingCatchupTs > 0 && supaRes.updatedAtMs < pendingCatchupTs) ||
-        (moduleId === 'finance_data' && preferServer && !fastMode);
+        (preferServer && !fastMode);
       if (shouldCheckFailoverCloud) {
         const fbNewer = await readModuleFromFirestoreInternal(
           targetSchoolId,

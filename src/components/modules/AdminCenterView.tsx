@@ -70,6 +70,7 @@ export const AdminCenterView: React.FC = () => {
     createCloudDailyBackupNow,
     restoreCloudDailyBackup,
     refreshCloudBackupsList,
+    restoreFullPcBackup,
     updateCoreDirectory,
     updateStudentsData,
     updateFinanceData,
@@ -563,14 +564,12 @@ export const AdminCenterView: React.FC = () => {
     const file = e.target.files?.[0];
     if (!file) return;
     try {
-      const text = await file.text();
-      const parsed = JSON.parse(text);
-      if (parsed.coreDirectory) updateCoreDirectory(() => parsed.coreDirectory);
-      if (parsed.studentsData) updateStudentsData(() => parsed.studentsData);
-      if (parsed.financeData) updateFinanceData(() => parsed.financeData);
-      if (parsed.academicOps) updateAcademicOps(() => parsed.academicOps);
-      if (parsed.accessControl) updateAccessControl(() => parsed.accessControl);
-      setBackupMessage('Backup file restored and queued for cloud sync with Android & Web.');
+      const ok = await restoreFullPcBackup(file);
+      if (ok) {
+        setBackupMessage('Backup file restored and saved permanently to Cloud & all Universal Ledgers.');
+      } else {
+        setBackupMessage('Invalid backup JSON file.');
+      }
     } catch {
       setBackupMessage('Invalid backup JSON file.');
     }
