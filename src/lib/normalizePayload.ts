@@ -663,6 +663,18 @@ export function normalizeFinanceData(
       obj.extraDeduction !== undefined ? Number(obj.extraDeduction) : undefined,
     bonusReason: obj.bonusReason ? String(obj.bonusReason) : undefined,
     deductionReason: obj.deductionReason ? String(obj.deductionReason) : undefined,
+    payableAmount:
+      obj.payableAmount !== undefined ? Number(obj.payableAmount) : undefined,
+    previousBalanceAdjusted:
+      obj.previousBalanceAdjusted !== undefined
+        ? Number(obj.previousBalanceAdjusted)
+        : undefined,
+    dueBalance: obj.dueBalance !== undefined ? Number(obj.dueBalance) : undefined,
+    advanceBalance:
+      obj.advanceBalance !== undefined ? Number(obj.advanceBalance) : undefined,
+    paymentDescription: obj.paymentDescription
+      ? String(obj.paymentDescription)
+      : undefined,
   }));
 
   const seenInc = new Set<string>();

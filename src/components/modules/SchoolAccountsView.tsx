@@ -241,7 +241,15 @@ export const SchoolAccountsView: React.FC = () => {
         partyName: sal.teacherName || 'Staff Member',
         paymentMode: normalizePayMode(sal.paymentMode),
         amount: amt,
-        remarks: sal.status === 'PAID' ? 'Paid Payroll' : 'Pending',
+        remarks:
+          sal.paymentDescription ||
+          (Number(sal.dueBalance || 0) > 0
+            ? `Partial Pay (Due: ₹${Number(sal.dueBalance).toLocaleString('en-IN')})`
+            : Number(sal.advanceBalance || 0) > 0
+            ? `Advance Pay (+₹${Number(sal.advanceBalance).toLocaleString('en-IN')})`
+            : sal.status === 'PAID'
+            ? 'Paid Payroll'
+            : 'Pending'),
         editable: false,
       });
     });

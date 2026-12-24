@@ -202,3 +202,103 @@ export function calculateMonthlyStaffSalary(params: {
     netPayable,
   };
 }
+
+export interface StaffRunningBalance {
+  totalEarned: number;
+  totalPaid: number;
+  /** Positive = Due (school owes staff); Negative = Advance (staff took extra) */
+  netBalance: number;
+  dueBalance: number;
+  advanceBalance: number;
+  slipCount: number;
+}
+
+/**
+ * Compute a single slip's payable, paid, due, and advance values cleanly (backwards-compatible with legacy slips).
+ */
+export function getSlipSettlement(sal: {
+  netPaid?: number;
+  payableAmount?: number;
+  dueBalance?: number;
+  advanceBalance?: number;
+  previousBalanceAdjusted?: number;
+}) {
+  const paid = Math.max(0, Math.round(Number(sal.netPaid || 0)));
+  const payable =
+    sal.payableAmount !== undefined
+      ? Math.max(0, Math.round(Number(sal.payableAmount)))
+      : paid;
+  const dueBalance =
+    sal.dueBalance !== undefined
+      ? Math.max(0, Math.round(Number(sal.dueBalance)))
+      : Math.max(0, payable - paid);
+  const advanceBalance =
+    sal.advanceBalance !== undefined
+      ? Math.max(0, Math.round(Number(sal.advanceBalance)))
+      : Math.max(0, paid - payable);
+  const earnedForMonth =
+    sal.payableAmount !== undefined
+      ? Math.round(Number(sal.payableAmount) - Number(sal.previousBalanceAdjusted || 0))
+      : paid;
+
+  return {
+    paid,
+    payable,
+    earnedForMonth,
+    dueBalance,
+    advanceBalance,
+  };
+}
+
+/**
+ * Compute cumulative running Due / Advance balance for a staff member across all saved salary slips.
+ * Uses Σ(earnedForMonth) - Σ(paid) so adjusting a previous balance on a new slip never double-counts.
+ */
+export function computeStaffRunningBalance(params: {
+  teacherId?: string;
+  teacherName?: string;
+  salaries: Array<{
+    id: string;
+    teacherId?: string;
+    teacherName?: string;
+    netPaid?: number;
+    payableAmount?: number;
+    previousBalanceAdjusted?: number;
+    dueBalance?: number;
+    advanceBalance?: number;
+  }>;
+  excludeSalaryId?: string | null;
+}): StaffRunningBalance {
+  const targetId = (params.teacherId || '').trim();
+  const targetNameNorm = (params.teacherName || '').trim().toLowerCase();
+
+  let totalEarned = 0;
+  let totalPaid = 0;
+  let slipCount = 0;
+
+  for (const sal of params.salaries || []) {
+    if (params.excludeSalaryId && sal.id === params.excludeSalaryId) continue;
+    const idMatch = Boolean(targetId && sal.teacherId === targetId);
+    const nameMatch = Boolean(
+      !idMatch &&
+        targetNameNorm &&
+        (sal.teacherName || '').trim().toLowerCase() === targetNameNorm
+    );
+    if (!idMatch && !nameMatch) continue;
+
+    const st = getSlipSettlement(sal);
+    totalEarned += st.earnedForMonth;
+    totalPaid += st.paid;
+    slipCount += 1;
+  }
+
+  const netBalance = Math.round(totalEarned - totalPaid);
+  return {
+    totalEarned,
+    totalPaid,
+    netBalance,
+    dueBalance: Math.max(0, netBalance),
+    advanceBalance: Math.max(0, -netBalance),
+    slipCount,
+  };
+}

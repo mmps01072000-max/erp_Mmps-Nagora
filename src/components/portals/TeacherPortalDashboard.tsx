@@ -67,6 +67,7 @@ import {
   printSingleTeacherTimetable,
 } from '../../lib/timetableExportUtils';
 import { StaffMobileBellBar } from '../StaffMobileBellBar';
+import { computeStaffRunningBalance, getSlipSettlement } from '../../lib/salaryCalcUtils';
 
 interface TeacherPortalDashboardProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -2651,16 +2652,34 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           </div>
 
           {/* Teacher Salary Slips (only shown when Admin enables showSalaryInPortal for this staff) */}
-          {canShowMySalary && (
+          {canShowMySalary && (() => {
+            const myRunningBal = computeStaffRunningBalance({
+              teacherId: currentTeacher?.id || member?.entityId,
+              teacherName: currentTeacher?.name || member?.displayName,
+              salaries: teacherSalaries,
+            });
+            return (
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
-            <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
-              <IndianRupee className="w-4 h-4 text-emerald-700" />
-              <span>
-                {lang === 'hi'
-                  ? '💳 मेरा वेतन रिकॉर्ड (My Salary / Payroll Record)'
-                  : '💳 My Salary & Payroll Record'}
-              </span>
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
+                <IndianRupee className="w-4 h-4 text-emerald-700" />
+                <span>
+                  {lang === 'hi'
+                    ? '💳 मेरा वेतन रिकॉर्ड (My Salary / Payroll Record)'
+                    : '💳 My Salary & Payroll Record'}
+                </span>
+              </h3>
+              {myRunningBal.dueBalance > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-rose-800 text-[11px] font-black">
+                  बकाया (Due Balance): {formatCurrency(myRunningBal.dueBalance)}
+                </span>
+              )}
+              {myRunningBal.advanceBalance > 0 && (
+                <span className="px-2.5 py-1 rounded-lg bg-purple-100 border border-purple-300 text-purple-800 text-[11px] font-black">
+                  एडवांस (Advance Balance): {formatCurrency(myRunningBal.advanceBalance)}
+                </span>
+              )}
+            </div>
             {teacherSalaries.length === 0 ? (
               <p className="text-xs text-slate-500 py-3 text-center">
                 {lang === 'hi'
@@ -2673,9 +2692,9 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                   <thead>
                     <tr className="bg-slate-100 text-slate-700">
                       <th className="py-2 px-3">Voucher</th>
-                      <th className="py-2 px-3">Month</th>
+                      <th className="py-2 px-3">Month &amp; Details</th>
                       <th className="py-2 px-3">Date</th>
-                      <th className="py-2 px-3 text-right">Net Paid</th>
+                      <th className="py-2 px-3 text-right">Paid / Balance</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -2685,6 +2704,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                         sal.extraDeduction !== undefined
                           ? Number(sal.extraDeduction)
                           : Math.max(0, Number(sal.deductions || 0) - absentDed);
+                      const st = getSlipSettlement(sal);
                       return (
                       <tr key={sal.id}>
                         <td className="py-2 px-3 font-mono font-bold">{sal.voucherNo}</td>
@@ -2712,10 +2732,32 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                               )}
                             </div>
                           )}
+                          {sal.paymentDescription && (
+                            <div className="text-[10px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 mt-1">
+                              📝 {sal.paymentDescription}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2 px-3 font-mono">{sal.paymentDate}</td>
-                        <td className="py-2 px-3 text-right font-mono font-black text-emerald-700">
-                          {formatCurrency(sal.netPaid)}
+                        <td className="py-2 px-3 text-right">
+                          {sal.payableAmount !== undefined && st.payable !== st.paid && (
+                            <div className="text-[10px] text-slate-600 font-semibold">
+                              बना: {formatCurrency(st.payable)}
+                            </div>
+                          )}
+                          <div className="font-mono font-black text-emerald-700">
+                            {formatCurrency(st.paid)}
+                          </div>
+                          {st.dueBalance > 0 && (
+                            <div className="text-[10px] font-extrabold text-rose-700">
+                              बकाया (Due): {formatCurrency(st.dueBalance)}
+                            </div>
+                          )}
+                          {st.advanceBalance > 0 && (
+                            <div className="text-[10px] font-extrabold text-purple-700">
+                              एडवांस (Adv): {formatCurrency(st.advanceBalance)}
+                            </div>
+                          )}
                         </td>
                       </tr>
                       );
@@ -2725,7 +2767,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
               </div>
             )}
           </div>
-          )}
+            );
+          })()}
         </div>
         )}
 

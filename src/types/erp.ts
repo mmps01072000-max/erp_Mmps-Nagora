@@ -578,6 +578,16 @@ export interface SalaryRecord {
   extraDeduction?: number;
   bonusReason?: string;
   deductionReason?: string;
+  /** Net salary earned / payable on this slip before comparing against actual amount paid (netPaid) */
+  payableAmount?: number;
+  /** Previous cumulative due (+) or advance (-) adjusted into this slip */
+  previousBalanceAdjusted?: number;
+  /** Remaining unpaid balance on this slip when paid < payable */
+  dueBalance?: number;
+  /** Excess advance paid on this slip when paid > payable */
+  advanceBalance?: number;
+  /** Detailed description of when, where, how and by whom the payment was made */
+  paymentDescription?: string;
 }
 
 export interface SchoolIncomeRecord {

@@ -61,6 +61,8 @@ import { exportObjectsToStyledExcel } from '../../lib/styledExcelUtils';
 import {
   ACADEMIC_SALARY_MONTHS,
   calculateMonthlyStaffSalary,
+  computeStaffRunningBalance,
+  getSlipSettlement,
 } from '../../lib/salaryCalcUtils';
 import {
   buildPayoutTargetSummary,
@@ -455,10 +457,19 @@ export const FinanceView: React.FC = () => {
   const [salDeductionReason, setSalDeductionReason] = useState('');
   const [salAutoDeductAbsent, setSalAutoDeductAbsent] = useState(true);
   const [salDeductLeave, setSalDeductLeave] = useState(false);
+  const [salAdjustPrevBalance, setSalAdjustPrevBalance] = useState(false);
+  const [salPaidAmount, setSalPaidAmount] = useState('');
+  const [salPaidManuallyEdited, setSalPaidManuallyEdited] = useState(false);
+  const [salPaymentDate, setSalPaymentDate] = useState(
+    new Date().toISOString().slice(0, 10)
+  );
+  const [salPaymentDescription, setSalPaymentDescription] = useState('');
   const [salMode, setSalMode] = useState('BANK_TRANSFER');
   const [salUtr, setSalUtr] = useState('');
   const [salCopiedField, setSalCopiedField] = useState<string | null>(null);
   const [salUnverifiedAck, setSalUnverifiedAck] = useState(false);
+  const [salFilterStatus, setSalFilterStatus] = useState<'ALL' | 'DUE' | 'ADVANCE' | 'SETTLED'>('ALL');
+  const [salRegisterSearch, setSalRegisterSearch] = useState('');
 
   const selectedSalaryTeacher = useMemo(
     () => coreDirectory.teachers.find((tc) => tc.id === salTeacherId) || null,
@@ -489,6 +500,107 @@ export const FinanceView: React.FC = () => {
     salDeduction,
     salBonus,
   ]);
+
+  const selectedStaffPrevBalance = useMemo(
+    () =>
+      computeStaffRunningBalance({
+        teacherId: selectedSalaryTeacher?.id || salTeacherId,
+        teacherName: selectedSalaryTeacher?.name,
+        salaries: financeData.salaries || [],
+        excludeSalaryId: editingSalId,
+      }),
+    [selectedSalaryTeacher, salTeacherId, financeData.salaries, editingSalId]
+  );
+
+  const prevBalanceApplied = salAdjustPrevBalance
+    ? selectedStaffPrevBalance.netBalance
+    : 0;
+  const effectiveTotalPayable = Math.max(
+    0,
+    Math.round(liveSalaryCalc.netPayable + prevBalanceApplied)
+  );
+  const effectivePaidAmount = salPaidManuallyEdited
+    ? Math.max(0, Math.round(Number(salPaidAmount || 0)))
+    : effectiveTotalPayable;
+  const liveDueBalance = Math.max(0, effectiveTotalPayable - effectivePaidAmount);
+  const liveAdvanceBalance = Math.max(0, effectivePaidAmount - effectiveTotalPayable);
+
+  const staffPayrollLedgerSummary = useMemo(() => {
+    let totalPaidAll = 0;
+    const staffBalances: Array<{
+      teacherId: string;
+      teacherName: string;
+      designation: string;
+      dueBalance: number;
+      advanceBalance: number;
+      totalPaid: number;
+      slipCount: number;
+    }> = [];
+
+    const seenIds = new Set<string>();
+    for (const sal of financeData.salaries || []) {
+      totalPaidAll += Math.max(0, Math.round(Number(sal.netPaid || 0)));
+    }
+
+    for (const tch of coreDirectory.teachers || []) {
+      seenIds.add(tch.id);
+      const bal = computeStaffRunningBalance({
+        teacherId: tch.id,
+        teacherName: tch.name,
+        salaries: financeData.salaries || [],
+      });
+      if (bal.dueBalance > 0 || bal.advanceBalance > 0) {
+        staffBalances.push({
+          teacherId: tch.id,
+          teacherName: tch.name,
+          designation: tch.designation || 'Staff',
+          dueBalance: bal.dueBalance,
+          advanceBalance: bal.advanceBalance,
+          totalPaid: bal.totalPaid,
+          slipCount: bal.slipCount,
+        });
+      }
+    }
+
+    // Include any historical staff slips whose teacher record was removed
+    const orphanNames = new Map<string, { id: string; name: string }>();
+    for (const sal of financeData.salaries || []) {
+      if (sal.teacherId && seenIds.has(sal.teacherId)) continue;
+      const key = sal.teacherId || (sal.teacherName || '').trim().toLowerCase();
+      if (!key || orphanNames.has(key)) continue;
+      orphanNames.set(key, { id: sal.teacherId || '', name: sal.teacherName || 'Staff' });
+    }
+    orphanNames.forEach((info) => {
+      const bal = computeStaffRunningBalance({
+        teacherId: info.id,
+        teacherName: info.name,
+        salaries: financeData.salaries || [],
+      });
+      if (bal.dueBalance > 0 || bal.advanceBalance > 0) {
+        staffBalances.push({
+          teacherId: info.id,
+          teacherName: info.name,
+          designation: 'Former Staff',
+          dueBalance: bal.dueBalance,
+          advanceBalance: bal.advanceBalance,
+          totalPaid: bal.totalPaid,
+          slipCount: bal.slipCount,
+        });
+      }
+    });
+
+    const totalDueAll = staffBalances.reduce((sum, x) => sum + x.dueBalance, 0);
+    const totalAdvanceAll = staffBalances.reduce((sum, x) => sum + x.advanceBalance, 0);
+
+    return {
+      totalPaidAll,
+      totalDueAll,
+      totalAdvanceAll,
+      staffBalances: staffBalances.sort(
+        (a, b) => b.dueBalance + b.advanceBalance - (a.dueBalance + a.advanceBalance)
+      ),
+    };
+  }, [coreDirectory.teachers, financeData.salaries]);
 
   // ---------------- MASTER STUDENT FEE LEDGER COMPUTATION ----------------
   const studentLedgerMap = useMemo(() => {
@@ -2378,11 +2490,25 @@ export const FinanceView: React.FC = () => {
       bonus: Number(salBonus || 0),
     });
 
+    const prevBal = computeStaffRunningBalance({
+      teacherId: teacher?.id || existingSal?.teacherId,
+      teacherName: teacher?.name || existingSal?.teacherName,
+      salaries: financeData.salaries || [],
+      excludeSalaryId: editingSalId,
+    });
+    const prevAdj = salAdjustPrevBalance ? prevBal.netBalance : 0;
+    const totalPayable = Math.max(0, Math.round(calc.netPayable + prevAdj));
+    const paidNow = salPaidManuallyEdited
+      ? Math.max(0, Math.round(Number(salPaidAmount || 0)))
+      : totalPayable;
+    const slipDue = Math.max(0, totalPayable - paidNow);
+    const slipAdvance = Math.max(0, paidNow - totalPayable);
+
     const payout = teacher?.payoutDetails;
     const isDigitalMode = salMode === 'BANK_TRANSFER' || salMode === 'UPI';
     const isVerifiedPayout = payout?.verificationStatus === 'VERIFIED';
 
-    if (!editingSalId && isDigitalMode && !isVerifiedPayout && !salUnverifiedAck) {
+    if (!editingSalId && paidNow > 0 && isDigitalMode && !isVerifiedPayout && !salUnverifiedAck) {
       showToast(
         'Anti-Fraud Guard: Selected staff Bank/UPI details are NOT verified yet. Verify in Faculty module or confirm manual check checkbox.',
         'error'
@@ -2399,14 +2525,19 @@ export const FinanceView: React.FC = () => {
       basicSalary: calc.fixedSalary,
       bonus: calc.bonus,
       deductions: calc.totalDeductions,
-      netPaid: calc.netPayable,
+      payableAmount: totalPayable,
+      previousBalanceAdjusted: prevAdj !== 0 ? prevAdj : undefined,
+      netPaid: paidNow,
+      dueBalance: slipDue,
+      advanceBalance: slipAdvance,
       paymentDate:
-        existingSal?.paymentDate || new Date().toISOString().slice(0, 10),
+        salPaymentDate || existingSal?.paymentDate || new Date().toISOString().slice(0, 10),
       paymentMode: salMode,
+      paymentDescription: salPaymentDescription.trim() || undefined,
       voucherNo:
         existingSal?.voucherNo ||
         `SAL-${calc.year}-${financeData.salaries.length + 101}`,
-      status: 'PAID',
+      status: paidNow > 0 ? 'PAID' : 'PENDING',
       utrNumber: salUtr.trim() ? salUtr.trim().slice(0, 64) : undefined,
       payoutTargetMasked:
         buildPayoutTargetSummary(payout, salMode) || existingSal?.payoutTargetMasked || undefined,
@@ -2433,10 +2564,16 @@ export const FinanceView: React.FC = () => {
       ...financeData,
       salaries: nextSalaries,
     });
+    const balToast =
+      slipDue > 0
+        ? ` · Due: ₹${slipDue.toLocaleString('en-IN')}`
+        : slipAdvance > 0
+        ? ` · Advance: ₹${slipAdvance.toLocaleString('en-IN')}`
+        : ' · Full Settled ✓';
     showToast(
       editingSalId
-        ? `Salary voucher updated for ${salObj.teacherName} (Net: ₹${salObj.netPaid.toLocaleString('en-IN')})`
-        : `Salary voucher generated for ${salObj.teacherName} (Net: ₹${salObj.netPaid.toLocaleString('en-IN')})`,
+        ? `Salary voucher updated for ${salObj.teacherName} (Paid: ₹${paidNow.toLocaleString('en-IN')}${balToast})`
+        : `Salary voucher generated for ${salObj.teacherName} (Paid: ₹${paidNow.toLocaleString('en-IN')}${balToast})`,
       'success'
     );
     setEditingSalId(null);
@@ -2448,6 +2585,11 @@ export const FinanceView: React.FC = () => {
     setSalDeductionReason('');
     setSalAutoDeductAbsent(true);
     setSalDeductLeave(false);
+    setSalAdjustPrevBalance(false);
+    setSalPaidAmount('');
+    setSalPaidManuallyEdited(false);
+    setSalPaymentDate(new Date().toISOString().slice(0, 10));
+    setSalPaymentDescription('');
     setSalUtr('');
     setSalUnverifiedAck(false);
   };
@@ -2465,6 +2607,9 @@ export const FinanceView: React.FC = () => {
     const safeMode = escapeHtmlText(sal.paymentMode);
     const safeUtr = sal.utrNumber ? escapeHtmlText(sal.utrNumber) : '';
     const safeTarget = sal.payoutTargetMasked ? escapeHtmlText(sal.payoutTargetMasked) : '';
+    const safeDesc = sal.paymentDescription
+      ? escapeHtmlText(sal.paymentDescription).replace(/\n/g, '<br/>')
+      : '';
     const hasDetailedBreakdown =
       sal.absentDeduction !== undefined ||
       sal.extraDeduction !== undefined ||
@@ -2476,6 +2621,9 @@ export const FinanceView: React.FC = () => {
         : Math.max(0, Number(sal.deductions || 0) - absentDed);
     const safeBonusReason = sal.bonusReason ? ` (${escapeHtmlText(sal.bonusReason)})` : '';
     const safeDedReason = sal.deductionReason ? ` (${escapeHtmlText(sal.deductionReason)})` : '';
+    const settlement = getSlipSettlement(sal);
+    const prevAdj = Number(sal.previousBalanceAdjusted || 0);
+
     const attendanceStripHtml = sal.daysInMonth
       ? `<div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:11px; margin-bottom:10px; background:#EFF6FF; padding:8px 10px; border-radius:8px; border:1px solid #BFDBFE; color:#1E3A8A;">
           <span><strong>Month Days:</strong> ${sal.daysInMonth} दिन</span>
@@ -2486,9 +2634,30 @@ export const FinanceView: React.FC = () => {
         </div>`
       : '';
     const deductionRowsHtml = hasDetailedBreakdown
-      ? `<tr><td style="padding:8px; border:1px solid #cbd5e1;">Absent Deduction / अनुपस्थिति कटौती${sal.effectiveAbsentDays ? ` (${sal.effectiveAbsentDays} दिन × ₹${Number(sal.perDaySalary || 0).toFixed(2)})` : ''}</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${absentDed.toLocaleString('en-IN')}</td></tr>
-         <tr><td style="padding:8px; border:1px solid #cbd5e1;">Extra Deduction / अतिरिक्त कटौती${safeDedReason}</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${extraDed.toLocaleString('en-IN')}</td></tr>`
-      : `<tr><td style="padding:8px; border:1px solid #cbd5e1;">Deductions / Leave</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${sal.deductions.toLocaleString('en-IN')}</td></tr>`;
+      ? `<tr><td style="padding:7px 8px; border:1px solid #cbd5e1;">Absent Deduction / अनुपस्थिति कटौती${sal.effectiveAbsentDays ? ` (${sal.effectiveAbsentDays} दिन × ₹${Number(sal.perDaySalary || 0).toFixed(2)})` : ''}</td><td style="padding:7px 8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${absentDed.toLocaleString('en-IN')}</td></tr>
+         <tr><td style="padding:7px 8px; border:1px solid #cbd5e1;">Extra Deduction / अतिरिक्त कटौती${safeDedReason}</td><td style="padding:7px 8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${extraDed.toLocaleString('en-IN')}</td></tr>`
+      : `<tr><td style="padding:7px 8px; border:1px solid #cbd5e1;">Deductions / Leave</td><td style="padding:7px 8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${sal.deductions.toLocaleString('en-IN')}</td></tr>`;
+
+    const prevAdjRowHtml =
+      prevAdj > 0
+        ? `<tr><td style="padding:7px 8px; border:1px solid #cbd5e1;">Previous Due Balance Added / पिछला बकाया जोड़ा गया</td><td style="padding:7px 8px; border:1px solid #cbd5e1; text-align:right; color:#b45309; font-weight:700;">+ ₹${prevAdj.toLocaleString('en-IN')}</td></tr>`
+        : prevAdj < 0
+        ? `<tr><td style="padding:7px 8px; border:1px solid #cbd5e1;">Previous Advance Adjusted / पिछला एडवांस समायोजित</td><td style="padding:7px 8px; border:1px solid #cbd5e1; text-align:right; color:#6d28d9; font-weight:700;">- ₹${Math.abs(prevAdj).toLocaleString('en-IN')}</td></tr>`
+        : '';
+
+    const balanceRowHtml =
+      settlement.dueBalance > 0
+        ? `<tr style="background:#FEF3C7; font-weight:900; color:#92400E;"><td style="padding:8px; border:1px solid #F59E0B;">DUE BALANCE / बकाया राशि (बाकी देना है)</td><td style="padding:8px; border:1px solid #F59E0B; text-align:right;">₹${settlement.dueBalance.toLocaleString('en-IN')}</td></tr>`
+        : settlement.advanceBalance > 0
+        ? `<tr style="background:#EDE9FE; font-weight:900; color:#5B21B6;"><td style="padding:8px; border:1px solid #A78BFA;">ADVANCE BALANCE / अग्रिम (एडवांस) भुगतान</td><td style="padding:8px; border:1px solid #A78BFA; text-align:right;">₹${settlement.advanceBalance.toLocaleString('en-IN')}</td></tr>`
+        : `<tr style="background:#F0FDF4; font-weight:800; color:#166534;"><td style="padding:7px 8px; border:1px solid #86EFAC;">BALANCE STATUS / शेष स्थिति</td><td style="padding:7px 8px; border:1px solid #86EFAC; text-align:right;">FULL PAID / पूर्ण भुगतान (₹0 बकाया)</td></tr>`;
+
+    const descriptionBoxHtml = safeDesc
+      ? `<div style="margin-top:10px; padding:8px 10px; border-radius:8px; background:#FFFBEB; border:1px solid #FCD34D; font-size:11px; color:#334155;">
+          <strong style="color:#92400E;">Payment Description / भुगतान विवरण (कब, कहाँ, कैसे):</strong><br/>
+          <span style="display:inline-block; margin-top:3px; line-height:1.45;">${safeDesc}</span>
+        </div>`
+      : '';
 
     const html = `
       <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 680px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
@@ -2513,12 +2682,16 @@ export const FinanceView: React.FC = () => {
         </div>
         ${attendanceStripHtml}
         <table style="width:100%; border-collapse:collapse; font-size:12px; background:transparent;">
-          <tr><td style="padding:8px; border:1px solid #cbd5e1;">Fixed Monthly Salary / मूल वेतन</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">₹${sal.basicSalary.toLocaleString('en-IN')}</td></tr>
+          <tr><td style="padding:7px 8px; border:1px solid #cbd5e1;">Fixed Monthly Salary / मूल वेतन</td><td style="padding:7px 8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">₹${sal.basicSalary.toLocaleString('en-IN')}</td></tr>
           ${deductionRowsHtml}
-          <tr><td style="padding:8px; border:1px solid #cbd5e1;">Bonus / Allowance (बोनस)${safeBonusReason}</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#065f46; font-weight:700;">+ ₹${sal.bonus.toLocaleString('en-IN')}</td></tr>
-          <tr style="background:#D1FAE5; font-weight:900; color:#065f46;"><td style="padding:9px; border:1px solid #6EE7B7;">NET SALARY PAID / कुल वेतन भुगतान</td><td style="padding:9px; border:1px solid #6EE7B7; text-align:right;">₹${sal.netPaid.toLocaleString('en-IN')}</td></tr>
+          <tr><td style="padding:7px 8px; border:1px solid #cbd5e1;">Bonus / Allowance (बोनस)${safeBonusReason}</td><td style="padding:7px 8px; border:1px solid #cbd5e1; text-align:right; color:#065f46; font-weight:700;">+ ₹${sal.bonus.toLocaleString('en-IN')}</td></tr>
+          ${prevAdjRowHtml}
+          <tr style="background:#EFF6FF; font-weight:900; color:#0B1D51;"><td style="padding:8px; border:1px solid #93C5FD;">TOTAL PAYABLE SALARY / इस माह का कुल देय वेतन</td><td style="padding:8px; border:1px solid #93C5FD; text-align:right;">₹${settlement.payable.toLocaleString('en-IN')}</td></tr>
+          <tr style="background:#D1FAE5; font-weight:900; color:#065f46;"><td style="padding:9px; border:1px solid #6EE7B7;">ACTUAL AMOUNT PAID / इस माह किया गया भुगतान</td><td style="padding:9px; border:1px solid #6EE7B7; text-align:right;">₹${settlement.paid.toLocaleString('en-IN')}</td></tr>
+          ${balanceRowHtml}
         </table>
-        <div style="display:flex; justify-content:space-between; margin-top:24px; font-size:11px;">
+        ${descriptionBoxHtml}
+        <div style="display:flex; justify-content:space-between; margin-top:22px; font-size:11px;">
           <div style="border-top:2px solid #334155; padding-top:4px; font-weight:700;">Employee Signature</div>
           <div style="border-top:2px solid #0B1D51; padding-top:4px; font-weight:900; color:#0B1D51;">Principal / DDO Signature &amp; Seal</div>
         </div>
@@ -5568,6 +5741,11 @@ export const FinanceView: React.FC = () => {
                     setSalDeductionReason('');
                     setSalAutoDeductAbsent(true);
                     setSalDeductLeave(false);
+                    setSalAdjustPrevBalance(false);
+                    setSalPaidAmount('');
+                    setSalPaidManuallyEdited(false);
+                    setSalPaymentDate(new Date().toISOString().slice(0, 10));
+                    setSalPaymentDescription('');
                     setSalUtr('');
                     setSalUnverifiedAck(false);
                   }}
@@ -5588,6 +5766,9 @@ export const FinanceView: React.FC = () => {
                   const id = e.target.value;
                   setSalTeacherId(id);
                   setSalUnverifiedAck(false);
+                  setSalPaidManuallyEdited(false);
+                  setSalPaidAmount('');
+                  setSalAdjustPrevBalance(false);
                   const t = coreDirectory.teachers.find((tc) => tc.id === id);
                   if (t?.salary !== undefined) setSalBasic(String(t.salary));
                   else setSalBasic('');
@@ -5818,8 +5999,56 @@ export const FinanceView: React.FC = () => {
               </div>
             </div>
 
+            {/* Previous Running Balance Carry-Forward Card (when staff has prior Due or Advance) */}
+            {selectedSalaryTeacher &&
+              (selectedStaffPrevBalance.dueBalance > 0 ||
+                selectedStaffPrevBalance.advanceBalance > 0) && (
+                <div
+                  className={`rounded-xl border-2 p-3 space-y-2 text-xs ${
+                    selectedStaffPrevBalance.dueBalance > 0
+                      ? 'bg-amber-50/90 border-amber-300'
+                      : 'bg-purple-50/90 border-purple-300'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-slate-900 text-[11px]">
+                      {selectedStaffPrevBalance.dueBalance > 0
+                        ? '📌 पिछला बकाया शेष (Previous Due Balance)'
+                        : '⚡ पिछला एडवांस शेष (Previous Advance Balance)'}
+                    </span>
+                    <span
+                      className={`font-mono font-black text-xs ${
+                        selectedStaffPrevBalance.dueBalance > 0
+                          ? 'text-amber-800'
+                          : 'text-purple-800'
+                      }`}
+                    >
+                      {selectedStaffPrevBalance.dueBalance > 0
+                        ? `+ ₹${selectedStaffPrevBalance.dueBalance.toLocaleString('en-IN')}`
+                        : `- ₹${selectedStaffPrevBalance.advanceBalance.toLocaleString('en-IN')}`}
+                    </span>
+                  </div>
+                  <label className="flex items-center gap-2 cursor-pointer text-[11px] font-bold text-slate-800">
+                    <input
+                      type="checkbox"
+                      checked={salAdjustPrevBalance}
+                      onChange={(e) => {
+                        setSalAdjustPrevBalance(e.target.checked);
+                        setSalPaidManuallyEdited(false);
+                      }}
+                      className="accent-[#0018A8] cursor-pointer"
+                    />
+                    <span>
+                      {selectedStaffPrevBalance.dueBalance > 0
+                        ? `पिछला बकाया (+₹${selectedStaffPrevBalance.dueBalance.toLocaleString('en-IN')}) इस माह के वेतन में जोड़ें`
+                        : `पिछला एडवांस (-₹${selectedStaffPrevBalance.advanceBalance.toLocaleString('en-IN')}) इस माह के वेतन से घटाएं`}
+                    </span>
+                  </label>
+                </div>
+              )}
+
             {/* Automatic Live Net Payable Salary Summary */}
-            <div className="rounded-xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-50 via-white to-teal-50 p-3 space-y-1.5">
+            <div className="rounded-xl border-2 border-blue-300 bg-gradient-to-r from-blue-50 via-white to-indigo-50 p-3 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] text-slate-700">
                 <span>Fixed Monthly Salary (मूल वेतन)</span>
                 <span className="font-mono font-bold">
@@ -5857,20 +6086,114 @@ export const FinanceView: React.FC = () => {
                   </span>
                 </div>
               )}
-              <div className="pt-1.5 border-t border-emerald-300 flex items-center justify-between">
-                <span className="text-xs font-black text-emerald-950">
-                  कुल देय वेतन (Net Payable Salary)
+              {prevBalanceApplied !== 0 && (
+                <div
+                  className={`flex items-center justify-between text-[11px] font-semibold ${
+                    prevBalanceApplied > 0 ? 'text-amber-800' : 'text-purple-800'
+                  }`}
+                >
+                  <span>
+                    {prevBalanceApplied > 0
+                      ? 'पिछला बकाया जोड़ा गया (Prev Due)'
+                      : 'पिछला एडवांस घटाया गया (Prev Advance)'}
+                  </span>
+                  <span className="font-mono">
+                    {prevBalanceApplied > 0
+                      ? `+ ₹${prevBalanceApplied.toLocaleString('en-IN')}`
+                      : `- ₹${Math.abs(prevBalanceApplied).toLocaleString('en-IN')}`}
+                  </span>
+                </div>
+              )}
+              <div className="pt-1.5 border-t border-blue-200 flex items-center justify-between">
+                <span className="text-xs font-black text-[#0B1D51]">
+                  इस माह का कुल वेतन बना (Total Payable)
                 </span>
-                <span className="text-lg font-mono font-black text-emerald-700">
-                  ₹{liveSalaryCalc.netPayable.toLocaleString('en-IN')}
+                <span className="text-base font-mono font-black text-[#0018A8]">
+                  ₹{effectiveTotalPayable.toLocaleString('en-IN')}
                 </span>
               </div>
+            </div>
+
+            {/* Actual Amount Paid Now + Automatic Due / Advance Balance */}
+            <div className="rounded-xl border-2 border-emerald-400 bg-emerald-50/40 p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <label className="text-xs font-black text-emerald-950">
+                  अभी भुगतान राशि / Paid Amount (₹) *
+                </label>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSalPaidAmount(String(effectiveTotalPayable));
+                      setSalPaidManuallyEdited(false);
+                    }}
+                    className="px-2 py-0.5 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold cursor-pointer"
+                  >
+                    पूरा (₹{effectiveTotalPayable.toLocaleString('en-IN')})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSalPaidAmount('0');
+                      setSalPaidManuallyEdited(true);
+                    }}
+                    className="px-2 py-0.5 rounded bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-900 text-[10px] font-extrabold cursor-pointer"
+                  >
+                    ₹0 (Due)
+                  </button>
+                </div>
+              </div>
+              <input
+                type="number"
+                required
+                min={0}
+                value={salPaidManuallyEdited ? salPaidAmount : String(effectiveTotalPayable)}
+                onChange={(e) => {
+                  setSalPaidManuallyEdited(true);
+                  setSalPaidAmount(e.target.value);
+                }}
+                placeholder="अभी जितना भुगतान कर रहे हैं वह राशि लिखें"
+                className="w-full px-3 py-2 rounded-xl border-2 border-emerald-300 bg-white text-sm font-mono font-black text-emerald-800"
+              />
+
+              {/* Live Due / Advance / Settled Balance Banner */}
+              {liveDueBalance > 0 ? (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-amber-100/90 border border-amber-400 text-amber-950 text-xs font-black">
+                  <span>⚠️ बकाया राशि (Due Balance — देना बाकी):</span>
+                  <span className="font-mono text-sm text-rose-700">
+                    ₹{liveDueBalance.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              ) : liveAdvanceBalance > 0 ? (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg bg-purple-100/90 border border-purple-400 text-purple-950 text-xs font-black">
+                  <span>⚡ एडवांस राशि (Advance Balance — अग्रिम):</span>
+                  <span className="font-mono text-sm text-purple-800">
+                    ₹{liveAdvanceBalance.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-100/90 border border-emerald-300 text-emerald-900 text-[11px] font-extrabold">
+                  <span>✓ पूर्ण भुगतान (Full Settled)</span>
+                  <span className="font-mono">₹0 बकाया / ₹0 एडवांस</span>
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Payment Mode
+                  Payment Date (भुगतान तारीख)
+                </label>
+                <input
+                  type="date"
+                  value={salPaymentDate}
+                  onChange={(e) => setSalPaymentDate(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  Payment Mode (माध्यम)
                 </label>
                 <select
                   value={salMode}
@@ -5882,21 +6205,56 @@ export const FinanceView: React.FC = () => {
                 >
                   <option value="BANK_TRANSFER">Bank Transfer (NEFT/IMPS)</option>
                   <option value="UPI">UPI / QR Code</option>
-                  <option value="CASH">Cash</option>
-                  <option value="CHEQUE">Cheque</option>
+                  <option value="CASH">Cash (नकद)</option>
+                  <option value="CHEQUE">Cheque (चेक)</option>
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  UTR / Txn Ref No.
-                </label>
-                <input
-                  type="text"
-                  value={salUtr}
-                  onChange={(e) => setSalUtr(e.target.value.slice(0, 64))}
-                  placeholder="Optional ref no."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
-                />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                UTR / Txn Ref / Cheque No. (वैकल्पिक)
+              </label>
+              <input
+                type="text"
+                value={salUtr}
+                onChange={(e) => setSalUtr(e.target.value.slice(0, 64))}
+                placeholder="Optional UPI / Bank UTR / Cheque reference no."
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono"
+              />
+            </div>
+
+            {/* Payment Description Box: When, Where, How Paid */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-slate-800">
+                भुगतान विवरण / Payment Description (कब, कहाँ, कैसे भुगतान किया)
+              </label>
+              <textarea
+                rows={2}
+                value={salPaymentDescription}
+                onChange={(e) => setSalPaymentDescription(e.target.value.slice(0, 300))}
+                placeholder="उदाहरण: 24 Dec को स्कूल ऑफिस में Principal द्वारा नकद ₹5,500 दिए गए, ₹180 अगले माह में जुड़ेंगे / PhonePe UPI से SBI खाते में भेजा गया..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-amber-50/30 text-xs leading-relaxed resize-y"
+              />
+              <div className="flex flex-wrap gap-1">
+                {[
+                  'स्कूल ऑफिस में नकद भुगतान किया गया',
+                  'बैंक खाते में ऑनलाइन ट्रांसफर किया गया',
+                  'UPI / PhonePe द्वारा भुगतान किया गया',
+                ].map((tpl) => (
+                  <button
+                    key={tpl}
+                    type="button"
+                    onClick={() =>
+                      setSalPaymentDescription((prev) =>
+                        prev.trim() ? `${prev.trim()} · ${tpl}` : tpl
+                      )
+                    }
+                    className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-blue-50 border border-slate-200 text-[10px] font-semibold text-slate-700 cursor-pointer"
+                  >
+                    + {tpl}
+                  </button>
+                ))}
               </div>
             </div>
 
@@ -5909,7 +6267,7 @@ export const FinanceView: React.FC = () => {
               const isVerified = payout?.verificationStatus === 'VERIFIED';
               const cooling = isWithinCoolingOffWindow(payout?.lastChangedAt, 24);
               const coolingHours = getCoolingOffHoursRemaining(payout?.lastChangedAt, 24);
-              const netAmount = liveSalaryCalc.netPayable;
+              const netAmount = effectivePaidAmount;
               const upiUrl = isVerified
                 ? buildSafeUpiPayUrl({
                     upiId: payout?.upiId,
@@ -6111,138 +6469,332 @@ export const FinanceView: React.FC = () => {
             </button>
           </form>
 
-          <div className="lg:col-span-2 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
-            <div className="p-4 border-b border-slate-100">
-              <h3 className="text-sm font-bold text-slate-900">
-                Staff Payroll Register (Edit / Update / Print / Delete)
-              </h3>
+          <div className="lg:col-span-2 space-y-4">
+            {/* Payroll Balance KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="bg-white rounded-2xl border-2 border-emerald-200 p-3.5 shadow-xs">
+                <div className="text-[11px] font-bold text-emerald-800">
+                  कुल वेतन भुगतान (Total Paid)
+                </div>
+                <div className="text-xl font-mono font-black text-emerald-700 mt-0.5">
+                  ₹{staffPayrollLedgerSummary.totalPaidAll.toLocaleString('en-IN')}
+                </div>
+                <div className="text-[10px] text-slate-500">
+                  कुल वाउचर: {financeData.salaries.length}
+                </div>
+              </div>
+              <div className="bg-amber-50/80 rounded-2xl border-2 border-amber-300 p-3.5 shadow-xs">
+                <div className="text-[11px] font-bold text-amber-900">
+                  स्टाफ बकाया (Total Due Balance)
+                </div>
+                <div className="text-xl font-mono font-black text-rose-700 mt-0.5">
+                  ₹{staffPayrollLedgerSummary.totalDueAll.toLocaleString('en-IN')}
+                </div>
+                <div className="text-[10px] text-amber-800 font-semibold">
+                  स्कूल द्वारा स्टाफ को देना बाकी
+                </div>
+              </div>
+              <div className="bg-purple-50/80 rounded-2xl border-2 border-purple-300 p-3.5 shadow-xs">
+                <div className="text-[11px] font-bold text-purple-900">
+                  स्टाफ एडवांस (Total Advance)
+                </div>
+                <div className="text-xl font-mono font-black text-purple-700 mt-0.5">
+                  ₹{staffPayrollLedgerSummary.totalAdvanceAll.toLocaleString('en-IN')}
+                </div>
+                <div className="text-[10px] text-purple-800 font-semibold">
+                  अग्रिम भुगतान (अगले माह में समायोज्य)
+                </div>
+              </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 text-[11px] font-bold uppercase text-slate-500 border-b border-slate-200">
-                    <th className="py-3 px-4">Voucher</th>
-                    <th className="py-3 px-4">Staff Name</th>
-                    <th className="py-3 px-4">Month &amp; Mode</th>
-                    <th className="py-3 px-4 text-right">Net Paid</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs">
-                  {financeData.salaries.map((sal) => (
-                    <tr key={sal.id} className="hover:bg-slate-50/80">
-                      <td className="py-2.5 px-4 font-mono font-bold text-slate-700">
-                        {sal.voucherNo}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <div className="font-bold text-slate-900">{sal.teacherName}</div>
-                        {sal.payoutTargetMasked && (
-                          <div className="text-[10px] font-mono text-slate-500">
-                            {sal.payoutTargetMasked}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-2.5 px-4">
-                        <div>
-                          {sal.month} {sal.year}
+
+            {/* Staff-wise Due / Advance Balance Ledger */}
+            {staffPayrollLedgerSummary.staffBalances.length > 0 && (
+              <div className="bg-white rounded-2xl border-2 border-amber-200 p-4 shadow-xs space-y-2.5">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <h4 className="text-xs font-black text-[#0B1D51]">
+                    📊 स्टाफ-वार बकाया व एडवांस खाता (Staff Due / Advance Ledger)
+                  </h4>
+                  <span className="text-[10px] font-bold text-slate-500">
+                    &quot;Adjust&quot; पर क्लिक करके अगले वेतन में सीधे समायोजित करें
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {staffPayrollLedgerSummary.staffBalances.map((sb) => (
+                    <div
+                      key={`${sb.teacherId}_${sb.teacherName}`}
+                      className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                        sb.dueBalance > 0
+                          ? 'bg-amber-50/70 border-amber-300'
+                          : 'bg-purple-50/70 border-purple-300'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-xs font-extrabold text-slate-900 truncate">
+                          {sb.teacherName}
                         </div>
-                        <div className="text-[10px] text-slate-500 font-semibold">
-                          {sal.paymentMode}
-                          {sal.utrNumber ? ` · UTR: ${sal.utrNumber}` : ''}
-                        </div>
-                      </td>
-                      <td className="py-2.5 px-4 text-right">
-                        <div className="font-extrabold text-emerald-700 font-mono">
-                          ₹{Number(sal.netPaid).toLocaleString('en-IN')}
-                        </div>
-                        <div className="text-[10px] text-slate-500 space-x-1">
-                          <span>Fix: ₹{Number(sal.basicSalary || 0).toLocaleString('en-IN')}</span>
-                          {Number(sal.absentDeduction || 0) > 0 && (
-                            <span className="text-rose-700 font-semibold">
-                              · Abs({sal.effectiveAbsentDays ?? sal.absentDays ?? 0}d): -₹
-                              {Number(sal.absentDeduction).toLocaleString('en-IN')}
+                        <div className="text-[10px] font-bold">
+                          {sb.dueBalance > 0 ? (
+                            <span className="text-rose-700">
+                              बकाया (Due): ₹{sb.dueBalance.toLocaleString('en-IN')}
                             </span>
-                          )}
-                          {(sal.extraDeduction !== undefined
-                            ? Number(sal.extraDeduction)
-                            : Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))) > 0 && (
-                            <span className="text-rose-700 font-semibold">
-                              · Extra: -₹
-                              {(sal.extraDeduction !== undefined
-                                ? Number(sal.extraDeduction)
-                                : Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))
-                              ).toLocaleString('en-IN')}
-                            </span>
-                          )}
-                          {Number(sal.bonus || 0) > 0 && (
-                            <span className="text-emerald-700 font-semibold">
-                              · Bonus: +₹{Number(sal.bonus).toLocaleString('en-IN')}
+                          ) : (
+                            <span className="text-purple-800">
+                              एडवांस (Advance): ₹{sb.advanceBalance.toLocaleString('en-IN')}
                             </span>
                           )}
                         </div>
-                      </td>
-                      <td className="py-2.5 px-4 text-right">
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              const hasAutoMeta =
-                                sal.absentDeduction !== undefined ||
-                                sal.effectiveAbsentDays !== undefined;
-                              const loadedExtra =
-                                sal.extraDeduction !== undefined
-                                  ? sal.extraDeduction
-                                  : hasAutoMeta
-                                  ? Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))
-                                  : Number(sal.deductions || 0);
-                              setEditingSalId(sal.id);
-                              setSalTeacherId(sal.teacherId);
-                              setSalMonth(sal.month);
-                              setSalYear(sal.year || String(new Date().getFullYear()));
-                              setSalBasic(String(sal.basicSalary));
-                              setSalBonus(String(sal.bonus || 0));
-                              setSalBonusReason(sal.bonusReason || '');
-                              setSalDeduction(String(loadedExtra));
-                              setSalDeductionReason(sal.deductionReason || '');
-                              setSalAutoDeductAbsent(hasAutoMeta ? Number(sal.absentDeduction || 0) > 0 || Number(sal.effectiveAbsentDays || 0) === 0 : false);
-                              setSalDeductLeave(false);
-                              setSalMode(sal.paymentMode);
-                              setSalUtr(sal.utrNumber || '');
-                              setSalUnverifiedAck(false);
-                            }}
-                            className="p-1.5 bg-blue-50 text-[#0018A8] hover:bg-[#0018A8] hover:text-white rounded-lg cursor-pointer"
-                            title="Edit Salary Slip"
-                          >
-                            <Edit2 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handlePrintSalarySlip(sal)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
-                          >
-                            <Printer className="w-3.5 h-3.5" /> Slip
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              saveFinanceData({
-                                ...financeData,
-                                salaries: financeData.salaries.filter(
-                                  (item) => item.id !== sal.id
-                                ),
-                              })
-                            }
-                            className="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white rounded-lg cursor-pointer"
-                            title="Delete Salary Record"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
+                      </div>
+                      {sb.teacherId && coreDirectory.teachers.some((t) => t.id === sb.teacherId) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const tch = coreDirectory.teachers.find((t) => t.id === sb.teacherId);
+                            setEditingSalId(null);
+                            setSalTeacherId(sb.teacherId);
+                            if (tch?.salary !== undefined) setSalBasic(String(tch.salary));
+                            setSalAdjustPrevBalance(true);
+                            setSalPaidManuallyEdited(false);
+                            setSalPaidAmount('');
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-[10px] font-extrabold cursor-pointer whitespace-nowrap"
+                        >
+                          Adjust / Pay
+                        </button>
+                      )}
+                    </div>
                   ))}
-                </tbody>
-              </table>
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-bold text-slate-900">
+                  Staff Payroll Register (Edit / Update / Print / Delete)
+                </h3>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={salRegisterSearch}
+                    onChange={(e) => setSalRegisterSearch(e.target.value)}
+                    placeholder="नाम / वाउचर / विवरण खोजें..."
+                    className="h-8 px-2.5 rounded-lg border border-slate-200 text-xs w-44"
+                  />
+                  {(
+                    [
+                      { id: 'ALL', label: 'All' },
+                      { id: 'DUE', label: 'बकाया (Due)' },
+                      { id: 'ADVANCE', label: 'एडवांस (Adv)' },
+                      { id: 'SETTLED', label: 'पूर्ण (Paid)' },
+                    ] as const
+                  ).map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setSalFilterStatus(f.id)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${
+                        salFilterStatus === f.id
+                          ? 'bg-[#0B1D51] text-white border-[#0B1D51]'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 text-[11px] font-bold uppercase text-slate-500 border-b border-slate-200">
+                      <th className="py-3 px-4">Voucher &amp; Date</th>
+                      <th className="py-3 px-4">Staff &amp; Description</th>
+                      <th className="py-3 px-4">Month &amp; Mode</th>
+                      <th className="py-3 px-4 text-right">Payable / Paid / Balance</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs">
+                    {financeData.salaries
+                      .filter((sal) => {
+                        const st = getSlipSettlement(sal);
+                        if (salFilterStatus === 'DUE' && st.dueBalance <= 0) return false;
+                        if (salFilterStatus === 'ADVANCE' && st.advanceBalance <= 0) return false;
+                        if (
+                          salFilterStatus === 'SETTLED' &&
+                          (st.dueBalance > 0 || st.advanceBalance > 0)
+                        )
+                          return false;
+                        const q = salRegisterSearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          (sal.teacherName || '').toLowerCase().includes(q) ||
+                          (sal.voucherNo || '').toLowerCase().includes(q) ||
+                          (sal.month || '').toLowerCase().includes(q) ||
+                          (sal.paymentDescription || '').toLowerCase().includes(q)
+                        );
+                      })
+                      .map((sal) => {
+                        const st = getSlipSettlement(sal);
+                        return (
+                      <tr key={sal.id} className="hover:bg-slate-50/80">
+                        <td className="py-2.5 px-4">
+                          <div className="font-mono font-bold text-slate-700">
+                            {sal.voucherNo}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500">
+                            {formatDateDMY(sal.paymentDate)}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 max-w-xs">
+                          <div className="font-bold text-slate-900">{sal.teacherName}</div>
+                          {sal.payoutTargetMasked && (
+                            <div className="text-[10px] font-mono text-slate-500">
+                              {sal.payoutTargetMasked}
+                            </div>
+                          )}
+                          {sal.paymentDescription && (
+                            <div className="mt-1 text-[10px] text-amber-900 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5 leading-snug">
+                              📝 {sal.paymentDescription}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-4">
+                          <div className="font-semibold">
+                            {sal.month} {sal.year}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-semibold">
+                            {sal.paymentMode}
+                            {sal.utrNumber ? ` · UTR: ${sal.utrNumber}` : ''}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 text-right">
+                          <div className="text-[10px] font-semibold text-slate-600">
+                            बना (Payable):{' '}
+                            <span className="font-mono font-bold text-[#0018A8]">
+                              ₹{st.payable.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="font-extrabold text-emerald-700 font-mono text-sm">
+                            दिया: ₹{st.paid.toLocaleString('en-IN')}
+                          </div>
+                          <div className="mt-0.5 flex justify-end">
+                            {st.dueBalance > 0 ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 border border-amber-300 text-rose-800 text-[10px] font-black">
+                                बकाया (Due): ₹{st.dueBalance.toLocaleString('en-IN')}
+                              </span>
+                            ) : st.advanceBalance > 0 ? (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-purple-100 border border-purple-300 text-purple-800 text-[10px] font-black">
+                                एडवांस (Adv): ₹{st.advanceBalance.toLocaleString('en-IN')}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-extrabold">
+                                ✓ Full Paid
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-500 space-x-1 mt-0.5">
+                            <span>Fix: ₹{Number(sal.basicSalary || 0).toLocaleString('en-IN')}</span>
+                            {Number(sal.absentDeduction || 0) > 0 && (
+                              <span className="text-rose-700 font-semibold">
+                                · Abs({sal.effectiveAbsentDays ?? sal.absentDays ?? 0}d): -₹
+                                {Number(sal.absentDeduction).toLocaleString('en-IN')}
+                              </span>
+                            )}
+                            {(sal.extraDeduction !== undefined
+                              ? Number(sal.extraDeduction)
+                              : Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))) > 0 && (
+                              <span className="text-rose-700 font-semibold">
+                                · Extra: -₹
+                                {(sal.extraDeduction !== undefined
+                                  ? Number(sal.extraDeduction)
+                                  : Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))
+                                ).toLocaleString('en-IN')}
+                              </span>
+                            )}
+                            {Number(sal.bonus || 0) > 0 && (
+                              <span className="text-emerald-700 font-semibold">
+                                · Bonus: +₹{Number(sal.bonus).toLocaleString('en-IN')}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-2.5 px-4 text-right">
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const hasAutoMeta =
+                                  sal.absentDeduction !== undefined ||
+                                  sal.effectiveAbsentDays !== undefined;
+                                const loadedExtra =
+                                  sal.extraDeduction !== undefined
+                                    ? sal.extraDeduction
+                                    : hasAutoMeta
+                                    ? Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))
+                                    : Number(sal.deductions || 0);
+                                setEditingSalId(sal.id);
+                                setSalTeacherId(sal.teacherId);
+                                setSalMonth(sal.month);
+                                setSalYear(sal.year || String(new Date().getFullYear()));
+                                setSalBasic(String(sal.basicSalary));
+                                setSalBonus(String(sal.bonus || 0));
+                                setSalBonusReason(sal.bonusReason || '');
+                                setSalDeduction(String(loadedExtra));
+                                setSalDeductionReason(sal.deductionReason || '');
+                                setSalAutoDeductAbsent(
+                                  hasAutoMeta
+                                    ? Number(sal.absentDeduction || 0) > 0 ||
+                                        Number(sal.effectiveAbsentDays || 0) === 0
+                                    : false
+                                );
+                                setSalDeductLeave(false);
+                                setSalAdjustPrevBalance(Boolean(sal.previousBalanceAdjusted));
+                                setSalPaidAmount(String(sal.netPaid ?? 0));
+                                setSalPaidManuallyEdited(true);
+                                setSalPaymentDate(
+                                  sal.paymentDate || new Date().toISOString().slice(0, 10)
+                                );
+                                setSalPaymentDescription(sal.paymentDescription || '');
+                                setSalMode(sal.paymentMode);
+                                setSalUtr(sal.utrNumber || '');
+                                setSalUnverifiedAck(false);
+                              }}
+                              className="p-1.5 bg-blue-50 text-[#0018A8] hover:bg-[#0018A8] hover:text-white rounded-lg cursor-pointer"
+                              title="Edit Salary Slip"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handlePrintSalarySlip(sal)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-[11px] font-semibold cursor-pointer"
+                            >
+                              <Printer className="w-3.5 h-3.5" /> Slip
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                saveFinanceData({
+                                  ...financeData,
+                                  salaries: financeData.salaries.filter(
+                                    (item) => item.id !== sal.id
+                                  ),
+                                })
+                              }
+                              className="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white rounded-lg cursor-pointer"
+                              title="Delete Salary Record"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                        );
+                      })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         </div>
