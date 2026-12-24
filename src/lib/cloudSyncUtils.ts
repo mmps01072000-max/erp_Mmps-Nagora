@@ -78,6 +78,7 @@ export interface FirestoreWriteResult {
   ok: boolean;
   updatedAtMs: number;
   chunkCount: number;
+  provider?: 'supabase' | 'firestore' | 'firestore_failover';
   isQuotaError?: boolean;
   isOfflineError?: boolean;
   errorMessage?: string;
@@ -87,11 +88,79 @@ export interface FirestoreReadResult {
   reachable: boolean;
   exists: boolean;
   unchanged?: boolean;
+  provider?: 'supabase' | 'firestore' | 'firestore_failover';
   data?: Record<string, unknown>;
   serializedJson?: string;
   updatedAtMs: number;
   errorMessage?: string;
   isQuotaError?: boolean;
+}
+
+const SUPABASE_CATCHUP_KEY = 'mmps_supabase_catchup_v1';
+
+function readSupabaseCatchupMap(): Record<string, number> {
+  try {
+    const raw = localStorage.getItem(SUPABASE_CATCHUP_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, number>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeSupabaseCatchupMap(map: Record<string, number>): void {
+  try {
+    if (Object.keys(map).length === 0) {
+      localStorage.removeItem(SUPABASE_CATCHUP_KEY);
+    } else {
+      localStorage.setItem(SUPABASE_CATCHUP_KEY, JSON.stringify(map));
+    }
+  } catch {
+    // Ignore storage quota
+  }
+}
+
+export function markSupabaseCatchupNeeded(
+  targetSchoolId: string,
+  moduleId: ModuleId,
+  updatedAtMs: number
+): void {
+  const cleanSchool = (targetSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
+  const key = `${cleanSchool}__${moduleId}`;
+  const map = readSupabaseCatchupMap();
+  map[key] = Math.max(map[key] || 0, updatedAtMs);
+  writeSupabaseCatchupMap(map);
+}
+
+export function clearSupabaseCatchupNeeded(targetSchoolId: string, moduleId: ModuleId): void {
+  const cleanSchool = (targetSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
+  const key = `${cleanSchool}__${moduleId}`;
+  const map = readSupabaseCatchupMap();
+  if (key in map) {
+    delete map[key];
+    writeSupabaseCatchupMap(map);
+  }
+}
+
+export function getSupabaseCatchupTs(targetSchoolId: string, moduleId: ModuleId): number {
+  const cleanSchool = (targetSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
+  const map = readSupabaseCatchupMap();
+  return Number(map[`${cleanSchool}__${moduleId}`] || 0);
+}
+
+export function getSupabaseCatchupModulesForSchool(targetSchoolId: string): ModuleId[] {
+  const cleanSchool = (targetSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
+  const prefix = `${cleanSchool}__`;
+  const map = readSupabaseCatchupMap();
+  const valid: ModuleId[] = [
+    'core_directory',
+    'students_data',
+    'finance_data',
+    'academic_ops',
+    'access_control',
+  ];
+  return valid.filter((mId) => Number(map[`${prefix}${mId}`] || 0) > 0);
 }
 
 export function isNetworkOfflineError(error: unknown): boolean {
@@ -110,7 +179,7 @@ export function isNetworkOfflineError(error: unknown): boolean {
  * Awaited, byte-safe, multi-chunk Firestore write for a school module.
  * Never silently swallows errors; returns structured success/failure so UI stays 100% honest.
  */
-function withWriteTimeout<T>(promise: Promise<T>, ms = 12000): Promise<T> {
+function withWriteTimeout<T>(promise: Promise<T>, ms = 18000): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error('WRITE_QUOTA_BACKOFF_TIMEOUT: Cloud write timed out (likely daily write quota reached).'));
@@ -128,7 +197,7 @@ function withWriteTimeout<T>(promise: Promise<T>, ms = 12000): Promise<T> {
   });
 }
 
-function withReadTimeout<T>(promise: Promise<T>, ms = 6000): Promise<T> {
+function withReadTimeout<T>(promise: Promise<T>, ms = 8000): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       reject(new Error('READ_NETWORK_TIMEOUT: Cloud read timed out.'));
@@ -146,24 +215,13 @@ function withReadTimeout<T>(promise: Promise<T>, ms = 6000): Promise<T> {
   });
 }
 
-export async function writeModuleToFirestore(
+async function writeModuleToFirestoreInternal(
   targetSchoolId: string,
   moduleId: ModuleId,
   serializedJson: string,
-  updatedAtMs: number
+  updatedAtMs: number,
+  providerTag: 'firestore' | 'firestore_failover' = 'firestore'
 ): Promise<FirestoreWriteResult> {
-  if (isSupabaseEnabled()) {
-    const supaRes = await writeModuleToSupabase(targetSchoolId, moduleId, serializedJson, updatedAtMs);
-    return {
-      ok: supaRes.ok,
-      updatedAtMs: supaRes.updatedAtMs,
-      chunkCount: 1,
-      isQuotaError: false,
-      isOfflineError: supaRes.isOfflineError,
-      errorMessage: supaRes.errorMessage,
-    };
-  }
-
   const cloudDocId = getWebCloudDocId(targetSchoolId, moduleId);
   const basePath = `schools/${SCHOOL_ID}/sync_modules/${cloudDocId}`;
   const chunks = splitJsonIntoByteChunks(serializedJson);
@@ -193,7 +251,7 @@ export async function writeModuleToFirestore(
             );
           })
         ),
-        15000
+        20_000
       );
     }
 
@@ -213,13 +271,14 @@ export async function writeModuleToFirestore(
         },
         { merge: true }
       ),
-      12000
+      18_000
     );
 
     return {
       ok: true,
       updatedAtMs,
       chunkCount: chunks.length,
+      provider: providerTag,
     };
   } catch (err) {
     const info = handleFirestoreError(err, OperationType.WRITE, basePath, false);
@@ -229,11 +288,72 @@ export async function writeModuleToFirestore(
       ok: false,
       updatedAtMs,
       chunkCount: chunks.length,
+      provider: providerTag,
       isQuotaError: quotaErr,
       isOfflineError: offlineErr,
       errorMessage: info.error,
     };
   }
+}
+
+export async function writeModuleToFirestore(
+  targetSchoolId: string,
+  moduleId: ModuleId,
+  serializedJson: string,
+  updatedAtMs: number
+): Promise<FirestoreWriteResult> {
+  if (isSupabaseEnabled()) {
+    const supaRes = await writeModuleToSupabase(targetSchoolId, moduleId, serializedJson, updatedAtMs);
+    if (supaRes.ok) {
+      clearSupabaseCatchupNeeded(targetSchoolId, moduleId);
+      return {
+        ok: true,
+        updatedAtMs: supaRes.updatedAtMs,
+        chunkCount: 1,
+        provider: 'supabase',
+      };
+    }
+
+    // DUAL-CLOUD AUTOMATIC FAILOVER:
+    // If browser is online but Supabase timed out / returned 504 / 57014 / was momentarily unreachable,
+    // immediately fail over to Firebase Firestore chunked write so user edits are STILL safely saved in Cloud!
+    const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (browserOnline) {
+      const fbRes = await writeModuleToFirestoreInternal(
+        targetSchoolId,
+        moduleId,
+        serializedJson,
+        updatedAtMs,
+        'firestore_failover'
+      );
+      if (fbRes.ok) {
+        markSupabaseCatchupNeeded(targetSchoolId, moduleId, updatedAtMs);
+        return fbRes;
+      }
+      // Both clouds failed — return accurate combined error
+      return {
+        ok: false,
+        updatedAtMs: supaRes.updatedAtMs,
+        chunkCount: fbRes.chunkCount,
+        provider: 'supabase',
+        isQuotaError: Boolean(fbRes.isQuotaError),
+        isOfflineError: Boolean(supaRes.isOfflineError || fbRes.isOfflineError),
+        errorMessage: supaRes.errorMessage || fbRes.errorMessage,
+      };
+    }
+
+    return {
+      ok: false,
+      updatedAtMs: supaRes.updatedAtMs,
+      chunkCount: 1,
+      provider: 'supabase',
+      isQuotaError: false,
+      isOfflineError: true,
+      errorMessage: supaRes.errorMessage,
+    };
+  }
+
+  return writeModuleToFirestoreInternal(targetSchoolId, moduleId, serializedJson, updatedAtMs, 'firestore');
 }
 
 /**
@@ -277,13 +397,13 @@ export async function reassembleModuleSnapshot(
         Array.from({ length: chunkCount - 1 }, (_, idx) => {
           const chunkRef = doc(db, 'schools', SCHOOL_ID, 'sync_modules', `${cloudDocId}__p${idx + 1}`);
           return preferServer
-            ? withReadTimeout(getDocFromServer(chunkRef), 5000).catch(() =>
-                withReadTimeout(getDoc(chunkRef), 4000)
+            ? withReadTimeout(getDocFromServer(chunkRef), 6000).catch(() =>
+                withReadTimeout(getDoc(chunkRef), 5000)
               )
-            : withReadTimeout(getDoc(chunkRef), 4000);
+            : withReadTimeout(getDoc(chunkRef), 5000);
         })
       ),
-      8000
+      12_000
     );
 
     for (const cSnap of chunkSnaps) {
@@ -313,7 +433,7 @@ export async function reassembleModuleSnapshot(
 }
 
 /**
- * Reads the authoritative Cloud Firestore module document (preferring server fetch so stale SDK cache never wins).
+ * Reads the authoritative Cloud module document (Supabase primary with automatic Firebase Firestore failover).
  */
 export async function readModuleFromFirestore(
   targetSchoolId: string,
@@ -329,39 +449,95 @@ export async function readModuleFromFirestore(
       knownUpdatedAtMs,
       fastMode ? 1 : 2
     );
+
     if (supaRes.reachable && supaRes.exists) {
+      // If a previous write used Firestore failover while Supabase was down, check if Firestore has a newer revision
+      const pendingCatchupTs = getSupabaseCatchupTs(targetSchoolId, moduleId);
+      if (pendingCatchupTs > 0 && supaRes.updatedAtMs < pendingCatchupTs) {
+        const fbNewer = await readModuleFromFirestoreInternal(
+          targetSchoolId,
+          moduleId,
+          preferServer,
+          0,
+          fastMode ? 4000 : 6500
+        );
+        if (fbNewer.exists && fbNewer.serializedJson && fbNewer.updatedAtMs > supaRes.updatedAtMs) {
+          void writeModuleToSupabase(
+            targetSchoolId,
+            moduleId,
+            fbNewer.serializedJson,
+            fbNewer.updatedAtMs
+          ).then((r) => {
+            if (r.ok) clearSupabaseCatchupNeeded(targetSchoolId, moduleId);
+          });
+          return {
+            ...fbNewer,
+            provider: 'firestore_failover',
+          };
+        }
+      } else if (pendingCatchupTs > 0 && supaRes.updatedAtMs >= pendingCatchupTs) {
+        clearSupabaseCatchupNeeded(targetSchoolId, moduleId);
+      }
+
       return {
         reachable: true,
         exists: true,
         unchanged: supaRes.unchanged,
+        provider: 'supabase',
         data: supaRes.data,
         serializedJson: supaRes.serializedJson,
         updatedAtMs: supaRes.updatedAtMs,
       };
     }
+
     // If Supabase is reachable and empty (first-time setup), automatically migrate existing data from Firebase Firestore once!
-    // Bound this migration check tightly so Firestore quota/network stalls can never hang login or startup.
     if (supaRes.reachable && !supaRes.exists) {
       const fbFallback = await readModuleFromFirestoreInternal(
         targetSchoolId,
         moduleId,
         preferServer,
         0,
-        fastMode ? 3500 : 5000
+        fastMode ? 4000 : 6000
       );
       if (fbFallback.exists && fbFallback.serializedJson) {
         const migrateTs = Math.max(fbFallback.updatedAtMs, Date.now());
         void writeModuleToSupabase(targetSchoolId, moduleId, fbFallback.serializedJson, migrateTs);
         return {
           ...fbFallback,
+          provider: 'firestore_failover',
           updatedAtMs: migrateTs,
         };
       }
-      return supaRes;
+      return {
+        ...supaRes,
+        provider: 'supabase',
+      };
     }
+
+    // DUAL-CLOUD READ FAILOVER:
+    // Supabase timed out or was unreachable — automatically read from Firebase Firestore Backup Cloud
+    // instead of declaring the entire app offline!
+    const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+    if (browserOnline) {
+      const fbBackup = await readModuleFromFirestoreInternal(
+        targetSchoolId,
+        moduleId,
+        preferServer,
+        knownUpdatedAtMs,
+        fastMode ? 4500 : 7500
+      );
+      if (fbBackup.reachable) {
+        return {
+          ...fbBackup,
+          provider: 'firestore_failover',
+        };
+      }
+    }
+
     return {
       reachable: false,
       exists: false,
+      provider: 'supabase',
       updatedAtMs: 0,
       errorMessage: supaRes.errorMessage,
     };
@@ -372,7 +548,7 @@ export async function readModuleFromFirestore(
     moduleId,
     preferServer,
     knownUpdatedAtMs,
-    fastMode ? 4500 : 6500
+    fastMode ? 4500 : 7500
   );
 }
 

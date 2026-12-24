@@ -66,6 +66,8 @@ import { getLinkedSiblingsForStudent, getPrimarySiblingMobile } from '../lib/sib
 import { DEFAULT_MP_SCHOOL_HOLIDAYS } from '../lib/academicAutoGenerators';
 import { loadModuleFromIndexedDb, saveModuleToIndexedDb } from '../lib/unlimitedLocalDb';
 import {
+  clearSupabaseCatchupNeeded,
+  getSupabaseCatchupModulesForSchool,
   getWebCloudDocId,
   readModuleFromFirestore,
   reassembleModuleSnapshot,
@@ -79,6 +81,7 @@ import {
   readModuleTimestampFromSupabase,
   saveMediaToSupabase,
   subscribeSupabaseModules,
+  writeModuleToSupabase,
 } from '../lib/supabaseClient';
 import {
   CloudDailyBackupMeta,
@@ -583,7 +586,7 @@ async function readBestLocalModuleBackup<T>(
   return null;
 }
 
-const activeIdbWrites = new Set<Promise<void>>();
+const activeIdbWrites = new Set<Promise<unknown>>();
 
 async function flushAllIndexedDbWrites(): Promise<void> {
   if (activeIdbWrites.size === 0) return;
@@ -792,6 +795,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const pendingPayloadsRef = useRef<
     Record<string, { moduleId: ModuleId; data: unknown; schoolId: string; updatedAtMs: number }>
   >({});
+  // Strict per-module write serialization: only ONE cloud write per module can be in-flight at a time.
+  // Any newer edit arriving mid-write is queued and pushed automatically the moment the current write finishes.
+  const inFlightModuleKeysRef = useRef<Set<string>>(new Set());
+  const queuedModulePayloadsRef = useRef<
+    Record<
+      string,
+      {
+        moduleId: ModuleId;
+        payload: Record<string, unknown>;
+        schoolId: string;
+        updatedAtMs: number;
+        forcePush: boolean;
+      }
+    >
+  >({});
+  const isRetryingSyncRef = useRef<boolean>(false);
   const initialCloudHydratedRef = useRef<boolean>(false);
   const studentLedgerRef = useRef<StudentLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'students'));
   const feeLedgerRef = useRef<FeeLedgerMap>(loadLocalLedgerSync(activeSchoolId, 'finance'));
@@ -856,6 +875,21 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const lsTs = lsRecord?.updatedAtMs || 0;
         if (idbRecord.updatedAtMs >= lsTs && idbRecord.updatedAtMs > currentKnownTs) {
           moduleTimestampsRef.current[hashKey] = idbRecord.updatedAtMs;
+          if (idbRecord.pendingCloudWrite) {
+            dirtyLocalModulesRef.current.add(hashKey);
+            pendingPayloadsRef.current[hashKey] = {
+              moduleId,
+              data: idbRecord.data,
+              schoolId: currentSchId,
+              updatedAtMs: idbRecord.updatedAtMs,
+            };
+            setPendingSyncCount(dirtyLocalModulesRef.current.size);
+          } else {
+            lastKnownCloudTsRef.current[hashKey] = Math.max(
+              lastKnownCloudTsRef.current[hashKey] || 0,
+              idbRecord.updatedAtMs
+            );
+          }
           if (moduleId === 'core_directory') {
             const normCore = normalizeCoreDirectory(
               idbRecord.data as Partial<CoreDirectoryPayload> & Record<string, unknown>,
@@ -1249,7 +1283,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     []
   );
 
-  // Awaited, timestamp-protected, multi-chunk Cloud Firestore + Express DB save
+  // Awaited, timestamp-protected, serialized Dual-Cloud (Supabase + Firestore failover) + Express DB save
   const pushModuleUpdate = useCallback(
     async <T extends object>(
       moduleId: ModuleId,
@@ -1261,7 +1295,6 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
       const hashKey = `${targetSchoolId}__${moduleId}`;
       const outgoingPayload = stripUndefinedDeep(payload as unknown as Record<string, unknown>);
-      const serializedHash = JSON.stringify(outgoingPayload);
       const updatedAtMs =
         typeof explicitUpdatedAtMs === 'number' && explicitUpdatedAtMs > 0
           ? explicitUpdatedAtMs
@@ -1272,18 +1305,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         updatedAtMs
       );
 
-      // Skip identical payload if already confirmed on Cloud and not forced
-      if (
-        !forcePush &&
-        lastPushedHashRef.current[hashKey] === serializedHash &&
-        !dirtyLocalModulesRef.current.has(hashKey)
-      ) {
-        setSyncStatus(dirtyLocalModulesRef.current.size > 0 ? 'error' : 'connected');
-        return true;
-      }
-
       // If user selected 100% Local Unlimited mode, save locally + Express only (keep pendingCloudWrite=true so switching back to Cloud never wipes local edits!)
       if (storageModeRef.current === 'LOCAL_UNLIMITED') {
+        const serializedHash = JSON.stringify(outgoingPayload);
         saveLocalModuleBackup(moduleId, payload, true, targetSchoolId, updatedAtMs);
         pendingPayloadsRef.current[hashKey] = {
           moduleId,
@@ -1316,7 +1340,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return true;
       }
 
-      // 1) Mark pendingCloudWrite = true in Unlimited IndexedDB & localStorage BEFORE awaiting Cloud
+      // 1) Mark pendingCloudWrite = true in Unlimited IndexedDB & localStorage IMMEDIATELY
       dirtyLocalModulesRef.current.add(hashKey);
       pendingPayloadsRef.current[hashKey] = {
         moduleId,
@@ -1326,111 +1350,209 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       saveLocalModuleBackup(moduleId, payload, true, targetSchoolId, updatedAtMs);
       updatePendingCounter();
-      setSyncStatus('syncing');
 
-      // 2) Push to Express server DB in background (when running inside AI Studio / Node server)
-      fetch('/api/web-erp-db', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          schoolId: targetSchoolId,
-          moduleId,
-          data: outgoingPayload,
-          updatedAtMs,
-        }),
-      }).catch(() => {
-        // Expected on static Netlify hosting (mmpsnagora.in)
-      });
-
-      // 2.5) OPTIMISTIC CONCURRENCY / READ-BEFORE-WRITE SAFETY GUARD:
-      // Before writing ANY module to Cloud, check if another computer/phone/teacher saved
-      // a newer version since our last read. If so, fetch & safe-merge FIRST so ZERO data is ever overwritten!
-      let payloadToSave: Record<string, unknown> = outgoingPayload;
-      let finalSerializedHash = serializedHash;
-      let finalUpdatedAtMs = updatedAtMs;
-
-      if (!forcePush && isSupabaseEnabled()) {
-        const knownRemoteTs = lastKnownCloudTsRef.current[hashKey] || 0;
-        const latestRemoteTs = await readModuleTimestampFromSupabase(targetSchoolId, moduleId);
-        if (latestRemoteTs && latestRemoteTs > knownRemoteTs) {
-          // Pull latest Cloud delete/edit ledgers FIRST so deleted exams/students/fees NEVER resurrect during merge!
-          const [freshCloud] = await Promise.all([
-            readModuleFromFirestore(targetSchoolId, moduleId, true, 0),
-            syncModuleLedgersFromCloud(targetSchoolId, moduleId),
-          ]);
-          if (freshCloud.exists && freshCloud.data && mergePayloadRef.current) {
-            const merged = mergePayloadRef.current(
-              moduleId,
-              freshCloud.data,
-              outgoingPayload,
-              freshCloud.updatedAtMs,
-              updatedAtMs
-            );
-            payloadToSave = stripUndefinedDeep(merged);
-            finalSerializedHash = JSON.stringify(payloadToSave);
-            finalUpdatedAtMs = Math.max(Date.now(), updatedAtMs, freshCloud.updatedAtMs + 1);
-            moduleTimestampsRef.current[hashKey] = finalUpdatedAtMs;
-            applySingleModuleToState(moduleId, payloadToSave, targetSchoolId, finalUpdatedAtMs, true);
-          }
+      // SERIALIZED PER-MODULE LOCK:
+      // If a write for this exact module is already in-flight, coalesce this newer snapshot into
+      // queuedModulePayloadsRef so two 2.5MB writes NEVER race, lock-timeout, or overwrite each other out of order!
+      if (inFlightModuleKeysRef.current.has(hashKey)) {
+        const existingQueued = queuedModulePayloadsRef.current[hashKey];
+        if (!existingQueued || updatedAtMs >= existingQueued.updatedAtMs) {
+          queuedModulePayloadsRef.current[hashKey] = {
+            moduleId,
+            payload: outgoingPayload,
+            schoolId: targetSchoolId,
+            updatedAtMs,
+            forcePush: Boolean(forcePush || existingQueued?.forcePush),
+          };
         }
-      }
-
-      // 3) AWAIT real Cloud DB write (Supabase 24x7 primary / Firestore fallback)
-      const cloudRes = await writeModuleToFirestore(
-        targetSchoolId,
-        moduleId,
-        finalSerializedHash,
-        finalUpdatedAtMs
-      );
-
-      if (cloudRes.ok) {
-        quotaWritePausedRef.current = false;
-        lastKnownCloudTsRef.current[hashKey] = Math.max(
-          lastKnownCloudTsRef.current[hashKey] || 0,
-          finalUpdatedAtMs
-        );
-        // Only clear pending flag if a newer edit hasn't arrived while this write was in flight
-        const latestLocalTs = moduleTimestampsRef.current[hashKey] || 0;
-        if (latestLocalTs <= finalUpdatedAtMs) {
-          dirtyLocalModulesRef.current.delete(hashKey);
-          delete pendingPayloadsRef.current[hashKey];
-          lastPushedHashRef.current[hashKey] = finalSerializedHash;
-          saveLocalModuleBackup(moduleId, payloadToSave, false, targetSchoolId, finalUpdatedAtMs);
-        }
-        updatePendingCounter();
-        if (dirtyLocalModulesRef.current.size === 0) {
-          setSyncStatus('connected');
-          setSyncError(null);
-          const providerLabel = isSupabaseEnabled() ? 'Supabase 24×7 Saved ✓' : 'Cloud Saved ✓';
-          setLastSyncedAt(
-            `${providerLabel} · ${new Date().toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-              second: '2-digit',
-            })}`
-          );
-        }
+        setSyncStatus('syncing');
         return true;
       }
 
-      // 4) Cloud write FAILED — stay 100% HONEST, keep pendingCloudWrite=true so it retries and NEVER gets overwritten!
-      if (cloudRes.isQuotaError) {
-        quotaWritePausedRef.current = true;
-        setSyncError(
-          '⚠️ Firebase फ्री कोटा आज के लिए भर गया है। आपका नया डेटा अभी इस डिवाइस में सुरक्षित है (Cloud पर सेव बाकी है) — कृपया तुरंत "PC बैकअप" डाउनलोड करें और बाद में "अभी Cloud पर सेव करें" दबाएँ।'
-        );
-      } else if (cloudRes.isOfflineError) {
-        setSyncError(
-          '⚠️ इंटरनेट या Cloud से कनेक्शन टूट गया है। आपका बदलाव इस डिवाइस में सुरक्षित है — नेटवर्क आते ही अपने-आप Cloud पर सेव हो जाएगा।'
-        );
-      } else {
-        setSyncError(
-          `⚠️ Cloud पर सेव करने में त्रुटि आई (${cloudRes.errorMessage || 'Unknown error'})। आपका डेटा इस डिवाइस में सुरक्षित है — कृपया "अभी Cloud पर सेव करें" दबाएँ या PC बैकअप लें।`
-        );
+      inFlightModuleKeysRef.current.add(hashKey);
+      let currentJob: {
+        moduleId: ModuleId;
+        payload: Record<string, unknown>;
+        schoolId: string;
+        updatedAtMs: number;
+        forcePush: boolean;
+      } | null = {
+        moduleId,
+        payload: outgoingPayload,
+        schoolId: targetSchoolId,
+        updatedAtMs,
+        forcePush,
+      };
+      let lastOk = false;
+
+      try {
+        while (currentJob) {
+          const job = currentJob;
+          currentJob = null;
+
+          const serializedHash = JSON.stringify(job.payload);
+          if (
+            !job.forcePush &&
+            lastPushedHashRef.current[hashKey] === serializedHash &&
+            !dirtyLocalModulesRef.current.has(hashKey)
+          ) {
+            lastOk = true;
+            setSyncStatus(dirtyLocalModulesRef.current.size > 0 ? 'error' : 'connected');
+          } else {
+            setSyncStatus('syncing');
+
+            // 2) Push to Express server DB in background (when running inside AI Studio / Node server)
+            fetch('/api/web-erp-db', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                schoolId: job.schoolId,
+                moduleId: job.moduleId,
+                data: job.payload,
+                updatedAtMs: job.updatedAtMs,
+              }),
+            }).catch(() => {
+              // Expected on static Netlify hosting (mmpsnagora.in)
+            });
+
+            // 2.5) OPTIMISTIC CONCURRENCY / READ-BEFORE-WRITE SAFETY GUARD:
+            // Only merge when we have a known remote baseline (>0) AND another device actually saved
+            // a strictly newer revision since our last read — preventing spurious merges or deletion resurrections.
+            let payloadToSave: Record<string, unknown> = job.payload;
+            let finalSerializedHash = serializedHash;
+            let finalUpdatedAtMs = job.updatedAtMs;
+
+            if (!job.forcePush && isSupabaseEnabled()) {
+              const knownRemoteTs = lastKnownCloudTsRef.current[hashKey] || 0;
+              if (knownRemoteTs > 0) {
+                const latestRemoteTs = await readModuleTimestampFromSupabase(
+                  job.schoolId,
+                  job.moduleId
+                );
+                if (latestRemoteTs && latestRemoteTs > knownRemoteTs) {
+                  const [freshCloud] = await Promise.all([
+                    readModuleFromFirestore(job.schoolId, job.moduleId, true, 0),
+                    syncModuleLedgersFromCloud(job.schoolId, job.moduleId),
+                  ]);
+                  if (freshCloud.exists && freshCloud.data && mergePayloadRef.current) {
+                    const merged = mergePayloadRef.current(
+                      job.moduleId,
+                      freshCloud.data,
+                      job.payload,
+                      freshCloud.updatedAtMs,
+                      job.updatedAtMs,
+                      true
+                    );
+                    payloadToSave = stripUndefinedDeep(merged);
+                    finalSerializedHash = JSON.stringify(payloadToSave);
+                    finalUpdatedAtMs = Math.max(
+                      Date.now(),
+                      job.updatedAtMs,
+                      freshCloud.updatedAtMs + 1
+                    );
+                    moduleTimestampsRef.current[hashKey] = Math.max(
+                      moduleTimestampsRef.current[hashKey] || 0,
+                      finalUpdatedAtMs
+                    );
+                    // Only push merged snapshot back into React state if user hasn't typed a newer edit mid-flight
+                    if ((moduleTimestampsRef.current[hashKey] || 0) <= finalUpdatedAtMs) {
+                      applySingleModuleToState(
+                        job.moduleId,
+                        payloadToSave,
+                        job.schoolId,
+                        finalUpdatedAtMs,
+                        true
+                      );
+                    }
+                  }
+                }
+              }
+            }
+
+            // 3) AWAIT real Dual-Cloud write (Supabase primary + automatic Firebase Firestore chunked failover)
+            const cloudRes = await writeModuleToFirestore(
+              job.schoolId,
+              job.moduleId,
+              finalSerializedHash,
+              finalUpdatedAtMs
+            );
+
+            if (cloudRes.ok) {
+              lastOk = true;
+              quotaWritePausedRef.current = false;
+              lastKnownCloudTsRef.current[hashKey] = Math.max(
+                lastKnownCloudTsRef.current[hashKey] || 0,
+                finalUpdatedAtMs
+              );
+              // Only clear pending flag if a newer edit hasn't arrived while this write was in flight
+              const latestLocalTs = moduleTimestampsRef.current[hashKey] || 0;
+              const hasQueuedFollowup = Boolean(queuedModulePayloadsRef.current[hashKey]);
+              if (latestLocalTs <= finalUpdatedAtMs && !hasQueuedFollowup) {
+                dirtyLocalModulesRef.current.delete(hashKey);
+                delete pendingPayloadsRef.current[hashKey];
+                lastPushedHashRef.current[hashKey] = finalSerializedHash;
+                saveLocalModuleBackup(
+                  job.moduleId,
+                  payloadToSave,
+                  false,
+                  job.schoolId,
+                  finalUpdatedAtMs
+                );
+              }
+              updatePendingCounter();
+              if (dirtyLocalModulesRef.current.size === 0 && !hasQueuedFollowup) {
+                setSyncStatus('connected');
+                setSyncError(null);
+                const providerLabel =
+                  cloudRes.provider === 'firestore_failover'
+                    ? 'Cloud Saved (Backup Sync) ✓'
+                    : isSupabaseEnabled()
+                    ? 'Supabase 24×7 Saved ✓'
+                    : 'Cloud Saved ✓';
+                setLastSyncedAt(
+                  `${providerLabel} · ${new Date().toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                    second: '2-digit',
+                  })}`
+                );
+              }
+            } else {
+              lastOk = false;
+              // Cloud write FAILED on BOTH primary & backup — stay 100% HONEST, keep pendingCloudWrite=true in IndexedDB!
+              if (cloudRes.isQuotaError) {
+                quotaWritePausedRef.current = true;
+                setSyncError(
+                  '⚠️ Firebase फ्री कोटा आज के लिए भर गया है। आपका नया डेटा अभी इस डिवाइस में सुरक्षित है (Cloud पर सेव बाकी है) — कृपया तुरंत "PC बैकअप" डाउनलोड करें और बाद में "अभी Cloud पर सेव करें" दबाएँ।'
+                );
+              } else if (cloudRes.isOfflineError) {
+                setSyncError(
+                  '⚠️ इंटरनेट या Cloud से कनेक्शन टूट गया है। आपका बदलाव इस डिवाइस में सुरक्षित है — नेटवर्क आते ही अपने-आप Cloud पर सेव हो जाएगा।'
+                );
+              } else {
+                setSyncError(
+                  `⚠️ Cloud पर सेव करने में त्रुटि आई (${cloudRes.errorMessage || 'Unknown error'})। आपका डेटा इस डिवाइस में सुरक्षित है — कृपया "अभी Cloud पर सेव करें" दबाएँ या PC बैकअप लें।`
+                );
+              }
+              setSyncStatus('error');
+              updatePendingCounter();
+              // Stop draining queue while offline so we don't spam failed retries; retryPendingCloudSync will resume automatically
+              break;
+            }
+          }
+
+          // Check if a newer edit arrived for this module while we were writing — if so, push it immediately next!
+          const nextQueued = queuedModulePayloadsRef.current[hashKey];
+          if (nextQueued) {
+            delete queuedModulePayloadsRef.current[hashKey];
+            currentJob = nextQueued;
+          }
+        }
+      } finally {
+        inFlightModuleKeysRef.current.delete(hashKey);
       }
-      setSyncStatus('error');
-      updatePendingCounter();
-      return false;
+
+      return lastOk;
     },
     [applySingleModuleToState, syncModuleLedgersFromCloud, updatePendingCounter]
   );
@@ -1443,8 +1565,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       cloudData: Record<string, unknown>,
       localData: Record<string, unknown>,
       cloudTs: number,
-      localTs: number
+      localTs: number,
+      preferLocal = false
     ): Record<string, unknown> => {
+      const localWins = preferLocal || localTs >= cloudTs;
       const unionById = <T extends { id?: string }>(cloudArr: T[] = [], localArr: T[] = []): T[] => {
         const map = new Map<string, T>();
         const order: string[] = [];
@@ -1458,7 +1582,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (!map.has(item.id)) {
             order.push(item.id);
             map.set(item.id, item);
-          } else if (localTs >= cloudTs) {
+          } else if (localWins) {
             map.set(item.id, item);
           }
         }
@@ -1515,10 +1639,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return {
           ...cloudData,
           ...localData,
-          settings:
-            localTs >= cloudTs
-              ? { ...(c.settings || {}), ...(l.settings || {}) }
-              : { ...(l.settings || {}), ...(c.settings || {}) },
+          settings: localWins
+            ? { ...(c.settings || {}), ...(l.settings || {}) }
+            : { ...(l.settings || {}), ...(c.settings || {}) },
           notices: combinedNotices,
           teachers: unionById(c.teachers || [], l.teachers || []),
           homework: unionById(c.homework || [], l.homework || []),
@@ -1574,7 +1697,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
             };
             (c.studentAttendance || []).forEach((r) => put(r, true));
-            (l.studentAttendance || []).forEach((r) => put(r, localTs >= cloudTs));
+            (l.studentAttendance || []).forEach((r) => put(r, localWins));
             return order.map((k) => map.get(k)!).filter(Boolean);
           })(),
           teacherAttendance: (() => {
@@ -1594,7 +1717,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
             };
             (c.teacherAttendance || []).forEach((r) => put(r, true));
-            (l.teacherAttendance || []).forEach((r) => put(r, localTs >= cloudTs));
+            (l.teacherAttendance || []).forEach((r) => put(r, localWins));
             return order.map((k) => map.get(k)!).filter(Boolean);
           })(),
           leaveRequests: unionById(c.leaveRequests || [], l.leaveRequests || []),
@@ -1623,7 +1746,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (r?.role) roleMap.set(r.role, r);
         });
         (l.roles || []).forEach((r) => {
-          if (r?.role && (!roleMap.has(r.role) || localTs >= cloudTs)) {
+          if (r?.role && (!roleMap.has(r.role) || localWins)) {
             roleMap.set(r.role, r);
           }
         });
@@ -1631,27 +1754,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...cloudData,
           ...localData,
           roles: Array.from(roleMap.values()),
-          permissions:
-            localTs >= cloudTs
-              ? { ...(c.permissions || {}), ...(l.permissions || {}) }
-              : { ...(l.permissions || {}), ...(c.permissions || {}) },
+          permissions: localWins
+            ? { ...(c.permissions || {}), ...(l.permissions || {}) }
+            : { ...(l.permissions || {}), ...(c.permissions || {}) },
           credentials: unionById(c.credentials || [], l.credentials || []),
-          portalPermissions:
-            localTs >= cloudTs
-              ? {
-                  ...DEFAULT_PORTAL_PERMISSIONS,
-                  ...(c.portalPermissions || {}),
-                  ...(l.portalPermissions || {}),
-                }
-              : {
-                  ...DEFAULT_PORTAL_PERMISSIONS,
-                  ...(l.portalPermissions || {}),
-                  ...(c.portalPermissions || {}),
-                },
+          portalPermissions: localWins
+            ? {
+                ...DEFAULT_PORTAL_PERMISSIONS,
+                ...(c.portalPermissions || {}),
+                ...(l.portalPermissions || {}),
+              }
+            : {
+                ...DEFAULT_PORTAL_PERMISSIONS,
+                ...(l.portalPermissions || {}),
+                ...(c.portalPermissions || {}),
+              },
         };
       }
 
-      return localTs >= cloudTs ? localData : cloudData;
+      return localWins ? localData : cloudData;
     },
     []
   );
@@ -1659,63 +1780,118 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const mergePayloadRef = useRef<typeof mergeCloudAndLocalPayload | null>(null);
   mergePayloadRef.current = mergeCloudAndLocalPayload;
 
-  // Retry all pending local changes that haven't yet been confirmed by Cloud Firestore
+  // Retry all pending local changes (with strict concurrency lock so intervals never overlap!)
   const retryPendingCloudSync = useCallback(async () => {
-    quotaWritePausedRef.current = false;
-    if (storageModeRef.current === 'LOCAL_UNLIMITED') {
-      setStorageModeState('HYBRID_SAVER');
-      storageModeRef.current = 'HYBRID_SAVER';
-      localStorage.setItem('mmps_erp_storage_quota_mode', 'HYBRID_SAVER');
-    }
-    const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
-    const moduleIds: ModuleId[] = [
-      'core_directory',
-      'students_data',
-      'finance_data',
-      'academic_ops',
-      'access_control',
-    ];
+    if (isRetryingSyncRef.current) return;
+    isRetryingSyncRef.current = true;
+    try {
+      quotaWritePausedRef.current = false;
+      if (storageModeRef.current === 'LOCAL_UNLIMITED') {
+        setStorageModeState('HYBRID_SAVER');
+        storageModeRef.current = 'HYBRID_SAVER';
+        localStorage.setItem('mmps_erp_storage_quota_mode', 'HYBRID_SAVER');
+      }
+      const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+      const moduleIds: ModuleId[] = [
+        'core_directory',
+        'students_data',
+        'finance_data',
+        'academic_ops',
+        'access_control',
+      ];
 
-    // Inspect IndexedDB for any pending edits surviving a browser refresh
-    for (const mId of moduleIds) {
-      const hashKey = `${targetSchoolId}__${mId}`;
-      if (!pendingPayloadsRef.current[hashKey]) {
-        const localRec = await readBestLocalModuleBackup<Record<string, unknown>>(mId, targetSchoolId);
-        if (localRec?.pendingCloudWrite && localRec.data) {
-          pendingPayloadsRef.current[hashKey] = {
-            moduleId: mId,
-            data: localRec.data,
-            schoolId: targetSchoolId,
-            updatedAtMs: localRec.updatedAtMs,
-          };
-          dirtyLocalModulesRef.current.add(hashKey);
+      // Inspect IndexedDB for any pending edits surviving a browser refresh
+      for (const mId of moduleIds) {
+        const hashKey = `${targetSchoolId}__${mId}`;
+        if (!pendingPayloadsRef.current[hashKey]) {
+          const localRec = await readBestLocalModuleBackup<Record<string, unknown>>(
+            mId,
+            targetSchoolId
+          );
+          if (localRec?.pendingCloudWrite && localRec.data) {
+            pendingPayloadsRef.current[hashKey] = {
+              moduleId: mId,
+              data: localRec.data,
+              schoolId: targetSchoolId,
+              updatedAtMs: localRec.updatedAtMs,
+            };
+            dirtyLocalModulesRef.current.add(hashKey);
+          }
         }
       }
-    }
-    updatePendingCounter();
+      updatePendingCounter();
 
-    const pendingEntries = Object.values(pendingPayloadsRef.current);
-    if (pendingEntries.length === 0) return;
-
-    setSyncStatus('syncing');
-    for (const item of pendingEntries) {
-      // Read latest Cloud doc AND Cloud delete ledgers first so stale offline caches never resurrect deleted records
-      let payloadToPush = item.data as Record<string, unknown>;
-      const [cloudCheck] = await Promise.all([
-        readModuleFromFirestore(item.schoolId, item.moduleId, true),
-        syncModuleLedgersFromCloud(item.schoolId, item.moduleId),
-      ]);
-      if (cloudCheck.exists && cloudCheck.data) {
-        payloadToPush = mergeCloudAndLocalPayload(
-          item.moduleId,
-          cloudCheck.data,
-          payloadToPush,
-          cloudCheck.updatedAtMs,
-          item.updatedAtMs
-        );
+      const pendingEntries = Object.values(pendingPayloadsRef.current);
+      if (pendingEntries.length === 0) {
+        // Quietly mirror any modules that previously used Firestore failover back to Supabase once Supabase is reachable
+        if (isSupabaseEnabled() && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          const catchupModules = getSupabaseCatchupModulesForSchool(targetSchoolId);
+          for (const mId of catchupModules) {
+            const hashKey = `${targetSchoolId}__${mId}`;
+            if (inFlightModuleKeysRef.current.has(hashKey) || dirtyLocalModulesRef.current.has(hashKey)) {
+              continue;
+            }
+            const stateByModule: Record<ModuleId, unknown> = {
+              core_directory: latestStateRef.current.coreDirectory,
+              students_data: latestStateRef.current.studentsData,
+              finance_data: latestStateRef.current.financeData,
+              academic_ops: latestStateRef.current.academicOps,
+              access_control: latestStateRef.current.accessControl,
+            };
+            const ts = Math.max(moduleTimestampsRef.current[hashKey] || Date.now(), 1);
+            const cleaned = stripUndefinedDeep(stateByModule[mId] as Record<string, unknown>);
+            const res = await writeModuleToSupabase(
+              targetSchoolId,
+              mId,
+              JSON.stringify(cleaned),
+              ts
+            );
+            if (res.ok) {
+              clearSupabaseCatchupNeeded(targetSchoolId, mId);
+            } else {
+              break;
+            }
+          }
+        }
+        return;
       }
-      const nextTs = Math.max(Date.now(), item.updatedAtMs, (cloudCheck.updatedAtMs || 0) + 1);
-      await pushModuleUpdate(item.moduleId, payloadToPush, item.schoolId, nextTs, true);
+
+      setSyncStatus('syncing');
+      for (const item of pendingEntries) {
+        const hashKey = `${item.schoolId}__${item.moduleId}`;
+        if (inFlightModuleKeysRef.current.has(hashKey)) continue;
+
+        // Only merge against Cloud if another device actually wrote a strictly newer revision since our baseline;
+        // otherwise push the user's exact local snapshot so deletions (e.g. timetable/staff edits) are NEVER resurrected!
+        let payloadToPush = item.data as Record<string, unknown>;
+        const knownBaseTs = lastKnownCloudTsRef.current[hashKey] || 0;
+        let cloudUpdatedAtMs = 0;
+
+        const [cloudCheck] = await Promise.all([
+          readModuleFromFirestore(item.schoolId, item.moduleId, true, 0, true),
+          syncModuleLedgersFromCloud(item.schoolId, item.moduleId),
+        ]);
+        if (cloudCheck.exists && cloudCheck.data) {
+          cloudUpdatedAtMs = cloudCheck.updatedAtMs || 0;
+          if (knownBaseTs > 0 && cloudUpdatedAtMs > knownBaseTs) {
+            payloadToPush = mergeCloudAndLocalPayload(
+              item.moduleId,
+              cloudCheck.data,
+              payloadToPush,
+              cloudUpdatedAtMs,
+              item.updatedAtMs,
+              true
+            );
+          }
+        }
+        const nextTs = Math.max(Date.now(), item.updatedAtMs, cloudUpdatedAtMs + 1);
+        const ok = await pushModuleUpdate(item.moduleId, payloadToPush, item.schoolId, nextTs, true);
+        if (!ok && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          break;
+        }
+      }
+    } finally {
+      isRetryingSyncRef.current = false;
     }
   }, [mergeCloudAndLocalPayload, pushModuleUpdate, syncModuleLedgersFromCloud, updatePendingCounter]);
 
@@ -1974,8 +2150,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
 
-        // RULE 0: Multi-chunk Cloud module unchanged — reuse local IndexedDB directly (0 extra reads!)
-        if (cloudRec?.exists && cloudRec.unchanged && localRec?.data) {
+        // GOLDEN ZERO-DATA-LOSS GUARD:
+        // If user made an edit in memory WHILE loadFromWebsiteServerDb was in-flight, NEVER overwrite it with stale Cloud/IDB data!
+        if (dirtyLocalModulesRef.current.has(hashKey) && pendingPayloadsRef.current[hashKey]?.data) {
+          const livePending = pendingPayloadsRef.current[hashKey];
+          const nextPendingTs = Math.max(
+            Date.now(),
+            livePending.updatedAtMs,
+            (cloudRec?.updatedAtMs || 0) + 1
+          );
+          pendingPushes.push({
+            moduleId: mId,
+            data: livePending.data as Record<string, unknown>,
+            updatedAtMs: nextPendingTs,
+          });
+          continue;
+        }
+
+        // RULE 0: Multi-chunk Cloud module unchanged — reuse local IndexedDB directly ONLY when there is NO pending local edit!
+        if (cloudRec?.exists && cloudRec.unchanged && localRec?.data && !localRec.pendingCloudWrite) {
           const hadLegacyPin =
             mId === 'core_directory' && JSON.stringify(localRec.data).includes('454660');
           const { normalized } = applySingleModuleToState(
@@ -1995,23 +2188,29 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           continue;
         }
 
-        // RULE 1: Unsynced local edit strictly newer than Cloud — SAFE UNION MERGE with Cloud first so zero Cloud records are ever lost!
+        // RULE 1: Unsynced local edit (pendingCloudWrite === true — EVEN under clock skew!) OR strictly newer local data
+        // NEVER discard pendingCloudWrite edits — always preserve them with local-wins merge & push to Cloud!
         if (
           localRec?.data &&
-          localRec.updatedAtMs > (cloudRec?.updatedAtMs || 0) &&
-          (localRec.pendingCloudWrite || localRec.updatedAtMs > expressTs)
+          (localRec.pendingCloudWrite ||
+            (localRec.updatedAtMs > (cloudRec?.updatedAtMs || 0) &&
+              localRec.updatedAtMs > expressTs))
         ) {
+          const cloudAdvancedBeyondLocal =
+            Boolean(cloudRec?.exists && cloudRec.data) &&
+            (cloudRec?.updatedAtMs || 0) > localRec.updatedAtMs;
           const mergedPayload =
-            cloudRec?.exists && cloudRec.data
+            cloudRec?.exists && cloudRec.data && (!localRec.pendingCloudWrite || cloudAdvancedBeyondLocal)
               ? mergeCloudAndLocalPayload(
                   mId,
                   cloudRec.data,
                   localRec.data,
                   cloudRec.updatedAtMs,
-                  localRec.updatedAtMs
+                  localRec.updatedAtMs,
+                  true
                 )
               : localRec.data;
-          const mergedTs = Math.max(localRec.updatedAtMs, (cloudRec?.updatedAtMs || 0) + 1);
+          const mergedTs = Math.max(Date.now(), localRec.updatedAtMs, (cloudRec?.updatedAtMs || 0) + 1);
           const { normalized } = applySingleModuleToState(
             mId,
             mergedPayload,
@@ -2283,21 +2482,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isSupabaseEnabled()) {
       return subscribeSupabaseModules(targetSchoolId, ({ moduleId: mId, payload, updatedAtMs }) => {
         const hashKey = `${targetSchoolId}__${mId}`;
-        if (dirtyLocalModulesRef.current.has(hashKey)) return;
-
-        const currentTs = moduleTimestampsRef.current[hashKey] || 0;
-        if (updatedAtMs < currentTs) return;
-
-        const serializedJson = JSON.stringify(payload);
-        if (updatedAtMs === currentTs && lastPushedHashRef.current[hashKey] === serializedJson) {
+        if (dirtyLocalModulesRef.current.has(hashKey) || inFlightModuleKeysRef.current.has(hashKey)) {
           return;
         }
 
+        // STRICT MONOTONIC ECHO GUARD: Ignore <= currentTs because Postgres JSONB reorders object keys
+        // alphabetically, so comparing JSON.stringify on our own echo always differed and caused unnecessary full re-renders!
+        const currentTs = moduleTimestampsRef.current[hashKey] || 0;
+        if (updatedAtMs <= currentTs) return;
+
         void (async () => {
           await syncModuleLedgersFromCloud(targetSchoolId, mId);
-          if (dirtyLocalModulesRef.current.has(hashKey)) return;
+          if (dirtyLocalModulesRef.current.has(hashKey) || inFlightModuleKeysRef.current.has(hashKey)) {
+            return;
+          }
           const latestCurrentTs = moduleTimestampsRef.current[hashKey] || 0;
-          if (updatedAtMs < latestCurrentTs) return;
+          if (updatedAtMs <= latestCurrentTs) return;
 
           lastKnownCloudTsRef.current[hashKey] = Math.max(
             lastKnownCloudTsRef.current[hashKey] || 0,
@@ -2413,15 +2613,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         clearTimeout(debounceTimersRef.current[hashKey]);
       }
       setSyncStatus('syncing');
+      // 450ms debounce coalesces rapid multi-click edits (e.g. timetable/attendance) into ONE clean Cloud write
       debounceTimersRef.current[hashKey] = setTimeout(() => {
         delete debounceTimersRef.current[hashKey];
         void trackCloudWrite(pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs));
-      }, 150);
+      }, 450);
     },
     [pushModuleUpdate, trackCloudWrite, updatePendingCounter]
   );
 
-  // Flush debounced saves immediately on tab hide/close, warn on beforeunload if unsaved, and auto-retry when online
+  // Flush debounced saves immediately on tab hide/close, warn on beforeunload if unsaved, and auto-retry when online/focused
   useEffect(() => {
     const flushAllDebouncedNow = () => {
       Object.keys(debounceTimersRef.current).forEach((k) => {
@@ -2430,6 +2631,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       const pending = Object.values(pendingPayloadsRef.current);
       pending.forEach((item) => {
+        const hashKey = `${item.schoolId}__${item.moduleId}`;
+        if (inFlightModuleKeysRef.current.has(hashKey)) return;
         void trackCloudWrite(
           pushModuleUpdate(
             item.moduleId,
@@ -2445,6 +2648,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'hidden' && dirtyLocalModulesRef.current.size > 0) {
         flushAllDebouncedNow();
+      } else if (
+        document.visibilityState === 'visible' &&
+        (dirtyLocalModulesRef.current.size > 0 ||
+          getSupabaseCatchupModulesForSchool(activeSchoolIdRef.current || SCHOOL_ID).length > 0) &&
+        !quotaWritePausedRef.current &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        void retryPendingCloudSync();
       }
     };
 
@@ -2455,7 +2666,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (dirtyLocalModulesRef.current.size > 0) {
+      if (dirtyLocalModulesRef.current.size > 0 || inFlightModuleKeysRef.current.size > 0) {
         flushAllDebouncedNow();
         e.preventDefault();
         e.returnValue =
@@ -2463,8 +2674,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     };
 
-    const handleOnline = () => {
-      if (dirtyLocalModulesRef.current.size > 0) {
+    const handleOnlineOrFocus = () => {
+      if (
+        (dirtyLocalModulesRef.current.size > 0 ||
+          getSupabaseCatchupModulesForSchool(activeSchoolIdRef.current || SCHOOL_ID).length > 0) &&
+        !quotaWritePausedRef.current &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
         void retryPendingCloudSync();
       }
     };
@@ -2472,23 +2688,28 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('pagehide', handlePageHide);
     window.addEventListener('beforeunload', handleBeforeUnload);
-    window.addEventListener('online', handleOnline);
+    window.addEventListener('online', handleOnlineOrFocus);
+    window.addEventListener('focus', handleOnlineOrFocus);
 
     const retryInterval = setInterval(() => {
+      const hasCatchup =
+        getSupabaseCatchupModulesForSchool(activeSchoolIdRef.current || SCHOOL_ID).length > 0;
       if (
-        dirtyLocalModulesRef.current.size > 0 &&
+        (dirtyLocalModulesRef.current.size > 0 || hasCatchup) &&
         !quotaWritePausedRef.current &&
+        !isRetryingSyncRef.current &&
         (typeof navigator === 'undefined' || navigator.onLine)
       ) {
         void retryPendingCloudSync();
       }
-    }, 20_000);
+    }, 15_000);
 
     return () => {
       window.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('pagehide', handlePageHide);
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('online', handleOnlineOrFocus);
+      window.removeEventListener('focus', handleOnlineOrFocus);
       clearInterval(retryInterval);
     };
   }, [pushModuleUpdate, retryPendingCloudSync, trackCloudWrite]);
@@ -3659,12 +3880,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 cloudReachable = true;
               }
               if (cloudRec.exists && cloudRec.data) {
+                const hashKey = `${targetSchoolId}__${mId}`;
                 if (
-                  localRec?.data &&
-                  localRec.pendingCloudWrite &&
-                  localRec.updatedAtMs > cloudRec.updatedAtMs
+                  dirtyLocalModulesRef.current.has(hashKey) ||
+                  (localRec?.data && localRec.pendingCloudWrite)
                 ) {
-                  applySingleModuleToState(mId, localRec.data, targetSchoolId, localRec.updatedAtMs, true);
+                  if (localRec?.data && !dirtyLocalModulesRef.current.has(hashKey)) {
+                    applySingleModuleToState(mId, localRec.data, targetSchoolId, localRec.updatedAtMs, true);
+                  }
                 } else {
                   applySingleModuleToState(mId, cloudRec.data, targetSchoolId, cloudRec.updatedAtMs, false);
                 }

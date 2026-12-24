@@ -22,13 +22,24 @@ export function isSupabaseEnabled(): boolean {
   );
 }
 
-const SUPABASE_HTTP_TIMEOUT_MS = 10_000;
+const SUPABASE_READ_TIMEOUT_MS = 20_000;
+const SUPABASE_WRITE_TIMEOUT_MS = 28_000;
+const SUPABASE_META_TIMEOUT_MS = 6_000;
+const SUPABASE_MEDIA_TIMEOUT_MS = 25_000;
 
 function createTimedSupabaseFetch(): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const urlStr = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    // Allow slightly longer timeout for bulk media downloads, strict 10s for regular module/login queries
-    const timeoutMs = urlStr.includes('mmps_erp_media') ? 18_000 : SUPABASE_HTTP_TIMEOUT_MS;
+    const method = (init?.method || 'GET').toUpperCase();
+    // Generous timeouts for large 2.5MB module upserts & reads, fast timeout for tiny timestamp metadata probes
+    let timeoutMs = SUPABASE_READ_TIMEOUT_MS;
+    if (urlStr.includes('mmps_erp_media')) {
+      timeoutMs = SUPABASE_MEDIA_TIMEOUT_MS;
+    } else if (method === 'POST' || method === 'PUT' || method === 'PATCH') {
+      timeoutMs = SUPABASE_WRITE_TIMEOUT_MS;
+    } else if (urlStr.includes('select=updated_at_ms')) {
+      timeoutMs = SUPABASE_META_TIMEOUT_MS;
+    }
     const controller = new AbortController();
     const existingSignal = init?.signal;
     const onExternalAbort = () => controller.abort();
@@ -101,11 +112,18 @@ function isTransientSupabaseNetworkError(msg?: string): boolean {
     low.includes('load failed') ||
     low.includes('network') ||
     low.includes('timeout') ||
+    low.includes('timed out') ||
     low.includes('57014') ||
+    low.includes('statement timeout') ||
+    low.includes('408') ||
+    low.includes('429') ||
+    low.includes('500') ||
     low.includes('502') ||
     low.includes('503') ||
     low.includes('504') ||
-    low.includes('abort')
+    low.includes('upstream') ||
+    low.includes('abort') ||
+    low.includes('econnreset')
   );
 }
 
@@ -248,10 +266,18 @@ export async function writeModuleToSupabase(
   if (!client) {
     return { ok: false, updatedAtMs, errorMessage: 'Supabase not configured' };
   }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return {
+      ok: false,
+      updatedAtMs,
+      isOfflineError: true,
+      errorMessage: 'Browser is offline',
+    };
+  }
 
   const cleanSchool = (targetSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
   const docId = getSupabaseModuleDocId(cleanSchool, moduleId);
-  const maxAttempts = 3;
+  const maxAttempts = 2;
 
   let payload: Record<string, unknown>;
   try {
@@ -280,8 +306,8 @@ export async function writeModuleToSupabase(
 
       if (error) {
         const isTransient = isTransientSupabaseNetworkError(error.message);
-        if (attempt < maxAttempts && isTransient) {
-          await waitMs(700 * attempt);
+        if (attempt < maxAttempts && isTransient && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          await waitMs(900 * attempt);
           continue;
         }
         return {
@@ -296,8 +322,8 @@ export async function writeModuleToSupabase(
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       const isTransient = isTransientSupabaseNetworkError(msg);
-      if (attempt < maxAttempts && isTransient) {
-        await waitMs(700 * attempt);
+      if (attempt < maxAttempts && isTransient && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        await waitMs(900 * attempt);
         continue;
       }
       return {

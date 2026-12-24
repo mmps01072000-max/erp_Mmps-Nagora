@@ -425,9 +425,16 @@ async function writeChunkedSyncDoc(
   if (isSupabaseEnabled()) {
     try {
       const parsed = JSON.parse(serializedJson);
-      return await writeAuxiliaryDocToSupabase(docId, targetSchoolId, parsed, updatedAtMs);
+      const supaOk = await writeAuxiliaryDocToSupabase(docId, targetSchoolId, parsed, updatedAtMs);
+      if (supaOk) return true;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return false;
+      }
+      // Fall through to Firebase Firestore backup cloud if Supabase timed out while online
     } catch {
-      return false;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return false;
+      }
     }
   }
 
