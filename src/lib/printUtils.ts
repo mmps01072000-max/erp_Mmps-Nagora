@@ -768,7 +768,7 @@ async function buildA4PdfAndSheetImages(
         drawCutLinesOnPdfAndCanvas(ctx);
       } else {
         const singleSlot = getPdfPageSlots(orientation, 1, marginPreset).slots[0];
-        const captured = await getCachedCapture(sheetEl, isLandscape ? 1040 : 780);
+        const captured = await getCachedCapture(sheetEl, meta.cardCanvasWidthPx);
         drawImageInPdfSlot(pdf, captured, singleSlot, 1, slotFitMode, zoomPct);
         await drawSlotOnCanvas(ctx, captured, singleSlot);
       }
@@ -896,7 +896,10 @@ export async function saveHtmlToPdf(
     'z-index: -1',
   ].join('; ');
 
-  if (perPage > 1 && duplicateSingle) {
+  const isPrecomposedHtml = bodyHtml.includes('data-precomposed-sheet="true"');
+  if (isPrecomposedHtml && perPage === 1) {
+    offscreen.innerHTML = bodyHtml;
+  } else if (perPage > 1 && duplicateSingle) {
     const copies = Array.from({ length: perPage }, () => bodyHtml);
     offscreen.innerHTML = buildMultiUpPagesHtml(copies, orientation, perPage);
   } else {
@@ -1102,11 +1105,15 @@ export function openHtmlPrintPreviewModal(
       currentFontScale,
       currentMarginPreset
     );
+    const isPrecomposedHtml = bodyHtml.includes('data-precomposed-sheet="true"');
     const copies =
       currentPerPage > 1 && duplicateSingle
         ? Array.from({ length: currentPerPage }, () => bodyHtml)
         : [bodyHtml];
-    const sheetHtml = buildMultiUpPagesHtml(copies, currentOrientation, currentPerPage);
+    const sheetHtml =
+      isPrecomposedHtml && currentPerPage === 1
+        ? bodyHtml
+        : buildMultiUpPagesHtml(copies, currentOrientation, currentPerPage);
 
     modalRoot.innerHTML = `
       <div style="position: fixed; inset: 0; z-index: 9999; background: rgba(2, 6, 23, 0.78); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 12px; font-family: Inter, sans-serif;">

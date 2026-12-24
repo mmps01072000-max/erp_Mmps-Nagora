@@ -66,6 +66,7 @@ import {
   exportSingleTeacherTimetableExcel,
   printSingleTeacherTimetable,
 } from '../../lib/timetableExportUtils';
+import { StaffMobileBellBar } from '../StaffMobileBellBar';
 
 interface TeacherPortalDashboardProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -1753,6 +1754,14 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           </div>
         </div>
       </div>
+
+      {/* Staff Mobile Auto Period Bell Control Bar */}
+      <StaffMobileBellBar
+        lang={lang}
+        userRole={userRole}
+        todaySlots={todayScheduleSlots}
+        teacherName={currentTeacher?.name}
+      />
 
       {/* =====================================================================
           1A. ASSIGNED CLASSES, SUBJECTS & CLASS TIMINGS (किस समय किस कक्षा में क्लास लेना है)
