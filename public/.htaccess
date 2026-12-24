@@ -7,3 +7,8 @@
   RewriteCond %{REQUEST_FILENAME} !-l
   RewriteRule . /index.html [L]
 </IfModule>
+
+AddType application/manifest+json .webmanifest
+AddType application/javascript .js
+AddType application/json .json
+

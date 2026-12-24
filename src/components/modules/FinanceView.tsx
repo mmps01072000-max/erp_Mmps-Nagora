@@ -2546,10 +2546,10 @@ export const FinanceView: React.FC = () => {
       status: newNetPaid > 0 ? 'PAID' : 'PENDING',
     };
 
-    await saveFinanceData({
-      ...financeData,
-      salaries: financeData.salaries.map((s) => (s.id === slipId ? updatedSlip : s)),
-    });
+    updateFinanceData((prev) => ({
+      ...prev,
+      salaries: (prev.salaries || []).map((s) => (s.id === slipId ? updatedSlip : s)),
+    }));
     showToast(
       `किस्त हटाई गई · ${slip.month} ${slip.year} कुल जमा: ₹${newNetPaid.toLocaleString('en-IN')} · बकाया: ₹${newDue.toLocaleString('en-IN')}`,
       'info'
@@ -2624,12 +2624,12 @@ export const FinanceView: React.FC = () => {
         installments: allInsts,
       };
 
-      await saveFinanceData({
-        ...financeData,
-        salaries: financeData.salaries.map((s) =>
+      updateFinanceData((prev) => ({
+        ...prev,
+        salaries: (prev.salaries || []).map((s) =>
           s.id === existingSameMonthSlip.id ? updatedSlip : s
         ),
-      });
+      }));
 
       const balToast =
         newDue > 0
@@ -2759,14 +2759,12 @@ export const FinanceView: React.FC = () => {
       deductionReason: salDeductionReason.trim() || undefined,
     };
 
-    const nextSalaries = editingSalId
-      ? financeData.salaries.map((s) => (s.id === editingSalId ? salObj : s))
-      : [salObj, ...financeData.salaries];
-
-    await saveFinanceData({
-      ...financeData,
-      salaries: nextSalaries,
-    });
+    updateFinanceData((prev) => ({
+      ...prev,
+      salaries: editingSalId
+        ? (prev.salaries || []).map((s) => (s.id === editingSalId ? salObj : s))
+        : [salObj, ...(prev.salaries || []).filter((s) => s.id !== salObj.id)],
+    }));
     const balToast =
       slipDue > 0
         ? ` · Due: ₹${slipDue.toLocaleString('en-IN')}`
@@ -7311,12 +7309,12 @@ export const FinanceView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() =>
-                                saveFinanceData({
-                                  ...financeData,
-                                  salaries: financeData.salaries.filter(
+                                updateFinanceData((prev) => ({
+                                  ...prev,
+                                  salaries: (prev.salaries || []).filter(
                                     (item) => item.id !== sal.id
                                   ),
-                                })
+                                }))
                               }
                               className="p-1.5 bg-rose-50 text-rose-600 hover:bg-rose-600 hover:text-white rounded-lg cursor-pointer"
                               title="Delete Salary Record"

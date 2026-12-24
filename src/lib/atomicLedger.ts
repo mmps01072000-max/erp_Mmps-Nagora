@@ -7,9 +7,12 @@ import {
   Exam,
   ExamMark,
   ExamScheduleItem,
+  ExpenseRecord,
   FeeRecord,
   FinanceDataPayload,
+  SalaryRecord,
   SchoolHoliday,
+  SchoolIncomeRecord,
   Student,
   StudentsDataPayload,
 } from '../types/erp';
@@ -32,6 +35,9 @@ export interface AtomicRecordEntry<T> {
 export type LedgerKind =
   | 'students'
   | 'finance'
+  | 'salaries'
+  | 'expenses'
+  | 'income_records'
   | 'notices'
   | 'exams'
   | 'exam_schedules'
@@ -39,6 +45,9 @@ export type LedgerKind =
   | 'holidays';
 export type StudentLedgerMap = Record<string, AtomicRecordEntry<Student>>;
 export type FeeLedgerMap = Record<string, AtomicRecordEntry<FeeRecord>>;
+export type SalaryLedgerMap = Record<string, AtomicRecordEntry<SalaryRecord>>;
+export type ExpenseLedgerMap = Record<string, AtomicRecordEntry<ExpenseRecord>>;
+export type IncomeLedgerMap = Record<string, AtomicRecordEntry<SchoolIncomeRecord>>;
 export type NoticeLedgerMap = Record<string, AtomicRecordEntry<NoticeItem>>;
 export type ExamLedgerMap = Record<string, AtomicRecordEntry<Exam>>;
 export type ExamScheduleLedgerMap = Record<string, AtomicRecordEntry<ExamScheduleItem>>;

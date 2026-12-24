@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "in.mmpsnagora.www.twa",
+      "sha256_cert_fingerprints": [
+        "1C:59:D7:DD:4A:81:3C:2E:2D:FC:9E:EF:C4:C8:70:0D:F9:1F:72:FD:09:22:5D:EF:E7:57:98:00:C8:D0:C4:33"
+      ]
+    }
+  }
+]

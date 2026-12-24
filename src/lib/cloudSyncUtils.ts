@@ -451,17 +451,28 @@ export async function readModuleFromFirestore(
     );
 
     if (supaRes.reachable && supaRes.exists) {
-      // If a previous write used Firestore failover while Supabase was down, check if Firestore has a newer revision
+      // Cross-device Dual-Cloud Split-Brain Protection:
+      // If another device previously failed over to Firebase Firestore while Supabase was momentarily down,
+      // localStorage on THIS device won't have pendingCatchupTs. For critical financial data (finance_data),
+      // verify against Firestore on full startup sync (preferServer && !fastMode) and auto-heal Supabase if newer!
       const pendingCatchupTs = getSupabaseCatchupTs(targetSchoolId, moduleId);
-      if (pendingCatchupTs > 0 && supaRes.updatedAtMs < pendingCatchupTs) {
+      const shouldCheckFailoverCloud =
+        (pendingCatchupTs > 0 && supaRes.updatedAtMs < pendingCatchupTs) ||
+        (moduleId === 'finance_data' && preferServer && !fastMode);
+      if (shouldCheckFailoverCloud) {
         const fbNewer = await readModuleFromFirestoreInternal(
           targetSchoolId,
           moduleId,
-          preferServer,
-          0,
-          fastMode ? 4000 : 6500
+          true,
+          supaRes.updatedAtMs,
+          fastMode ? 3500 : 4500
         );
-        if (fbNewer.exists && fbNewer.serializedJson && fbNewer.updatedAtMs > supaRes.updatedAtMs) {
+        if (
+          fbNewer.exists &&
+          !fbNewer.unchanged &&
+          fbNewer.serializedJson &&
+          fbNewer.updatedAtMs > supaRes.updatedAtMs
+        ) {
           void writeModuleToSupabase(
             targetSchoolId,
             moduleId,
@@ -475,7 +486,8 @@ export async function readModuleFromFirestore(
             provider: 'firestore_failover',
           };
         }
-      } else if (pendingCatchupTs > 0 && supaRes.updatedAtMs >= pendingCatchupTs) {
+      }
+      if (pendingCatchupTs > 0 && supaRes.updatedAtMs >= pendingCatchupTs) {
         clearSupabaseCatchupNeeded(targetSchoolId, moduleId);
       }
 
