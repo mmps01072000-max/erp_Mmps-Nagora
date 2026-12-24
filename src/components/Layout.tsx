@@ -34,6 +34,7 @@ import {
   Wallet,
   Landmark,
   Share2,
+  LayoutGrid,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
@@ -46,6 +47,7 @@ import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../lib/permission
 import { getTeacherAttendanceAccess, resolveLoggedInTeacher } from '../lib/teacherAssignmentUtils';
 import { PWAInstallButton } from './PWAControls';
 import { UserManualPdfModal } from './manual/UserManualPdfModal';
+import { AllFeaturesFullScreen } from './AllFeaturesFullScreen';
 
 export interface SubTabSelectEventDetail {
   tab: ActiveTab;
@@ -421,6 +423,32 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [leaveAlertMinimized, setLeaveAlertMinimized] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [defaultAzHome, setDefaultAzHome] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mmps_launch_az_home_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [allFeaturesOpen, setAllFeaturesOpen] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mmps_launch_az_home_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleDefaultAzHome = () => {
+    setDefaultAzHome((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('mmps_launch_az_home_v1', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const isAdminOrSuperAdmin = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
   const pendingStaffLeaves = (academicOps.leaveRequests || []).filter(
@@ -693,6 +721,24 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
         {/* Dedicated Independent Sidebar Scroll Area with Sub-Menus */}
         <nav className="flex-1 min-h-0 px-2.5 py-3 space-y-1.5 overflow-y-auto overscroll-contain">
+          {/* 1-Click Full-Screen A–Z All Features Launchpad Button */}
+          <button
+            type="button"
+            onClick={() => {
+              setMobileNavOpen(false);
+              setAllFeaturesOpen(true);
+            }}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 mb-2 rounded-xl bg-gradient-to-r from-[#D90429] to-[#B40322] hover:from-red-600 hover:to-rose-800 text-white text-xs font-extrabold shadow-md ring-1 ring-amber-300/60 transition-all cursor-pointer"
+          >
+            <span className="flex items-center gap-2 min-w-0">
+              <LayoutGrid className="w-4 h-4 text-amber-300 shrink-0" />
+              <span className="truncate">
+                {lang === 'hi' ? 'A–Z सभी फीचर्स (फुल स्क्रीन)' : 'A–Z All Features Hub'}
+              </span>
+            </span>
+            <span className="text-[10px] font-mono font-bold text-amber-200 shrink-0">A–Z</span>
+          </button>
+
           {visibleNav.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -873,6 +919,22 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               >
                 <Menu className="w-4 h-4 text-amber-300" />
                 <span className="text-[11px] font-extrabold">{lang === 'hi' ? 'मेनू' : 'Menu'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setAllFeaturesOpen(true)}
+                title={
+                  lang === 'hi'
+                    ? 'A से Z सभी फीचर्स की फुल-स्क्रीन डायरेक्टरी खोलें'
+                    : 'Open Full-Screen A–Z All Features Directory'
+                }
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white cursor-pointer shrink-0 shadow-2xs whitespace-nowrap transition-colors"
+              >
+                <LayoutGrid className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                <span className="text-[11px] font-extrabold">
+                  {lang === 'hi' ? 'A–Z फीचर्स' : 'A–Z Features'}
+                </span>
               </button>
 
               <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold tracking-tight truncate">
@@ -1773,6 +1835,25 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         onClose={() => setManualModalOpen(false)}
         initialRole={userRole === 'TEACHER' ? 'TEACHER' : 'ADMIN'}
         restrictToRole={userRole === 'TEACHER' ? 'TEACHER' : undefined}
+      />
+
+      <AllFeaturesFullScreen
+        isOpen={allFeaturesOpen}
+        onClose={() => setAllFeaturesOpen(false)}
+        onSelectFeature={(tab, subTab) => {
+          setActiveTab(tab);
+          if (subTab) {
+            setActiveSubTabs((prev) => ({ ...prev, [tab]: subTab }));
+            dispatchModuleSubTab(tab, subTab);
+            setTimeout(() => dispatchModuleSubTab(tab, subTab), 40);
+          }
+          setMobileNavOpen(false);
+        }}
+        onOpenManual={() => setManualModalOpen(true)}
+        allowedTabs={allowedTabs}
+        teacherCanTakeAttendance={teacherCanTakeAttendance}
+        defaultLaunchEnabled={defaultAzHome}
+        onToggleDefaultLaunch={handleToggleDefaultAzHome}
       />
     </div>
   );
