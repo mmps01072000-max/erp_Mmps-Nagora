@@ -20,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { ExpenseRecord, SchoolIncomeRecord } from '../../types/erp';
 import {
   formatCurrency,
@@ -117,6 +118,7 @@ export const SchoolAccountsView: React.FC = () => {
   const [subTab, setSubTab] = useState<AccountsSubTab>(
     () => allowedAccountSubTabs[0] || 'passbook'
   );
+  useReportActiveSubTab('accounts', subTab);
 
   useEffect(() => {
     if (allowedAccountSubTabs.length > 0 && !allowedAccountSubTabs.includes(subTab)) {

@@ -22,6 +22,7 @@ import {
   LayoutTemplate,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   CustomDocumentTemplate,
   DocumentBorderStyle,
@@ -422,6 +423,10 @@ export const DocumentsView: React.FC = () => {
     () => allowedDocumentSubTabs[0] || 'pro_designer'
   );
   const [proInitialTarget, setProInitialTarget] = useState<'id_card' | 'report_card' | 'tc'>('id_card');
+  useReportActiveSubTab(
+    'documents',
+    activeSubTab === 'pro_designer' ? `pro_${proInitialTarget}` : activeSubTab
+  );
 
   React.useEffect(() => {
     if (allowedDocumentSubTabs.length > 0 && !allowedDocumentSubTabs.includes(activeSubTab)) {

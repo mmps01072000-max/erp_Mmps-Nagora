@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
+  ArrowRight,
   Award,
   BadgeCheck,
   Bell,
@@ -65,6 +67,12 @@ export interface AllFeaturesFullScreenProps {
   teacherCanTakeAttendance: boolean;
   defaultLaunchEnabled: boolean;
   onToggleDefaultLaunch: () => void;
+  canGoBack?: boolean;
+  canGoForward?: boolean;
+  onGoBack?: () => void;
+  onGoForward?: () => void;
+  backLabel?: string;
+  forwardLabel?: string;
 }
 
 interface AzFeatureItem {
@@ -943,6 +951,12 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
   teacherCanTakeAttendance,
   defaultLaunchEnabled,
   onToggleDefaultLaunch,
+  canGoBack = false,
+  canGoForward = false,
+  onGoBack,
+  onGoForward,
+  backLabel,
+  forwardLabel,
 }) => {
   const {
     lang,
@@ -1059,6 +1073,52 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
       {/* Ultra-Compact Royal Navy ERP Control Strip */}
       <div className="shrink-0 bg-gradient-to-r from-[#061236] via-[#0B1D51] to-[#132C7A] text-white px-3 sm:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
         <div className="flex items-center gap-2 min-w-0">
+          {/* Back / Next Navigation Buttons */}
+          {(onGoBack || onGoForward) && (
+            <div className="inline-flex items-center rounded-md bg-white/10 p-0.5 shrink-0">
+              <button
+                type="button"
+                disabled={!canGoBack}
+                onClick={onGoBack}
+                title={
+                  backLabel
+                    ? `${lang === 'hi' ? 'पीछे जाएं' : 'Back'}: ${backLabel} (Alt + ←)`
+                    : lang === 'hi'
+                    ? 'पिछली स्क्रीन (Alt + ←)'
+                    : 'Previous Screen (Alt + ←)'
+                }
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                  canGoBack
+                    ? 'text-white hover:bg-amber-400 hover:text-[#061236] cursor-pointer'
+                    : 'text-blue-200/40 cursor-not-allowed'
+                }`}
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{lang === 'hi' ? 'पीछे' : 'Back'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canGoForward}
+                onClick={onGoForward}
+                title={
+                  forwardLabel
+                    ? `${lang === 'hi' ? 'आगे जाएं' : 'Next'}: ${forwardLabel} (Alt + →)`
+                    : lang === 'hi'
+                    ? 'अगली स्क्रीन (Alt + →)'
+                    : 'Next Screen (Alt + →)'
+                }
+                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                  canGoForward
+                    ? 'text-white hover:bg-amber-400 hover:text-[#061236] cursor-pointer'
+                    : 'text-blue-200/40 cursor-not-allowed'
+                }`}
+              >
+                <span className="hidden sm:inline">{lang === 'hi' ? 'आगे' : 'Next'}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
           <LayoutGrid className="w-4 h-4 text-amber-300 shrink-0" />
           <span className="font-['Plus_Jakarta_Sans'] text-xs font-extrabold tracking-wide text-amber-200 whitespace-nowrap">
             {lang === 'hi' ? 'A–Z सभी मॉड्यूल (1 पेज)' : 'A–Z All Modules (1-Page)'}

@@ -17,6 +17,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { Student } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
@@ -303,6 +304,7 @@ export const MpGovtRegistersView: React.FC = () => {
   ]);
 
   const sheetRef = useRef<HTMLDivElement | null>(null);
+  useReportActiveSubTab('mp_registers', selectedId);
 
   // Listen for sidebar sub-tab selection
   useEffect(() => {

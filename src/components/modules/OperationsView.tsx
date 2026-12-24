@@ -18,6 +18,7 @@ import {
   Printer,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   compressImageToDataUri,
   DEFAULT_SCHOOL_CREST,
@@ -68,6 +69,7 @@ export const OperationsView: React.FC = () => {
   const [subTab, setSubTab] = useState<
     'notices' | 'transport' | 'library' | 'leaves' | 'visitors' | 'inventory'
   >(() => allowedOpsSubTabs[0] || 'notices');
+  useReportActiveSubTab('operations', subTab);
 
   useEffect(() => {
     if (allowedOpsSubTabs.length > 0 && !allowedOpsSubTabs.includes(subTab)) {

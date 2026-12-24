@@ -19,6 +19,7 @@ import {
   Building2,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   ExcelThemeId,
   StyledExcelSheet,
@@ -194,6 +195,7 @@ export const ReportsView: React.FC = () => {
   const [activeReport, setActiveReport] = useState<ReportCategoryTab>(
     () => allowedReportIds[0] || 'ENROLLMENT_CATEGORY'
   );
+  useReportActiveSubTab('reports', activeReport);
 
   React.useEffect(() => {
     if (allowedReportIds.length > 0 && !allowedReportIds.includes(activeReport)) {

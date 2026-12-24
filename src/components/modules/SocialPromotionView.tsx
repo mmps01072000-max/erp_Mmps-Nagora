@@ -24,6 +24,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   AdmissionRequest,
   SocialAdCampaign,
@@ -294,6 +295,7 @@ export const SocialPromotionView: React.FC = () => {
     }
     return allowedPromoSubTabs[0] || 'poster_studio';
   });
+  useReportActiveSubTab('promotion', subTab);
 
   useEffect(() => {
     if (allowedPromoSubTabs.length > 0 && !allowedPromoSubTabs.includes(subTab)) {

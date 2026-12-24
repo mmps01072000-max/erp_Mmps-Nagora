@@ -30,6 +30,7 @@ import {
   X,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
 import {
   ActiveTab,
@@ -125,6 +126,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   const [leaveNotice, setLeaveNotice] = useState<string | null>(null);
   const [lastLeaveWhatsAppUrl, setLastLeaveWhatsAppUrl] = useState<string | null>(null);
   const [activeDashboardSub, setActiveDashboardSub] = useState<string>('overview');
+  useReportActiveSubTab('dashboard', activeDashboardSub);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [attendanceMonth, setAttendanceMonth] = useState<string>(() => todayIso().slice(0, 7));
   const [selectedAttDate, setSelectedAttDate] = useState<string | null>(null);

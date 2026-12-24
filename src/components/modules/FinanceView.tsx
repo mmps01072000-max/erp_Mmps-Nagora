@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   IndianRupee,
   Plus,
@@ -277,6 +278,7 @@ export const FinanceView: React.FC = () => {
   }, [userRole, accessControl.permissions]);
 
   const [subTab, setSubTab] = useState<SubTab>(() => allowedFinanceSubTabs[0] || 'collect');
+  useReportActiveSubTab('finance', subTab);
 
   React.useEffect(() => {
     if (allowedFinanceSubTabs.length > 0 && !allowedFinanceSubTabs.includes(subTab)) {

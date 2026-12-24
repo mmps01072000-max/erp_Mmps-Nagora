@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Users,
@@ -35,6 +35,8 @@ import {
   Landmark,
   Share2,
   LayoutGrid,
+  ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
@@ -45,29 +47,13 @@ import { getBrowserRouteSegments, setBrowserRoute } from '../lib/routeUtils';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../lib/permissionsUtils';
 import { getTeacherAttendanceAccess, resolveLoggedInTeacher } from '../lib/teacherAssignmentUtils';
+import { dispatchModuleSubTab, SubTabSelectEventDetail } from '../lib/erpNavigation';
 import { PWAInstallButton } from './PWAControls';
 import { UserManualPdfModal } from './manual/UserManualPdfModal';
 import { AllFeaturesFullScreen } from './AllFeaturesFullScreen';
 
-export interface SubTabSelectEventDetail {
-  tab: ActiveTab;
-  subTab: string;
-}
-
-export function dispatchModuleSubTab(tab: ActiveTab, subTab: string) {
-  if (typeof window !== 'undefined') {
-    try {
-      sessionStorage.setItem('mmps_pending_subtab', JSON.stringify({ tab, subTab }));
-    } catch {
-      // Ignore storage quota
-    }
-    window.dispatchEvent(
-      new CustomEvent<SubTabSelectEventDetail>('erp:select-subtab', {
-        detail: { tab, subTab },
-      })
-    );
-  }
-}
+export { dispatchModuleSubTab };
+export type { SubTabSelectEventDetail };
 
 interface LayoutProps {
   activeTab: ActiveTab;
@@ -532,27 +518,181 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
       ? 'accountant'
       : 'admin';
 
+  const isReplayingNavRef = useRef(false);
+  const replayResetTimerRef = useRef<number | null>(null);
+
   useEffect(() => {
     const sub = activeSubTabs[activeTab];
     const nextPath = sub
       ? `/${roleUrlSlug}/${activeTab}/${sub}`
       : `/${roleUrlSlug}/${activeTab}`;
-    setBrowserRoute(nextPath);
+    setBrowserRoute(nextPath, isReplayingNavRef.current);
   }, [roleUrlSlug, activeTab, activeSubTabs]);
 
+  // Unified Back / Next Screen Navigation History Stack across every ERP module, sub-tab & A–Z Hub
+  interface ErpNavStep {
+    tab: ActiveTab;
+    subTab?: string;
+    allFeaturesOpen: boolean;
+  }
+
+  const [navHistory, setNavHistory] = useState<{ entries: ErpNavStep[]; index: number }>(() => ({
+    entries: [
+      {
+        tab: activeTab,
+        subTab: activeSubTabs[activeTab],
+        allFeaturesOpen,
+      },
+    ],
+    index: 0,
+  }));
+
+  const recordNavStep = useCallback((step: ErpNavStep) => {
+    if (isReplayingNavRef.current) return;
+    setNavHistory((prev) => {
+      const curr = prev.entries[prev.index];
+      if (curr && curr.tab === step.tab && curr.allFeaturesOpen === step.allFeaturesOpen) {
+        if (curr.subTab === step.subTab) return prev;
+        if (!curr.subTab && step.subTab) {
+          const updated = [...prev.entries];
+          updated[prev.index] = { ...curr, subTab: step.subTab };
+          return { entries: updated, index: prev.index };
+        }
+        if (curr.subTab && !step.subTab) return prev;
+      }
+      const nextEntries = [...prev.entries.slice(0, prev.index + 1), step].slice(-80);
+      return {
+        entries: nextEntries,
+        index: nextEntries.length - 1,
+      };
+    });
+  }, []);
+
+  // Track every module switch, sub-tab change, and A–Z Full Screen open/close
   useEffect(() => {
-    const handler = (e: Event) => {
+    recordNavStep({
+      tab: activeTab,
+      subTab: activeSubTabs[activeTab],
+      allFeaturesOpen,
+    });
+  }, [activeTab, activeSubTabs, allFeaturesOpen, recordNavStep]);
+
+  // Sync sub-tabs dispatched programmatically OR clicked inside any module view
+  useEffect(() => {
+    const onSelectSubTab = (e: Event) => {
       const custom = e as CustomEvent<SubTabSelectEventDetail>;
       if (custom.detail?.tab && custom.detail?.subTab) {
-        setActiveSubTabs((prev) => ({
-          ...prev,
-          [custom.detail.tab]: custom.detail.subTab,
-        }));
+        setActiveSubTabs((prev) =>
+          prev[custom.detail.tab] === custom.detail.subTab
+            ? prev
+            : { ...prev, [custom.detail.tab]: custom.detail.subTab }
+        );
       }
     };
-    window.addEventListener('erp:select-subtab', handler);
-    return () => window.removeEventListener('erp:select-subtab', handler);
+    const onModuleSubTabChanged = (e: Event) => {
+      if (isReplayingNavRef.current) return;
+      const custom = e as CustomEvent<SubTabSelectEventDetail>;
+      if (custom.detail?.tab && custom.detail?.subTab) {
+        setActiveSubTabs((prev) =>
+          prev[custom.detail.tab] === custom.detail.subTab
+            ? prev
+            : { ...prev, [custom.detail.tab]: custom.detail.subTab }
+        );
+      }
+    };
+    window.addEventListener('erp:select-subtab', onSelectSubTab);
+    window.addEventListener('erp:subtab-changed', onModuleSubTabChanged);
+    return () => {
+      window.removeEventListener('erp:select-subtab', onSelectSubTab);
+      window.removeEventListener('erp:subtab-changed', onModuleSubTabChanged);
+    };
   }, []);
+
+  const canGoBack = navHistory.index > 0;
+  const canGoForward = navHistory.index < navHistory.entries.length - 1;
+
+  const formatNavStepLabel = useCallback(
+    (step?: ErpNavStep): string => {
+      if (!step) return '';
+      if (step.allFeaturesOpen) {
+        return lang === 'hi' ? 'A–Z सभी फीचर्स' : 'A–Z All Features';
+      }
+      const theme = MODULE_VISUAL_THEMES[step.tab];
+      const modLabel = theme
+        ? lang === 'hi'
+          ? theme.badgeLabelHi
+          : theme.badgeLabelEn
+        : step.tab;
+      if (step.subTab && MODULE_SUB_MENUS[step.tab]) {
+        const subMeta = MODULE_SUB_MENUS[step.tab]?.find((s) => s.id === step.subTab);
+        if (subMeta) {
+          return lang === 'hi' ? subMeta.labelHi : subMeta.labelEn;
+        }
+      }
+      return modLabel;
+    },
+    [lang]
+  );
+
+  const prevStepLabel = canGoBack ? formatNavStepLabel(navHistory.entries[navHistory.index - 1]) : '';
+  const nextStepLabel = canGoForward
+    ? formatNavStepLabel(navHistory.entries[navHistory.index + 1])
+    : '';
+
+  const replayNavToIndex = useCallback(
+    (targetIdx: number) => {
+      const target = navHistory.entries[targetIdx];
+      if (!target) return;
+      if (replayResetTimerRef.current !== null) {
+        window.clearTimeout(replayResetTimerRef.current);
+      }
+      isReplayingNavRef.current = true;
+      setNavHistory((prev) => ({ ...prev, index: targetIdx }));
+      setMobileNavOpen(false);
+      setAllFeaturesOpen(target.allFeaturesOpen);
+      setActiveTab(target.tab);
+      if (target.subTab) {
+        setActiveSubTabs((prev) => ({ ...prev, [target.tab]: target.subTab! }));
+        dispatchModuleSubTab(target.tab, target.subTab);
+        window.setTimeout(() => dispatchModuleSubTab(target.tab, target.subTab!), 45);
+      }
+      replayResetTimerRef.current = window.setTimeout(() => {
+        isReplayingNavRef.current = false;
+        replayResetTimerRef.current = null;
+      }, 160);
+    },
+    [navHistory.entries, setActiveTab]
+  );
+
+  const handleNavBack = useCallback(() => {
+    if (navHistory.index > 0) {
+      replayNavToIndex(navHistory.index - 1);
+    }
+  }, [navHistory.index, replayNavToIndex]);
+
+  const handleNavForward = useCallback(() => {
+    if (navHistory.index < navHistory.entries.length - 1) {
+      replayNavToIndex(navHistory.index + 1);
+    }
+  }, [navHistory.index, navHistory.entries.length, replayNavToIndex]);
+
+  // Global keyboard shortcuts: Alt + Left Arrow (Back) & Alt + Right Arrow (Next)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft' && canGoBack) {
+        e.preventDefault();
+        handleNavBack();
+      } else if (e.key === 'ArrowRight' && canGoForward) {
+        e.preventDefault();
+        handleNavForward();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canGoBack, canGoForward, handleNavBack, handleNavForward]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -920,6 +1060,55 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 <Menu className="w-4 h-4 text-amber-300" />
                 <span className="text-[11px] font-extrabold">{lang === 'hi' ? 'मेनू' : 'Menu'}</span>
               </button>
+
+              {/* Always-Visible ERP Back / Next Screen Navigation Buttons */}
+              <div
+                className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/80 p-0.5 shrink-0 shadow-2xs"
+                role="group"
+                aria-label={lang === 'hi' ? 'पिछली व अगली स्क्रीन' : 'Back and Next Screen'}
+              >
+                <button
+                  type="button"
+                  disabled={!canGoBack}
+                  onClick={handleNavBack}
+                  title={
+                    prevStepLabel
+                      ? `${lang === 'hi' ? 'पिछली स्क्रीन' : 'Back'}: ${prevStepLabel} (Alt + ←)`
+                      : lang === 'hi'
+                      ? 'पिछली स्क्रीन (Alt + ←)'
+                      : 'Previous Screen (Alt + ←)'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                    canGoBack
+                      ? 'text-[#0B1D51] hover:bg-[#0B1D51] hover:text-white cursor-pointer'
+                      : 'text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden sm:inline">{lang === 'hi' ? 'पीछे' : 'Back'}</span>
+                </button>
+                <span className="w-px h-4 bg-blue-200/80" />
+                <button
+                  type="button"
+                  disabled={!canGoForward}
+                  onClick={handleNavForward}
+                  title={
+                    nextStepLabel
+                      ? `${lang === 'hi' ? 'अगली स्क्रीन' : 'Next'}: ${nextStepLabel} (Alt + →)`
+                      : lang === 'hi'
+                      ? 'अगली स्क्रीन (Alt + →)'
+                      : 'Next Screen (Alt + →)'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                    canGoForward
+                      ? 'text-[#0B1D51] hover:bg-[#0B1D51] hover:text-white cursor-pointer'
+                      : 'text-slate-400 cursor-not-allowed'
+                  }`}
+                >
+                  <span className="hidden sm:inline">{lang === 'hi' ? 'आगे' : 'Next'}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              </div>
 
               <button
                 type="button"
@@ -1854,6 +2043,12 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         teacherCanTakeAttendance={teacherCanTakeAttendance}
         defaultLaunchEnabled={defaultAzHome}
         onToggleDefaultLaunch={handleToggleDefaultAzHome}
+        canGoBack={canGoBack}
+        canGoForward={canGoForward}
+        onGoBack={handleNavBack}
+        onGoForward={handleNavForward}
+        backLabel={prevStepLabel}
+        forwardLabel={nextStepLabel}
       />
     </div>
   );

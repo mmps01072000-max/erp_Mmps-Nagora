@@ -22,6 +22,7 @@ import {
   Globe,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { Exam, ExamAttendanceRecord, ExamScheduleItem, Student } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
@@ -152,6 +153,7 @@ export const ExamsView: React.FC = () => {
   }, [userRole, accessControl.permissions, isAdminUser]);
 
   const [subTab, setSubTab] = useState<ExamSubTab>(() => allowedExamSubTabs[0] || 'exams');
+  useReportActiveSubTab('exams', subTab);
 
   React.useEffect(() => {
     if (allowedExamSubTabs.length > 0 && !allowedExamSubTabs.includes(subTab)) {

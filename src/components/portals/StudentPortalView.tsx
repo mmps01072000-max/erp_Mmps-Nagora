@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowRight,
   Award,
   BellRing,
@@ -271,10 +272,77 @@ export const StudentPortalView: React.FC = () => {
     return 'main_dashboard';
   });
 
+  // Student Portal Back / Next Screen Navigation History Stack
+  const [stuNavHistory, setStuNavHistory] = useState<{
+    entries: Array<{ tab: string; subMenu: string }>;
+    index: number;
+  }>(() => ({
+    entries: [{ tab: activeTab, subMenu: activeSubMenuId }],
+    index: 0,
+  }));
+  const isReplayingStuNavRef = useRef(false);
+
   // Sync Student Portal active menu & sub-menu with browser address bar URL (https://mmpsnagora.in/student/<menu>/<subMenu>)
   useEffect(() => {
-    setBrowserRoute(`/student/${activeTab}/${activeSubMenuId}`);
+    setBrowserRoute(`/student/${activeTab}/${activeSubMenuId}`, isReplayingStuNavRef.current);
+    if (isReplayingStuNavRef.current) return;
+    setStuNavHistory((prev) => {
+      const curr = prev.entries[prev.index];
+      if (curr && curr.tab === activeTab && curr.subMenu === activeSubMenuId) return prev;
+      const nextEntries = [
+        ...prev.entries.slice(0, prev.index + 1),
+        { tab: activeTab, subMenu: activeSubMenuId },
+      ].slice(-60);
+      return { entries: nextEntries, index: nextEntries.length - 1 };
+    });
   }, [activeTab, activeSubMenuId]);
+
+  const canStuGoBack = stuNavHistory.index > 0;
+  const canStuGoForward = stuNavHistory.index < stuNavHistory.entries.length - 1;
+
+  const replayStuNav = useCallback(
+    (targetIdx: number) => {
+      const target = stuNavHistory.entries[targetIdx];
+      if (!target) return;
+      isReplayingStuNavRef.current = true;
+      setStuNavHistory((prev) => ({ ...prev, index: targetIdx }));
+      setActiveTab(target.tab);
+      setExpandedMenuId(target.tab);
+      setActiveSubMenuId(target.subMenu);
+      setMobileDrawerOpen(false);
+      window.setTimeout(() => {
+        isReplayingStuNavRef.current = false;
+      }, 120);
+    },
+    [stuNavHistory.entries]
+  );
+
+  const handleStuBack = useCallback(() => {
+    if (stuNavHistory.index > 0) replayStuNav(stuNavHistory.index - 1);
+  }, [stuNavHistory.index, replayStuNav]);
+
+  const handleStuForward = useCallback(() => {
+    if (stuNavHistory.index < stuNavHistory.entries.length - 1) {
+      replayStuNav(stuNavHistory.index + 1);
+    }
+  }, [stuNavHistory.index, stuNavHistory.entries.length, replayStuNav]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'ArrowLeft' && canStuGoBack) {
+        e.preventDefault();
+        handleStuBack();
+      } else if (e.key === 'ArrowRight' && canStuGoForward) {
+        e.preventDefault();
+        handleStuForward();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [canStuGoBack, canStuGoForward, handleStuBack, handleStuForward]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -1250,6 +1318,43 @@ export const StudentPortalView: React.FC = () => {
               {lang === 'hi' ? 'मेनू' : 'Menu'}
             </span>
           </button>
+
+          {/* Student Portal Back / Next Navigation Buttons */}
+          <div
+            className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/80 p-0.5 shrink-0 shadow-2xs"
+            role="group"
+            aria-label={lang === 'hi' ? 'पिछली व अगली स्क्रीन' : 'Back and Next Screen'}
+          >
+            <button
+              type="button"
+              disabled={!canStuGoBack}
+              onClick={handleStuBack}
+              title={lang === 'hi' ? 'पिछली स्क्रीन (Alt + ←)' : 'Previous Screen (Alt + ←)'}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                canStuGoBack
+                  ? 'text-[#0B1D51] hover:bg-[#0B1D51] hover:text-white cursor-pointer'
+                  : 'text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden sm:inline">{lang === 'hi' ? 'पीछे' : 'Back'}</span>
+            </button>
+            <span className="w-px h-4 bg-blue-200/80" />
+            <button
+              type="button"
+              disabled={!canStuGoForward}
+              onClick={handleStuForward}
+              title={lang === 'hi' ? 'अगली स्क्रीन (Alt + →)' : 'Next Screen (Alt + →)'}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+                canStuGoForward
+                  ? 'text-[#0B1D51] hover:bg-[#0B1D51] hover:text-white cursor-pointer'
+                  : 'text-slate-400 cursor-not-allowed'
+              }`}
+            >
+              <span className="hidden sm:inline">{lang === 'hi' ? 'आगे' : 'Next'}</span>
+              <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+            </button>
+          </div>
 
           <div className="bg-white rounded-xl p-1 border-2 border-amber-400 shadow-2xs shrink-0">
             <img

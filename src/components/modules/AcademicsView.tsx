@@ -23,6 +23,7 @@ import {
   Check,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { HomeworkAttachment, HomeworkItem, PtmEventItem, SyllabusItem } from '../../types/erp';
 import { formatDateDMY, formatFileSize, generateId, todayIso } from '../../lib/mediaUtils';
 import { t } from '../../lib/i18n';
@@ -88,6 +89,7 @@ export const AcademicsView: React.FC = () => {
     }
     return allowedAcademicsSubTabs[0] || 'classes';
   });
+  useReportActiveSubTab('academics', subTab);
 
   useEffect(() => {
     if (allowedAcademicsSubTabs.length > 0 && !allowedAcademicsSubTabs.includes(subTab)) {

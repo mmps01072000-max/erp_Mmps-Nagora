@@ -18,6 +18,7 @@ import {
   Bus,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   ErpSystemThemeId,
   WebsiteCmsConfig,
@@ -68,6 +69,7 @@ export const WebsiteSettingsView: React.FC = () => {
   const [subTab, setSubTab] = useState<WebsiteSubTab>(
     () => allowedWebsiteSubTabs[0] || 'hero_admission'
   );
+  useReportActiveSubTab('website', subTab);
   const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {

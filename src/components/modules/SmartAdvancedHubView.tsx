@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   FeeRecord,
   IssuedDocumentLog,
@@ -348,6 +349,7 @@ export const SmartAdvancedHubView: React.FC = () => {
   const [activeSubTab, setActiveSubTab] = useState<SmartHubSubTab>(
     () => allowedSmartHubSubTabs[0] || 'family_fee'
   );
+  useReportActiveSubTab('smart_hub', activeSubTab);
   const [bannerMsg, setBannerMsg] = useState<string | null>(null);
 
   useEffect(() => {

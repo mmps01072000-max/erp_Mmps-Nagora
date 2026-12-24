@@ -21,6 +21,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { AttendanceStatus, HolidayCategory, SchoolHoliday } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
@@ -120,6 +121,7 @@ export const AttendanceView: React.FC = () => {
   const [subTab, setSubTab] = useState<AttendanceSubTab>(
     () => allowedAttendanceSubTabs[0] || 'register'
   );
+  useReportActiveSubTab('attendance', subTab);
 
   useEffect(() => {
     if (allowedAttendanceSubTabs.length > 0 && !allowedAttendanceSubTabs.includes(subTab)) {

@@ -27,6 +27,7 @@ import {
   Save,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   AdmissionRequest,
   AdmissionRequestStatus,
@@ -199,6 +200,7 @@ export const StudentsView: React.FC = () => {
   const [subTab, setSubTab] = useState<StudentsSubTab>(
     () => allowedStudentSubTabs[0] || 'directory'
   );
+  useReportActiveSubTab('students', subTab);
 
   React.useEffect(() => {
     if (allowedStudentSubTabs.length > 0 && !allowedStudentSubTabs.includes(subTab)) {
