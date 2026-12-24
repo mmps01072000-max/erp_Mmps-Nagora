@@ -68,7 +68,11 @@ import {
   printSingleTeacherTimetable,
 } from '../../lib/timetableExportUtils';
 import { StaffMobileBellBar } from '../StaffMobileBellBar';
-import { computeStaffRunningBalance, getSlipSettlement } from '../../lib/salaryCalcUtils';
+import {
+  computeStaffRunningBalance,
+  getSalaryInstallments,
+  getSlipSettlement,
+} from '../../lib/salaryCalcUtils';
 
 interface TeacherPortalDashboardProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -2707,12 +2711,20 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                           ? Number(sal.extraDeduction)
                           : Math.max(0, Number(sal.deductions || 0) - absentDed);
                       const st = getSlipSettlement(sal);
+                      const salInsts = getSalaryInstallments(sal);
                       return (
                       <tr key={sal.id}>
                         <td className="py-2 px-3 font-mono font-bold">{sal.voucherNo}</td>
                         <td className="py-2 px-3">
-                          <div className="font-semibold text-slate-900">
-                            {sal.month} {sal.year}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-slate-900">
+                              {sal.month} {sal.year}
+                            </span>
+                            {salInsts.length > 1 && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 border border-emerald-300 text-emerald-900 text-[9px] font-black">
+                                {salInsts.length} किस्तें
+                              </span>
+                            )}
                           </div>
                           {(absentDed > 0 || extraDed > 0 || Number(sal.bonus || 0) > 0) && (
                             <div className="text-[10px] text-slate-500 mt-0.5 space-x-1">
@@ -2732,6 +2744,24 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                                   · Bonus: +{formatCurrency(sal.bonus)}
                                 </span>
                               )}
+                            </div>
+                          )}
+                          {salInsts.length > 1 && (
+                            <div className="mt-1 space-y-0.5 bg-emerald-50/70 border border-emerald-200 rounded px-1.5 py-1">
+                              {salInsts.map((inst, idx) => (
+                                <div
+                                  key={inst.id}
+                                  className="text-[10px] text-slate-700 flex items-center justify-between gap-2"
+                                >
+                                  <span>
+                                    <strong className="text-emerald-900">किस्त #{idx + 1}:</strong>{' '}
+                                    {inst.paymentDate} ({inst.paymentMode})
+                                  </span>
+                                  <span className="font-mono font-extrabold text-emerald-800">
+                                    {formatCurrency(inst.amount)}
+                                  </span>
+                                </div>
+                              ))}
                             </div>
                           )}
                           {sal.paymentDescription && (

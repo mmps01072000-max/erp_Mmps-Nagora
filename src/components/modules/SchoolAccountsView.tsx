@@ -31,6 +31,7 @@ import {
 } from '../../lib/mediaUtils';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { getSalaryInstallments } from '../../lib/salaryCalcUtils';
 
 type AccountsSubTab = 'passbook' | 'income' | 'expense' | 'monthly';
 type EntryFlowType = 'INCOME' | 'EXPENSE';
@@ -225,34 +226,43 @@ export const SchoolAccountsView: React.FC = () => {
       });
     });
 
-    // Stream C: Staff Salary Payments (Auto-synced Expense)
+    // Stream C: Staff Salary Payments (Auto-synced Expense — supports multi-installment part payments)
     (financeData.salaries || []).forEach((sal) => {
-      const amt = Number(sal.netPaid || 0);
-      if (amt <= 0) return;
-      rawItems.push({
-        id: `SAL_${sal.id}`,
-        rawId: sal.id,
-        date: sal.paymentDate || todayIso(),
-        voucherNo: sal.voucherNo || `SAL-${sal.id.slice(-4)}`,
-        flow: 'EXPENSE',
-        source: 'SALARY',
-        sourceLabelEn: 'Staff Salary',
-        sourceLabelHi: 'स्टाफ वेतन',
-        category: 'Staff Salaries & Payroll',
-        title: `Salary — ${sal.month || ''} ${sal.year || ''}`.trim(),
-        partyName: sal.teacherName || 'Staff Member',
-        paymentMode: normalizePayMode(sal.paymentMode),
-        amount: amt,
-        remarks:
-          sal.paymentDescription ||
-          (Number(sal.dueBalance || 0) > 0
-            ? `Partial Pay (Due: ₹${Number(sal.dueBalance).toLocaleString('en-IN')})`
-            : Number(sal.advanceBalance || 0) > 0
-            ? `Advance Pay (+₹${Number(sal.advanceBalance).toLocaleString('en-IN')})`
-            : sal.status === 'PAID'
-            ? 'Paid Payroll'
-            : 'Pending'),
-        editable: false,
+      const insts = getSalaryInstallments(sal);
+      if (insts.length === 0) return;
+      insts.forEach((inst, idx) => {
+        const amt = Number(inst.amount || 0);
+        if (amt <= 0) return;
+        const partSuffix = insts.length > 1 ? ` (किस्त #${idx + 1})` : '';
+        rawItems.push({
+          id: insts.length > 1 ? `SAL_${sal.id}_${inst.id}` : `SAL_${sal.id}`,
+          rawId: sal.id,
+          date: inst.paymentDate || sal.paymentDate || todayIso(),
+          voucherNo:
+            insts.length > 1
+              ? `${sal.voucherNo || `SAL-${sal.id.slice(-4)}`}-P${idx + 1}`
+              : sal.voucherNo || `SAL-${sal.id.slice(-4)}`,
+          flow: 'EXPENSE',
+          source: 'SALARY',
+          sourceLabelEn: 'Staff Salary',
+          sourceLabelHi: 'स्टाफ वेतन',
+          category: 'Staff Salaries & Payroll',
+          title: `Salary — ${sal.month || ''} ${sal.year || ''}${partSuffix}`.trim(),
+          partyName: sal.teacherName || 'Staff Member',
+          paymentMode: normalizePayMode(inst.paymentMode || sal.paymentMode),
+          amount: amt,
+          remarks:
+            inst.description ||
+            sal.paymentDescription ||
+            (Number(sal.dueBalance || 0) > 0
+              ? `Partial Pay (Due: ₹${Number(sal.dueBalance).toLocaleString('en-IN')})`
+              : Number(sal.advanceBalance || 0) > 0
+              ? `Advance Pay (+₹${Number(sal.advanceBalance).toLocaleString('en-IN')})`
+              : sal.status === 'PAID'
+              ? 'Paid Payroll'
+              : 'Pending'),
+          editable: false,
+        });
       });
     });
 

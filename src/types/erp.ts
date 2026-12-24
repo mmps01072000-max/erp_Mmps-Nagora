@@ -549,6 +549,15 @@ export interface ExpenseRecord {
   recordedBy?: string;
 }
 
+export interface SalaryInstallment {
+  id: string;
+  amount: number;
+  paymentDate: string;
+  paymentMode: string;
+  utrNumber?: string;
+  description?: string;
+}
+
 export interface SalaryRecord {
   id: string;
   teacherId: string;
@@ -588,6 +597,8 @@ export interface SalaryRecord {
   advanceBalance?: number;
   /** Detailed description of when, where, how and by whom the payment was made */
   paymentDescription?: string;
+  /** Multiple part-payment installments recorded within the same month's salary slip */
+  installments?: SalaryInstallment[];
 }
 
 export interface SchoolIncomeRecord {

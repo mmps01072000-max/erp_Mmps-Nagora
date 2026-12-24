@@ -675,6 +675,18 @@ export function normalizeFinanceData(
     paymentDescription: obj.paymentDescription
       ? String(obj.paymentDescription)
       : undefined,
+    installments: Array.isArray(obj.installments)
+      ? obj.installments
+          .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+          .map((item, instIdx) => ({
+            id: String(item.id || `inst_${idx}_${instIdx + 1}`),
+            amount: Math.max(0, Math.round(Number(item.amount ?? 0))),
+            paymentDate: String(item.paymentDate ?? obj.paymentDate ?? ''),
+            paymentMode: String(item.paymentMode ?? obj.paymentMode ?? 'CASH'),
+            utrNumber: item.utrNumber ? String(item.utrNumber) : undefined,
+            description: item.description ? String(item.description) : undefined,
+          }))
+      : undefined,
   }));
 
   const seenInc = new Set<string>();

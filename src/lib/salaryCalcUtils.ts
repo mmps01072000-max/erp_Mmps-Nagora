@@ -1,4 +1,4 @@
-import { Teacher, TeacherAttendanceRecord } from '../types/erp';
+import { SalaryInstallment, SalaryRecord, Teacher, TeacherAttendanceRecord } from '../types/erp';
 
 export const SALARY_MONTH_NAMES = [
   'January',
@@ -301,4 +301,29 @@ export function computeStaffRunningBalance(params: {
     advanceBalance: Math.max(0, -netBalance),
     slipCount,
   };
+}
+
+/**
+ * Return normalized installment list for a SalaryRecord.
+ * Automatically wraps legacy single-payment records as Installment #1 when netPaid > 0.
+ */
+export function getSalaryInstallments(sal: Pick<
+  SalaryRecord,
+  'id' | 'netPaid' | 'paymentDate' | 'paymentMode' | 'utrNumber' | 'paymentDescription' | 'installments'
+>): SalaryInstallment[] {
+  if (Array.isArray(sal.installments) && sal.installments.length > 0) {
+    return sal.installments;
+  }
+  const paid = Math.max(0, Math.round(Number(sal.netPaid || 0)));
+  if (paid <= 0) return [];
+  return [
+    {
+      id: `inst_${sal.id}_1`,
+      amount: paid,
+      paymentDate: sal.paymentDate || '',
+      paymentMode: sal.paymentMode || 'CASH',
+      utrNumber: sal.utrNumber,
+      description: sal.paymentDescription,
+    },
+  ];
 }
