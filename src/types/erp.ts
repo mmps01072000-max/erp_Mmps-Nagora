@@ -105,6 +105,8 @@ export interface Teacher {
   classSubjectAssignments?: TeacherClassAssignment[];
   joiningDate?: string;
   salary?: number;
+  /** Admin control: show or hide this staff member's salary on Teacher Portal (default true when undefined) */
+  showSalaryInPortal?: boolean;
   photoUrl?: string;
   isActive?: boolean;
   loginUsername?: string;

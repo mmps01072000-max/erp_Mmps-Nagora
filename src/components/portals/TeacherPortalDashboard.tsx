@@ -199,6 +199,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   );
   const canEditTeacherProfile = Boolean(portalPerms.allowTeacherProfileEdit);
   const canChangeTeacherPassword = Boolean(portalPerms.allowTeacherPasswordChange);
+  const canShowMySalary = currentTeacher ? currentTeacher.showSalaryInPortal !== false : true;
 
   const [teacherModalMode, setTeacherModalMode] = useState<'NONE' | 'PROFILE' | 'PASSWORD'>('NONE');
   const [editTeacherName, setEditTeacherName] = useState('');
@@ -2257,18 +2258,25 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       {/* =====================================================================
           2. DASHBOARD SUMMARY STRIP: ATTENDANCE, FEES/SALARY, EXAM RESULTS & HOMEWORK
          ===================================================================== */}
-      {canShowDashboardSub('summary') && (
+      {canShowDashboardSub('summary') && (() => {
+        const showSummaryCard3 =
+          canShowMySalary ||
+          allowedModules.includes('finance') ||
+          Boolean(currentTeacher && canShowDashboardSub('bank_upi'));
+        return (
       <div ref={summaryRef} className="space-y-3">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
-            📊 डैशबोर्ड सारांश — उपस्थिति, फीस/वेतन एवं परीक्षा परिणाम (Attendance, Fees &amp; Exam Result Dashboard)
+            {canShowMySalary
+              ? '📊 डैशबोर्ड सारांश — उपस्थिति, फीस/वेतन एवं परीक्षा परिणाम (Attendance, Fees & Exam Result Dashboard)'
+              : '📊 डैशबोर्ड सारांश — उपस्थिति, परीक्षा परिणाम एवं शैक्षणिक विवरण (Attendance & Academic Dashboard)'}
           </h2>
           <span className="text-xs font-bold text-slate-600">
             बाएं ऊपर <strong className="text-[#0B1D51]">☰ मेनू</strong> बटन से सभी मेनू और सब-मेनू खोलें
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 ${showSummaryCard3 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
           {/* Card 1: Attendance Summary */}
           <div className="bg-white border-2 border-emerald-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
             <div>
@@ -2325,37 +2333,75 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             )}
           </div>
 
-          {/* Card 3: Fees & Salary Summary */}
+          {/* Card 3: Fees & Salary Summary (strictly hides salary details when Admin sets showSalaryInPortal = false) */}
+          {showSummaryCard3 && (
           <div className="bg-white border-2 border-amber-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
-            <div>
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-amber-800">
-                  3. वेतन व फीस (Salary &amp; Fees)
-                </span>
-                <IndianRupee className="w-5 h-5 text-amber-600" />
+            {canShowMySalary ? (
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-amber-800">
+                    3. वेतन व फीस (Salary &amp; Fees)
+                  </span>
+                  <IndianRupee className="w-5 h-5 text-amber-600" />
+                </div>
+                <div className="text-2xl font-black font-mono text-amber-700 mt-1">
+                  {formatCurrency(totalSalaryPaid || currentTeacher?.salary || 0)}
+                </div>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  वेतन वाउचर: {teacherSalaries.length} · स्कूल फीस रसीदें: {financeData.feeRecords.length}
+                </p>
               </div>
-              <div className="text-2xl font-black font-mono text-amber-700 mt-1">
-                {formatCurrency(totalSalaryPaid || currentTeacher?.salary || 0)}
+            ) : (
+              <div>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-extrabold text-amber-800">
+                    {allowedModules.includes('finance')
+                      ? '3. फीस व बैंक विवरण (Fees & Bank)'
+                      : '3. बैंक / UPI विवरण (Bank & UPI)'}
+                  </span>
+                  <Building2 className="w-5 h-5 text-amber-600" />
+                </div>
+                <div className="text-xl font-black font-mono text-amber-700 mt-1">
+                  {allowedModules.includes('finance')
+                    ? `${financeData.feeRecords.length} ${lang === 'hi' ? 'रसीदें' : 'Receipts'}`
+                    : currentTeacher?.payoutDetails?.verificationStatus === 'VERIFIED'
+                    ? lang === 'hi'
+                      ? 'सत्यापित ✓'
+                      : 'Verified ✓'
+                    : currentTeacher?.payoutDetails?.verificationStatus === 'PENDING_VERIFICATION'
+                    ? lang === 'hi'
+                      ? 'सत्यापन लंबित'
+                      : 'Pending'
+                    : lang === 'hi'
+                    ? 'अपडेट करें'
+                    : 'Not Added'}
+                </div>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  {allowedModules.includes('finance')
+                    ? `स्कूल फीस रसीदें: ${financeData.feeRecords.length}`
+                    : lang === 'hi'
+                    ? 'अपना बैंक खाता, UPI आईडी और QR विवरण सुरक्षित रखें'
+                    : 'Manage your Bank Account, UPI ID & QR profile'}
+                </p>
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                वेतन वाउचर: {teacherSalaries.length} · स्कूल फीस रसीदें: {financeData.feeRecords.length}
-              </p>
-            </div>
+            )}
             <div className="space-y-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  if (allowedModules.includes('finance')) {
-                    openModuleSubMenu('finance', 'collect');
-                  } else {
-                    scheduleRef.current?.scrollIntoView({ behavior: 'smooth' });
-                  }
-                }}
-                className="w-full py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
-              >
-                <span>वेतन व फीस विवरण देखें</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+              {(canShowMySalary || allowedModules.includes('finance')) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (allowedModules.includes('finance')) {
+                      openModuleSubMenu('finance', 'collect');
+                    } else {
+                      scheduleRef.current?.scrollIntoView({ behavior: 'smooth' });
+                    }
+                  }}
+                  className="w-full py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
+                >
+                  <span>{canShowMySalary ? 'वेतन व फीस विवरण देखें' : 'फीस विवरण देखें'}</span>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              )}
               {currentTeacher && canShowDashboardSub('bank_upi') && (
                 <button
                   type="button"
@@ -2379,13 +2425,14 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
               )}
             </div>
           </div>
+          )}
 
           {/* Card 4: Homework & Timetable Summary */}
           <div className="bg-white border-2 border-blue-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
             <div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-extrabold text-[#0018A8]">
-                  4. गृहकार्य व समय-सारणी
+                  {showSummaryCard3 ? '4.' : '3.'} गृहकार्य व समय-सारणी
                 </span>
                 <BookOpen className="w-5 h-5 text-[#0018A8]" />
               </div>
@@ -2409,7 +2456,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           </div>
         </div>
       </div>
-      )}
+        );
+      })()}
 
       {/* =====================================================================
           3. PERMITTED MODULES WITH COMPLETE MENU & SUB-MENU OPTIONS
@@ -2602,7 +2650,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             )}
           </div>
 
-          {/* Teacher Salary Slips */}
+          {/* Teacher Salary Slips (only shown when Admin enables showSalaryInPortal for this staff) */}
+          {canShowMySalary && (
           <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
             <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
               <IndianRupee className="w-4 h-4 text-emerald-700" />
@@ -2647,6 +2696,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
               </div>
             )}
           </div>
+          )}
         </div>
         )}
 

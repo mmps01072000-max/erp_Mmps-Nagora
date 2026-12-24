@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers, Eye, EyeOff, IndianRupee } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
   ActiveTab,
@@ -13,6 +13,7 @@ import { getLinkedSiblingsForStudent, getPrimarySiblingMobile } from '../../lib/
 import {
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
+  formatCurrency,
   generateId,
   resolveDocumentLogo,
   resolveMediaUri,
@@ -117,6 +118,8 @@ export const AdminCenterView: React.FC = () => {
   const [pinSavedMsg, setPinSavedMsg] = useState<string | null>(null);
   const [copiedLiveUrl, setCopiedLiveUrl] = useState(false);
   const [portalPermNotice, setPortalPermNotice] = useState<string | null>(null);
+  const [salaryVisNotice, setSalaryVisNotice] = useState<string | null>(null);
+  const [salaryVisSearch, setSalaryVisSearch] = useState('');
   const [showSyncConfirm, setShowSyncConfirm] = useState(false);
   const [credSyncNotice, setCredSyncNotice] = useState<string | null>(null);
 
@@ -144,6 +147,38 @@ export const AdminCenterView: React.FC = () => {
         : '🔒 अनुमति बंद (Disallowed) कर दी गई है और क्लाउड पर सेव हो गई है।'
     );
     setTimeout(() => setPortalPermNotice(null), 4000);
+  };
+
+  const handleToggleTeacherSalaryVisibility = (teacherId: string) => {
+    const target = coreDirectory.teachers.find((t) => t.id === teacherId);
+    if (!target) return;
+    const nextShow = target.showSalaryInPortal === false;
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: prev.teachers.map((t) =>
+        t.id === teacherId ? { ...t, showSalaryInPortal: nextShow } : t
+      ),
+    }));
+    setSalaryVisNotice(
+      nextShow
+        ? `👁️ ${target.name} का वेतन अब Teacher Portal पर दिखेगा (Show)।`
+        : `🙈 ${target.name} का वेतन Teacher Portal से छिपा दिया गया है (Hidden)।`
+    );
+    setTimeout(() => setSalaryVisNotice(null), 4000);
+  };
+
+  const handleBulkTeacherSalaryVisibility = (show: boolean) => {
+    if (coreDirectory.teachers.length === 0) return;
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: prev.teachers.map((t) => ({ ...t, showSalaryInPortal: show })),
+    }));
+    setSalaryVisNotice(
+      show
+        ? `👁️ सभी ${coreDirectory.teachers.length} स्टाफ का वेतन Teacher Portal पर दिखाने के लिए चालू कर दिया गया है।`
+        : `🙈 सभी ${coreDirectory.teachers.length} स्टाफ का वेतन Teacher Portal से छिपा दिया गया है।`
+    );
+    setTimeout(() => setSalaryVisNotice(null), 4000);
   };
   const [customDomainInput, setCustomDomainInput] = useState('https://www.mmpsnagora.in');
 
@@ -1790,6 +1825,137 @@ export const AdminCenterView: React.FC = () => {
                 );
               })}
             </div>
+          </div>
+
+          {/* ADMIN CONTROL: Per-Staff Salary Show / Hide on Teacher Portal */}
+          <div className="p-4 rounded-xl bg-gradient-to-br from-amber-50/70 via-white to-emerald-50/60 border-2 border-amber-300/70 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-xs sm:text-sm font-black text-[#0B1D51] flex items-center gap-1.5">
+                  <IndianRupee className="w-4 h-4 text-amber-700" />
+                  <span>
+                    Teacher Portal पर स्टाफ वेतन (Salary) Show / Hide नियंत्रण
+                  </span>
+                </h3>
+                <p className="text-[11px] text-slate-600 mt-0.5">
+                  यहाँ से हर एक शिक्षक / स्टाफ के लिए अलग-अलग तय करें कि उनके Teacher Portal पर उनका वेतन (Salary &amp; Payroll Slip) दिखे या छिपा रहे।
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(() => {
+                  const totalStaff = coreDirectory.teachers.length;
+                  const visibleStaff = coreDirectory.teachers.filter(
+                    (t) => t.showSalaryInPortal !== false
+                  ).length;
+                  return (
+                    <span className="px-2.5 py-1 rounded-lg bg-[#0B1D51] text-amber-300 text-[10px] font-extrabold">
+                      👁️ दिख रहा है: {visibleStaff} / {totalStaff} स्टाफ
+                    </span>
+                  );
+                })()}
+                <button
+                  type="button"
+                  onClick={() => handleBulkTeacherSalaryVisibility(true)}
+                  disabled={coreDirectory.teachers.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-[11px] font-extrabold cursor-pointer shadow-xs"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>सभी को दिखाएं (Show All)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleBulkTeacherSalaryVisibility(false)}
+                  disabled={coreDirectory.teachers.length === 0}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[11px] font-extrabold cursor-pointer shadow-xs"
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
+                  <span>सभी से छिपाएं (Hide All)</span>
+                </button>
+              </div>
+            </div>
+
+            {salaryVisNotice && (
+              <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                {salaryVisNotice}
+              </div>
+            )}
+
+            {coreDirectory.teachers.length === 0 ? (
+              <div className="p-4 rounded-lg bg-white border border-slate-200 text-center text-xs text-slate-500">
+                अभी कोई शिक्षक / स्टाफ दर्ज नहीं है।
+              </div>
+            ) : (
+              <>
+                {coreDirectory.teachers.length > 4 && (
+                  <input
+                    type="text"
+                    value={salaryVisSearch}
+                    onChange={(e) => setSalaryVisSearch(e.target.value)}
+                    placeholder="स्टाफ का नाम, पद या मोबाइल से खोजें (Search staff)..."
+                    className="w-full sm:max-w-xs h-8 px-3 rounded-lg border border-slate-300 bg-white text-xs"
+                  />
+                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
+                  {coreDirectory.teachers
+                    .filter((tch) => {
+                      const q = salaryVisSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        tch.name.toLowerCase().includes(q) ||
+                        (tch.designation || '').toLowerCase().includes(q) ||
+                        (tch.employeeId || '').toLowerCase().includes(q) ||
+                        (tch.phone || '').toLowerCase().includes(q)
+                      );
+                    })
+                    .map((tch) => {
+                      const isShown = tch.showSalaryInPortal !== false;
+                      return (
+                        <div
+                          key={tch.id}
+                          className={`p-2.5 rounded-xl border flex items-center justify-between gap-2 transition-all ${
+                            isShown
+                              ? 'bg-emerald-50/70 border-emerald-300'
+                              : 'bg-rose-50/50 border-rose-200'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-900 truncate">
+                              {tch.name}
+                            </div>
+                            <div className="text-[10px] text-slate-600 font-medium truncate">
+                              {tch.designation || 'Staff'} ·{' '}
+                              <span className="font-mono font-bold text-slate-800">
+                                {formatCurrency(tch.salary || 0)}
+                              </span>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleToggleTeacherSalaryVisibility(tch.id)}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-black whitespace-nowrap cursor-pointer shadow-xs transition-all ${
+                              isShown
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                                : 'bg-rose-600 hover:bg-rose-700 text-white'
+                            }`}
+                          >
+                            {isShown ? (
+                              <>
+                                <Eye className="w-3.5 h-3.5" />
+                                <span>Show (दिख रहा है)</span>
+                              </>
+                            ) : (
+                              <>
+                                <EyeOff className="w-3.5 h-3.5" />
+                                <span>Hide (छिपा हुआ)</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2">

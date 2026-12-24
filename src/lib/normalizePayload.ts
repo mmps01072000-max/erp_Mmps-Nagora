@@ -227,6 +227,7 @@ export function normalizeCoreDirectory(
         : Array.isArray(obj.classes)
         ? obj.classes.map(String)
         : [],
+      showSalaryInPortal: obj.showSalaryInPortal !== false,
       payoutDetails: normalizeTeacherPayoutDetails(obj.payoutDetails),
     };
   });

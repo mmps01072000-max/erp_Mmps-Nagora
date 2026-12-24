@@ -16,6 +16,8 @@ import {
   Layers,
   Printer,
   FileSpreadsheet,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
@@ -96,6 +98,7 @@ export const FacultyView: React.FC = () => {
   const [designation, setDesignation] = useState('Assistant Teacher');
   const [qualification, setQualification] = useState('');
   const [salary, setSalary] = useState(15000);
+  const [showSalaryInPortal, setShowSalaryInPortal] = useState(true);
   const [subjectsText, setSubjectsText] = useState('');
   const [classesText, setClassesText] = useState('');
   const [photoUrl, setPhotoUrl] = useState('');
@@ -448,6 +451,36 @@ export const FacultyView: React.FC = () => {
     setAssignTeacher(null);
   };
 
+  const toggleTeacherSalaryVisibility = (tch: Teacher) => {
+    const nextShow = tch.showSalaryInPortal === false;
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: prev.teachers.map((item) =>
+        item.id === tch.id ? { ...item, showSalaryInPortal: nextShow } : item
+      ),
+    }));
+    setNoticeText(
+      nextShow
+        ? `👁️ ${tch.name} का वेतन अब Teacher Portal पर दिखेगा (Show)।`
+        : `🙈 ${tch.name} का वेतन Teacher Portal से छिपा दिया गया है (Hidden)।`
+    );
+    setTimeout(() => setNoticeText(null), 4500);
+  };
+
+  const handleBulkSalaryVisibility = (show: boolean) => {
+    if (coreDirectory.teachers.length === 0) return;
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      teachers: prev.teachers.map((item) => ({ ...item, showSalaryInPortal: show })),
+    }));
+    setNoticeText(
+      show
+        ? `👁️ सभी ${coreDirectory.teachers.length} स्टाफ का वेतन Teacher Portal पर चालू (Show) कर दिया गया है।`
+        : `🙈 सभी ${coreDirectory.teachers.length} स्टाफ का वेतन Teacher Portal से छिपा (Hide) दिया गया है।`
+    );
+    setTimeout(() => setNoticeText(null), 4500);
+  };
+
   const openNew = () => {
     setEditingId(null);
     setName('');
@@ -461,6 +494,7 @@ export const FacultyView: React.FC = () => {
     setDesignation('Assistant Teacher');
     setQualification('');
     setSalary(15000);
+    setShowSalaryInPortal(true);
     setSubjectsText('');
     setClassesText('');
     setPhotoUrl('');
@@ -482,6 +516,7 @@ export const FacultyView: React.FC = () => {
     setDesignation(tch.designation || 'Assistant Teacher');
     setQualification(tch.qualification || '');
     setSalary(tch.salary || 15000);
+    setShowSalaryInPortal(tch.showSalaryInPortal !== false);
     setSubjectsText((tch.subjects || []).join(', '));
     setClassesText((tch.assignedClasses || []).join(', '));
     setPhotoUrl(tch.photoUrl || '');
@@ -642,6 +677,7 @@ export const FacultyView: React.FC = () => {
       designation,
       qualification: qualification.trim(),
       salary: Number(salary),
+      showSalaryInPortal,
       subjects: subjectsText.split(',').map((s) => s.trim()).filter(Boolean),
       assignedClasses: classesText.split(',').map((s) => s.trim()).filter(Boolean),
       classSubjectAssignments: existing?.classSubjectAssignments || [],
@@ -650,6 +686,7 @@ export const FacultyView: React.FC = () => {
       isActive: true,
       loginUsername: username,
       loginPassword: password,
+      payoutDetails: existing?.payoutDetails,
     };
 
     updateCoreDirectory((prev) => {
@@ -780,6 +817,35 @@ export const FacultyView: React.FC = () => {
         </div>
       )}
 
+      {coreDirectory.teachers.length > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-extrabold text-[#0B1D51] flex items-center gap-2">
+            <span>💰 Teacher Portal पर वेतन (Salary) Show/Hide:</span>
+            <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-amber-300 text-[10px] font-black">
+              दिख रहा है: {coreDirectory.teachers.filter((x) => x.showSalaryInPortal !== false).length} / {coreDirectory.teachers.length}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handleBulkSalaryVisibility(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-extrabold cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>सभी को दिखाएं (Show All)</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleBulkSalaryVisibility(false)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-extrabold cursor-pointer"
+            >
+              <EyeOff className="w-3.5 h-3.5" />
+              <span>सभी से छिपाएं (Hide All)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="bg-white/95 border-2 border-purple-200/80 rounded-2xl overflow-hidden shadow-xs">
         {coreDirectory.teachers.length === 0 ? (
           <div className="p-10 text-center text-sm text-slate-500">No faculty records added yet.</div>
@@ -899,6 +965,34 @@ export const FacultyView: React.FC = () => {
                       </td>
                       <td className="py-2.5 px-3 text-right font-mono font-semibold text-slate-900">
                         <div>{formatCurrency(tch.salary || 0)}</div>
+                        <div className="mt-1 flex justify-end">
+                          <button
+                            type="button"
+                            onClick={() => toggleTeacherSalaryVisibility(tch)}
+                            title={
+                              tch.showSalaryInPortal !== false
+                                ? 'Teacher Portal पर वेतन दिख रहा है — छिपाने के लिए क्लिक करें'
+                                : 'Teacher Portal पर वेतन छिपा हुआ है — दिखाने के लिए क्लिक करें'
+                            }
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[9px] font-sans font-extrabold cursor-pointer transition-colors ${
+                              tch.showSalaryInPortal !== false
+                                ? 'bg-emerald-50 hover:bg-emerald-100 border-emerald-300 text-emerald-800'
+                                : 'bg-rose-50 hover:bg-rose-100 border-rose-300 text-rose-800'
+                            }`}
+                          >
+                            {tch.showSalaryInPortal !== false ? (
+                              <>
+                                <Eye className="w-2.5 h-2.5" />
+                                <span>Portal: Show</span>
+                              </>
+                            ) : (
+                              <>
+                                <EyeOff className="w-2.5 h-2.5" />
+                                <span>Portal: Hidden</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
                         {(() => {
                           const pm = getPayoutStatusMeta(tch.payoutDetails?.verificationStatus);
                           const cooling = isWithinCoolingOffWindow(tch.payoutDetails?.lastChangedAt, 24);
@@ -1132,6 +1226,19 @@ export const FacultyView: React.FC = () => {
                 <div>
                   <label className="block text-xs text-slate-600 mb-1">Monthly Salary (₹)</label>
                   <input type="number" value={salary} onChange={(e) => setSalary(Number(e.target.value))} className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
+                </div>
+                <div className="flex items-end">
+                  <label className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-slate-50 flex items-center justify-between gap-2 cursor-pointer select-none">
+                    <span className="text-[11px] font-bold text-slate-700 truncate">
+                      Teacher Portal पर वेतन दिखाएं (Show Salary)
+                    </span>
+                    <input
+                      type="checkbox"
+                      checked={showSalaryInPortal}
+                      onChange={(e) => setShowSalaryInPortal(e.target.checked)}
+                      className="w-4 h-4 accent-emerald-600 cursor-pointer shrink-0"
+                    />
+                  </label>
                 </div>
               </div>
               <div>
