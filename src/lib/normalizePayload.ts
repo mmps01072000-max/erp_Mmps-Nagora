@@ -649,6 +649,20 @@ export function normalizeFinanceData(
     paymentMode: String(obj.paymentMode ?? 'BANK_TRANSFER'),
     voucherNo: String(obj.voucherNo ?? `SAL-${idx + 1}`),
     status: (obj.status as 'PAID' | 'PENDING') || 'PAID',
+    daysInMonth: obj.daysInMonth !== undefined ? Number(obj.daysInMonth) : undefined,
+    perDaySalary: obj.perDaySalary !== undefined ? Number(obj.perDaySalary) : undefined,
+    presentDays: obj.presentDays !== undefined ? Number(obj.presentDays) : undefined,
+    absentDays: obj.absentDays !== undefined ? Number(obj.absentDays) : undefined,
+    halfDays: obj.halfDays !== undefined ? Number(obj.halfDays) : undefined,
+    leaveDays: obj.leaveDays !== undefined ? Number(obj.leaveDays) : undefined,
+    effectiveAbsentDays:
+      obj.effectiveAbsentDays !== undefined ? Number(obj.effectiveAbsentDays) : undefined,
+    absentDeduction:
+      obj.absentDeduction !== undefined ? Number(obj.absentDeduction) : undefined,
+    extraDeduction:
+      obj.extraDeduction !== undefined ? Number(obj.extraDeduction) : undefined,
+    bonusReason: obj.bonusReason ? String(obj.bonusReason) : undefined,
+    deductionReason: obj.deductionReason ? String(obj.deductionReason) : undefined,
   }));
 
   const seenInc = new Set<string>();

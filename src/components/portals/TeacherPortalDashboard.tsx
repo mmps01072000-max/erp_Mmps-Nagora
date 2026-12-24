@@ -2679,18 +2679,47 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {teacherSalaries.map((sal) => (
+                    {teacherSalaries.map((sal) => {
+                      const absentDed = Number(sal.absentDeduction || 0);
+                      const extraDed =
+                        sal.extraDeduction !== undefined
+                          ? Number(sal.extraDeduction)
+                          : Math.max(0, Number(sal.deductions || 0) - absentDed);
+                      return (
                       <tr key={sal.id}>
                         <td className="py-2 px-3 font-mono font-bold">{sal.voucherNo}</td>
                         <td className="py-2 px-3">
-                          {sal.month} {sal.year}
+                          <div className="font-semibold text-slate-900">
+                            {sal.month} {sal.year}
+                          </div>
+                          {(absentDed > 0 || extraDed > 0 || Number(sal.bonus || 0) > 0) && (
+                            <div className="text-[10px] text-slate-500 mt-0.5 space-x-1">
+                              <span>Fix: {formatCurrency(sal.basicSalary || 0)}</span>
+                              {absentDed > 0 && (
+                                <span className="text-rose-700 font-semibold">
+                                  · Absent({sal.effectiveAbsentDays ?? sal.absentDays ?? 0}d): -{formatCurrency(absentDed)}
+                                </span>
+                              )}
+                              {extraDed > 0 && (
+                                <span className="text-rose-700 font-semibold">
+                                  · Extra: -{formatCurrency(extraDed)}
+                                </span>
+                              )}
+                              {Number(sal.bonus || 0) > 0 && (
+                                <span className="text-emerald-700 font-semibold">
+                                  · Bonus: +{formatCurrency(sal.bonus)}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="py-2 px-3 font-mono">{sal.paymentDate}</td>
                         <td className="py-2 px-3 text-right font-mono font-black text-emerald-700">
                           {formatCurrency(sal.netPaid)}
                         </td>
                       </tr>
-                    ))}
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

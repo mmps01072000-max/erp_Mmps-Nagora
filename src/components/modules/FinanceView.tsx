@@ -30,6 +30,7 @@ import {
   ShieldAlert,
   QrCode,
   ExternalLink,
+  Calendar,
 } from 'lucide-react';
 import {
   FeeRecord,
@@ -57,6 +58,10 @@ import {
 } from '../../lib/mediaUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { exportObjectsToStyledExcel } from '../../lib/styledExcelUtils';
+import {
+  ACADEMIC_SALARY_MONTHS,
+  calculateMonthlyStaffSalary,
+} from '../../lib/salaryCalcUtils';
 import {
   buildPayoutTargetSummary,
   buildSafeUpiPayUrl,
@@ -184,6 +189,7 @@ export const FinanceView: React.FC = () => {
     coreDirectory,
     studentsData,
     financeData,
+    academicOps,
     updateFinanceData,
     updateCoreDirectory,
     updateStudentsData,
@@ -435,19 +441,54 @@ export const FinanceView: React.FC = () => {
   const [expMode, setExpMode] = useState('CASH');
   const [expDate, setExpDate] = useState(new Date().toISOString().slice(0, 10));
 
-  // ---------------- TAB 6: SALARY STATE (WITH EDIT/UPDATE) ----------------
+  // ---------------- TAB 6: SALARY STATE (WITH AUTO PER-DAY ABSENT DEDUCTION & EDIT/UPDATE) ----------------
   const [editingSalId, setEditingSalId] = useState<string | null>(null);
   const [salTeacherId, setSalTeacherId] = useState('');
   const [salMonth, setSalMonth] = useState(
     new Date().toLocaleString('en-US', { month: 'long' })
   );
+  const [salYear, setSalYear] = useState(String(new Date().getFullYear()));
   const [salBasic, setSalBasic] = useState('');
   const [salBonus, setSalBonus] = useState('0');
+  const [salBonusReason, setSalBonusReason] = useState('');
   const [salDeduction, setSalDeduction] = useState('0');
+  const [salDeductionReason, setSalDeductionReason] = useState('');
+  const [salAutoDeductAbsent, setSalAutoDeductAbsent] = useState(true);
+  const [salDeductLeave, setSalDeductLeave] = useState(false);
   const [salMode, setSalMode] = useState('BANK_TRANSFER');
   const [salUtr, setSalUtr] = useState('');
   const [salCopiedField, setSalCopiedField] = useState<string | null>(null);
   const [salUnverifiedAck, setSalUnverifiedAck] = useState(false);
+
+  const selectedSalaryTeacher = useMemo(
+    () => coreDirectory.teachers.find((tc) => tc.id === salTeacherId) || null,
+    [coreDirectory.teachers, salTeacherId]
+  );
+
+  const liveSalaryCalc = useMemo(() => {
+    const fixed = Number(salBasic !== '' ? salBasic : selectedSalaryTeacher?.salary || 0);
+    return calculateMonthlyStaffSalary({
+      teacher: selectedSalaryTeacher,
+      fixedSalary: fixed,
+      month: salMonth,
+      year: salYear,
+      attendanceRecords: academicOps.teacherAttendance || [],
+      autoDeductAbsent: salAutoDeductAbsent,
+      deductLeave: salDeductLeave,
+      extraDeduction: Number(salDeduction || 0),
+      bonus: Number(salBonus || 0),
+    });
+  }, [
+    selectedSalaryTeacher,
+    salBasic,
+    salMonth,
+    salYear,
+    academicOps.teacherAttendance,
+    salAutoDeductAbsent,
+    salDeductLeave,
+    salDeduction,
+    salBonus,
+  ]);
 
   // ---------------- MASTER STUDENT FEE LEDGER COMPUTATION ----------------
   const studentLedgerMap = useMemo(() => {
@@ -2325,10 +2366,17 @@ export const FinanceView: React.FC = () => {
       : undefined;
     if (!teacher && !existingSal) return;
 
-    const basic = Number(salBasic || teacher?.salary || 0);
-    const bonus = Number(salBonus || 0);
-    const ded = Number(salDeduction || 0);
-    const net = basic + bonus - ded;
+    const calc = calculateMonthlyStaffSalary({
+      teacher: teacher || (existingSal ? { id: existingSal.teacherId, name: existingSal.teacherName, salary: existingSal.basicSalary } : null),
+      fixedSalary: Number(salBasic !== '' ? salBasic : teacher?.salary || existingSal?.basicSalary || 0),
+      month: salMonth,
+      year: salYear || existingSal?.year || String(new Date().getFullYear()),
+      attendanceRecords: academicOps.teacherAttendance || [],
+      autoDeductAbsent: salAutoDeductAbsent,
+      deductLeave: salDeductLeave,
+      extraDeduction: Number(salDeduction || 0),
+      bonus: Number(salBonus || 0),
+    });
 
     const payout = teacher?.payoutDetails;
     const isDigitalMode = salMode === 'BANK_TRANSFER' || salMode === 'UPI';
@@ -2347,23 +2395,34 @@ export const FinanceView: React.FC = () => {
       teacherId: teacher?.id || existingSal?.teacherId || '',
       teacherName: teacher?.name || existingSal?.teacherName || 'Staff',
       month: salMonth,
-      year: existingSal?.year || String(new Date().getFullYear()),
-      basicSalary: basic,
-      bonus,
-      deductions: ded,
-      netPaid: net,
+      year: calc.year,
+      basicSalary: calc.fixedSalary,
+      bonus: calc.bonus,
+      deductions: calc.totalDeductions,
+      netPaid: calc.netPayable,
       paymentDate:
         existingSal?.paymentDate || new Date().toISOString().slice(0, 10),
       paymentMode: salMode,
       voucherNo:
         existingSal?.voucherNo ||
-        `SAL-${new Date().getFullYear()}-${financeData.salaries.length + 101}`,
+        `SAL-${calc.year}-${financeData.salaries.length + 101}`,
       status: 'PAID',
       utrNumber: salUtr.trim() ? salUtr.trim().slice(0, 64) : undefined,
       payoutTargetMasked:
         buildPayoutTargetSummary(payout, salMode) || existingSal?.payoutTargetMasked || undefined,
       payoutVerificationAtPayment:
         payout?.verificationStatus || existingSal?.payoutVerificationAtPayment || 'NOT_SUBMITTED',
+      daysInMonth: calc.daysInMonth,
+      perDaySalary: Number(calc.perDaySalary.toFixed(2)),
+      presentDays: calc.presentDays,
+      absentDays: calc.absentDays,
+      halfDays: calc.halfDays,
+      leaveDays: calc.leaveDays,
+      effectiveAbsentDays: calc.effectiveAbsentDays,
+      absentDeduction: calc.absentDeduction,
+      extraDeduction: calc.extraDeduction,
+      bonusReason: salBonusReason.trim() || undefined,
+      deductionReason: salDeductionReason.trim() || undefined,
     };
 
     const nextSalaries = editingSalId
@@ -2376,15 +2435,19 @@ export const FinanceView: React.FC = () => {
     });
     showToast(
       editingSalId
-        ? `Salary voucher updated for ${salObj.teacherName}`
-        : `Salary voucher generated for ${salObj.teacherName}`,
+        ? `Salary voucher updated for ${salObj.teacherName} (Net: ₹${salObj.netPaid.toLocaleString('en-IN')})`
+        : `Salary voucher generated for ${salObj.teacherName} (Net: ₹${salObj.netPaid.toLocaleString('en-IN')})`,
       'success'
     );
     setEditingSalId(null);
     setSalTeacherId('');
     setSalBasic('');
     setSalBonus('0');
+    setSalBonusReason('');
     setSalDeduction('0');
+    setSalDeductionReason('');
+    setSalAutoDeductAbsent(true);
+    setSalDeductLeave(false);
     setSalUtr('');
     setSalUnverifiedAck(false);
   };
@@ -2402,6 +2465,31 @@ export const FinanceView: React.FC = () => {
     const safeMode = escapeHtmlText(sal.paymentMode);
     const safeUtr = sal.utrNumber ? escapeHtmlText(sal.utrNumber) : '';
     const safeTarget = sal.payoutTargetMasked ? escapeHtmlText(sal.payoutTargetMasked) : '';
+    const hasDetailedBreakdown =
+      sal.absentDeduction !== undefined ||
+      sal.extraDeduction !== undefined ||
+      sal.daysInMonth !== undefined;
+    const absentDed = Number(sal.absentDeduction || 0);
+    const extraDed =
+      sal.extraDeduction !== undefined
+        ? Number(sal.extraDeduction)
+        : Math.max(0, Number(sal.deductions || 0) - absentDed);
+    const safeBonusReason = sal.bonusReason ? ` (${escapeHtmlText(sal.bonusReason)})` : '';
+    const safeDedReason = sal.deductionReason ? ` (${escapeHtmlText(sal.deductionReason)})` : '';
+    const attendanceStripHtml = sal.daysInMonth
+      ? `<div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:6px; font-size:11px; margin-bottom:10px; background:#EFF6FF; padding:8px 10px; border-radius:8px; border:1px solid #BFDBFE; color:#1E3A8A;">
+          <span><strong>Month Days:</strong> ${sal.daysInMonth} दिन</span>
+          <span><strong>Per-Day Rate:</strong> ₹${Number(sal.perDaySalary || (sal.basicSalary / sal.daysInMonth)).toFixed(2)}/दिन</span>
+          <span><strong>Present:</strong> ${sal.presentDays ?? 0}</span>
+          <span><strong>Absent:</strong> ${sal.absentDays ?? 0}${sal.halfDays ? ` + ${sal.halfDays} Half` : ''}${sal.leaveDays ? ` · Leave: ${sal.leaveDays}` : ''}</span>
+          <span><strong>Deducted Days:</strong> ${sal.effectiveAbsentDays ?? 0}</span>
+        </div>`
+      : '';
+    const deductionRowsHtml = hasDetailedBreakdown
+      ? `<tr><td style="padding:8px; border:1px solid #cbd5e1;">Absent Deduction / अनुपस्थिति कटौती${sal.effectiveAbsentDays ? ` (${sal.effectiveAbsentDays} दिन × ₹${Number(sal.perDaySalary || 0).toFixed(2)})` : ''}</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${absentDed.toLocaleString('en-IN')}</td></tr>
+         <tr><td style="padding:8px; border:1px solid #cbd5e1;">Extra Deduction / अतिरिक्त कटौती${safeDedReason}</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${extraDed.toLocaleString('en-IN')}</td></tr>`
+      : `<tr><td style="padding:8px; border:1px solid #cbd5e1;">Deductions / Leave</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${sal.deductions.toLocaleString('en-IN')}</td></tr>`;
+
     const html = `
       <div style="position: relative; border: 3px solid #0B1D51; box-shadow: inset 0 0 0 3px #FFFDF7, inset 0 0 0 5px #D97706; background: linear-gradient(135deg, #F0F6FF 0%, #FFFDF7 52%, #EFF6FF 100%); padding: 20px; border-radius: 16px; max-width: 680px; margin: 0 auto; font-family: 'Inter', sans-serif; overflow: hidden;">
         <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 10; mix-blend-mode: multiply;">
@@ -2419,14 +2507,15 @@ export const FinanceView: React.FC = () => {
             OFFICIAL STAFF SALARY VOUCHER (${safeMonth} ${safeYear})
           </div>
         </div>
-        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:12px; background:transparent; padding:10px; border-radius:10px; border:1px solid #93C5FD;">
+        <div style="display:flex; justify-content:space-between; font-size:12px; margin-bottom:10px; background:transparent; padding:10px; border-radius:10px; border:1px solid #93C5FD;">
           <div><strong>Voucher No:</strong> <b style="color:#D90429;">${safeVoucher}</b><br/><strong>Staff Name:</strong> <b style="color:#0B1D51;">${safeTeacher}</b>${safeTarget ? `<br/><strong>Account/UPI:</strong> <span style="font-family:monospace;">${safeTarget}</span>` : ''}</div>
           <div style="text-align:right;"><strong>Date:</strong> ${escapeHtmlText(formatDateDMY(sal.paymentDate))}<br/><strong>Mode:</strong> <b style="color:#0018A8;">${safeMode}</b>${safeUtr ? `<br/><strong>UTR/Ref:</strong> <span style="font-family:monospace;">${safeUtr}</span>` : ''}</div>
         </div>
+        ${attendanceStripHtml}
         <table style="width:100%; border-collapse:collapse; font-size:12px; background:transparent;">
-          <tr><td style="padding:8px; border:1px solid #cbd5e1;">Basic Salary</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">₹${sal.basicSalary.toLocaleString('en-IN')}</td></tr>
-          <tr><td style="padding:8px; border:1px solid #cbd5e1;">Bonus / Allowance</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#065f46; font-weight:700;">+ ₹${sal.bonus.toLocaleString('en-IN')}</td></tr>
-          <tr><td style="padding:8px; border:1px solid #cbd5e1;">Deductions / Leave</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#be123c; font-weight:700;">- ₹${sal.deductions.toLocaleString('en-IN')}</td></tr>
+          <tr><td style="padding:8px; border:1px solid #cbd5e1;">Fixed Monthly Salary / मूल वेतन</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; font-weight:700;">₹${sal.basicSalary.toLocaleString('en-IN')}</td></tr>
+          ${deductionRowsHtml}
+          <tr><td style="padding:8px; border:1px solid #cbd5e1;">Bonus / Allowance (बोनस)${safeBonusReason}</td><td style="padding:8px; border:1px solid #cbd5e1; text-align:right; color:#065f46; font-weight:700;">+ ₹${sal.bonus.toLocaleString('en-IN')}</td></tr>
           <tr style="background:#D1FAE5; font-weight:900; color:#065f46;"><td style="padding:9px; border:1px solid #6EE7B7;">NET SALARY PAID / कुल वेतन भुगतान</td><td style="padding:9px; border:1px solid #6EE7B7; text-align:right;">₹${sal.netPaid.toLocaleString('en-IN')}</td></tr>
         </table>
         <div style="display:flex; justify-content:space-between; margin-top:24px; font-size:11px;">
@@ -5471,13 +5560,18 @@ export const FinanceView: React.FC = () => {
                   onClick={() => {
                     setEditingSalId(null);
                     setSalTeacherId('');
+                    setSalYear(String(new Date().getFullYear()));
                     setSalBasic('');
                     setSalBonus('0');
+                    setSalBonusReason('');
                     setSalDeduction('0');
+                    setSalDeductionReason('');
+                    setSalAutoDeductAbsent(true);
+                    setSalDeductLeave(false);
                     setSalUtr('');
                     setSalUnverifiedAck(false);
                   }}
-                  className="text-xs text-rose-600 font-bold"
+                  className="text-xs text-rose-600 font-bold cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -5495,7 +5589,8 @@ export const FinanceView: React.FC = () => {
                   setSalTeacherId(id);
                   setSalUnverifiedAck(false);
                   const t = coreDirectory.teachers.find((tc) => tc.id === id);
-                  if (t?.salary) setSalBasic(String(t.salary));
+                  if (t?.salary !== undefined) setSalBasic(String(t.salary));
+                  else setSalBasic('');
                   if (t?.payoutDetails?.preferredMode === 'UPI') setSalMode('UPI');
                   else if (t?.payoutDetails?.preferredMode === 'BANK_TRANSFER') setSalMode('BANK_TRANSFER');
                 }}
@@ -5504,36 +5599,23 @@ export const FinanceView: React.FC = () => {
                 <option value="">-- Choose Staff --</option>
                 {coreDirectory.teachers.map((t) => (
                   <option key={t.id} value={t.id}>
-                    {t.name} ({t.designation || 'Teacher'})
+                    {t.name} ({t.designation || 'Teacher'}) — ₹{(t.salary || 0).toLocaleString('en-IN')}
                     {t.payoutDetails?.verificationStatus === 'VERIFIED' ? ' ✓' : ''}
                   </option>
                 ))}
               </select>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-3 gap-2.5">
+              <div className="col-span-2">
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Salary Month
+                  Salary Month (माह)
                 </label>
                 <select
                   value={salMonth}
                   onChange={(e) => setSalMonth(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
                 >
-                  {[
-                    'April',
-                    'May',
-                    'June',
-                    'July',
-                    'August',
-                    'September',
-                    'October',
-                    'November',
-                    'December',
-                    'January',
-                    'February',
-                    'March',
-                  ].map((m) => (
+                  {ACADEMIC_SALARY_MONTHS.map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>
@@ -5542,39 +5624,246 @@ export const FinanceView: React.FC = () => {
               </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Basic Salary (₹) *
+                  Year (वर्ष)
+                </label>
+                <select
+                  value={salYear}
+                  onChange={(e) => setSalYear(e.target.value)}
+                  className="w-full px-2.5 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold"
+                >
+                  {Array.from(
+                    new Set([
+                      String(new Date().getFullYear() - 1),
+                      String(new Date().getFullYear()),
+                      String(new Date().getFullYear() + 1),
+                      salYear,
+                    ])
+                  )
+                    .sort()
+                    .map((yr) => (
+                      <option key={yr} value={yr}>
+                        {yr}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="block text-xs font-semibold text-slate-700">
+                  Fixed Monthly Salary / तय मासिक वेतन (₹) *
+                </label>
+                {liveSalaryCalc.fixedSalary > 0 && (
+                  <span className="text-[10px] font-mono font-extrabold text-[#0018A8] bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
+                    ₹{liveSalaryCalc.perDaySalary.toFixed(2)} / दिन ({liveSalaryCalc.daysInMonth} दिन)
+                  </span>
+                )}
+              </div>
+              <input
+                type="number"
+                required
+                min={0}
+                value={salBasic}
+                onChange={(e) => setSalBasic(e.target.value)}
+                placeholder="e.g. 15000"
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-mono font-bold"
+              />
+            </div>
+
+            {/* Automatic Attendance & Per-Day Absent Deduction Panel */}
+            {selectedSalaryTeacher && (
+              <div className="rounded-xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50/80 via-white to-blue-50/60 p-3 space-y-2 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-extrabold text-[#0B1D51] flex items-center gap-1.5 text-[11px]">
+                    <Calendar className="w-3.5 h-3.5 text-[#0018A8]" />
+                    <span>
+                      ऑटो उपस्थिति गणना ({salMonth} {salYear} · {liveSalaryCalc.daysInMonth} दिन)
+                    </span>
+                  </span>
+                  <span className="text-[10px] font-mono font-bold text-slate-600">
+                    दर: ₹{liveSalaryCalc.perDaySalary.toFixed(2)}/दिन
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 gap-1.5 text-center">
+                  <div className="rounded-lg bg-emerald-50 border border-emerald-200 py-1 px-1">
+                    <div className="text-[9px] font-bold text-emerald-700">Present</div>
+                    <div className="text-xs font-mono font-black text-emerald-900">
+                      {liveSalaryCalc.presentDays}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-rose-50 border border-rose-200 py-1 px-1">
+                    <div className="text-[9px] font-bold text-rose-700">Absent</div>
+                    <div className="text-xs font-mono font-black text-rose-800">
+                      {liveSalaryCalc.absentDays}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-amber-50 border border-amber-200 py-1 px-1">
+                    <div className="text-[9px] font-bold text-amber-800">Half Day</div>
+                    <div className="text-xs font-mono font-black text-amber-900">
+                      {liveSalaryCalc.halfDays}
+                    </div>
+                  </div>
+                  <div className="rounded-lg bg-sky-50 border border-sky-200 py-1 px-1">
+                    <div className="text-[9px] font-bold text-sky-700">Leave</div>
+                    <div className="text-xs font-mono font-black text-sky-900">
+                      {liveSalaryCalc.leaveDays}
+                    </div>
+                  </div>
+                </div>
+
+                {(liveSalaryCalc.absentDates.length > 0 ||
+                  liveSalaryCalc.halfDayDates.length > 0 ||
+                  liveSalaryCalc.leaveDates.length > 0) ? (
+                  <div className="text-[10px] text-slate-700 bg-white/90 border border-slate-200 rounded-lg px-2 py-1 space-y-0.5">
+                    {liveSalaryCalc.absentDates.length > 0 && (
+                      <div>
+                        <strong className="text-rose-700">Absent तारीख:</strong>{' '}
+                        <span className="font-mono">{liveSalaryCalc.absentDates.join(', ')}</span>
+                      </div>
+                    )}
+                    {liveSalaryCalc.halfDayDates.length > 0 && (
+                      <div>
+                        <strong className="text-amber-700">Half-Day (0.5 दिन) तारीख:</strong>{' '}
+                        <span className="font-mono">{liveSalaryCalc.halfDayDates.join(', ')}</span>
+                      </div>
+                    )}
+                    {liveSalaryCalc.leaveDates.length > 0 && (
+                      <div>
+                        <strong className="text-sky-700">Leave तारीख:</strong>{' '}
+                        <span className="font-mono">{liveSalaryCalc.leaveDates.join(', ')}</span>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <p className="text-[10px] text-slate-500">
+                    {liveSalaryCalc.totalMarkedDays > 0
+                      ? `✓ इस माह में कोई अनुपस्थिति (Absent/Half-Day) दर्ज नहीं है (${liveSalaryCalc.totalMarkedDays} दिन उपस्थिति दर्ज)।`
+                      : 'इस माह में स्टाफ उपस्थिति रजिस्टर में कोई Absent दर्ज नहीं है (0 दिन कटौती)।'}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-indigo-200/80">
+                  <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-800 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={salAutoDeductAbsent}
+                      onChange={(e) => setSalAutoDeductAbsent(e.target.checked)}
+                      className="accent-[#0018A8] cursor-pointer"
+                    />
+                    <span>Absent ऑटो काटें ({liveSalaryCalc.effectiveAbsentDays} दिन)</span>
+                  </label>
+                  {liveSalaryCalc.leaveDays > 0 && (
+                    <label className="inline-flex items-center gap-1.5 text-[10px] font-bold text-sky-900 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={salDeductLeave}
+                        onChange={(e) => setSalDeductLeave(e.target.checked)}
+                        className="accent-sky-700 cursor-pointer"
+                      />
+                      <span>Leave ({liveSalaryCalc.leaveDays}d) भी काटें</span>
+                    </label>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between text-[11px] font-extrabold bg-rose-50/90 border border-rose-200 rounded-lg px-2.5 py-1.5">
+                  <span className="text-rose-900">ऑटो Absent कटौती (Absent Deduction):</span>
+                  <span className="font-mono text-rose-700">
+                    - ₹{liveSalaryCalc.absentDeduction.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {/* Bonus & Extra Deduction */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-emerald-800">
+                  Bonus / बोनस (+ ₹)
                 </label>
                 <input
                   type="number"
-                  required
-                  value={salBasic}
-                  onChange={(e) => setSalBasic(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold"
+                  min={0}
+                  value={salBonus}
+                  onChange={(e) => setSalBonus(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-emerald-200 bg-emerald-50/40 text-xs font-mono font-bold text-emerald-900"
+                />
+                <input
+                  type="text"
+                  value={salBonusReason}
+                  onChange={(e) => setSalBonusReason(e.target.value.slice(0, 60))}
+                  placeholder="बोनस कारण (जैसे Extra Class)"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px]"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-rose-800">
+                  Extra Deduction / अतिरिक्त कटौती (- ₹)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={salDeduction}
+                  onChange={(e) => setSalDeduction(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-rose-200 bg-rose-50/40 text-xs font-mono font-bold text-rose-900"
+                />
+                <input
+                  type="text"
+                  value={salDeductionReason}
+                  onChange={(e) => setSalDeductionReason(e.target.value.slice(0, 60))}
+                  placeholder="कटौती कारण (जैसे Advance / Fine)"
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-[11px]"
                 />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Bonus (₹)
-                </label>
-                <input
-                  type="number"
-                  value={salBonus}
-                  onChange={(e) => setSalBonus(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                />
+
+            {/* Automatic Live Net Payable Salary Summary */}
+            <div className="rounded-xl border-2 border-emerald-400 bg-gradient-to-r from-emerald-50 via-white to-teal-50 p-3 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] text-slate-700">
+                <span>Fixed Monthly Salary (मूल वेतन)</span>
+                <span className="font-mono font-bold">
+                  ₹{liveSalaryCalc.fixedSalary.toLocaleString('en-IN')}
+                </span>
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Deductions (₹)
-                </label>
-                <input
-                  type="number"
-                  value={salDeduction}
-                  onChange={(e) => setSalDeduction(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                />
+              {liveSalaryCalc.absentDeduction > 0 && (
+                <div className="flex items-center justify-between text-[11px] text-rose-700 font-semibold">
+                  <span>
+                    Absent Deduction ({liveSalaryCalc.effectiveAbsentDays} दिन × ₹
+                    {liveSalaryCalc.perDaySalary.toFixed(2)})
+                  </span>
+                  <span className="font-mono">
+                    - ₹{liveSalaryCalc.absentDeduction.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              )}
+              {liveSalaryCalc.extraDeduction > 0 && (
+                <div className="flex items-center justify-between text-[11px] text-rose-700 font-semibold">
+                  <span>
+                    Extra Deduction{salDeductionReason.trim() ? ` (${salDeductionReason.trim()})` : ''}
+                  </span>
+                  <span className="font-mono">
+                    - ₹{liveSalaryCalc.extraDeduction.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              )}
+              {liveSalaryCalc.bonus > 0 && (
+                <div className="flex items-center justify-between text-[11px] text-emerald-700 font-semibold">
+                  <span>
+                    Bonus / बोनस{salBonusReason.trim() ? ` (${salBonusReason.trim()})` : ''}
+                  </span>
+                  <span className="font-mono">
+                    + ₹{liveSalaryCalc.bonus.toLocaleString('en-IN')}
+                  </span>
+                </div>
+              )}
+              <div className="pt-1.5 border-t border-emerald-300 flex items-center justify-between">
+                <span className="text-xs font-black text-emerald-950">
+                  कुल देय वेतन (Net Payable Salary)
+                </span>
+                <span className="text-lg font-mono font-black text-emerald-700">
+                  ₹{liveSalaryCalc.netPayable.toLocaleString('en-IN')}
+                </span>
               </div>
             </div>
 
@@ -5620,16 +5909,13 @@ export const FinanceView: React.FC = () => {
               const isVerified = payout?.verificationStatus === 'VERIFIED';
               const cooling = isWithinCoolingOffWindow(payout?.lastChangedAt, 24);
               const coolingHours = getCoolingOffHoursRemaining(payout?.lastChangedAt, 24);
-              const netAmount =
-                Number(salBasic || selTeacher.salary || 0) +
-                Number(salBonus || 0) -
-                Number(salDeduction || 0);
+              const netAmount = liveSalaryCalc.netPayable;
               const upiUrl = isVerified
                 ? buildSafeUpiPayUrl({
                     upiId: payout?.upiId,
                     payeeName: payout?.accountHolderName || selTeacher.name,
                     amount: netAmount,
-                    note: `Salary ${salMonth} ${new Date().getFullYear()}`,
+                    note: `Salary ${salMonth} ${salYear}`,
                   })
                 : null;
               const qrImg =
@@ -5865,20 +6151,61 @@ export const FinanceView: React.FC = () => {
                           {sal.utrNumber ? ` · UTR: ${sal.utrNumber}` : ''}
                         </div>
                       </td>
-                      <td className="py-2.5 px-4 text-right font-extrabold text-emerald-700">
-                        ₹{Number(sal.netPaid).toLocaleString('en-IN')}
+                      <td className="py-2.5 px-4 text-right">
+                        <div className="font-extrabold text-emerald-700 font-mono">
+                          ₹{Number(sal.netPaid).toLocaleString('en-IN')}
+                        </div>
+                        <div className="text-[10px] text-slate-500 space-x-1">
+                          <span>Fix: ₹{Number(sal.basicSalary || 0).toLocaleString('en-IN')}</span>
+                          {Number(sal.absentDeduction || 0) > 0 && (
+                            <span className="text-rose-700 font-semibold">
+                              · Abs({sal.effectiveAbsentDays ?? sal.absentDays ?? 0}d): -₹
+                              {Number(sal.absentDeduction).toLocaleString('en-IN')}
+                            </span>
+                          )}
+                          {(sal.extraDeduction !== undefined
+                            ? Number(sal.extraDeduction)
+                            : Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))) > 0 && (
+                            <span className="text-rose-700 font-semibold">
+                              · Extra: -₹
+                              {(sal.extraDeduction !== undefined
+                                ? Number(sal.extraDeduction)
+                                : Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))
+                              ).toLocaleString('en-IN')}
+                            </span>
+                          )}
+                          {Number(sal.bonus || 0) > 0 && (
+                            <span className="text-emerald-700 font-semibold">
+                              · Bonus: +₹{Number(sal.bonus).toLocaleString('en-IN')}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-2.5 px-4 text-right">
                         <div className="inline-flex items-center gap-1">
                           <button
                             type="button"
                             onClick={() => {
+                              const hasAutoMeta =
+                                sal.absentDeduction !== undefined ||
+                                sal.effectiveAbsentDays !== undefined;
+                              const loadedExtra =
+                                sal.extraDeduction !== undefined
+                                  ? sal.extraDeduction
+                                  : hasAutoMeta
+                                  ? Math.max(0, Number(sal.deductions || 0) - Number(sal.absentDeduction || 0))
+                                  : Number(sal.deductions || 0);
                               setEditingSalId(sal.id);
                               setSalTeacherId(sal.teacherId);
                               setSalMonth(sal.month);
+                              setSalYear(sal.year || String(new Date().getFullYear()));
                               setSalBasic(String(sal.basicSalary));
-                              setSalBonus(String(sal.bonus));
-                              setSalDeduction(String(sal.deductions));
+                              setSalBonus(String(sal.bonus || 0));
+                              setSalBonusReason(sal.bonusReason || '');
+                              setSalDeduction(String(loadedExtra));
+                              setSalDeductionReason(sal.deductionReason || '');
+                              setSalAutoDeductAbsent(hasAutoMeta ? Number(sal.absentDeduction || 0) > 0 || Number(sal.effectiveAbsentDays || 0) === 0 : false);
+                              setSalDeductLeave(false);
                               setSalMode(sal.paymentMode);
                               setSalUtr(sal.utrNumber || '');
                               setSalUnverifiedAck(false);

@@ -566,6 +566,18 @@ export interface SalaryRecord {
   utrNumber?: string;
   payoutTargetMasked?: string;
   payoutVerificationAtPayment?: PayoutVerificationStatus;
+  /** Per-day & monthly attendance breakdown fields */
+  daysInMonth?: number;
+  perDaySalary?: number;
+  presentDays?: number;
+  absentDays?: number;
+  halfDays?: number;
+  leaveDays?: number;
+  effectiveAbsentDays?: number;
+  absentDeduction?: number;
+  extraDeduction?: number;
+  bonusReason?: string;
+  deductionReason?: string;
 }
 
 export interface SchoolIncomeRecord {
