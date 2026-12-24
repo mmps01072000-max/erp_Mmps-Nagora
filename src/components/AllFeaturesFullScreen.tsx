@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpRight,
   Award,
   BadgeCheck,
   Bell,
@@ -54,7 +53,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { ActiveTab } from '../types/erp';
-import { resolveDocumentLogo } from '../lib/mediaUtils';
+import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
 import { isSubTabAllowedForRole } from '../lib/permissionsUtils';
 
 export interface AllFeaturesFullScreenProps {
@@ -68,1048 +67,856 @@ export interface AllFeaturesFullScreenProps {
   onToggleDefaultLaunch: () => void;
 }
 
-type FeatureCategory =
-  | 'ALL'
-  | 'CORE'
-  | 'FINANCE'
-  | 'ACADEMICS'
-  | 'STAFF_OPS'
-  | 'DOCS_GOVT_WEB';
-
 interface AzFeatureItem {
   id: string;
   letter: string;
+  isPrimaryLetterCard?: boolean;
   titleEn: string;
   titleHi: string;
-  descEn: string;
-  descHi: string;
   keywords: string;
-  category: Exclude<FeatureCategory, 'ALL'>;
   tab?: ActiveTab;
   subTab?: string;
   action?: 'OPEN_MANUAL';
   superAdminOnly?: boolean;
   requiresTeacherAttendance?: boolean;
   icon: React.ComponentType<{ className?: string }>;
-  iconBgClass: string;
-  iconColorClass: string;
+  /** Vibrant ERP-matched card styling */
+  cardBg: string;
+  cardBorder: string;
+  iconGradient: string;
+  letterBg: string;
 }
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
 
-const CATEGORY_TABS: Array<{ id: FeatureCategory; labelEn: string; labelHi: string }> = [
-  { id: 'ALL', labelEn: 'All Features', labelHi: 'सभी फीचर्स' },
-  { id: 'CORE', labelEn: 'Core & Students', labelHi: 'मुख्य व विद्यार्थी' },
-  { id: 'FINANCE', labelEn: 'Fees & Accounts', labelHi: 'फीस व हिसाब-किताब' },
-  { id: 'ACADEMICS', labelEn: 'Exams & Academics', labelHi: 'परीक्षा व शैक्षणिक' },
-  { id: 'STAFF_OPS', labelEn: 'Staff & Operations', labelHi: 'स्टाफ व संचालन' },
-  { id: 'DOCS_GOVT_WEB', labelEn: 'Docs, MP & Web', labelHi: 'दस्तावेज़, MP व वेब' },
-];
+/**
+ * Rich ERP-coordinated color palettes (Navy, Royal Blue, Crimson, Emerald, Amber, Indigo, Teal, Rose, Sky, Violet)
+ * matching our ERP's MODULE_VISUAL_THEMES.
+ */
+const PALETTES = {
+  royalBlue: {
+    cardBg: 'bg-gradient-to-br from-blue-50 via-white to-indigo-50/90 hover:from-blue-100/80 hover:to-indigo-100/80',
+    cardBorder: 'border-blue-200/90 hover:border-[#0018A8]',
+    iconGradient: 'bg-gradient-to-br from-[#0B1D51] to-[#0018A8]',
+    letterBg: 'bg-[#0018A8]',
+  },
+  crimson: {
+    cardBg: 'bg-gradient-to-br from-rose-50 via-white to-red-50/90 hover:from-rose-100/80 hover:to-red-100/80',
+    cardBorder: 'border-rose-200/90 hover:border-[#D90429]',
+    iconGradient: 'bg-gradient-to-br from-[#D90429] to-rose-600',
+    letterBg: 'bg-[#D90429]',
+  },
+  emerald: {
+    cardBg: 'bg-gradient-to-br from-emerald-50 via-white to-teal-50/90 hover:from-emerald-100/80 hover:to-teal-100/80',
+    cardBorder: 'border-emerald-200/90 hover:border-emerald-600',
+    iconGradient: 'bg-gradient-to-br from-emerald-600 to-teal-600',
+    letterBg: 'bg-emerald-600',
+  },
+  amber: {
+    cardBg: 'bg-gradient-to-br from-amber-50 via-white to-orange-50/90 hover:from-amber-100/80 hover:to-orange-100/80',
+    cardBorder: 'border-amber-200/90 hover:border-amber-600',
+    iconGradient: 'bg-gradient-to-br from-amber-500 to-orange-600',
+    letterBg: 'bg-amber-600',
+  },
+  indigo: {
+    cardBg: 'bg-gradient-to-br from-indigo-50 via-white to-violet-50/90 hover:from-indigo-100/80 hover:to-violet-100/80',
+    cardBorder: 'border-indigo-200/90 hover:border-indigo-600',
+    iconGradient: 'bg-gradient-to-br from-indigo-600 to-violet-600',
+    letterBg: 'bg-indigo-600',
+  },
+  teal: {
+    cardBg: 'bg-gradient-to-br from-teal-50 via-white to-cyan-50/90 hover:from-teal-100/80 hover:to-cyan-100/80',
+    cardBorder: 'border-teal-200/90 hover:border-teal-600',
+    iconGradient: 'bg-gradient-to-br from-teal-600 to-cyan-600',
+    letterBg: 'bg-teal-600',
+  },
+  sky: {
+    cardBg: 'bg-gradient-to-br from-sky-50 via-white to-blue-50/90 hover:from-sky-100/80 hover:to-blue-100/80',
+    cardBorder: 'border-sky-200/90 hover:border-sky-600',
+    iconGradient: 'bg-gradient-to-br from-sky-600 to-blue-600',
+    letterBg: 'bg-sky-600',
+  },
+  purple: {
+    cardBg: 'bg-gradient-to-br from-purple-50 via-white to-fuchsia-50/90 hover:from-purple-100/80 hover:to-fuchsia-100/80',
+    cardBorder: 'border-purple-200/90 hover:border-purple-600',
+    iconGradient: 'bg-gradient-to-br from-purple-600 to-fuchsia-600',
+    letterBg: 'bg-purple-600',
+  },
+};
 
 const AZ_FEATURES: AzFeatureItem[] = [
   // A
   {
     id: 'a-attendance',
     letter: 'A',
+    isPrimaryLetterCard: true,
     titleEn: 'Attendance Register',
-    titleHi: 'छात्र उपस्थिति रजिस्टर',
-    descEn: 'Daily class-wise student roll call & absent alerts',
-    descHi: 'दैनिक कक्षा-वार छात्र हाजिरी और अनुपस्थिति अलर्ट',
-    keywords: 'attendance hajiri present absent register daily roll call',
-    category: 'CORE',
+    titleHi: 'छात्र उपस्थिति',
+    keywords: 'attendance hajiri present absent register daily',
     tab: 'attendance',
     subTab: 'register',
     requiresTeacherAttendance: true,
     icon: CalendarCheck,
-    iconBgClass: 'bg-teal-50',
-    iconColorClass: 'text-teal-700',
+    ...PALETTES.teal,
   },
   {
     id: 'a-admit-cards',
     letter: 'A',
     titleEn: 'Admit Cards & Date Sheet',
-    titleHi: 'प्रवेश पत्र व टाइम-टेबल',
-    descEn: 'Exam timetable & bulk printable student admit cards',
-    descHi: 'परीक्षा समय-सारणी और एक साथ प्रवेश पत्र प्रिंट',
-    keywords: 'admit card hall ticket date sheet exam schedule pravesh patra',
-    category: 'ACADEMICS',
+    titleHi: 'प्रवेश पत्र व डेटशीट',
+    keywords: 'admit card hall ticket date sheet exam schedule',
     tab: 'exams',
     subTab: 'datesheet',
     icon: ClipboardCheck,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
   },
   {
     id: 'a-accounts-passbook',
     letter: 'A',
     titleEn: 'Accounts Passbook',
-    titleHi: 'स्कूल पासबुक व बैलेंस',
-    descEn: 'Complete school cashbook, bank ledger & net balance',
-    descHi: 'संपूर्ण स्कूल कैशबुक, बैंक खाता व नेट बैलेंस',
-    keywords: 'accounts passbook cashbook ledger balance bank hisab kitab',
-    category: 'FINANCE',
+    titleHi: 'स्कूल पासबुक',
+    keywords: 'accounts passbook cashbook ledger balance bank',
     tab: 'accounts',
     subTab: 'passbook',
     icon: Wallet,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
   {
     id: 'a-admin-center',
     letter: 'A',
     titleEn: 'Admin Control Center',
-    titleHi: 'एडमिन कंट्रोल व अनुमतियाँ',
-    descEn: 'Role permissions, staff portal salary & system settings',
-    descHi: 'यूज़र अनुमतियाँ, स्टाफ पोर्टल सैलरी व सिस्टम सेटिंग्स',
-    keywords: 'admin control permissions settings roles security portal',
-    category: 'CORE',
+    titleHi: 'एडमिन कंट्रोल',
+    keywords: 'admin control permissions settings roles security',
     tab: 'admin',
     icon: ShieldCheck,
-    iconBgClass: 'bg-slate-100',
-    iconColorClass: 'text-slate-800',
+    ...PALETTES.royalBlue,
   },
 
   // B
   {
     id: 'b-bell-system',
     letter: 'B',
-    titleEn: 'Bell System (Auto Ring)',
-    titleHi: 'ऑटो स्कूल घंटी सिस्टम',
-    descEn: 'Automated period bell schedules & mobile staff ring alerts',
-    descHi: 'पीरियड के समय ऑटो घंटी और स्टाफ मोबाइल अलर्ट',
+    isPrimaryLetterCard: true,
+    titleEn: 'Bell System (Auto)',
+    titleHi: 'ऑटो स्कूल घंटी',
     keywords: 'bell ghanti period ring alarm schedule sound',
-    category: 'ACADEMICS',
     tab: 'academics',
     subTab: 'bell',
     icon: Bell,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
+  },
+  {
+    id: 'b-bus-transport',
+    letter: 'B',
+    titleEn: 'Bus & Transport',
+    titleHi: 'बस व परिवहन',
+    keywords: 'bus transport vehicle route village driver van',
+    tab: 'operations',
+    subTab: 'transport',
+    icon: Bus,
+    ...PALETTES.sky,
   },
   {
     id: 'b-bulk-edit',
     letter: 'B',
     titleEn: 'Bulk Edit Students',
-    titleHi: 'थोक छात्र संपादन (Bulk Edit)',
-    descEn: 'Spreadsheet-style rapid edits for Samagra, Aadhaar & fees',
-    descHi: 'समग्र ID, आधार, मोबाइल व विवरण एक साथ एडिट करें',
-    keywords: 'bulk edit students spreadsheet mass update samagra aadhaar',
-    category: 'CORE',
+    titleHi: 'थोक छात्र संपादन',
+    keywords: 'bulk edit students spreadsheet mass update samagra',
     tab: 'students',
     subTab: 'bulk_edit',
     icon: CheckSquare,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0018A8]',
-  },
-  {
-    id: 'b-bus-transport',
-    letter: 'B',
-    titleEn: 'Bus & Transport Routes',
-    titleHi: 'बस व परिवहन रूट प्रबंधन',
-    descEn: 'Village routes, bus stops, drivers & transport mapping',
-    descHi: 'गाँव के रूट, बस स्टॉप, ड्राइवर व किराया प्रबंधन',
-    keywords: 'bus transport vehicle route village driver stop van',
-    category: 'STAFF_OPS',
-    tab: 'operations',
-    subTab: 'transport',
-    icon: Bus,
-    iconBgClass: 'bg-sky-50',
-    iconColorClass: 'text-sky-700',
+    ...PALETTES.royalBlue,
   },
   {
     id: 'b-bulk-certificates',
     letter: 'B',
-    titleEn: 'Bulk Print Certificates',
-    titleHi: 'थोक प्रमाण पत्र प्रिंट',
-    descEn: 'Class-wide batch printing of bonafide & school certificates',
-    descHi: 'पूरी कक्षा के प्रमाण पत्र एक साथ प्रिंट करें',
+    titleEn: 'Bulk Certificates',
+    titleHi: 'थोक प्रमाण पत्र',
     keywords: 'bulk certificates print batch bonafide character',
-    category: 'DOCS_GOVT_WEB',
     tab: 'documents',
     subTab: 'bulk',
     icon: Printer,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.indigo,
   },
 
   // C
   {
     id: 'c-classes-combined',
     letter: 'C',
-    titleEn: 'Classes & Combined Batches',
-    titleHi: 'कक्षाएँ व कंबाइंड बैच',
-    descEn: 'Configure classes, sections & combined groups (Nursery+LKG+UKG)',
-    descHi: 'कक्षाएँ, सेक्शन और संयुक्त कक्षाएँ (Nursery+LKG+UKG) सेट करें',
+    isPrimaryLetterCard: true,
+    titleEn: 'Classes & Combined',
+    titleHi: 'कक्षा व कंबाइंड बैच',
     keywords: 'classes sections combined batch nursery lkg ukg subjects',
-    category: 'ACADEMICS',
     tab: 'academics',
     subTab: 'classes',
     icon: Layers,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.indigo,
   },
   {
     id: 'c-certificates-studio',
     letter: 'C',
-    titleEn: 'Certificates Studio (16 Types)',
-    titleHi: '16 प्रकार के प्रमाण पत्र स्टूडियो',
-    descEn: 'Bonafide, Character, DOB, Fee Paid, RTE & Merit certificates',
-    descHi: 'बोनाफाइड, चरित्र, जन्मतिथि, शुल्क व मेरिट सर्टिफिकेट',
+    titleEn: 'Certificates (16 Types)',
+    titleHi: '16 प्रमाण पत्र स्टूडियो',
     keywords: 'certificates studio bonafide character dob praman patra',
-    category: 'DOCS_GOVT_WEB',
     tab: 'documents',
     subTab: 'studio',
     icon: BadgeCheck,
-    iconBgClass: 'bg-rose-50',
-    iconColorClass: 'text-[#D90429]',
+    ...PALETTES.crimson,
   },
   {
     id: 'c-custom-master-sheet',
     letter: 'C',
     titleEn: 'Custom Master Sheet',
-    titleHi: 'कस्टम मास्टर शीट निर्माता',
-    descEn: 'Pick your own student columns & export instant printable sheets',
-    descHi: 'अपनी पसंद के कॉलम चुनकर कस्टम प्रिंट व एक्सेल शीट बनाएँ',
+    titleHi: 'कस्टम मास्टर शीट',
     keywords: 'custom master sheet columns report builder print',
-    category: 'DOCS_GOVT_WEB',
     tab: 'reports',
     subTab: 'CUSTOM_MASTER_SHEET',
     icon: FileSpreadsheet,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
 
   // D
   {
     id: 'd-dashboard',
     letter: 'D',
-    titleEn: 'Dashboard Command Center',
-    titleHi: 'डैशबोर्ड मुख्य नियंत्रण कक्ष',
-    descEn: 'Live school KPIs, fee collection, attendance & quick insights',
-    descHi: 'स्कूल के मुख्य आँकड़े, आज की फीस, हाजिरी व त्वरित स्थिति',
+    isPrimaryLetterCard: true,
+    titleEn: 'Dashboard Home',
+    titleHi: 'मुख्य डैशबोर्ड',
     keywords: 'dashboard home overview summary stats kpi command',
-    category: 'CORE',
     tab: 'dashboard',
     subTab: 'overview',
     icon: LayoutDashboard,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0B1D51]',
+    ...PALETTES.royalBlue,
   },
   {
     id: 'd-dues-defaulters',
     letter: 'D',
-    titleEn: 'Dues & Village Defaulters',
-    titleHi: 'बकाया फीस व गाँव-वार लिस्ट',
-    descEn: 'Pending fee tracker, demand bills & village defaulter lists',
-    descHi: 'बकाया शुल्क सूची, डिमांड स्लिप और गाँव-वार बकाया',
+    titleEn: 'Dues & Defaulters',
+    titleHi: 'बकाया फीस सूची',
     keywords: 'dues defaulters pending fee balance demand bill bakaya',
-    category: 'FINANCE',
     tab: 'finance',
     subTab: 'dues',
     icon: Receipt,
-    iconBgClass: 'bg-rose-50',
-    iconColorClass: 'text-[#D90429]',
+    ...PALETTES.crimson,
   },
   {
     id: 'd-document-checklist',
     letter: 'D',
     titleEn: 'Document Checklist',
-    titleHi: 'छात्र दस्तावेज़ जाँच सूची',
-    descEn: 'Track Aadhaar, Samagra, TC, Birth Certificate & Photos',
-    descHi: 'आधार, समग्र, टीसी, जन्म प्रमाण पत्र व फोटो की स्थिति',
-    keywords: 'documents checklist aadhaar samagra birth certificate tc photo',
-    category: 'CORE',
+    titleHi: 'दस्तावेज़ जाँच सूची',
+    keywords: 'documents checklist aadhaar samagra birth certificate tc',
     tab: 'students',
     subTab: 'documents',
     icon: FolderCheck,
-    iconBgClass: 'bg-teal-50',
-    iconColorClass: 'text-teal-700',
+    ...PALETTES.teal,
   },
 
   // E
   {
     id: 'e-exam-master',
     letter: 'E',
-    titleEn: 'Exam Master Setup',
-    titleHi: 'परीक्षा मास्टर सेटअप',
-    descEn: 'Create quarterly, half-yearly, annual & unit test schedules',
-    descHi: 'त्रैमासिक, अर्धवार्षिक, वार्षिक व टेस्ट परीक्षाएँ बनाएँ',
+    isPrimaryLetterCard: true,
+    titleEn: 'Exam Master',
+    titleHi: 'परीक्षा प्रबंधन',
     keywords: 'exam master test setup quarterly annual pariksha',
-    category: 'ACADEMICS',
     tab: 'exams',
     subTab: 'exams',
     icon: Award,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.crimson,
   },
   {
     id: 'e-expenses',
     letter: 'E',
     titleEn: 'Expenses Register',
-    titleHi: 'खर्च रजिस्टर (Expenses)',
-    descEn: 'Record school bills, maintenance, stationery & fuel vouchers',
-    descHi: 'स्कूल के सभी खर्च, बिल, डीजल व मेंटेनेंस का रिकॉर्ड',
+    titleHi: 'खर्च रजिस्टर',
     keywords: 'expenses kharch voucher bill spending payment',
-    category: 'FINANCE',
     tab: 'finance',
     subTab: 'expenses',
     icon: CreditCard,
-    iconBgClass: 'bg-orange-50',
-    iconColorClass: 'text-orange-700',
+    ...PALETTES.amber,
   },
   {
     id: 'e-enrollment-matrix',
     letter: 'E',
-    titleEn: 'Enrollment & Category Matrix',
-    titleHi: 'नामांकन व जातिवार संख्या',
-    descEn: 'Class × Gender × Category (SC/ST/OBC/GEN) official count',
-    descHi: 'कक्षा, बालक-बालिका व जातिवार (SC/ST/OBC/GEN) विवरण',
-    keywords: 'enrollment category matrix sc st obc gen boys girls count',
-    category: 'DOCS_GOVT_WEB',
+    titleEn: 'Enrollment Matrix',
+    titleHi: 'नामांकन व जातिवार',
+    keywords: 'enrollment category matrix sc st obc gen boys girls',
     tab: 'reports',
     subTab: 'ENROLLMENT_CATEGORY',
     icon: FileText,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0018A8]',
+    ...PALETTES.sky,
   },
 
   // F
   {
     id: 'f-fee-counter',
     letter: 'F',
-    titleEn: 'Fee Counter & Receipts',
+    isPrimaryLetterCard: true,
+    titleEn: 'Fee Counter & Receipt',
     titleHi: 'फीस काउंटर व रसीद',
-    descEn: 'Collect tuition/bus fees & print instant official receipts',
-    descHi: 'ट्यूशन व बस फीस जमा करें और तुरंत पक्की रसीद प्रिंट करें',
     keywords: 'fee counter collect receipt payment tuition bus fees',
-    category: 'FINANCE',
     tab: 'finance',
     subTab: 'collect',
     icon: IndianRupee,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
   {
     id: 'f-faculty-staff',
     letter: 'F',
-    titleEn: 'Faculty & Staff Directory',
-    titleHi: 'शिक्षक व स्टाफ डायरेक्टरी',
-    descEn: 'Staff profiles, assigned classes, login credentials & salaries',
-    descHi: 'शिक्षक प्रोफ़ाइल, कक्षा आवंटन, लॉगिन आईडी व वेतन सेटिंग',
+    titleEn: 'Faculty & Staff',
+    titleHi: 'शिक्षक व स्टाफ',
     keywords: 'faculty teachers staff employees directory assign class',
-    category: 'STAFF_OPS',
     tab: 'faculty',
     icon: Briefcase,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.indigo,
   },
   {
     id: 'f-fee-matrix',
     letter: 'F',
-    titleEn: 'Fee Matrix (Village × Class)',
-    titleHi: 'फीस संरचना (गाँव × कक्षा)',
-    descEn: 'Configure class tuition & village-wise bus fee structures',
-    descHi: 'कक्षा-वार ट्यूशन फीस और गाँव-वार बस शुल्क तय करें',
+    titleEn: 'Fee Matrix Setup',
+    titleHi: 'फीस संरचना मास्टर',
     keywords: 'fee matrix structure village class tuition bus rate',
-    category: 'FINANCE',
     tab: 'finance',
     subTab: 'structures',
     icon: Calculator,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0018A8]',
+    ...PALETTES.royalBlue,
   },
 
   // G
   {
-    id: 'g-gate-pass',
-    letter: 'G',
-    titleEn: 'Gate Pass & Visitors',
-    titleHi: 'गेट पास व आगंतुक रजिस्टर',
-    descEn: 'Campus visitor entry log & early student leave gate pass',
-    descHi: 'स्कूल आगंतुक एंट्री लॉग और छात्र गेट पास जारी करें',
-    keywords: 'gate pass visitors entry log security early leave',
-    category: 'STAFF_OPS',
-    tab: 'operations',
-    subTab: 'visitors',
-    icon: UserCheck,
-    iconBgClass: 'bg-sky-50',
-    iconColorClass: 'text-sky-700',
-  },
-  {
     id: 'g-govt-mp-registers',
     letter: 'G',
-    titleEn: 'Govt MP Registers (7 Panjikas)',
-    titleHi: 'म.प्र. शासकीय पंजिकाएँ (7 रजिस्टर)',
-    descEn: 'Dakhil-Kharij, TC, Scholarship, RTE & Inspection registers',
-    descHi: 'दाखिल-खारिज, टीसी, छात्रवृत्ति, RTE व निरीक्षण पंजिकाएँ',
-    keywords: 'govt mp registers panjika dakhil kharij scholar register rskmp',
-    category: 'DOCS_GOVT_WEB',
+    isPrimaryLetterCard: true,
+    titleEn: 'Govt MP Registers',
+    titleHi: 'म.प्र. शासकीय पंजिका',
+    keywords: 'govt mp registers panjika dakhil kharij scholar rskmp',
     tab: 'mp_registers',
     subTab: 'scholar_register',
     icon: Landmark,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
+  },
+  {
+    id: 'g-gate-pass',
+    letter: 'G',
+    titleEn: 'Gate Pass & Visitors',
+    titleHi: 'गेट पास व आगंतुक',
+    keywords: 'gate pass visitors entry log security early leave',
+    tab: 'operations',
+    subTab: 'visitors',
+    icon: UserCheck,
+    ...PALETTES.sky,
   },
 
   // H
   {
     id: 'h-homework',
     letter: 'H',
-    titleEn: 'Homework (PDF / Word / JPG)',
-    titleHi: 'गृहकार्य व असाइनमेंट हब',
-    descEn: 'Assign daily class homework with downloadable attachments',
-    descHi: 'कक्षा-वार दैनिक होमवर्क PDF, Word या फोटो के साथ भेजें',
+    isPrimaryLetterCard: true,
+    titleEn: 'Homework Hub',
+    titleHi: 'गृहकार्य (PDF/JPG)',
     keywords: 'homework assignment diary pdf word jpg classwork',
-    category: 'ACADEMICS',
     tab: 'academics',
     subTab: 'homework',
     icon: BookOpen,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.purple,
   },
   {
     id: 'h-holidays',
     letter: 'H',
     titleEn: 'Holiday Calendar',
-    titleHi: 'अवकाश कैलेंडर (Holidays)',
-    descEn: 'Mark school holidays & festivals across the academic session',
-    descHi: 'शैक्षणिक सत्र की सभी छुट्टियाँ और त्योहार दर्ज करें',
+    titleHi: 'अवकाश कैलेंडर',
     keywords: 'holiday calendar vacation chutti festival off days',
-    category: 'ACADEMICS',
     tab: 'attendance',
     subTab: 'holidays',
     icon: CalendarDays,
-    iconBgClass: 'bg-rose-50',
-    iconColorClass: 'text-[#D90429]',
+    ...PALETTES.crimson,
   },
 
   // I
   {
     id: 'i-id-card',
     letter: 'I',
-    titleEn: 'ID Card Pro Designer',
-    titleHi: 'पहचान पत्र (ID Card) डिज़ाइनर',
-    descEn: 'High-resolution student & staff ID cards with QR & Crest',
-    descHi: 'छात्र और स्टाफ के आकर्षक HD पहचान पत्र प्रिंट करें',
+    isPrimaryLetterCard: true,
+    titleEn: 'ID Card Designer',
+    titleHi: 'पहचान पत्र (ID Card)',
     keywords: 'id card identity badge photo qr print pro designer',
-    category: 'DOCS_GOVT_WEB',
     tab: 'documents',
     subTab: 'pro_id_card',
     icon: IdCard,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0B1D51]',
+    ...PALETTES.sky,
   },
   {
     id: 'i-income-register',
     letter: 'I',
     titleEn: 'Income Register',
     titleHi: 'आय रजिस्टर (Income)',
-    descEn: 'Track fees, grants, donations & miscellaneous school income',
-    descHi: 'फीस, अनुदान व अन्य विद्यालय आय का पूरा लेखा-जोखा',
     keywords: 'income register aay revenue cash inflow receipts',
-    category: 'FINANCE',
     tab: 'accounts',
     subTab: 'income',
     icon: TrendingUp,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
   {
     id: 'i-inventory',
     letter: 'I',
-    titleEn: 'Inventory & School Assets',
-    titleHi: 'स्टॉक व संपत्ति रजिस्टर',
-    descEn: 'Manage furniture, lab equipment, sports & stationery stock',
-    descHi: 'फर्नीचर, लैब, खेल सामग्री व स्कूल संपत्ति का स्टॉक',
+    titleEn: 'Inventory & Stock',
+    titleHi: 'स्टॉक व संपत्ति',
     keywords: 'inventory assets stock furniture lab equipment store',
-    category: 'STAFF_OPS',
     tab: 'operations',
     subTab: 'inventory',
     icon: Package,
-    iconBgClass: 'bg-slate-100',
-    iconColorClass: 'text-slate-700',
+    ...PALETTES.indigo,
   },
 
   // J
   {
     id: 'j-staff-ledger',
     letter: 'J',
-    titleEn: 'Joining & Staff Due/Advance Ledger',
-    titleHi: 'स्टाफ बकाया व एडवांस खाता',
-    descEn: 'Per-staff running due balance, advance carry-forward & payout log',
-    descHi: 'हर स्टाफ का बकाया (Due) व एडवांस (Advance) बैलेंस रिकॉर्ड',
-    keywords: 'joining staff due advance balance ledger payout account',
-    category: 'FINANCE',
+    isPrimaryLetterCard: true,
+    titleEn: 'Joining & Due Ledger',
+    titleHi: 'स्टाफ बकाया / एडवांस',
+    keywords: 'joining staff due advance balance ledger payout salary',
     tab: 'finance',
     subTab: 'salaries',
     icon: ClipboardList,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.teal,
   },
 
   // K
   {
     id: 'k-kakshonnati',
     letter: 'K',
-    titleEn: 'Kakshonnati / Class Promotion',
-    titleHi: 'कक्षोन्नति / अगली कक्षा में प्रमोशन',
-    descEn: 'Promote passed students to the next class & academic session',
-    descHi: 'उत्तीर्ण विद्यार्थियों को अगली कक्षा व नए सत्र में प्रमोट करें',
+    isPrimaryLetterCard: true,
+    titleEn: 'Kakshonnati / Promote',
+    titleHi: 'कक्षोन्नति / प्रमोशन',
     keywords: 'kakshonnati promotion promote next class session upgrade',
-    category: 'CORE',
     tab: 'students',
     subTab: 'promotion',
     icon: GraduationCap,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0018A8]',
+    ...PALETTES.royalBlue,
   },
 
   // L
   {
     id: 'l-library',
     letter: 'L',
-    titleEn: 'Library Books & Issue Log',
-    titleHi: 'पुस्तकालय (Library) प्रबंधन',
-    descEn: 'Catalog library books, issue to students & track returns',
-    descHi: 'पुस्तकों का स्टॉक, छात्रों को इश्यू व वापसी का हिसाब',
+    isPrimaryLetterCard: true,
+    titleEn: 'Library & Books',
+    titleHi: 'पुस्तकालय (Library)',
     keywords: 'library books pustakalay issue return catalog',
-    category: 'STAFF_OPS',
     tab: 'operations',
     subTab: 'library',
     icon: Library,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.purple,
   },
   {
     id: 'l-leave-applications',
     letter: 'L',
     titleEn: 'Leave Applications',
-    titleHi: 'अवकाश आवेदन व स्वीकृति',
-    descEn: 'Approve or reject teacher & student leave requests quickly',
-    descHi: 'शिक्षक व छात्र अवकाश आवेदनों की स्वीकृति व रिकॉर्ड',
+    titleHi: 'अवकाश आवेदन',
     keywords: 'leave application chutti approve reject teacher student',
-    category: 'STAFF_OPS',
     tab: 'operations',
     subTab: 'leaves',
     icon: FileCheck2,
-    iconBgClass: 'bg-rose-50',
-    iconColorClass: 'text-[#D90429]',
+    ...PALETTES.crimson,
   },
 
   // M
   {
     id: 'm-marks-entry',
     letter: 'M',
+    isPrimaryLetterCard: true,
     titleEn: 'Marks Entry Sheet',
-    titleHi: 'अंक प्रविष्टि शीट (Marks Entry)',
-    descEn: 'Fast subject-wise marks entry with automatic grade calculation',
-    descHi: 'विषय-वार अंक भरें और ऑटो ग्रेड व प्रतिशत प्राप्त करें',
+    titleHi: 'अंक प्रविष्टि शीट',
     keywords: 'marks entry ank score grade exam result sheet',
-    category: 'ACADEMICS',
     tab: 'exams',
     subTab: 'marks',
     icon: PenTool,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
   },
   {
     id: 'm-monthly-attendance',
     letter: 'M',
-    titleEn: 'Monthly Attendance Sheet',
-    titleHi: 'मासिक उपस्थिति रजिस्टर',
-    descEn: 'Full-month P/A/L grid with attendance percentage summary',
-    descHi: 'पूरे महीने की उपस्थिति सारणी व प्रतिशत रिपोर्ट',
+    titleEn: 'Monthly Attendance',
+    titleHi: 'मासिक उपस्थिति',
     keywords: 'monthly attendance masik register summary percentage',
-    category: 'CORE',
     tab: 'attendance',
     subTab: 'monthly',
     requiresTeacherAttendance: true,
     icon: Calendar,
-    iconBgClass: 'bg-teal-50',
-    iconColorClass: 'text-teal-700',
+    ...PALETTES.teal,
   },
   {
     id: 'm-monthly-pl',
     letter: 'M',
     titleEn: 'Monthly Profit & Loss',
-    titleHi: 'मासिक आय-व्यय व लाभ-हानि',
-    descEn: 'Month-by-month income vs expense comparison & net surplus',
-    descHi: 'हर महीने की कुल आय, कुल खर्च और शुद्ध बचत विश्लेषण',
-    keywords: 'monthly profit loss income expense surplus financial report',
-    category: 'FINANCE',
+    titleHi: 'मासिक लाभ-हानि',
+    keywords: 'monthly profit loss income expense surplus report',
     tab: 'accounts',
     subTab: 'monthly',
     icon: TrendingUp,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
   {
     id: 'm-multi-school',
     letter: 'M',
     titleEn: 'Multi-School Manager',
-    titleHi: 'मल्टी-स्कूल ब्रांच मैनेजर',
-    descEn: 'Create, switch & manage multiple school campuses centrally',
-    descHi: 'एक ही पोर्टल से कई स्कूल शाखाओं का प्रबंधन करें',
+    titleHi: 'मल्टी-स्कूल मैनेजर',
     keywords: 'multi school campus branch tenant super admin manager',
-    category: 'CORE',
     tab: 'schools',
     superAdminOnly: true,
     icon: Building2,
-    iconBgClass: 'bg-slate-100',
-    iconColorClass: 'text-[#0B1D51]',
+    ...PALETTES.royalBlue,
   },
 
   // N
   {
     id: 'n-notice-board',
     letter: 'N',
-    titleEn: 'Notice Board (Bilingual)',
-    titleHi: 'सूचना पटल (Notice Board)',
-    descEn: 'Publish Hindi & English circulars for staff, students & parents',
-    descHi: 'शिक्षकों, छात्रों व अभिभावकों के लिए आधिकारिक सूचनाएँ',
+    isPrimaryLetterCard: true,
+    titleEn: 'Notice Board',
+    titleHi: 'सूचना पटल (Notices)',
     keywords: 'notice board circular announcement suchna patal news',
-    category: 'STAFF_OPS',
     tab: 'operations',
     subTab: 'notices',
     icon: Megaphone,
-    iconBgClass: 'bg-rose-50',
-    iconColorClass: 'text-[#D90429]',
+    ...PALETTES.crimson,
   },
 
   // O
   {
     id: 'o-online-result',
     letter: 'O',
-    titleEn: 'Online Result Portal & Fee Gate',
-    titleHi: 'ऑनलाइन रिज़ल्ट पोर्टल व फीस गेट',
-    descEn: 'Publish web results with optional fee-clearance verification',
-    descHi: 'वेबसाइट पर ऑनलाइन रिज़ल्ट जारी करें (फीस जाँच सुविधा सहित)',
+    isPrimaryLetterCard: true,
+    titleEn: 'Online Result Portal',
+    titleHi: 'ऑनलाइन रिज़ल्ट पोर्टल',
     keywords: 'online result portal fee gate publish website marksheet',
-    category: 'ACADEMICS',
     tab: 'exams',
     subTab: 'online_portal',
     icon: Globe,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0018A8]',
+    ...PALETTES.sky,
   },
   {
     id: 'o-online-admissions',
     letter: 'O',
-    titleEn: 'Online Admission Inquiries',
+    titleEn: 'Online Admissions',
     titleHi: 'ऑनलाइन प्रवेश आवेदन',
-    descEn: 'Review website admission leads & convert to enrolled students',
-    descHi: 'वेबसाइट से आए प्रवेश आवेदनों को एक क्लिक में एडमिट करें',
-    keywords: 'online admission inquiry request lead new student registration',
-    category: 'CORE',
+    keywords: 'online admission inquiry request lead registration',
     tab: 'students',
     subTab: 'requests',
     icon: UserPlus,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
 
   // P
   {
     id: 'p-payroll-salary',
     letter: 'P',
-    titleEn: 'Payroll & Auto Salary Slip',
-    titleHi: 'स्टाफ सैलरी व ऑटो वेतन पर्ची',
-    descEn: 'Auto per-day absent deduction, bonus, due/advance & PDF slip',
-    descHi: 'अनुपस्थिति कटौती, बोनस, बकाया/एडवांस व पक्की सैलरी स्लिप',
+    isPrimaryLetterCard: true,
+    titleEn: 'Payroll & Salary Slip',
+    titleHi: 'स्टाफ सैलरी व स्लिप',
     keywords: 'payroll salary slip vetan absent deduction bonus due advance',
-    category: 'FINANCE',
     tab: 'finance',
     subTab: 'salaries',
     icon: Wallet,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
   {
     id: 'p-poster-studio',
     letter: 'P',
-    titleEn: 'Poster Studio (HD Ads)',
-    titleHi: 'पोस्टर व विज्ञापन स्टूडियो',
-    descEn: 'Create admission banners, festival greetings & topper posters',
-    descHi: 'एडमिशन बैनर, त्योहार शुभकामना व टॉपर पोस्टर तैयार करें',
+    titleEn: 'Poster Studio (Ads)',
+    titleHi: 'पोस्टर व विज्ञापन',
     keywords: 'poster studio promotion banner social media ad festival',
-    category: 'DOCS_GOVT_WEB',
     tab: 'promotion',
     subTab: 'poster_studio',
     icon: Sparkles,
-    iconBgClass: 'bg-rose-50',
-    iconColorClass: 'text-[#D90429]',
+    ...PALETTES.crimson,
   },
   {
     id: 'p-ptm-calendar',
     letter: 'P',
-    titleEn: 'PTM & Academic Calendar',
-    titleHi: 'अभिभावक बैठक (PTM) व कैलेंडर',
-    descEn: 'Schedule parent-teacher meetings & yearly academic events',
-    descHi: 'पेरेंट-टीचर मीटिंग और वार्षिक शैक्षणिक कार्यक्रम तय करें',
+    titleEn: 'PTM & Calendar',
+    titleHi: 'PTM व कैलेंडर',
     keywords: 'ptm parent teacher meeting academic calendar events',
-    category: 'ACADEMICS',
     tab: 'academics',
     subTab: 'ptm',
     icon: CalendarDays,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.indigo,
   },
 
   // Q
   {
     id: 'q-qr-attendance',
     letter: 'Q',
-    titleEn: 'QR Attendance Scanner',
-    titleHi: 'QR कोड हाजिरी स्कैनर',
-    descEn: 'Instant camera QR scan for rapid student entry attendance',
-    descHi: 'ID कार्ड का QR कोड स्कैन करके तुरंत उपस्थिति दर्ज करें',
+    isPrimaryLetterCard: true,
+    titleEn: 'QR Attendance Scan',
+    titleHi: 'QR हाजिरी स्कैनर',
     keywords: 'qr attendance scanner camera barcode id scan',
-    category: 'CORE',
     tab: 'attendance',
     subTab: 'qr',
     requiresTeacherAttendance: true,
     icon: QrCode,
-    iconBgClass: 'bg-teal-50',
-    iconColorClass: 'text-teal-700',
+    ...PALETTES.indigo,
   },
   {
     id: 'q-question-paper',
     letter: 'Q',
     titleEn: 'Question Paper Maker',
-    titleHi: 'प्रश्न-पत्र निर्माता (Question Paper)',
-    descEn: 'Build formatted bilingual exam question papers ready to print',
-    descHi: 'सुंदर प्रिंट-रेडी हिंदी/अंग्रेज़ी प्रश्न-पत्र आसानी से बनाएँ',
+    titleHi: 'प्रश्न-पत्र निर्माता',
     keywords: 'question paper maker exam test print prashna patra',
-    category: 'ACADEMICS',
     tab: 'smart_hub',
     subTab: 'question_paper',
     icon: FileText,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
   },
 
   // R
   {
     id: 'r-report-cards',
     letter: 'R',
-    titleEn: 'Report Cards & Merit List',
-    titleHi: 'रिपोर्ट कार्ड व मेरिट सूची',
-    descEn: 'Official marksheets, class toppers, rank list & bulk print',
-    descHi: 'आधिकारिक अंकसूची, कक्षा टॉपर, रैंक व एक साथ प्रिंट',
+    isPrimaryLetterCard: true,
+    titleEn: 'Report Cards & Merit',
+    titleHi: 'रिपोर्ट कार्ड व मेरिट',
     keywords: 'report card marksheet merit list topper rank result',
-    category: 'ACADEMICS',
     tab: 'exams',
     subTab: 'results',
     icon: Award,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0B1D51]',
+    ...PALETTES.royalBlue,
   },
   {
     id: 'r-rte-proforma',
     letter: 'R',
-    titleEn: 'RTE 25% Reimbursement Proforma',
-    titleHi: 'RTE 25% प्रतिपूर्ति प्रपत्र',
-    descEn: 'MP Govt RTE free-seat student register & claim proforma',
-    descHi: 'म.प्र. शासन RTE 25% निःशुल्क छात्र सूची व प्रतिपूर्ति प्रपत्र',
-    keywords: 'rte 25 reimbursement proforma mp govt free education claim',
-    category: 'DOCS_GOVT_WEB',
+    titleEn: 'RTE 25% Proforma',
+    titleHi: 'RTE 25% प्रतिपूर्ति',
+    keywords: 'rte 25 reimbursement proforma mp govt free education',
     tab: 'mp_registers',
     subTab: 'rte_reimbursement_prapatra',
     icon: Landmark,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
   },
 
   // S
   {
     id: 's-student-directory',
     letter: 'S',
-    titleEn: 'Student Directory & Admissions',
-    titleHi: 'विद्यार्थी डायरेक्टरी व प्रवेश',
-    descEn: 'Complete student profiles, new admission form & search',
-    descHi: 'सभी विद्यार्थियों का रिकॉर्ड, नया प्रवेश फॉर्म व खोज',
+    isPrimaryLetterCard: true,
+    titleEn: 'Student Directory',
+    titleHi: 'विद्यार्थी डायरेक्टरी',
     keywords: 'student directory admissions profile search vidyarthi',
-    category: 'CORE',
     tab: 'students',
     subTab: 'directory',
     icon: Users,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0018A8]',
+    ...PALETTES.sky,
   },
   {
     id: 's-siblings-fee',
     letter: 'S',
     titleEn: 'Siblings Combined Fee',
-    titleHi: 'भाई-बहन संयुक्त फीस काउंटर',
-    descEn: 'Collect combined family fees for siblings on one receipt',
-    descHi: 'एक ही परिवार के भाई-बहनों की फीस एक साथ जमा करें',
+    titleHi: 'भाई-बहन संयुक्त फीस',
     keywords: 'siblings combined family fee bhai bahan receipt',
-    category: 'FINANCE',
     tab: 'finance',
     subTab: 'siblings',
     icon: IndianRupee,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
   {
     id: 's-staff-attendance',
     letter: 'S',
-    titleEn: 'Staff Attendance Register',
-    titleHi: 'शिक्षक व स्टाफ उपस्थिति',
-    descEn: 'Daily teacher Present/Absent/Half-Day log linked to payroll',
-    descHi: 'स्टाफ की दैनिक हाजिरी (सीधे ऑटो सैलरी कटौती से जुड़ी)',
-    keywords: 'staff teacher attendance daily present absent half day payroll',
-    category: 'STAFF_OPS',
+    titleEn: 'Staff Attendance',
+    titleHi: 'स्टाफ उपस्थिति',
+    keywords: 'staff teacher attendance daily present absent half day',
     tab: 'attendance',
     subTab: 'teachers',
     icon: UserCheck,
-    iconBgClass: 'bg-teal-50',
-    iconColorClass: 'text-teal-700',
+    ...PALETTES.teal,
   },
   {
     id: 's-sessions-master',
     letter: 'S',
-    titleEn: 'Sessions Master & Roll-Over',
-    titleHi: 'शैक्षणिक सत्र प्रबंधन',
-    descEn: 'Add new academic years, switch active session & carry data',
-    descHi: 'नया शैक्षणिक सत्र बनाएँ व सुरक्षित सत्र परिवर्तन करें',
+    titleEn: 'Sessions Master',
+    titleHi: 'शैक्षणिक सत्र मास्टर',
     keywords: 'sessions academic year rollover 2025 2026 2027 satra',
-    category: 'ACADEMICS',
     tab: 'academics',
     subTab: 'sessions',
     icon: Calendar,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.indigo,
   },
   {
     id: 's-syllabus-tracker',
     letter: 'S',
     titleEn: 'Syllabus Tracker',
-    titleHi: 'पाठ्यक्रम (Syllabus) ट्रैकर',
-    descEn: 'Track chapter-wise course completion across all classes',
-    descHi: 'प्रत्येक कक्षा और विषय के पाठ्यक्रम की प्रगति देखें',
+    titleHi: 'पाठ्यक्रम ट्रैकर',
     keywords: 'syllabus course tracker chapters curriculum pathyakram',
-    category: 'ACADEMICS',
     tab: 'academics',
     subTab: 'syllabus',
     icon: BookMarked,
-    iconBgClass: 'bg-sky-50',
-    iconColorClass: 'text-sky-700',
+    ...PALETTES.purple,
   },
   {
     id: 's-smart-hub',
     letter: 'S',
-    titleEn: 'Smart 5-in-1 Utility Hub',
-    titleHi: 'स्मार्ट 5-इन-1 टूल हब',
-    descEn: 'Family fee card, WhatsApp hub, question paper & QR pass',
-    descHi: 'फैमिली फीस कार्ड, व्हाट्सएप हब, पेपर मेकर व QR गेट पास',
+    titleEn: 'Smart 5-in-1 Hub',
+    titleHi: 'स्मार्ट 5-इन-1 हब',
     keywords: 'smart hub 5 in 1 family fee card utilities tools',
-    category: 'CORE',
     tab: 'smart_hub',
     subTab: 'family_fee',
     icon: Sparkles,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
   },
 
   // T
   {
     id: 't-timetable',
     letter: 'T',
-    titleEn: 'Timetable & Staff PDF Print',
-    titleHi: 'टाइम-टेबल व टीचर PDF प्रिंट',
-    descEn: 'Class & combined batch periods with large readable staff PDFs',
-    descHi: 'कक्षा व कंबाइंड बैच टाइम-टेबल और बड़े अक्षरों में टीचर प्रिंट',
-    keywords: 'timetable schedule periods teacher pdf print combined class',
-    category: 'ACADEMICS',
+    isPrimaryLetterCard: true,
+    titleEn: 'Timetable & Staff PDF',
+    titleHi: 'टाइम-टेबल व PDF',
+    keywords: 'timetable schedule periods teacher pdf print combined',
     tab: 'academics',
     subTab: 'timetable',
     icon: Clock,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.purple,
   },
   {
     id: 't-transfer-certificate',
     letter: 'T',
-    titleEn: 'Transfer Certificate (TC Pro)',
-    titleHi: 'स्थानांतरण प्रमाण पत्र (TC Pro)',
-    descEn: 'Official bilingual MP Board format TC with auto counter',
-    descHi: 'आधिकारिक म.प्र. प्रारूप स्थानांतरण प्रमाण पत्र (TC) प्रिंट',
-    keywords: 'transfer certificate tc pro leaving certificate sthanantaran',
-    category: 'DOCS_GOVT_WEB',
+    titleEn: 'Transfer Certificate (TC)',
+    titleHi: 'स्थानांतरण प्रमाण पत्र (TC)',
+    keywords: 'transfer certificate tc pro leaving certificate',
     tab: 'documents',
     subTab: 'pro_tc',
     icon: FileCheck2,
-    iconBgClass: 'bg-rose-50',
-    iconColorClass: 'text-[#D90429]',
+    ...PALETTES.crimson,
   },
   {
     id: 't-themes-branding',
     letter: 'T',
-    titleEn: 'Themes & School Branding',
-    titleHi: 'थीम, लोगो व ब्रांडिंग स्टूडियो',
-    descEn: 'Customize school crest logo, ERP colors & website appearance',
-    descHi: 'स्कूल लोगो, ERP रंग-थीम और वेबसाइट लुक बदलें',
+    titleEn: 'Themes & Branding',
+    titleHi: 'थीम व ब्रांडिंग',
     keywords: 'themes branding logo colors appearance customization',
-    category: 'DOCS_GOVT_WEB',
     tab: 'website',
     subTab: 'themes',
     icon: Palette,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
   },
 
   // U
   {
     id: 'u-udise-matrix',
     letter: 'U',
-    titleEn: 'U-DISE+ Enrollment Matrix',
-    titleHi: 'U-DISE+ नामांकन प्रपत्र',
-    descEn: 'Ready-to-submit U-DISE+ class, age & category data sheets',
-    descHi: 'U-DISE+ पोर्टल हेतु तैयार कक्षा, आयु व जातिवार रिपोर्ट',
+    isPrimaryLetterCard: true,
+    titleEn: 'U-DISE+ Enrollment',
+    titleHi: 'U-DISE+ प्रपत्र',
     keywords: 'udise enrollment matrix govt portal data report',
-    category: 'DOCS_GOVT_WEB',
     tab: 'mp_registers',
     subTab: 'udise_enrollment_prapatra',
     icon: FileSpreadsheet,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0018A8]',
+    ...PALETTES.teal,
   },
   {
     id: 'u-user-manuals',
     letter: 'U',
-    titleEn: 'User Manuals (Printable PDF)',
-    titleHi: 'यूज़र गाइड व मैनुअल (PDF)',
-    descEn: 'Step-by-step Hindi & English ERP handbook for Admin & Staff',
-    descHi: 'एडमिन व शिक्षकों के लिए सरल हिंदी/अंग्रेज़ी उपयोग पुस्तिका',
+    titleEn: 'User Manuals (PDF)',
+    titleHi: 'यूज़र मैनुअल (PDF)',
     keywords: 'user manual guide pdf handbook help training tutorial',
-    category: 'CORE',
     action: 'OPEN_MANUAL',
     icon: BookOpen,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
   },
 
   // V
   {
     id: 'v-village-fee-report',
     letter: 'V',
-    titleEn: 'Village-Wise Fee & Bus Report',
-    titleHi: 'गाँव-वार फीस व बस रिपोर्ट',
-    descEn: 'Village strength, bus students, collection & due summary',
-    descHi: 'प्रत्येक गाँव के छात्र, बस उपयोग, जमा व बकाया फीस विवरण',
+    isPrimaryLetterCard: true,
+    titleEn: 'Village Fee & Bus',
+    titleHi: 'गाँव-वार फीस व बस',
     keywords: 'village wise transport bus fee report gaon summary',
-    category: 'FINANCE',
     tab: 'reports',
     subTab: 'VILLAGE_TRANSPORT',
     icon: Bus,
-    iconBgClass: 'bg-sky-50',
-    iconColorClass: 'text-sky-700',
+    ...PALETTES.crimson,
   },
   {
     id: 'v-verification-qr-pass',
     letter: 'V',
-    titleEn: 'Verification QR Gate Pass',
+    titleEn: 'Verify QR Gate Pass',
     titleHi: 'QR सत्यापन गेट पास',
-    descEn: 'Generate verifiable QR gate passes for safe student pickup',
-    descHi: 'सुरक्षित छात्र पिकअप के लिए सत्यापित QR गेट पास बनाएँ',
-    keywords: 'verification qr gate pass pickup security student pass',
-    category: 'STAFF_OPS',
+    keywords: 'verification qr gate pass pickup security student',
     tab: 'smart_hub',
     subTab: 'qr_gatepass',
     icon: QrCode,
-    iconBgClass: 'bg-indigo-50',
-    iconColorClass: 'text-indigo-700',
+    ...PALETTES.indigo,
   },
 
   // W
   {
     id: 'w-website-cms',
     letter: 'W',
-    titleEn: 'Website Live CMS Manager',
-    titleHi: 'स्कूल वेबसाइट लाइव मैनेजर',
-    descEn: 'Edit hero banner, admission notice, gallery & school website',
-    descHi: 'वेबसाइट का मुख्य बैनर, गैलरी, सूचनाएँ व एडमिशन पेज बदलें',
+    isPrimaryLetterCard: true,
+    titleEn: 'Website & CMS',
+    titleHi: 'स्कूल वेबसाइट CMS',
     keywords: 'website cms live edit hero gallery public site mmpsnagora',
-    category: 'DOCS_GOVT_WEB',
     tab: 'website',
     subTab: 'hero_admission',
     icon: Globe,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0018A8]',
+    ...PALETTES.royalBlue,
   },
   {
     id: 'w-whatsapp-center',
     letter: 'W',
-    titleEn: 'WhatsApp Smart Message Hub',
-    titleHi: 'व्हाट्सएप स्मार्ट संदेश केंद्र',
-    descEn: 'Send fee reminders, absent alerts & notices on WhatsApp',
-    descHi: 'फीस रिमाइंडर, हाजिरी व स्कूल सूचनाएँ सीधे WhatsApp पर भेजें',
+    titleEn: 'WhatsApp Smart Hub',
+    titleHi: 'व्हाट्सएप स्मार्ट केंद्र',
     keywords: 'whatsapp message reminder parents fee alert notice',
-    category: 'STAFF_OPS',
     tab: 'smart_hub',
     subTab: 'whatsapp_hub',
     icon: MessageCircle,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
 
   // X
   {
     id: 'x-excel-export',
     letter: 'X',
-    titleEn: 'XLS / Excel Export Reports',
-    titleHi: 'एक्सेल (XLS) व फीस रिपोर्ट डाउनलोड',
-    descEn: 'Export fee collection, dues & student registers to Excel/CSV',
-    descHi: 'फीस संग्रह, बकाया व छात्र सूचियाँ Excel/CSV में डाउनलोड करें',
-    keywords: 'xls excel csv export download fee collection report sheet',
-    category: 'FINANCE',
+    isPrimaryLetterCard: true,
+    titleEn: 'XLS / Excel Reports',
+    titleHi: 'एक्सेल (XLS) रिपोर्ट',
+    keywords: 'xls excel csv export download fee collection report',
     tab: 'reports',
     subTab: 'FEE_DUES_COLLECTION',
     icon: FileDown,
-    iconBgClass: 'bg-emerald-50',
-    iconColorClass: 'text-emerald-700',
+    ...PALETTES.emerald,
   },
 
   // Y
   {
     id: 'y-yearly-goswara',
     letter: 'Y',
-    titleEn: 'Yearly Result Goswara (RSKMP)',
-    titleHi: 'वार्षिक परीक्षाफल गोश्वारा (RSKMP)',
-    descEn: 'Official MP Board annual pass/fail & grade summary register',
-    descHi: 'म.प्र. शासन वार्षिक परीक्षाफल व ग्रेडवार गोश्वारा प्रपत्र',
-    keywords: 'yearly result goswara rskmp annual pass fail summary mp board',
-    category: 'DOCS_GOVT_WEB',
+    isPrimaryLetterCard: true,
+    titleEn: 'Yearly Goswara',
+    titleHi: 'वार्षिक गोश्वारा (RSKMP)',
+    keywords: 'yearly result goswara rskmp annual pass fail summary',
     tab: 'mp_registers',
     subTab: 'result_goswara_prapatra',
     icon: FolderArchive,
-    iconBgClass: 'bg-amber-50',
-    iconColorClass: 'text-amber-700',
+    ...PALETTES.amber,
   },
 
   // Z
   {
     id: 'z-zero-paper-bulk-send',
     letter: 'Z',
-    titleEn: 'Zero-Paper Bulk PDF / JPEG Hub',
-    titleHi: 'डिजिटल PDF / JPEG थोक वितरण हब',
-    descEn: 'Generate & share ID cards, receipts & results digitally via PDF',
-    descHi: 'बिना कागज बर्बाद किए थोक PDF/JPEG दस्तावेज़ तैयार व शेयर करें',
-    keywords: 'zero paper digital bulk send pdf jpeg share whatsapp print',
-    category: 'DOCS_GOVT_WEB',
+    isPrimaryLetterCard: true,
+    titleEn: 'Zero-Paper PDF Hub',
+    titleHi: 'थोक PDF / JPEG हब',
+    keywords: 'zero paper digital bulk send pdf jpeg share whatsapp',
     tab: 'documents',
     subTab: 'bulk_send',
     icon: Send,
-    iconBgClass: 'bg-blue-50',
-    iconColorClass: 'text-[#0B1D51]',
+    ...PALETTES.purple,
   },
 ];
 
-/**
- * Splits any school name into two balanced visual parts so the school title renders
- * in an executive Two-Color composition (Royal Navy + Crimson Red).
- * Example: "MADANI MEMORIAL PUBLIC SCHOOL" -> ["MADANI MEMORIAL", "PUBLIC SCHOOL"]
- */
 function splitSchoolNameTwoColor(rawName: string): [string, string] {
   const clean = (rawName || 'MADANI MEMORIAL PUBLIC SCHOOL').trim().replace(/\s+/g, ' ');
   const words = clean.split(' ');
@@ -1149,11 +956,9 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
   } = useErp();
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState<FeatureCategory>('ALL');
-  const [selectedLetter, setSelectedLetter] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'ONE_PAGE_AZ' | 'ALL_TOOLS'>('ONE_PAGE_AZ');
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Close cleanly on ESC key
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1165,7 +970,7 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isOpen, onClose]);
 
-  // Filter catalog strictly by logged-in user's permissions
+  // All accessible features based on role & granular permissions
   const accessibleFeatures = useMemo(() => {
     return AZ_FEATURES.filter((item) => {
       if (item.action === 'OPEN_MANUAL') return true;
@@ -1185,45 +990,32 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
     });
   }, [allowedTabs, userRole, teacherCanTakeAttendance, accessControl.permissions]);
 
-  // Features filtered by category & search (before letter filter so alphabet bar stays accurate)
-  const categoryAndSearchFiltered = useMemo(() => {
+  // Build exactly 1 flagship card per A–Z letter (fits cleanly on 1 single page!)
+  const onePageAzCards = useMemo(() => {
+    const result: AzFeatureItem[] = [];
+    for (const letter of ALPHABET) {
+      const forLetter = accessibleFeatures.filter((f) => f.letter === letter);
+      if (forLetter.length === 0) continue;
+      const primary = forLetter.find((f) => f.isPrimaryLetterCard) || forLetter[0];
+      result.push(primary);
+    }
+    return result;
+  }, [accessibleFeatures]);
+
+  // Displayed list: if searching, always search all 50+ tools; otherwise respect 1-page A-Z vs All Tools
+  const displayedItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return accessibleFeatures.filter((item) => {
-      if (selectedCategory !== 'ALL' && item.category !== selectedCategory) return false;
-      if (!q) return true;
-      const haystack = `${item.letter} ${item.titleEn} ${item.titleHi} ${item.descEn} ${item.descHi} ${item.keywords}`.toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [accessibleFeatures, selectedCategory, searchQuery]);
-
-  // Letters that have at least one feature in the current category/search
-  const availableLettersSet = useMemo(() => {
-    const set = new Set<string>();
-    for (const item of categoryAndSearchFiltered) {
-      set.add(item.letter);
+    if (q) {
+      return accessibleFeatures.filter((item) => {
+        const hay = `${item.letter} ${item.titleEn} ${item.titleHi} ${item.keywords}`.toLowerCase();
+        return hay.includes(q);
+      });
     }
-    return set;
-  }, [categoryAndSearchFiltered]);
-
-  // Final displayed features grouped by A-Z letter
-  const groupedByLetter = useMemo(() => {
-    const map = new Map<string, AzFeatureItem[]>();
-    for (const item of categoryAndSearchFiltered) {
-      if (selectedLetter && item.letter !== selectedLetter) continue;
-      const list = map.get(item.letter) || [];
-      list.push(item);
-      map.set(item.letter, list);
+    if (viewMode === 'ONE_PAGE_AZ') {
+      return onePageAzCards;
     }
-    return ALPHABET.filter((l) => map.has(l)).map((letter) => ({
-      letter,
-      items: map.get(letter) || [],
-    }));
-  }, [categoryAndSearchFiltered, selectedLetter]);
-
-  const totalDisplayedCount = useMemo(
-    () => groupedByLetter.reduce((sum, grp) => sum + grp.items.length, 0),
-    [groupedByLetter]
-  );
+    return accessibleFeatures;
+  }, [searchQuery, viewMode, onePageAzCards, accessibleFeatures]);
 
   if (!isOpen) return null;
 
@@ -1236,8 +1028,11 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
     currentSchoolTenant?.address ||
     coreDirectory.settings.address ||
     'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.)';
-  const schoolUdise = coreDirectory.settings.uDiseCode || '';
-  const circularLogoSrc = resolveDocumentLogo(coreDirectory.settings, mediaCache);
+  const mBannerLogoSrc = resolveMediaUri(
+    coreDirectory.settings.logoPath,
+    mediaCache,
+    DEFAULT_SCHOOL_CREST
+  );
 
   const handleFeatureClick = (item: AzFeatureItem) => {
     if (item.action === 'OPEN_MANUAL') {
@@ -1251,66 +1046,99 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
     }
   };
 
-  const resetAllFilters = () => {
-    setSearchQuery('');
-    setSelectedCategory('ALL');
-    setSelectedLetter(null);
-    searchInputRef.current?.focus();
-  };
-
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#F8FAFC] text-slate-900 overflow-y-auto overscroll-contain flex flex-col no-print"
+      className="fixed inset-0 z-50 h-screen w-screen bg-gradient-to-br from-blue-100 via-indigo-50 to-rose-100 text-slate-900 flex flex-col overflow-hidden no-print"
       role="dialog"
       aria-modal="true"
-      aria-label={lang === 'hi' ? 'A से Z सभी फीचर्स स्क्रीन' : 'A to Z All Features Directory'}
+      aria-label={lang === 'hi' ? 'A से Z सभी मॉड्यूल (एक पेज)' : 'A to Z All Modules Single Screen'}
     >
-      {/* Top Heritage Accent Hairline */}
-      <div className="h-1.5 w-full shrink-0 bg-gradient-to-r from-[#0B1D51] via-[#D97706] to-[#D90429]" />
+      {/* ERP Tricolor Top Accent Strip */}
+      <div className="h-1.5 w-full shrink-0 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8]" />
 
-      {/* Sticky 3-Zone Slim Utility Top Bar */}
-      <div className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#0B1D51] text-amber-300 flex items-center justify-center shrink-0">
-            <LayoutGrid className="w-4 h-4" />
-          </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-['Plus_Jakarta_Sans'] font-extrabold text-sm text-[#0B1D51] tracking-tight truncate">
-                {lang === 'hi' ? 'A–Z संपूर्ण फीचर हब' : 'A–Z All Features Hub'}
-              </span>
-              <span className="hidden sm:inline text-slate-300">·</span>
-              <span className="hidden sm:inline font-mono tabular-nums text-xs font-semibold text-slate-500">
-                {accessibleFeatures.length}{' '}
-                {lang === 'hi' ? 'फीचर्स उपलब्ध' : 'Modules Ready'}
-              </span>
-            </div>
+      {/* Ultra-Compact Royal Navy ERP Control Strip */}
+      <div className="shrink-0 bg-gradient-to-r from-[#061236] via-[#0B1D51] to-[#132C7A] text-white px-3 sm:px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-sm">
+        <div className="flex items-center gap-2 min-w-0">
+          <LayoutGrid className="w-4 h-4 text-amber-300 shrink-0" />
+          <span className="font-['Plus_Jakarta_Sans'] text-xs font-extrabold tracking-wide text-amber-200 whitespace-nowrap">
+            {lang === 'hi' ? 'A–Z सभी मॉड्यूल (1 पेज)' : 'A–Z All Modules (1-Page)'}
+          </span>
+
+          {/* Compact View Mode Toggle: 1-Page A-Z (26) vs All 50+ */}
+          <div className="inline-flex items-center rounded-md bg-white/10 p-0.5 ml-1">
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('ONE_PAGE_AZ');
+                setSearchQuery('');
+              }}
+              className={`px-2 py-0.5 rounded text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'ONE_PAGE_AZ' && !searchQuery
+                  ? 'bg-amber-400 text-[#061236]'
+                  : 'text-blue-100 hover:text-white'
+              }`}
+            >
+              {lang === 'hi' ? `A–Z (${onePageAzCards.length})` : `A–Z (${onePageAzCards.length})`}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('ALL_TOOLS');
+                setSearchQuery('');
+              }}
+              className={`px-2 py-0.5 rounded text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                viewMode === 'ALL_TOOLS' && !searchQuery
+                  ? 'bg-amber-400 text-[#061236]'
+                  : 'text-blue-100 hover:text-white'
+              }`}
+            >
+              {lang === 'hi'
+                ? `सभी (${accessibleFeatures.length})`
+                : `All (${accessibleFeatures.length})`}
+            </button>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          {/* Set as Default Login Screen Toggle */}
-          <label className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 cursor-pointer select-none">
+        {/* Compact Search + Login Default + Lang + Enter ERP */}
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <div className="relative w-40 sm:w-56">
+            <Search className="w-3.5 h-3.5 text-blue-200 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={lang === 'hi' ? 'खोजें (फीस, सैलरी, TC...)' : 'Search (Fee, TC, Bell...)'}
+              className="w-full pl-8 pr-6 py-1 rounded-md bg-white/15 hover:bg-white/20 focus:bg-white text-white focus:text-slate-900 placeholder:text-blue-200 focus:placeholder:text-slate-400 text-[11px] font-semibold focus:outline-none transition-colors"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear search"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+              </button>
+            )}
+          </div>
+
+          <label className="hidden md:inline-flex items-center gap-1 text-[11px] font-semibold text-blue-100 hover:text-white cursor-pointer select-none whitespace-nowrap">
             <input
               type="checkbox"
               checked={defaultLaunchEnabled}
               onChange={onToggleDefaultLaunch}
-              className="w-3.5 h-3.5 rounded accent-[#0B1D51] cursor-pointer"
+              className="w-3.5 h-3.5 rounded accent-amber-400 cursor-pointer"
             />
-            <span>
-              {lang === 'hi' ? 'लॉगिन पर यही स्क्रीन खुले' : 'Open on Login'}
-            </span>
+            <span>{lang === 'hi' ? 'लॉगिन पर खुले' : 'Open on Login'}</span>
           </label>
 
-          {/* Language Switcher */}
-          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 p-0.5">
+          <div className="inline-flex items-center rounded-md bg-white/10 p-0.5">
             <button
               type="button"
               onClick={() => setLang('en')}
-              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-                lang === 'en'
-                  ? 'bg-[#0B1D51] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+              className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold cursor-pointer ${
+                lang === 'en' ? 'bg-white text-[#0B1D51]' : 'text-blue-100 hover:text-white'
               }`}
             >
               EN
@@ -1318,21 +1146,18 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
             <button
               type="button"
               onClick={() => setLang('hi')}
-              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
-                lang === 'hi'
-                  ? 'bg-[#D90429] text-white'
-                  : 'text-slate-600 hover:text-slate-900'
+              className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold cursor-pointer ${
+                lang === 'hi' ? 'bg-[#D90429] text-white' : 'text-blue-100 hover:text-white'
               }`}
             >
               हिंदी
             </button>
           </div>
 
-          {/* Close / Return to ERP */}
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-[#D90429] to-rose-600 hover:from-red-600 hover:to-rose-700 text-white text-[11px] font-extrabold cursor-pointer shadow-xs whitespace-nowrap"
           >
             <span>{lang === 'hi' ? 'ERP में जाएं' : 'Enter ERP'}</span>
             <X className="w-3.5 h-3.5" />
@@ -1340,298 +1165,108 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
         </div>
       </div>
 
-      {/* Attractive Two-Color School Name + Official Circular Crest Hero Banner */}
-      <section className="bg-white border-b border-slate-200 relative overflow-hidden">
-        {/* Subtle Architectural Background Accent */}
-        <div
-          className="pointer-events-none absolute inset-0 opacity-60"
-          style={{
-            backgroundImage:
-              'radial-gradient(circle at 12% 15%, rgba(11, 29, 81, 0.05) 0%, transparent 42%), radial-gradient(circle at 88% 20%, rgba(217, 4, 41, 0.05) 0%, transparent 42%)',
-          }}
-        />
-
-        <div className="relative max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          <div className="flex flex-col md:flex-row items-center justify-center md:justify-between gap-5 sm:gap-7">
-            {/* Brand Composition: Circular Gold & Navy Medallion Logo + Two-Color School Name */}
-            <div className="flex flex-col sm:flex-row items-center text-center sm:text-left gap-4 sm:gap-5 min-w-0">
-              {/* Official School Crest Medallion */}
-              <div className="relative shrink-0">
-                <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-full p-[3px] bg-gradient-to-br from-[#0B1D51] via-[#D97706] to-[#D90429] shadow-md">
-                  <div className="w-full h-full rounded-full bg-white p-1 flex items-center justify-center overflow-hidden">
-                    <img
-                      src={circularLogoSrc}
-                      alt={schoolName}
-                      className="w-full h-full object-contain rounded-full"
-                      referrerPolicy="no-referrer"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Two-Color School Title + Unboxed Clean Metadata */}
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-700 mb-1">
-                  {lang === 'hi'
-                    ? 'स्मार्ट स्कूल प्रबंधन प्रणाली · A से Z संपूर्ण फीचर्स'
-                    : 'Smart School Management System · Complete A–Z Suite'}
-                </p>
-
-                <h1 className="font-['Plus_Jakarta_Sans'] font-extrabold tracking-tight text-2xl sm:text-3xl lg:text-[38px] leading-[1.12] uppercase">
-                  <span className="text-[#0B1D51]">{schoolPart1}</span>{' '}
-                  <span className="text-[#D90429]">{schoolPart2}</span>
-                </h1>
-
-                {/* Refined Architectural Dual-Tone Rule */}
-                <div className="mt-2.5 mb-2.5 flex items-center justify-center sm:justify-start gap-1.5">
-                  <span className="h-[3px] w-16 rounded-full bg-[#0B1D51]" />
-                  <span className="h-[3px] w-6 rounded-full bg-[#D97706]" />
-                  <span className="h-[3px] w-12 rounded-full bg-[#D90429]" />
-                </div>
-
-                {/* Clean Inline Metadata (No Static Pill Boxes) */}
-                <p className="text-xs sm:text-sm font-medium text-slate-600 flex flex-wrap items-center justify-center sm:justify-start gap-x-2 gap-y-0.5">
-                  <span>{schoolAddress}</span>
-                  <span className="text-slate-300">·</span>
-                  <span className="font-semibold text-[#0B1D51]">
-                    {lang === 'hi' ? 'सत्र' : 'Session'}{' '}
-                    <span className="font-mono tabular-nums">{activeSession}</span>
-                  </span>
-                  {schoolUdise && (
-                    <>
-                      <span className="text-slate-300">·</span>
-                      <span className="font-mono tabular-nums text-slate-500">
-                        U-DISE: {schoolUdise}
-                      </span>
-                    </>
-                  )}
-                </p>
-              </div>
-            </div>
-
-            {/* Right Quick Search Box inside Hero for Zero-Friction Discovery */}
-            <div className="w-full md:w-80 lg:w-96 shrink-0">
-              <div className="relative">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value);
-                    if (selectedLetter) setSelectedLetter(null);
-                  }}
-                  placeholder={
-                    lang === 'hi'
-                      ? 'कोई भी फीचर खोजें... (फीस, सैलरी, TC, हाजिरी)'
-                      : 'Search any feature... (Fee, Salary, TC, Bell)'
-                  }
-                  className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-[#F8FAFC] border border-slate-300 focus:border-[#0B1D51] focus:bg-white focus:outline-none text-sm font-medium text-slate-900 placeholder:text-slate-400 transition-colors"
-                />
-                {searchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setSearchQuery('')}
-                    aria-label="Clear search"
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              {/* Mobile Default Home Toggle + Result Counter */}
-              <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 px-0.5">
-                <span className="font-medium">
-                  {lang === 'hi' ? 'दिख रहे फीचर्स:' : 'Showing:'}{' '}
-                  <strong className="font-mono tabular-nums text-slate-800">
-                    {totalDisplayedCount}
-                  </strong>
-                  {' / '}
-                  <span className="font-mono tabular-nums">{accessibleFeatures.length}</span>
-                </span>
-                <label className="md:hidden inline-flex items-center gap-1.5 font-semibold text-slate-600 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={defaultLaunchEnabled}
-                    onChange={onToggleDefaultLaunch}
-                    className="w-3.5 h-3.5 rounded accent-[#0B1D51] cursor-pointer"
-                  />
-                  <span>{lang === 'hi' ? 'लॉगिन पर खुले' : 'Open on Login'}</span>
-                </label>
-                <span className="hidden md:inline text-slate-400">
-                  {lang === 'hi' ? 'किसी भी कार्ड पर क्लिक करें' : 'Click any card to open'}
-                </span>
-              </div>
-            </div>
+      {/* Compact Attractive School Header: M-Logo + Bold 2-Color School Name */}
+      <header className="shrink-0 bg-gradient-to-r from-white via-blue-50/75 to-rose-50/75 border-b border-blue-200/80 px-3 sm:px-6 py-2.5 sm:py-3 shadow-xs">
+        <div className="max-w-[1520px] mx-auto flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-4">
+          {/* M-Wala Official School Logo Framed Cleanly */}
+          <div className="shrink-0 bg-white rounded-xl px-2.5 py-1 border-2 border-amber-400/80 shadow-sm flex items-center justify-center">
+            <img
+              src={mBannerLogoSrc}
+              alt={schoolName}
+              className="h-9 sm:h-11 md:h-12 w-auto max-w-[180px] sm:max-w-[220px] object-contain"
+              referrerPolicy="no-referrer"
+            />
           </div>
 
-          {/* Category Filter Segmented Controls + A–Z Interactive Alphabet Strip */}
-          <div className="mt-5 pt-4 border-t border-slate-100 flex flex-col gap-3">
-            {/* Category Tabs */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {CATEGORY_TABS.map((cat) => {
-                const isActive = selectedCategory === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setSelectedCategory(cat.id);
-                      setSelectedLetter(null);
-                    }}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
-                      isActive
-                        ? 'bg-[#0B1D51] text-white'
-                        : 'bg-slate-100 text-slate-700 hover:bg-slate-200/80 hover:text-slate-900'
-                    }`}
-                  >
-                    {lang === 'hi' ? cat.labelHi : cat.labelEn}
-                  </button>
-                );
-              })}
+          {/* Subtle Vertical Gold-Navy Divider on Desktop */}
+          <div className="hidden sm:block w-[2px] h-10 rounded-full bg-gradient-to-b from-[#0018A8] via-[#F59E0B] to-[#D90429] shrink-0" />
 
-              {(searchQuery || selectedCategory !== 'ALL' || selectedLetter) && (
-                <button
-                  type="button"
-                  onClick={resetAllFilters}
-                  className="ml-auto text-xs font-bold text-[#D90429] hover:underline cursor-pointer px-2 py-1"
-                >
-                  {lang === 'hi' ? 'फ़िल्टर रीसेट करें' : 'Reset Filters'}
-                </button>
-              )}
-            </div>
-
-            {/* Interactive A–Z Alphabet Index Strip */}
-            <div className="flex items-center gap-1 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setSelectedLetter(null)}
-                className={`px-2.5 h-8 rounded-lg text-xs font-extrabold shrink-0 transition-colors cursor-pointer ${
-                  selectedLetter === null
-                    ? 'bg-[#D90429] text-white'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {lang === 'hi' ? 'A–Z सभी' : 'A–Z All'}
-              </button>
-              {ALPHABET.map((letter) => {
-                const hasItems = availableLettersSet.has(letter);
-                const isSelected = selectedLetter === letter;
-                return (
-                  <button
-                    key={letter}
-                    type="button"
-                    disabled={!hasItems}
-                    onClick={() => setSelectedLetter((prev) => (prev === letter ? null : letter))}
-                    className={`w-8 h-8 rounded-lg font-['Plus_Jakarta_Sans'] text-xs font-extrabold shrink-0 transition-colors flex items-center justify-center ${
-                      isSelected
-                        ? 'bg-[#0B1D51] text-amber-300 cursor-pointer'
-                        : hasItems
-                        ? 'bg-white border border-slate-200 text-slate-800 hover:border-[#0B1D51] hover:text-[#0B1D51] cursor-pointer'
-                        : 'bg-slate-50 text-slate-300 border border-slate-100 cursor-not-allowed'
-                    }`}
-                  >
-                    {letter}
-                  </button>
-                );
-              })}
-            </div>
+          {/* Bold Two-Color School Name + Compact Address & Session Line */}
+          <div className="text-center sm:text-left min-w-0">
+            <h1 className="font-['Plus_Jakarta_Sans'] font-black tracking-tight text-xl sm:text-2xl md:text-3xl leading-none uppercase">
+              <span className="text-[#0018A8] drop-shadow-2xs">{schoolPart1}</span>{' '}
+              <span className="text-[#D90429] drop-shadow-2xs">{schoolPart2}</span>
+            </h1>
+            <p className="mt-1 text-[11px] sm:text-xs font-semibold text-slate-600 flex flex-wrap items-center justify-center sm:justify-start gap-x-2">
+              <span>{schoolAddress}</span>
+              <span className="text-amber-500">·</span>
+              <span className="text-[#0B1D51] font-bold">
+                {lang === 'hi' ? 'सत्र' : 'Session'}{' '}
+                <span className="font-mono tabular-nums">{activeSession}</span>
+              </span>
+            </p>
           </div>
         </div>
-      </section>
+      </header>
 
-      {/* Main A–Z Directory Content Grid */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {groupedByLetter.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center max-w-md mx-auto my-8">
-            <div className="w-12 h-12 rounded-xl bg-slate-100 text-slate-500 flex items-center justify-center mx-auto mb-3">
-              <Search className="w-6 h-6" />
+      {/* Main Single-Page Colourful A–Z Modules Grid */}
+      <main className="flex-1 min-h-0 overflow-y-auto px-3 sm:px-5 lg:px-6 py-2.5 sm:py-3.5 flex flex-col">
+        <div className="max-w-[1520px] w-full mx-auto flex-1 flex flex-col justify-center">
+          {displayedItems.length === 0 ? (
+            <div className="bg-white/95 border border-blue-200 rounded-2xl p-6 text-center max-w-sm mx-auto shadow-sm">
+              <p className="font-['Plus_Jakarta_Sans'] text-sm font-extrabold text-[#0B1D51]">
+                {lang === 'hi' ? 'कोई मॉड्यूल नहीं मिला' : 'No matching module found'}
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setViewMode('ONE_PAGE_AZ');
+                }}
+                className="mt-3 px-4 py-1.5 rounded-lg bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
+              >
+                {lang === 'hi' ? 'सभी A–Z मॉड्यूल दिखाएँ' : 'Show All A–Z Modules'}
+              </button>
             </div>
-            <h2 className="font-['Plus_Jakarta_Sans'] text-base font-extrabold text-slate-900">
-              {lang === 'hi' ? 'कोई फीचर नहीं मिला' : 'No matching features found'}
-            </h2>
-            <p className="text-xs text-slate-500 mt-1">
-              {lang === 'hi'
-                ? 'कृपया खोज शब्द बदलें या सभी A–Z फीचर्स देखने के लिए रीसेट करें।'
-                : 'Try a different keyword or reset the filters to view all A–Z modules.'}
-            </p>
-            <button
-              type="button"
-              onClick={resetAllFilters}
-              className="mt-4 px-4 py-2 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-bold cursor-pointer"
+          ) : (
+            <div
+              className={`grid gap-2 sm:gap-2.5 ${
+                viewMode === 'ONE_PAGE_AZ' && !searchQuery
+                  ? 'grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7'
+                  : 'grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8'
+              }`}
             >
-              {lang === 'hi' ? 'सभी A–Z फीचर्स दिखाएँ' : 'Show All A–Z Features'}
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-7">
-            {groupedByLetter.map(({ letter, items }, groupIndex) => {
-              const isCrimsonAccent = groupIndex % 2 === 1;
-              return (
-                <section key={letter} aria-labelledby={`az-letter-${letter}`}>
-                  {/* Architectural Letter Header Row */}
-                  <div className="flex items-center gap-3 mb-3.5">
-                    <div
-                      id={`az-letter-${letter}`}
-                      className={`w-9 h-9 rounded-xl font-['Plus_Jakarta_Sans'] font-extrabold text-lg flex items-center justify-center shrink-0 ${
-                        isCrimsonAccent
-                          ? 'bg-[#D90429] text-white'
-                          : 'bg-[#0B1D51] text-white'
-                      }`}
+              {displayedItems.map((item) => {
+                const Icon = item.icon;
+                const primaryLabel = lang === 'hi' ? item.titleHi : item.titleEn;
+                const secondaryLabel = lang === 'hi' ? item.titleEn : item.titleHi;
+
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleFeatureClick(item)}
+                    className={`group relative text-left rounded-xl border ${item.cardBg} ${item.cardBorder} p-2.5 sm:p-3 shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-150 flex flex-col items-center text-center justify-between gap-1.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0018A8]/40`}
+                  >
+                    {/* Crisp Corner A–Z Letter Monogram */}
+                    <span
+                      className={`absolute top-1.5 left-1.5 w-5 h-5 rounded-md ${item.letterBg} text-white font-['Plus_Jakarta_Sans'] text-[11px] font-black flex items-center justify-center shadow-2xs`}
                     >
-                      {letter}
-                    </div>
-                    <div className="h-px flex-1 bg-slate-200" />
-                    <span className="font-mono tabular-nums text-[11px] font-semibold text-slate-400">
-                      {items.length} {items.length === 1 ? 'module' : 'modules'}
+                      {item.letter}
                     </span>
-                  </div>
 
-                  {/* Single-Elevation Feature Cards Grid */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5">
-                    {items.map((item) => {
-                      const Icon = item.icon;
-                      const primaryTitle = lang === 'hi' ? item.titleHi : item.titleEn;
-                      const secondaryTitle = lang === 'hi' ? item.titleEn : item.titleHi;
-                      const desc = lang === 'hi' ? item.descHi : item.descEn;
+                    {/* Vibrant ERP-Matched Icon Medallion */}
+                    <div
+                      className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl ${item.iconGradient} text-white flex items-center justify-center shadow-sm mt-0.5 transition-transform duration-150 group-hover:scale-110`}
+                    >
+                      <Icon className="w-5 h-5" />
+                    </div>
 
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleFeatureClick(item)}
-                          className="group text-left bg-white border border-slate-200 hover:border-[#0B1D51] rounded-xl p-4 transition-all duration-150 hover:shadow-md hover:-translate-y-0.5 flex items-start gap-3.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0B1D51]/30"
-                        >
-                          <div
-                            className={`w-11 h-11 rounded-xl ${item.iconBgClass} ${item.iconColorClass} flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105`}
-                          >
-                            <Icon className="w-5 h-5" />
-                          </div>
-
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-start justify-between gap-2">
-                              <h3 className="font-['Plus_Jakarta_Sans'] text-sm font-bold text-slate-900 group-hover:text-[#0B1D51] leading-snug">
-                                {primaryTitle}
-                              </h3>
-                              <ArrowUpRight className="w-4 h-4 text-slate-300 group-hover:text-[#D90429] shrink-0 transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
-                            </div>
-                            <p className="text-[11px] font-semibold text-slate-500 mt-0.5 truncate">
-                              {secondaryTitle}
-                            </p>
-                            <p className="text-xs text-slate-500 mt-1.5 line-clamp-2 leading-relaxed">
-                              {desc}
-                            </p>
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </section>
-              );
-            })}
-          </div>
-        )}
+                    {/* Concise Bilingual Module Name */}
+                    <div className="w-full min-w-0">
+                      <div className="font-['Plus_Jakarta_Sans'] text-[11.5px] sm:text-[12.5px] font-extrabold text-slate-900 group-hover:text-[#0B1D51] leading-tight line-clamp-1">
+                        {primaryLabel}
+                      </div>
+                      <div className="text-[10px] font-semibold text-slate-500 leading-tight line-clamp-1 mt-0.5">
+                        {secondaryLabel}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </main>
     </div>
   );
