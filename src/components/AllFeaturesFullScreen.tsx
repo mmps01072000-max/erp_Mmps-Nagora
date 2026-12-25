@@ -1071,7 +1071,7 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 h-dvh w-full bg-gradient-to-br from-blue-100 via-indigo-50 to-rose-100 text-slate-900 flex flex-col overflow-hidden no-print"
+      className="fixed inset-0 z-50 h-full w-full bg-gradient-to-br from-blue-100 via-indigo-50 to-rose-100 text-slate-900 flex flex-col overflow-hidden no-print"
       role="dialog"
       aria-modal="true"
       aria-label={lang === 'hi' ? 'A से Z सभी मॉड्यूल (एक पेज)' : 'A to Z All Modules Single Screen'}
@@ -1128,10 +1128,12 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
             </div>
           )}
 
-          <LayoutGrid className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0 hidden sm:block" />
-          <span className="font-['Plus_Jakarta_Sans'] text-[11px] sm:text-xs font-extrabold tracking-wide text-amber-200 whitespace-nowrap hidden md:inline">
-            {lang === 'hi' ? 'A–Z सभी मॉड्यूल (1 पेज)' : 'A–Z All Modules (1-Page)'}
-          </span>
+          <LayoutGrid className={`w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-300 shrink-0 ${isMobileView ? 'hidden' : 'hidden sm:block'}`} />
+          {!isMobileView && (
+            <span className="font-['Plus_Jakarta_Sans'] text-[11px] sm:text-xs font-extrabold tracking-wide text-amber-200 whitespace-nowrap hidden md:inline">
+              {lang === 'hi' ? 'A–Z सभी मॉड्यूल (1 पेज)' : 'A–Z All Modules (1-Page)'}
+            </span>
+          )}
 
           {/* Compact View Mode Toggle: 1-Page A-Z (26) vs All 50+ */}
           <div className="inline-flex items-center rounded-md bg-white/10 p-0.5">
@@ -1177,7 +1179,7 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeDisplayViewMode('mobile')}
-                title={lang === 'hi' ? 'मोबाइल व्यू (बिना ज़ूम आसान स्क्रॉल)' : 'Mobile View (No Zoom Needed)'}
+                title={lang === 'hi' ? 'मोबाइल व्यू (बड़ी स्क्रीन, बिना ज़ूम)' : 'Mobile View (Full Screen, No Zoom)'}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
                   isMobileView
                     ? 'bg-emerald-400 text-[#061236] shadow-2xs'
@@ -1190,7 +1192,7 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
               <button
                 type="button"
                 onClick={() => onChangeDisplayViewMode('desktop')}
-                title={lang === 'hi' ? 'डेस्कटॉप व्यू (बड़ी स्क्रीन लेआउट)' : 'Desktop View (Full Wide Layout)'}
+                title={lang === 'hi' ? 'डेस्कटॉप व्यू (पूरा चौड़ा लेआउट)' : 'Desktop View (Full Wide Layout)'}
                 className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
                   !isMobileView
                     ? 'bg-white text-[#061236] shadow-2xs'
@@ -1206,7 +1208,7 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
 
         {/* Compact Search + Login Default + Lang + Enter ERP */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end flex-1 sm:flex-initial">
-          <div className={`relative ${isMobileView ? 'flex-1 min-w-[130px] sm:w-48 sm:flex-initial' : 'w-40 sm:w-56'}`}>
+          <div className={`relative ${isMobileView ? 'flex-1 min-w-[125px]' : 'w-40 sm:w-56'}`}>
             <Search className="w-3.5 h-3.5 text-blue-200 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               ref={searchInputRef}
@@ -1228,15 +1230,17 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
             )}
           </div>
 
-          <label className="hidden md:inline-flex items-center gap-1 text-[11px] font-semibold text-blue-100 hover:text-white cursor-pointer select-none whitespace-nowrap">
-            <input
-              type="checkbox"
-              checked={defaultLaunchEnabled}
-              onChange={onToggleDefaultLaunch}
-              className="w-3.5 h-3.5 rounded accent-amber-400 cursor-pointer"
-            />
-            <span>{lang === 'hi' ? 'लॉगिन पर खुले' : 'Open on Login'}</span>
-          </label>
+          {!isMobileView && (
+            <label className="hidden md:inline-flex items-center gap-1 text-[11px] font-semibold text-blue-100 hover:text-white cursor-pointer select-none whitespace-nowrap">
+              <input
+                type="checkbox"
+                checked={defaultLaunchEnabled}
+                onChange={onToggleDefaultLaunch}
+                className="w-3.5 h-3.5 rounded accent-amber-400 cursor-pointer"
+              />
+              <span>{lang === 'hi' ? 'लॉगिन पर खुले' : 'Open on Login'}</span>
+            </label>
+          )}
 
           <div className="inline-flex items-center rounded-md bg-white/10 p-0.5 shrink-0">
             <button
@@ -1271,28 +1275,30 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
       </div>
 
       {/* Compact Attractive School Header: M-Logo + Bold 2-Color School Name */}
-      <header className="shrink-0 bg-gradient-to-r from-white via-blue-50/75 to-rose-50/75 border-b border-blue-200/80 px-3 sm:px-6 py-2 sm:py-2.5 shadow-xs">
-        <div className="max-w-[1520px] mx-auto flex flex-row items-center justify-center gap-2.5 sm:gap-4">
+      <header className={`shrink-0 bg-gradient-to-r from-white via-blue-50/75 to-rose-50/75 border-b border-blue-200/80 shadow-xs ${isMobileView ? 'px-2.5 py-1.5' : 'px-3 sm:px-6 py-2 sm:py-2.5'}`}>
+        <div className={`${isMobileView ? 'w-full' : 'max-w-[1520px] mx-auto'} flex flex-row items-center justify-center gap-2.5 sm:gap-4`}>
           {/* M-Wala Official School Logo Framed Cleanly */}
           <div className="shrink-0 bg-white rounded-xl px-2 py-1 border-2 border-amber-400/80 shadow-sm flex items-center justify-center">
             <img
               src={mBannerLogoSrc}
               alt={schoolName}
-              className="h-8 sm:h-11 md:h-12 w-auto max-w-[115px] sm:max-w-[210px] object-contain"
+              className={`${isMobileView ? 'h-9 max-w-[105px]' : 'h-8 sm:h-11 md:h-12 max-w-[115px] sm:max-w-[210px]'} w-auto object-contain`}
               referrerPolicy="no-referrer"
             />
           </div>
 
           {/* Subtle Vertical Gold-Navy Divider */}
-          <div className="hidden sm:block w-[2px] h-10 rounded-full bg-gradient-to-b from-[#0018A8] via-[#F59E0B] to-[#D90429] shrink-0" />
+          {!isMobileView && (
+            <div className="hidden sm:block w-[2px] h-10 rounded-full bg-gradient-to-b from-[#0018A8] via-[#F59E0B] to-[#D90429] shrink-0" />
+          )}
 
           {/* Bold Two-Color School Name + Compact Address & Session Line */}
           <div className="text-left min-w-0">
-            <h1 className="font-['Plus_Jakarta_Sans'] font-black tracking-tight text-sm sm:text-2xl md:text-3xl leading-tight uppercase truncate">
+            <h1 className={`font-['Plus_Jakarta_Sans'] font-black tracking-tight leading-tight uppercase truncate ${isMobileView ? 'text-[15px]' : 'text-sm sm:text-2xl md:text-3xl'}`}>
               <span className="text-[#0018A8] drop-shadow-2xs">{schoolPart1}</span>{' '}
               <span className="text-[#D90429] drop-shadow-2xs">{schoolPart2}</span>
             </h1>
-            <p className="mt-0.5 text-[10px] sm:text-xs font-semibold text-slate-600 flex flex-wrap items-center gap-x-1.5">
+            <p className={`mt-0.5 font-semibold text-slate-600 flex flex-wrap items-center gap-x-1.5 ${isMobileView ? 'text-[10.5px]' : 'text-[10px] sm:text-xs'}`}>
               <span className="truncate">{schoolAddress}</span>
               <span className="text-amber-500">·</span>
               <span className="text-[#0B1D51] font-bold whitespace-nowrap">
@@ -1304,11 +1310,11 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
         </div>
       </header>
 
-      {/* Main Colourful A–Z Modules Grid (Top-Aligned: Zero Blank Void Above/Below) */}
-      <main className="flex-1 min-h-0 overflow-y-auto px-2.5 sm:px-5 lg:px-6 pt-2.5 sm:pt-3.5 pb-6">
+      {/* Main Colourful A–Z Modules Grid (100% Full-Screen Edge-to-Edge — Zero Blank Space) */}
+      <main className={`flex-1 min-h-0 overflow-y-auto ${isMobileView ? 'px-2 pt-2 pb-4' : 'px-2.5 sm:px-5 lg:px-6 pt-2.5 sm:pt-3.5 pb-6'}`}>
         <div
-          className={`w-full mx-auto flex flex-col justify-start ${
-            isMobileView ? 'max-w-[540px]' : 'max-w-[1520px]'
+          className={`w-full flex flex-col justify-start ${
+            isMobileView ? 'max-w-none' : 'max-w-[1520px] mx-auto'
           }`}
         >
           {displayedItems.length === 0 ? (
@@ -1329,9 +1335,9 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
             </div>
           ) : (
             <div
-              className={`grid ${
+              className={`grid w-full ${
                 isMobileView
-                  ? 'gap-2 grid-cols-2 sm:grid-cols-3'
+                  ? 'gap-2 grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4'
                   : viewMode === 'ONE_PAGE_AZ' && !searchQuery
                   ? 'gap-2 sm:gap-2.5 grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-7'
                   : 'gap-2 sm:gap-2.5 grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8'
@@ -1347,13 +1353,15 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
                     key={item.id}
                     type="button"
                     onClick={() => handleFeatureClick(item)}
-                    className={`group relative text-left rounded-xl border ${item.cardBg} ${item.cardBorder} ${
-                      isMobileView ? 'p-3 min-h-[92px]' : 'p-2.5 sm:p-3'
+                    className={`group relative w-full text-left rounded-xl border ${item.cardBg} ${item.cardBorder} ${
+                      isMobileView ? 'p-3 min-h-[104px]' : 'p-2.5 sm:p-3'
                     } shadow-xs hover:shadow-md hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-150 flex flex-col items-center text-center justify-between gap-1.5 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#0018A8]/40`}
                   >
                     {/* Crisp Corner A–Z Letter Monogram */}
                     <span
-                      className={`absolute top-1.5 left-1.5 w-5 h-5 rounded-md ${item.letterBg} text-white font-['Plus_Jakarta_Sans'] text-[11px] font-black flex items-center justify-center shadow-2xs`}
+                      className={`absolute top-1.5 left-1.5 ${
+                        isMobileView ? 'w-6 h-6 text-xs' : 'w-5 h-5 text-[11px]'
+                      } rounded-md ${item.letterBg} text-white font-['Plus_Jakarta_Sans'] font-black flex items-center justify-center shadow-2xs`}
                     >
                       {item.letter}
                     </span>
@@ -1361,24 +1369,24 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
                     {/* Vibrant ERP-Matched Icon Medallion */}
                     <div
                       className={`${
-                        isMobileView ? 'w-11 h-11' : 'w-10 h-10 sm:w-11 sm:h-11'
+                        isMobileView ? 'w-12 h-12' : 'w-10 h-10 sm:w-11 sm:h-11'
                       } rounded-xl ${item.iconGradient} text-white flex items-center justify-center shadow-sm mt-0.5 transition-transform duration-150 group-hover:scale-110`}
                     >
-                      <Icon className="w-5 h-5" />
+                      <Icon className={isMobileView ? 'w-6 h-6' : 'w-5 h-5'} />
                     </div>
 
                     {/* Concise Bilingual Module Name */}
                     <div className="w-full min-w-0">
                       <div
                         className={`font-['Plus_Jakarta_Sans'] ${
-                          isMobileView ? 'text-xs' : 'text-[11.5px] sm:text-[12.5px]'
+                          isMobileView ? 'text-[13px]' : 'text-[11.5px] sm:text-[12.5px]'
                         } font-extrabold text-slate-900 group-hover:text-[#0B1D51] leading-tight line-clamp-1`}
                       >
                         {primaryLabel}
                       </div>
                       <div
                         className={`${
-                          isMobileView ? 'text-[10.5px]' : 'text-[10px]'
+                          isMobileView ? 'text-[11px]' : 'text-[10px]'
                         } font-semibold text-slate-500 leading-tight line-clamp-1 mt-0.5`}
                       >
                         {secondaryLabel}

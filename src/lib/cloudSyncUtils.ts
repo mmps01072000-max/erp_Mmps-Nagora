@@ -451,14 +451,14 @@ export async function readModuleFromFirestore(
     );
 
     if (supaRes.reachable && supaRes.exists) {
-      // Cross-device Dual-Cloud Split-Brain Protection for ALL 5 ERP MODULES:
-      // If ANY other device previously failed over to Firebase Firestore while Supabase was momentarily down,
-      // localStorage on THIS device won't have pendingCatchupTs. On full startup sync (preferServer && !fastMode),
-      // verify against Firestore failover cloud for EVERY module and auto-heal Supabase if Firestore is strictly newer!
+      // Cross-device Dual-Cloud Split-Brain Protection:
+      // ONLY heal Supabase from Firestore failover when THIS device previously failed over to Firestore
+      // (pendingCatchupTs > supaRes.updatedAtMs). NEVER let an unrelated stale Firestore doc blindly
+      // overwrite Supabase! And even during catchup, union-merge every ID-keyed collection so zero
+      // Supabase records can ever be dropped.
       const pendingCatchupTs = getSupabaseCatchupTs(targetSchoolId, moduleId);
       const shouldCheckFailoverCloud =
-        (pendingCatchupTs > 0 && supaRes.updatedAtMs < pendingCatchupTs) ||
-        (preferServer && !fastMode);
+        pendingCatchupTs > 0 && supaRes.updatedAtMs < pendingCatchupTs;
       if (shouldCheckFailoverCloud) {
         const fbNewer = await readModuleFromFirestoreInternal(
           targetSchoolId,
@@ -470,19 +470,62 @@ export async function readModuleFromFirestore(
         if (
           fbNewer.exists &&
           !fbNewer.unchanged &&
-          fbNewer.serializedJson &&
+          fbNewer.data &&
           fbNewer.updatedAtMs > supaRes.updatedAtMs
         ) {
+          // Non-shrinking union merge between Supabase and Firestore failover doc
+          const supaData = supaRes.data || {};
+          const fbData = fbNewer.data;
+          const mergedFailover: Record<string, unknown> = { ...supaData, ...fbData };
+          for (const key of new Set([...Object.keys(supaData), ...Object.keys(fbData)])) {
+            const sVal = supaData[key];
+            const fVal = fbData[key];
+            if (Array.isArray(sVal) && Array.isArray(fVal)) {
+              const byKey = new Map<string, unknown>();
+              const order: string[] = [];
+              const getRecKey = (item: unknown, idx: number): string => {
+                if (item && typeof item === 'object') {
+                  const rec = item as Record<string, unknown>;
+                  if (typeof rec.id === 'string' && rec.id.trim()) return rec.id.trim();
+                  if (typeof rec.role === 'string' && rec.role.trim()) return rec.role.trim();
+                  if (typeof rec.studentId === 'string' && typeof rec.date === 'string') {
+                    return `${rec.studentId}__${rec.date}`;
+                  }
+                  if (typeof rec.teacherId === 'string' && typeof rec.date === 'string') {
+                    return `${rec.teacherId}__${rec.date}`;
+                  }
+                }
+                return `__idx_${idx}`;
+              };
+              sVal.forEach((item, idx) => {
+                const k = getRecKey(item, idx);
+                if (!byKey.has(k)) order.push(k);
+                byKey.set(k, item);
+              });
+              fVal.forEach((item, idx) => {
+                const k = getRecKey(item, idx);
+                if (!byKey.has(k)) order.push(k);
+                byKey.set(k, item);
+              });
+              mergedFailover[key] = order.map((k) => byKey.get(k));
+            }
+          }
+          const mergedJson = JSON.stringify(mergedFailover);
+          const mergedTs = Math.max(fbNewer.updatedAtMs, supaRes.updatedAtMs + 1);
           void writeModuleToSupabase(
             targetSchoolId,
             moduleId,
-            fbNewer.serializedJson,
-            fbNewer.updatedAtMs
+            mergedJson,
+            mergedTs
           ).then((r) => {
             if (r.ok) clearSupabaseCatchupNeeded(targetSchoolId, moduleId);
           });
           return {
-            ...fbNewer,
+            reachable: true,
+            exists: true,
+            data: mergedFailover,
+            serializedJson: mergedJson,
+            updatedAtMs: mergedTs,
             provider: 'firestore_failover',
           };
         }

@@ -121,6 +121,7 @@ import {
   ModuleUniversalLedger,
   persistLocalUniversalLedger,
   saveUniversalLedgerToCloud,
+  seedMissingBaselineIntoUniversalLedger,
 } from '../lib/universalLedger';
 import {
   CoreDirectoryFormatMeta,
@@ -878,6 +879,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const lastPushedHashRef = useRef<Record<string, string>>({});
   const moduleTimestampsRef = useRef<Record<string, number>>({});
   const lastKnownCloudTsRef = useRef<Record<string, number>>(readPersistedCloudTsMap());
+  const lastKnownCloudCountsRef = useRef<Record<string, Record<string, number>>>({});
   const dirtyLocalModulesRef = useRef<Set<string>>(new Set());
   const pendingPayloadsRef = useRef<
     Record<string, { moduleId: ModuleId; data: unknown; schoolId: string; updatedAtMs: number }>
@@ -1693,9 +1695,43 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               // Expected on static Netlify hosting (mmpsnagora.in)
             });
 
-            // 2.5) UNCONDITIONAL OPTIMISTIC CONCURRENCY / READ-BEFORE-WRITE SAFETY GUARD:
-            // Runs on EVERY normal write, retry, tab-close flush, and fresh device (even when knownRemoteTs === 0 or forcePush === true!).
-            // Only explicit backup restores pass skipRemoteMerge = true.
+            // 2.5) UNCONDITIONAL OPTIMISTIC CONCURRENCY + ANTI-SHRINK SAFETY GUARD:
+            // Runs on EVERY normal write, retry, forceFullSync, and fresh device.
+            // Only explicit user backup restores pass skipRemoteMerge = true.
+            const countCriticalArrays = (obj: Record<string, unknown>): Record<string, number> => {
+              const counts: Record<string, number> = {};
+              for (const [k, v] of Object.entries(obj)) {
+                if (Array.isArray(v)) counts[k] = v.length;
+              }
+              return counts;
+            };
+
+            const hasUnexplainedShrink = (
+              moduleIdToCheck: ModuleId,
+              outgoingObj: Record<string, unknown>,
+              baselineCounts?: Record<string, number>
+            ): boolean => {
+              if (!baselineCounts) return false;
+              const uLedger = universalLedgersRef.current[moduleIdToCheck];
+              for (const [field, prevCount] of Object.entries(baselineCounts)) {
+                if (prevCount <= 0) continue;
+                const nextArr = outgoingObj[field];
+                const nextCount = Array.isArray(nextArr) ? nextArr.length : 0;
+                if (nextCount < prevCount) {
+                  const drop = prevCount - nextCount;
+                  const fieldLedger = uLedger?.collections?.[field] || {};
+                  const tombstoneCount = Object.values(fieldLedger).filter(
+                    (e) => e && e.isDeleted
+                  ).length;
+                  // If more items disappeared than we have explicit deletion tombstones for, force a live Cloud merge!
+                  if (drop > tombstoneCount) {
+                    return true;
+                  }
+                }
+              }
+              return false;
+            };
+
             let payloadToSave: Record<string, unknown> = job.payload;
             let finalSerializedHash = serializedHash;
             let finalUpdatedAtMs = job.updatedAtMs;
@@ -1706,7 +1742,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 job.schoolId,
                 job.moduleId
               );
-              if (latestRemoteTs && latestRemoteTs > knownRemoteTs) {
+              const shrinkDetected = hasUnexplainedShrink(
+                job.moduleId,
+                job.payload,
+                lastKnownCloudCountsRef.current[hashKey]
+              );
+              const mustFetchAndMerge =
+                Boolean(latestRemoteTs && latestRemoteTs > knownRemoteTs) ||
+                job.forcePush ||
+                knownRemoteTs === 0 ||
+                shrinkDetected;
+
+              if (mustFetchAndMerge) {
                 const [freshCloud] = await Promise.all([
                   readModuleFromFirestore(job.schoolId, job.moduleId, true, 0),
                   syncModuleLedgersFromCloud(job.schoolId, job.moduleId),
@@ -1743,6 +1790,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   }
                 }
               }
+
+              // Always apply our Universal CRDT Ledger right before Cloud write so no ledger-protected
+              // record (salary slip, fee receipt, attendance, notice, student) can ever be dropped
+              const ledgerEnforced = stripUndefinedDeep(
+                applyUniversalLedgerToModule(
+                  job.moduleId,
+                  payloadToSave,
+                  finalUpdatedAtMs,
+                  universalLedgersRef.current[job.moduleId]
+                )
+              );
+              const ledgerEnforcedJson = JSON.stringify(ledgerEnforced);
+              if (ledgerEnforcedJson !== finalSerializedHash) {
+                payloadToSave = ledgerEnforced;
+                finalSerializedHash = ledgerEnforcedJson;
+              }
             }
 
             // 3) AWAIT real Dual-Cloud write (Supabase primary + automatic Firebase Firestore chunked failover)
@@ -1761,6 +1824,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 finalUpdatedAtMs
               );
               lastKnownCloudTsRef.current[hashKey] = nextKnownCloudTs;
+              lastKnownCloudCountsRef.current[hashKey] = countCriticalArrays(payloadToSave);
               persistCloudTsEntry(hashKey, nextKnownCloudTs);
               // Only clear pending flag if a newer edit hasn't arrived while this write was in flight
               const latestLocalTs = moduleTimestampsRef.current[hashKey] || 0;
@@ -2595,7 +2659,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? 1
             : 0;
 
-        // Track authoritative Cloud version timestamp so read-before-write guard knows our exact baseline
+        // Track authoritative Cloud version timestamp & collection counts so anti-shrink guard knows exact baseline
         if (cloudRec?.exists && cloudRec.updatedAtMs > 0) {
           const nextKnown = Math.max(
             lastKnownCloudTsRef.current[hashKey] || 0,
@@ -2603,20 +2667,53 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
           lastKnownCloudTsRef.current[hashKey] = nextKnown;
           persistCloudTsEntry(hashKey, nextKnown);
+          if (cloudRec.data && typeof cloudRec.data === 'object') {
+            const counts: Record<string, number> = {};
+            for (const [k, v] of Object.entries(cloudRec.data)) {
+              if (Array.isArray(v)) counts[k] = v.length;
+            }
+            lastKnownCloudCountsRef.current[hashKey] = counts;
+          }
         }
 
         // GOLDEN ZERO-DATA-LOSS GUARD:
-        // If user made an edit in memory WHILE loadFromWebsiteServerDb was in-flight, NEVER overwrite it with stale Cloud/IDB data!
+        // If user made an edit in memory WHILE loadFromWebsiteServerDb was in-flight, ALWAYS CRDT-merge
+        // it with fresh Cloud data before queueing push so neither device can ever overwrite the other!
         if (dirtyLocalModulesRef.current.has(hashKey) && pendingPayloadsRef.current[hashKey]?.data) {
           const livePending = pendingPayloadsRef.current[hashKey];
+          const pendingDataObj = livePending.data as Record<string, unknown>;
+          const mergedPendingData =
+            cloudRec?.exists && cloudRec.data
+              ? mergeCloudAndLocalPayload(
+                  mId,
+                  cloudRec.data,
+                  pendingDataObj,
+                  cloudRec.updatedAtMs,
+                  livePending.updatedAtMs,
+                  true
+                )
+              : pendingDataObj;
           const nextPendingTs = Math.max(
             Date.now(),
             livePending.updatedAtMs,
             (cloudRec?.updatedAtMs || 0) + 1
           );
+          const { normalized } = applySingleModuleToState(
+            mId,
+            mergedPendingData,
+            targetSchoolId,
+            nextPendingTs,
+            true
+          );
+          pendingPayloadsRef.current[hashKey] = {
+            moduleId: mId,
+            data: normalized,
+            schoolId: targetSchoolId,
+            updatedAtMs: nextPendingTs,
+          };
           pendingPushes.push({
             moduleId: mId,
-            data: livePending.data as Record<string, unknown>,
+            data: normalized,
             updatedAtMs: nextPendingTs,
           });
           continue;
@@ -2688,11 +2785,27 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // RULE 2: Cloud Firestore document EXISTS — Cloud is authoritative unless Express is strictly newer
         if (cloudRec?.exists && cloudRec.data) {
           if (expressData && expressTs > cloudRec.updatedAtMs && expressTs >= (localRec?.updatedAtMs || 0)) {
-            applySingleModuleToState(mId, expressData, targetSchoolId, expressTs, true);
+            // NEVER blindly overwrite Cloud with Express JSON — always CRDT-merge both!
+            const mergedExpress = mergeCloudAndLocalPayload(
+              mId,
+              cloudRec.data,
+              expressData,
+              cloudRec.updatedAtMs,
+              expressTs,
+              true
+            );
+            const mergedExpressTs = Math.max(Date.now(), expressTs, cloudRec.updatedAtMs + 1);
+            const { normalized } = applySingleModuleToState(
+              mId,
+              mergedExpress,
+              targetSchoolId,
+              mergedExpressTs,
+              true
+            );
             pendingPushes.push({
               moduleId: mId,
-              data: expressData,
-              updatedAtMs: expressTs,
+              data: normalized,
+              updatedAtMs: mergedExpressTs,
             });
           } else {
             const hadLegacyPin =
@@ -2707,6 +2820,32 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               effectiveTs,
               hadLegacyPin
             );
+
+            // Auto-anchor any historical Cloud records into the Universal CRDT Ledger once
+            // so even records created before the Universal Ledger existed are 100% protected!
+            const baselineSeed = seedMissingBaselineIntoUniversalLedger(
+              mId,
+              normalized,
+              universalLedgersRef.current[mId],
+              effectiveTs
+            );
+            if (baselineSeed.changed) {
+              universalLedgersRef.current[mId] = persistLocalUniversalLedger(
+                targetSchoolId,
+                mId,
+                baselineSeed.nextLedger,
+                true
+              );
+              if (!isLocalOnlyMode && !quotaWritePausedRef.current) {
+                void saveUniversalLedgerToCloud(
+                  targetSchoolId,
+                  mId,
+                  universalLedgersRef.current[mId],
+                  Math.max(Date.now(), effectiveTs)
+                );
+              }
+            }
+
             if (hadLegacyPin) {
               pendingPushes.push({
                 moduleId: mId,

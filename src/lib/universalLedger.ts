@@ -636,6 +636,89 @@ export function applyUniversalLedgerToModule<T extends Record<string, unknown>>(
   return out as T;
 }
 
+const CRITICAL_BASELINE_FIELDS: Partial<Record<ModuleId, string[]>> = {
+  core_directory: [
+    'sessions',
+    'classes',
+    'sections',
+    'subjects',
+    'teachers',
+    'notices',
+    'homework',
+    'transportRoutes',
+    'routeFeeGroups',
+  ],
+  students_data: ['students', 'admissionRequests'],
+  finance_data: ['feeRecords', 'feeStructures', 'expenses', 'salaries', 'incomeRecords'],
+  academic_ops: ['exams', 'examSchedules', 'leaveRequests', 'holidays', 'visitorGatePasses'],
+  access_control: ['roles'],
+};
+
+/**
+ * Ensures 100% of historical active records already present in Cloud are anchored inside
+ * the Universal CRDT Ledger (without overriding any existing active edits or deletion tombstones).
+ * This guarantees pre-existing records (like older salary slips or notices) are just as
+ * immune to stale-device overwrites as brand-new edits.
+ */
+export function seedMissingBaselineIntoUniversalLedger(
+  moduleId: ModuleId,
+  authoritativeModule: Record<string, unknown>,
+  currentLedger: ModuleUniversalLedger,
+  baselineTs: number
+): { nextLedger: ModuleUniversalLedger; changed: boolean } {
+  const schema = UNIVERSAL_MODULE_SCHEMAS[moduleId];
+  const fieldsToSeed = CRITICAL_BASELINE_FIELDS[moduleId];
+  if (!schema || !fieldsToSeed || !authoritativeModule) {
+    return { nextLedger: currentLedger, changed: false };
+  }
+
+  const nextCollections: ModuleUniversalLedger['collections'] = {
+    ...(currentLedger.collections || {}),
+  };
+  let changed = false;
+  const safeTs = baselineTs > 0 ? baselineTs : Date.now();
+
+  for (const field of fieldsToSeed) {
+    const spec = schema.collections.find((c) => c.field === field);
+    if (!spec) continue;
+    const arr = Array.isArray(authoritativeModule[field])
+      ? (authoritativeModule[field] as Record<string, unknown>[])
+      : [];
+    if (arr.length === 0) continue;
+
+    const existingField = nextCollections[field] ? { ...nextCollections[field] } : {};
+    let fieldChanged = false;
+    for (const item of arr) {
+      const k = spec.keyFn(item);
+      if (!k) continue;
+      // Never overwrite existing ledger entries (including deletion tombstones!)
+      if (!existingField[k]) {
+        existingField[k] = {
+          updatedAtMs: safeTs,
+          isDeleted: false,
+          record: stripUndefinedDeep(item),
+        };
+        fieldChanged = true;
+      }
+    }
+    if (fieldChanged) {
+      nextCollections[field] = existingField;
+      changed = true;
+    }
+  }
+
+  if (!changed) return { nextLedger: currentLedger, changed: false };
+  return {
+    nextLedger: {
+      version: 1,
+      collections: nextCollections,
+      maps: currentLedger.maps || {},
+      objects: currentLedger.objects || {},
+    },
+    changed: true,
+  };
+}
+
 /**
  * Rebuilds a clean Universal Ledger from an explicitly restored Backup snapshot
  * so backup restores cleanly replace old tombstones and state across ALL devices.

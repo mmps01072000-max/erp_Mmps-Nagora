@@ -3,12 +3,31 @@ export type DisplayViewMode = 'mobile' | 'desktop';
 const VIEW_MODE_STORAGE_KEY = 'mmps_erp_display_view_mode_v1';
 const VIEW_MODE_EVENT = 'erp:display-view-mode-changed';
 
+let currentAppliedMode: DisplayViewMode | null = null;
+let resizeListenerAttached = false;
+
+/**
+ * Reliable phone/mobile hardware detector — works even when Android Chrome
+ * has "Desktop site" enabled (which spoofs screen.width to ~980px).
+ */
 export function isLikelyPhoneHardware(): boolean {
   if (typeof window === 'undefined') return false;
-  const minScreenDim = Math.min(window.screen.width || window.innerWidth, window.screen.height || window.innerHeight);
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const mobileUa = /Android|iPhone|iPod|Mobile|Windows Phone|webOS|BlackBerry|IEMobile/i.test(ua);
   const coarsePointer =
     typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  return minScreenDim < 768 || (coarsePointer && minScreenDim < 900);
+  const hasTouch = typeof navigator !== 'undefined' && (navigator.maxTouchPoints || 0) > 0;
+  const minScreenDim = Math.min(
+    window.screen.width || window.innerWidth,
+    window.screen.height || window.innerHeight
+  );
+  const isPortraitViewport = window.innerHeight > window.innerWidth * 1.05;
+
+  if (mobileUa) return true;
+  if (minScreenDim < 768) return true;
+  if (coarsePointer && (minScreenDim < 1024 || isPortraitViewport)) return true;
+  if (hasTouch && isPortraitViewport && window.innerWidth <= 1100) return true;
+  return false;
 }
 
 export function getInitialDisplayViewMode(): DisplayViewMode {
@@ -24,8 +43,61 @@ export function getInitialDisplayViewMode(): DisplayViewMode {
   return isLikelyPhoneHardware() ? 'mobile' : 'desktop';
 }
 
+/**
+ * Scales the root cleanly when Android Chrome "Desktop site" or a wide WebView
+ * forces a ~980px viewport on a phone while the user has chosen Mobile View.
+ * This guarantees big, sharp, edge-to-edge full-screen cards with ZERO blank space
+ * and ZERO manual pinch-zooming!
+ */
+function syncMobileViewportScaling(mode: DisplayViewMode): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const root = document.documentElement;
+
+  if (mode === 'mobile') {
+    const isPhone = isLikelyPhoneHardware();
+    const vw = window.innerWidth || 0;
+    const vh = window.innerHeight || 0;
+    const isPortrait = vh > vw;
+
+    // If a phone browser is forcing a desktop-wide CSS viewport (>= 620px in portrait, e.g. 980px Chrome Desktop Site),
+    // cleanly zoom the root so effective width becomes ~400px — making everything huge, crisp, and full-screen!
+    if (isPhone && vw >= 620 && (isPortrait || vw >= 820)) {
+      const targetEffectiveWidth = isPortrait ? 400 : 620;
+      const scale = Math.min(2.4, Math.max(1.25, vw / targetEffectiveWidth));
+      root.style.setProperty('zoom', scale.toFixed(3));
+      root.dataset.mobileZoomed = 'true';
+    } else {
+      root.style.removeProperty('zoom');
+      delete root.dataset.mobileZoomed;
+    }
+  } else {
+    root.style.removeProperty('zoom');
+    delete root.dataset.mobileZoomed;
+  }
+}
+
+function ensureResizeListener(): void {
+  if (typeof window === 'undefined' || resizeListenerAttached) return;
+  resizeListenerAttached = true;
+  let rafId = 0;
+  const onViewportChange = () => {
+    if (!currentAppliedMode) return;
+    if (rafId) cancelAnimationFrame(rafId);
+    rafId = requestAnimationFrame(() => {
+      if (currentAppliedMode) {
+        syncMobileViewportScaling(currentAppliedMode);
+      }
+    });
+  };
+  window.addEventListener('resize', onViewportChange, { passive: true });
+  window.addEventListener('orientationchange', onViewportChange, { passive: true });
+}
+
 export function applyDisplayViewMode(mode: DisplayViewMode, persist = true): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+  currentAppliedMode = mode;
+  ensureResizeListener();
 
   if (persist) {
     try {
@@ -53,6 +125,13 @@ export function applyDisplayViewMode(mode: DisplayViewMode, persist = true): voi
       );
     }
   }
+
+  // Apply immediately AND re-check after browser processes meta viewport update
+  syncMobileViewportScaling(mode);
+  requestAnimationFrame(() => {
+    syncMobileViewportScaling(mode);
+    setTimeout(() => syncMobileViewportScaling(mode), 180);
+  });
 
   window.dispatchEvent(new CustomEvent<DisplayViewMode>(VIEW_MODE_EVENT, { detail: mode }));
 }

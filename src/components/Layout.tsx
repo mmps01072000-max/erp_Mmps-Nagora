@@ -846,15 +846,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   const resolvedTopBarGradient =
     activeSystemTheme.topBarBg || currentModuleTheme.topBannerGradient;
 
-  const isMobilePreviewOnLargeScreen = displayViewMode === 'mobile' && !isLikelyPhoneHardware();
-
   return (
     <div
-      className={`w-full h-dvh overflow-hidden flex ${resolvedCanvasBg} ${activeSystemTheme.fontClass} text-slate-900 transition-colors duration-300 ${
-        isMobilePreviewOnLargeScreen
-          ? 'max-w-[460px] mx-auto shadow-2xl border-x border-slate-300/90'
-          : 'max-w-[100vw]'
-      }`}
+      className={`w-full max-w-[100vw] h-dvh overflow-hidden flex ${resolvedCanvasBg} ${activeSystemTheme.fontClass} text-slate-900 transition-colors duration-300`}
     >
       {/* Mobile Sidebar Backdrop */}
       {mobileNavOpen && (
