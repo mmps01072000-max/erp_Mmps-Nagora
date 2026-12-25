@@ -37,6 +37,9 @@ import {
   LayoutGrid,
   ArrowLeft,
   ArrowRight,
+  Monitor,
+  Smartphone,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
@@ -48,6 +51,13 @@ import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../lib/permissionsUtils';
 import { getTeacherAttendanceAccess, resolveLoggedInTeacher } from '../lib/teacherAssignmentUtils';
 import { dispatchModuleSubTab, SubTabSelectEventDetail } from '../lib/erpNavigation';
+import {
+  DisplayViewMode,
+  applyDisplayViewMode,
+  getInitialDisplayViewMode,
+  isLikelyPhoneHardware,
+  subscribeDisplayViewMode,
+} from '../lib/viewModeUtils';
 import { PWAInstallButton } from './PWAControls';
 import { UserManualPdfModal } from './manual/UserManualPdfModal';
 import { AllFeaturesFullScreen } from './AllFeaturesFullScreen';
@@ -403,9 +413,30 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   const [newSessionName, setNewSessionName] = useState('');
   const [newSessionStart, setNewSessionStart] = useState('2027-04-01');
   const [newSessionEnd, setNewSessionEnd] = useState('2028-03-31');
-  const [mobileWidePanMode, setMobileWidePanMode] = useState<boolean>(() => {
-    return localStorage.getItem('mmps_mobile_wide_pan_mode') === 'true';
-  });
+  const [displayViewMode, setDisplayViewMode] = useState<DisplayViewMode>(() =>
+    getInitialDisplayViewMode()
+  );
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+
+  const handleChangeDisplayViewMode = useCallback((nextMode: DisplayViewMode) => {
+    setDisplayViewMode(nextMode);
+    applyDisplayViewMode(nextMode, true);
+    if (!isLikelyPhoneHardware()) {
+      setDesktopNavOpen(nextMode === 'desktop');
+    } else if (nextMode === 'mobile') {
+      setMobileNavOpen(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    applyDisplayViewMode(displayViewMode, false);
+    if (!isLikelyPhoneHardware() && displayViewMode === 'mobile') {
+      setDesktopNavOpen(false);
+    }
+    return subscribeDisplayViewMode((mode) => {
+      setDisplayViewMode(mode);
+    });
+  }, []);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [leaveAlertMinimized, setLeaveAlertMinimized] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
@@ -815,9 +846,15 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   const resolvedTopBarGradient =
     activeSystemTheme.topBarBg || currentModuleTheme.topBannerGradient;
 
+  const isMobilePreviewOnLargeScreen = displayViewMode === 'mobile' && !isLikelyPhoneHardware();
+
   return (
     <div
-      className={`w-full max-w-[100vw] h-screen overflow-hidden flex ${resolvedCanvasBg} ${activeSystemTheme.fontClass} text-slate-900 transition-colors duration-300`}
+      className={`w-full h-dvh overflow-hidden flex ${resolvedCanvasBg} ${activeSystemTheme.fontClass} text-slate-900 transition-colors duration-300 ${
+        isMobilePreviewOnLargeScreen
+          ? 'max-w-[460px] mx-auto shadow-2xl border-x border-slate-300/90'
+          : 'max-w-[100vw]'
+      }`}
     >
       {/* Mobile Sidebar Backdrop */}
       {mobileNavOpen && (
@@ -1267,34 +1304,50 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
             </div>
           </div>
 
-          {/* ROW 2 (Compact Utility Toolbar): Sync Status, 2D Scroll Toggle, Backup/Storage Mode, Install App & Theme */}
+          {/* ROW 2 (Compact Utility Toolbar): Mobile/Desktop View Switch, Sync Status & Collapsible Tools on Mobile */}
           <div className="w-full flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-100 text-[11px]">
             <div className="flex items-center gap-1.5 flex-wrap">
-              {/* Mobile 2D Left-Right & Up-Down Scroll Mode Toggle */}
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileWidePanMode((prev) => {
-                    const next = !prev;
-                    localStorage.setItem('mmps_mobile_wide_pan_mode', String(next));
-                    return next;
-                  });
-                }}
-                title={
-                  lang === 'hi'
-                    ? 'मोबाइल में स्क्रीन को इधर-उधर (Left-Right) और ऊपर-नीचे आसानी से मूव/स्क्रॉल करने का मोड'
-                    : 'Toggle Full 2D Left-Right & Up-Down Pan Mode on Mobile'
-                }
-                className={`lg:hidden inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-extrabold cursor-pointer ${
-                  mobileWidePanMode
-                    ? 'bg-[#0B1D51] text-amber-300 border-amber-400 shadow-2xs'
-                    : 'bg-blue-50 text-[#0018A8] border-blue-200'
-                }`}
+              {/* Persistent 1-Tap Mobile View / Desktop View Switcher */}
+              <div
+                className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/90 p-0.5 shrink-0"
+                role="group"
+                aria-label={lang === 'hi' ? 'मोबाइल या डेस्कटॉप व्यू' : 'Mobile or Desktop View'}
               >
-                <span>
-                  {mobileWidePanMode ? '↔️ फुल स्क्रीन स्क्रॉल ON' : '↔️ इधर-उधर स्क्रॉल मोड'}
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeDisplayViewMode('mobile')}
+                  title={
+                    lang === 'hi'
+                      ? 'मोबाइल व्यू: बिना ज़ूम और बिना साइड स्क्रॉल के साफ मोबाइल स्क्रीन'
+                      : 'Mobile View: Clean touch layout with no pinch-zoom needed'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                    displayViewMode === 'mobile'
+                      ? 'bg-[#0B1D51] text-amber-300 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Smartphone className="w-3 h-3 shrink-0" />
+                  <span>{lang === 'hi' ? 'मोबाइल व्यू' : 'Mobile'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeDisplayViewMode('desktop')}
+                  title={
+                    lang === 'hi'
+                      ? 'डेस्कटॉप व्यू: बड़ी टेबल व रजिस्टर के लिए पूरा डेस्कटॉप लेआउट'
+                      : 'Desktop View: Full wide desktop layout for registers & tables'
+                  }
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                    displayViewMode === 'desktop'
+                      ? 'bg-[#0018A8] text-white shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <Monitor className="w-3 h-3 shrink-0" />
+                  <span>{lang === 'hi' ? 'डेस्कटॉप व्यू' : 'Desktop'}</span>
+                </button>
+              </div>
 
               {/* Honest Live Cloud Sync Status & Sync Now Button */}
               <div className="flex items-center gap-1.5 font-semibold text-slate-700">
@@ -1339,9 +1392,29 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   </span>
                 </button>
               </div>
+
+              {/* Compact 1-Tap Tools Expand Button in Mobile View so Header Never Eats Screen Space */}
+              {displayViewMode === 'mobile' && (
+                <button
+                  type="button"
+                  onClick={() => setMobileToolsOpen((prev) => !prev)}
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-extrabold cursor-pointer whitespace-nowrap ml-auto ${
+                    mobileToolsOpen
+                      ? 'bg-[#0B1D51] text-white border-[#0B1D51]'
+                      : 'bg-slate-100 text-slate-700 border-slate-300'
+                  }`}
+                >
+                  <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                  <span>{mobileToolsOpen ? (lang === 'hi' ? 'बंद करें' : 'Hide') : (lang === 'hi' ? 'टूल्स' : 'Tools')}</span>
+                </button>
+              )}
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div
+              className={`${
+                displayViewMode === 'mobile' && !mobileToolsOpen ? 'hidden' : 'flex'
+              } items-center gap-1.5 flex-wrap`}
+            >
               {/* Storage Mode + 1-Click PC Backup / Restore (Super Admin & Admin) */}
               {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
                 <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-300 px-1.5 py-0.5 rounded-md">
@@ -1735,11 +1808,15 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           </div>
         )}
 
-        {/* Dedicated 2D (Horizontal + Vertical) Main Content Scroll Container */}
-        <main className="mmps-scroll-2d flex-1 min-h-0 w-full p-2.5 sm:p-5 overflow-x-auto overflow-y-auto">
-          <div className={mobileWidePanMode ? 'min-w-[1120px] lg:min-w-0' : 'min-w-0'}>
-            {children}
-          </div>
+        {/* Main Content Scroll Container (Clean 100% width in Mobile View, full wide layout in Desktop View) */}
+        <main
+          className={`mmps-scroll-2d flex-1 min-h-0 w-full ${
+            displayViewMode === 'mobile'
+              ? 'p-2 sm:p-4 overflow-x-hidden overflow-y-auto'
+              : 'p-2.5 sm:p-5 overflow-x-auto overflow-y-auto'
+          }`}
+        >
+          <div className="min-w-0 w-full">{children}</div>
         </main>
       </div>
 
@@ -2049,6 +2126,8 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         onGoForward={handleNavForward}
         backLabel={prevStepLabel}
         forwardLabel={nextStepLabel}
+        displayViewMode={displayViewMode}
+        onChangeDisplayViewMode={handleChangeDisplayViewMode}
       />
     </div>
   );
