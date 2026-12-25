@@ -97,11 +97,15 @@ export function initMetaPixel(pixelId?: string): boolean {
   try {
     if (!window.fbq) {
       const fbqFn: FbqFunction = ((...args: unknown[]) => {
-        if (fbqFn.callMethod) {
-          fbqFn.callMethod(...args);
-        } else {
-          fbqFn.queue = fbqFn.queue || [];
-          fbqFn.queue.push(args);
+        try {
+          if (fbqFn.callMethod) {
+            fbqFn.callMethod(...args);
+          } else {
+            fbqFn.queue = fbqFn.queue || [];
+            fbqFn.queue.push(args);
+          }
+        } catch {
+          // Ignore third-party pixel runtime errors
         }
       }) as FbqFunction;
       fbqFn.push = fbqFn;
@@ -113,6 +117,10 @@ export function initMetaPixel(pixelId?: string): boolean {
 
       const script = document.createElement('script');
       script.async = true;
+      script.crossOrigin = 'anonymous';
+      script.onerror = () => {
+        // Gracefully ignore blocked or offline Meta Pixel script loads
+      };
       script.src = 'https://connect.facebook.net/en_US/fbevents.js';
       const firstScript = document.getElementsByTagName('script')[0];
       if (firstScript?.parentNode) {

@@ -51,28 +51,46 @@ export function getInitialDisplayViewMode(): DisplayViewMode {
  */
 function syncMobileViewportScaling(mode: DisplayViewMode): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  const root = document.documentElement;
+  try {
+    const root = document.documentElement;
+    if (!root) return;
 
-  if (mode === 'mobile') {
-    const isPhone = isLikelyPhoneHardware();
-    const vw = window.innerWidth || 0;
-    const vh = window.innerHeight || 0;
-    const isPortrait = vh > vw;
+    if (mode === 'mobile') {
+      const isPhone = isLikelyPhoneHardware();
+      const vw = window.innerWidth || 0;
+      const vh = window.innerHeight || 0;
+      const isPortrait = vh > vw;
 
-    // If a phone browser is forcing a desktop-wide CSS viewport (>= 620px in portrait, e.g. 980px Chrome Desktop Site),
-    // cleanly zoom the root so effective width becomes ~400px — making everything huge, crisp, and full-screen!
-    if (isPhone && vw >= 620 && (isPortrait || vw >= 820)) {
-      const targetEffectiveWidth = isPortrait ? 400 : 620;
-      const scale = Math.min(2.4, Math.max(1.25, vw / targetEffectiveWidth));
-      root.style.setProperty('zoom', scale.toFixed(3));
-      root.dataset.mobileZoomed = 'true';
+      // If a phone browser is forcing a desktop-wide CSS viewport (>= 620px in portrait, e.g. 980px Chrome Desktop Site),
+      // cleanly zoom the root so effective width becomes ~400px — making everything huge, crisp, and full-screen!
+      if (isPhone && vw >= 620 && (isPortrait || vw >= 820)) {
+        const targetEffectiveWidth = isPortrait ? 400 : 620;
+        const scale = Math.min(2.4, Math.max(1.25, vw / targetEffectiveWidth));
+        const nextZoom = scale.toFixed(3);
+        if (root.style.getPropertyValue('zoom') !== nextZoom) {
+          root.style.setProperty('zoom', nextZoom);
+        }
+        if (root.dataset.mobileZoomed !== 'true') {
+          root.dataset.mobileZoomed = 'true';
+        }
+      } else {
+        if (root.style.getPropertyValue('zoom')) {
+          root.style.removeProperty('zoom');
+        }
+        if (root.dataset.mobileZoomed) {
+          delete root.dataset.mobileZoomed;
+        }
+      }
     } else {
-      root.style.removeProperty('zoom');
-      delete root.dataset.mobileZoomed;
+      if (root.style.getPropertyValue('zoom')) {
+        root.style.removeProperty('zoom');
+      }
+      if (root.dataset.mobileZoomed) {
+        delete root.dataset.mobileZoomed;
+      }
     }
-  } else {
-    root.style.removeProperty('zoom');
-    delete root.dataset.mobileZoomed;
+  } catch {
+    // Ignore restricted DOM / iframe viewport environments
   }
 }
 
@@ -107,33 +125,43 @@ export function applyDisplayViewMode(mode: DisplayViewMode, persist = true): voi
     }
   }
 
-  document.documentElement.dataset.displayMode = mode;
+  try {
+    document.documentElement.dataset.displayMode = mode;
 
-  const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
-  if (viewportMeta) {
-    if (mode === 'desktop' && isLikelyPhoneHardware()) {
-      const physicalCssWidth = Math.max(320, Math.min(window.screen.width || 390, 900));
-      const fitScale = Math.max(0.25, Math.min(1, Number((physicalCssWidth / 1280).toFixed(3))));
-      viewportMeta.setAttribute(
-        'content',
-        `width=1280, initial-scale=${fitScale}, minimum-scale=0.2, maximum-scale=5.0, user-scalable=yes`
-      );
-    } else {
-      viewportMeta.setAttribute(
-        'content',
-        'width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=5.0, user-scalable=yes'
-      );
+    const viewportMeta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
+    if (viewportMeta) {
+      if (mode === 'desktop' && isLikelyPhoneHardware()) {
+        const physicalCssWidth = Math.max(320, Math.min(window.screen.width || 390, 900));
+        const fitScale = Math.max(0.25, Math.min(1, Number((physicalCssWidth / 1280).toFixed(3))));
+        viewportMeta.setAttribute(
+          'content',
+          `width=1280, initial-scale=${fitScale}, minimum-scale=0.2, maximum-scale=5.0, user-scalable=yes`
+        );
+      } else {
+        viewportMeta.setAttribute(
+          'content',
+          'width=device-width, initial-scale=1.0, minimum-scale=0.5, maximum-scale=5.0, user-scalable=yes'
+        );
+      }
     }
+  } catch {
+    // Ignore restricted viewport meta errors
   }
 
   // Apply immediately AND re-check after browser processes meta viewport update
   syncMobileViewportScaling(mode);
-  requestAnimationFrame(() => {
-    syncMobileViewportScaling(mode);
-    setTimeout(() => syncMobileViewportScaling(mode), 180);
-  });
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      syncMobileViewportScaling(mode);
+      setTimeout(() => syncMobileViewportScaling(mode), 180);
+    });
+  }
 
-  window.dispatchEvent(new CustomEvent<DisplayViewMode>(VIEW_MODE_EVENT, { detail: mode }));
+  try {
+    window.dispatchEvent(new CustomEvent<DisplayViewMode>(VIEW_MODE_EVENT, { detail: mode }));
+  } catch {
+    // Ignore event dispatch error
+  }
 }
 
 export function subscribeDisplayViewMode(listener: (mode: DisplayViewMode) => void): () => void {

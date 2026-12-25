@@ -3,6 +3,27 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
+// Prevent opaque third-party cross-origin "Script error." (no filename/line, e.g. blocked pixels/extensions)
+// and benign browser ResizeObserver notifications from crashing or flagging false runtime overlays.
+if (typeof window !== 'undefined') {
+  window.addEventListener(
+    'error',
+    (event) => {
+      const msg = String(event?.message || '');
+      const isOpaqueCrossOrigin =
+        msg === 'Script error.' && !event.filename && !event.lineno && !event.colno;
+      const isBenignResizeObserver =
+        msg.includes('ResizeObserver loop completed') ||
+        msg.includes('ResizeObserver loop limit exceeded');
+      if (isOpaqueCrossOrigin || isBenignResizeObserver) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    },
+    true
+  );
+}
+
 // Unregister any stale service workers in dev mode so new code changes always appear immediately
 if (import.meta.env.DEV && 'serviceWorker' in navigator) {
   navigator.serviceWorker
