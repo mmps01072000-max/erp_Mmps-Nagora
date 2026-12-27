@@ -19,6 +19,7 @@ import {
   Table2,
   ListChecks,
   Pencil,
+  Upload,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
@@ -55,6 +56,12 @@ import {
   getTeacherAttendanceAccess,
   resolveLoggedInTeacher,
 } from '../../lib/teacherAssignmentUtils';
+import { ExcelBulkImportModal } from '../ExcelBulkImportModal';
+import {
+  downloadStudentAttendanceExcelTemplate,
+  parseStudentAttendanceExcelFile,
+  ParseStudentAttendanceResult,
+} from '../../lib/excelBulkImportUtils';
 
 type AttendanceSubTab =
   | 'register'
@@ -76,6 +83,7 @@ export const AttendanceView: React.FC = () => {
     academicOps,
     mediaCache,
     updateAcademicOps,
+    waitForCloudSave,
     user,
     syncStatus,
     pendingSyncCount,
@@ -250,6 +258,10 @@ export const AttendanceView: React.FC = () => {
 
   const [showMonthlyPrint, setShowMonthlyPrint] = useState(false);
   const [showHolidayPrint, setShowHolidayPrint] = useState(false);
+  const [showAttendanceExcelModal, setShowAttendanceExcelModal] = useState(false);
+  const [excelDownloadScope, setExcelDownloadScope] = useState<'SELECTED_CLASS' | 'ALL_CLASSES'>(
+    'SELECTED_CLASS'
+  );
 
   // 5. Holiday Management state
   const holidays = useMemo(
@@ -893,6 +905,50 @@ export const AttendanceView: React.FC = () => {
     );
   };
 
+  const handleSaveImportedStudentAttendance = async (
+    parsed: ParseStudentAttendanceResult
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (isTeacherAttendanceLocked) {
+      return { ok: false, message: 'आपको उपस्थिति दर्ज करने के लिए कोई कक्षा आवंटित नहीं है।' };
+    }
+    if (parsed.recordsToUpsert.length === 0) {
+      return { ok: false, message: 'अपलोड करने के लिए कोई मान्य उपस्थिति प्रविष्टि नहीं मिली।' };
+    }
+
+    updateAcademicOps((prev) => {
+      const mergedMap = new Map<string, (typeof prev.studentAttendance)[number]>();
+      (prev.studentAttendance || []).forEach((rec) => {
+        mergedMap.set(`${rec.studentId}__${rec.date}`, rec);
+      });
+      parsed.recordsToUpsert.forEach((rec) => {
+        const key = `${rec.studentId}__${rec.date}`;
+        const existing = mergedMap.get(key);
+        mergedMap.set(key, existing ? { ...rec, id: existing.id } : rec);
+      });
+      return {
+        ...prev,
+        studentAttendance: Array.from(mergedMap.values()),
+      };
+    });
+
+    const cloudSynced = await waitForCloudSave('academic_ops');
+    setStudentDrafts({});
+
+    if (parsed.datesCovered.length > 0) {
+      const latestDate = parsed.datesCovered[parsed.datesCovered.length - 1];
+      if (latestDate && latestDate.length >= 7) {
+        setSelectedMonth(latestDate.slice(0, 7));
+        setSelectedDate(latestDate);
+      }
+    }
+
+    const msg = cloudSynced
+      ? `✓ Excel से ${parsed.studentsMatched} छात्रों की ${parsed.recordsToUpsert.length} उपस्थिति प्रविष्टियाँ (P: ${parsed.countsByStatus.PRESENT}, A: ${parsed.countsByStatus.ABSENT}) सफलतापूर्वक Cloud पर सेव हो गई हैं!`
+      : `⚠️ ${parsed.recordsToUpsert.length} उपस्थिति प्रविष्टियाँ लोकल सेव हो गई हैं, लेकिन Cloud Sync में देरी हुई — इंटरनेट आते ही ऑटो-सिंक होगा।`;
+    setSaveBanner(msg);
+    return { ok: true, message: msg };
+  };
+
   const setAutoPresetMonth = (ym: string) => {
     const [yStr, mStr] = ym.split('-');
     const y = Number(yStr);
@@ -1352,6 +1408,39 @@ export const AttendanceView: React.FC = () => {
                     <span>⚡ ऑटो 75%–90%</span>
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={isTeacherAttendanceLocked || classStudents.length === 0}
+                  onClick={() => {
+                    const fname = downloadStudentAttendanceExcelTemplate({
+                      mode: registerViewStyle === 'SINGLE_DAY' ? 'SINGLE_DAY' : 'MONTHLY',
+                      scope: 'SELECTED_CLASS',
+                      selectedMonth,
+                      selectedDate,
+                      selectedClass,
+                      selectedSection,
+                      students: classStudents,
+                      existingAttendance: academicOps.studentAttendance,
+                      holidays,
+                    });
+                    setSaveBanner(
+                      `✓ Excel उपस्थिति फॉर्मेट "${fname}" डाउनलोड हो गया है! इसमें P/A/L भरें और "Excel से अपलोड" बटन से अपलोड करें।`
+                    );
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border-2 border-emerald-700 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-extrabold cursor-pointer whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Excel फॉर्मेट</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isTeacherAttendanceLocked}
+                  onClick={() => setShowAttendanceExcelModal(true)}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-gradient-to-r from-emerald-700 to-teal-700 hover:opacity-95 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>Excel से अपलोड</span>
+                </button>
                 <button
                   type="button"
                   disabled={isTeacherAttendanceLocked}
@@ -3042,6 +3131,112 @@ export const AttendanceView: React.FC = () => {
           </div>
         </PrintModal>
       )}
+      {showAttendanceExcelModal && (
+        <ExcelBulkImportModal
+          isOpen
+          kind="STUDENT_ATTENDANCE"
+          onClose={() => setShowAttendanceExcelModal(false)}
+          titleHi="छात्र उपस्थिति Excel से अपलोड करें"
+          titleEn="Bulk Upload Student Attendance via Excel (.xlsx / .csv)"
+          contextSubtitle={`माह: ${formatMonthLabel(selectedMonth).hi} • तारीख: ${selectedDate} • कक्षा: ${selectedClass} (${selectedSection})`}
+          extraHeaderControls={
+            !isTeacherUser ? (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <span className="font-bold text-emerald-950">फॉर्मेट दायरा (Scope):</span>
+                <button
+                  type="button"
+                  onClick={() => setExcelDownloadScope('SELECTED_CLASS')}
+                  className={`px-3 py-1.5 rounded-lg font-extrabold cursor-pointer border ${
+                    excelDownloadScope === 'SELECTED_CLASS'
+                      ? 'bg-[#0B1D51] text-white border-[#0B1D51]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  केवल {selectedClass} ({selectedSection}) — {classStudents.length} छात्र
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExcelDownloadScope('ALL_CLASSES')}
+                  className={`px-3 py-1.5 rounded-lg font-extrabold cursor-pointer border ${
+                    excelDownloadScope === 'ALL_CLASSES'
+                      ? 'bg-[#0B1D51] text-white border-[#0B1D51]'
+                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  सभी कक्षाएं (पूरा स्कूल — {activeStudentsAll.length} छात्र)
+                </button>
+              </div>
+            ) : undefined
+          }
+          templateActions={[
+            {
+              id: 'monthly-att',
+              label: `पूरे महीने (${selectedMonth}) का Excel फॉर्मेट डाउनलोड करें`,
+              sublabel: '1–31 Days Register',
+              variant: 'primary',
+              onClick: () => {
+                const effScope = isTeacherUser ? 'SELECTED_CLASS' : excelDownloadScope;
+                return downloadStudentAttendanceExcelTemplate({
+                  mode: 'MONTHLY',
+                  scope: effScope,
+                  selectedMonth,
+                  selectedDate,
+                  selectedClass,
+                  selectedSection,
+                  students: effScope === 'ALL_CLASSES' ? activeStudentsAll : classStudents,
+                  existingAttendance: academicOps.studentAttendance,
+                  holidays,
+                });
+              },
+            },
+            {
+              id: 'daily-att',
+              label: `केवल एक दिन (${selectedDate}) का फॉर्मेट डाउनलोड करें`,
+              sublabel: 'Single Day Sheet',
+              variant: 'secondary',
+              onClick: () => {
+                const effScope = isTeacherUser ? 'SELECTED_CLASS' : excelDownloadScope;
+                return downloadStudentAttendanceExcelTemplate({
+                  mode: 'SINGLE_DAY',
+                  scope: effScope,
+                  selectedMonth,
+                  selectedDate,
+                  selectedClass,
+                  selectedSection,
+                  students: effScope === 'ALL_CLASSES' ? activeStudentsAll : classStudents,
+                  existingAttendance: academicOps.studentAttendance,
+                  holidays,
+                });
+              },
+            },
+          ]}
+          onParseFile={(file) =>
+            parseStudentAttendanceExcelFile({
+              file,
+              selectedMonth,
+              selectedDate,
+              students: isTeacherUser
+                ? activeStudentsAll.filter(
+                    (s) =>
+                      teacherAttendanceAccess.allowedClassNames.includes(s.className) &&
+                      teacherAttendanceAccess
+                        .getAllowedSectionsForClass(s.className)
+                        .includes((s.section || 'A').trim())
+                  )
+                : activeStudentsAll,
+              existingAttendance: academicOps.studentAttendance,
+              markedBy: user?.email || 'Excel Bulk Upload',
+              canEditClassSection: isTeacherUser
+                ? (cls, sec) =>
+                    teacherAttendanceAccess.allowedClassNames.includes(cls) &&
+                    teacherAttendanceAccess.getAllowedSectionsForClass(cls).includes((sec || 'A').trim())
+                : undefined,
+            })
+          }
+          onConfirmSave={handleSaveImportedStudentAttendance}
+        />
+      )}
     </div>
   );
 };
+

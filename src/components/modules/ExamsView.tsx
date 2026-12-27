@@ -20,6 +20,8 @@ import {
   MessageCircle,
   X,
   Globe,
+  Upload,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
@@ -45,6 +47,16 @@ import {
   resolveLoggedInTeacher,
 } from '../../lib/teacherAssignmentUtils';
 import { OnlineResultAdminPanel } from '../OnlineResultAdminPanel';
+import { ExcelBulkImportModal } from '../ExcelBulkImportModal';
+import {
+  downloadExamAttendanceExcelTemplate,
+  downloadExamMarksExcelTemplate,
+  ExamMarksTemplateSubjectSpec,
+  parseExamAttendanceExcelFile,
+  ParseExamAttendanceResult,
+  parseExamMarksExcelFile,
+  ParseExamMarksResult,
+} from '../../lib/excelBulkImportUtils';
 
 function computeGrade(pct: number): string {
   if (pct >= 91) return 'A1';
@@ -114,6 +126,7 @@ export const ExamsView: React.FC = () => {
     mediaCache,
     updateAcademicOps,
     updateStudentsData,
+    waitForCloudSave,
   } = useErp();
 
   const isAdminUser = userRole === 'SUPER_ADMIN' || userRole === 'ADMIN';
@@ -274,6 +287,7 @@ export const ExamsView: React.FC = () => {
     tone?: 'danger' | 'primary';
     onConfirm: () => void;
   } | null>(null);
+  const [excelModalMode, setExcelModalMode] = useState<'NONE' | 'EXAM_MARKS' | 'EXAM_ATTENDANCE'>('NONE');
 
   const schedules = useMemo(() => academicOps.examSchedules || [], [academicOps.examSchedules]);
   const examAttendances = useMemo(() => academicOps.examAttendance || [], [academicOps.examAttendance]);
@@ -963,6 +977,150 @@ export const ExamsView: React.FC = () => {
     setExamSaveBanner(
       `✓ ${entries.length} अंक प्रविष्टियाँ (Marks Entries) सफलतापूर्वक सहेज ली गई हैं!`
     );
+  };
+
+  const examSubjectSpecs = useMemo<ExamMarksTemplateSubjectSpec[]>(() => {
+    return visibleSubjectsForActiveExam.map((sub) => {
+      const sched = activeExamSchedules.find(
+        (s) => s.subject.trim().toLowerCase() === sub.name.trim().toLowerCase()
+      );
+      return {
+        subject: sub.name,
+        maxTheoryMarks: sched?.maxTheoryMarks ?? (sub.name === selectedSubject ? maxTheoryMarks : 100),
+        maxPracticalMarks: sched?.maxPracticalMarks ?? (sub.name === selectedSubject ? maxPracticalMarks : 0),
+      };
+    });
+  }, [visibleSubjectsForActiveExam, activeExamSchedules, selectedSubject, maxTheoryMarks, maxPracticalMarks]);
+
+  const activeSingleSubjectSpec = useMemo<ExamMarksTemplateSubjectSpec | undefined>(() => {
+    if (!selectedSubject) return undefined;
+    const sched = activeExamSchedules.find(
+      (s) => s.subject.trim().toLowerCase() === selectedSubject.trim().toLowerCase()
+    );
+    return {
+      subject: selectedSubject,
+      maxTheoryMarks: maxTheoryMarks || sched?.maxTheoryMarks || 100,
+      maxPracticalMarks: maxPracticalMarks ?? sched?.maxPracticalMarks ?? 0,
+    };
+  }, [selectedSubject, activeExamSchedules, maxTheoryMarks, maxPracticalMarks]);
+
+  const handleSaveImportedExamMarks = async (
+    parsed: ParseExamMarksResult
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!activeExam) {
+      return { ok: false, message: 'पहले कोई परीक्षा चुनें।' };
+    }
+    if (isTeacherExamLocked) {
+      return { ok: false, message: 'आपको इस परीक्षा के लिए विषय आवंटित नहीं हैं।' };
+    }
+
+    updateAcademicOps((prev) => {
+      const nextMarks = [...prev.examMarks];
+      parsed.marksToUpsert.forEach((entry) => {
+        const idx = nextMarks.findIndex(
+          (m) =>
+            m.examId === entry.examId &&
+            m.studentId === entry.studentId &&
+            m.subject.trim().toLowerCase() === entry.subject.trim().toLowerCase()
+        );
+        if (idx >= 0) nextMarks[idx] = { ...entry, id: nextMarks[idx].id };
+        else nextMarks.push(entry);
+      });
+
+      const nextAtt = [...(prev.examAttendance || [])];
+      parsed.attendanceToUpsert.forEach((att) => {
+        const idx = nextAtt.findIndex(
+          (a) =>
+            a.examId === att.examId &&
+            a.studentId === att.studentId &&
+            a.subject.trim().toLowerCase() === att.subject.trim().toLowerCase()
+        );
+        if (idx >= 0) nextAtt[idx] = { ...att, id: nextAtt[idx].id };
+        else nextAtt.push(att);
+      });
+
+      return {
+        ...prev,
+        examMarks: nextMarks,
+        examAttendance: nextAtt,
+      };
+    });
+
+    const cloudSynced = await waitForCloudSave('academic_ops');
+    setMarksDrafts({});
+
+    const msg = cloudSynced
+      ? `✓ Excel से ${parsed.studentsMatched} छात्रों की ${parsed.marksToUpsert.length} अंक प्रविष्टियाँ (${parsed.subjectsDetected.join(', ')}) सफलतापूर्वक Cloud पर सेव हो गई हैं!`
+      : `⚠️ ${parsed.marksToUpsert.length} अंक लोकल सेव हो गए हैं, लेकिन Cloud Sync में देरी हुई — इंटरनेट आते ही ऑटो-सिंक होगा।`;
+    setExamSaveBanner(msg);
+    return { ok: true, message: msg };
+  };
+
+  const handleSaveImportedExamAttendance = async (
+    parsed: ParseExamAttendanceResult
+  ): Promise<{ ok: boolean; message: string }> => {
+    if (!activeExam || !attSubject) {
+      return { ok: false, message: 'कृपया परीक्षा और विषय चुनें।' };
+    }
+
+    updateAcademicOps((prev) => {
+      const nextAtt = [...(prev.examAttendance || [])];
+      const nextMarks = [...prev.examMarks];
+
+      parsed.recordsToUpsert.forEach((rec) => {
+        const aIdx = nextAtt.findIndex(
+          (a) =>
+            a.examId === rec.examId &&
+            a.studentId === rec.studentId &&
+            a.subject.trim().toLowerCase() === rec.subject.trim().toLowerCase()
+        );
+        if (aIdx >= 0) nextAtt[aIdx] = { ...rec, id: nextAtt[aIdx].id };
+        else nextAtt.push(rec);
+
+        if (rec.status === 'ABSENT') {
+          const mIdx = nextMarks.findIndex(
+            (m) =>
+              m.examId === rec.examId &&
+              m.studentId === rec.studentId &&
+              m.subject.trim().toLowerCase() === rec.subject.trim().toLowerCase()
+          );
+          const sched = activeAttSchedule;
+          const totalMax = (sched?.maxTheoryMarks ?? 80) + (sched?.maxPracticalMarks ?? 20);
+          const absentMark = {
+            id: mIdx >= 0 ? nextMarks[mIdx].id : generateId('mrk'),
+            examId: rec.examId,
+            studentId: rec.studentId,
+            className: rec.className,
+            subject: rec.subject,
+            maxMarks: totalMax,
+            maxTheoryMarks: sched?.maxTheoryMarks ?? 80,
+            maxPracticalMarks: sched?.maxPracticalMarks ?? 20,
+            theoryMarks: 0,
+            practicalMarks: 0,
+            obtainedMarks: 0,
+            isAbsent: true,
+            grade: 'AB',
+            remarks: 'Absent in Exam',
+          };
+          if (mIdx >= 0) nextMarks[mIdx] = absentMark;
+          else nextMarks.push(absentMark);
+        }
+      });
+
+      return {
+        ...prev,
+        examAttendance: nextAtt,
+        examMarks: nextMarks,
+      };
+    });
+
+    const cloudSynced = await waitForCloudSave('academic_ops');
+    setExamAttDrafts({});
+    const msg = cloudSynced
+      ? `✓ Excel से ${parsed.studentsMatched} छात्रों की परीक्षा उपस्थिति (P: ${parsed.counts.PRESENT}, A: ${parsed.counts.ABSENT}) Cloud पर सेव हो गई!`
+      : `⚠️ ${parsed.studentsMatched} छात्रों की परीक्षा उपस्थिति लोकल सेव हो गई है — इंटरनेट आते ही Cloud पर ऑटो-सिंक होगा।`;
+    setExamSaveBanner(msg);
+    return { ok: true, message: msg };
   };
 
   // Safe Auto Marks Generator: Admin-only, NEVER creates new exams or modifies Date Sheets
@@ -2158,6 +2316,15 @@ export const ExamsView: React.FC = () => {
                     </button>
                     <button
                       type="button"
+                      disabled={isTeacherExamLocked || !activeExam || !attSubject}
+                      onClick={() => setExcelModalMode('EXAM_ATTENDANCE')}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-50"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Excel फॉर्मेट / अपलोड</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setPrintReport({ mode: 'EXAM_ATTENDANCE_SHEET' })}
                       className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
                     >
@@ -2537,6 +2704,41 @@ export const ExamsView: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {activeExam && (
+                <>
+                  <button
+                    type="button"
+                    disabled={isTeacherExamLocked || examStudents.length === 0}
+                    onClick={() => {
+                      const fname = downloadExamMarksExcelTemplate({
+                        exam: activeExam,
+                        mode: marksEntryMode === 'SINGLE_SUBJECT' ? 'SINGLE_SUBJECT' : 'ALL_SUBJECTS',
+                        subjects: examSubjectSpecs,
+                        singleSubject: activeSingleSubjectSpec,
+                        students: examStudents,
+                        existingMarks: academicOps.examMarks,
+                        existingExamAttendance: examAttendances,
+                      });
+                      setExamSaveBanner(
+                        `✓ Excel फॉर्मेट "${fname}" डाउनलोड हो गया है! इसमें अंक भरें और "Excel से अंक अपलोड करें" बटन से अपलोड करें।`
+                      );
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border-2 border-emerald-700 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-extrabold cursor-pointer shadow-2xs disabled:opacity-50"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>Excel फॉर्मेट डाउनलोड</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isTeacherExamLocked || examStudents.length === 0}
+                    onClick={() => setExcelModalMode('EXAM_MARKS')}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-700 to-teal-700 hover:opacity-95 text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-50"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>Excel से अंक अपलोड करें</span>
+                  </button>
+                </>
+              )}
               {isAdminUser && activeExam && (
                 <button
                   type="button"
@@ -4869,6 +5071,110 @@ export const ExamsView: React.FC = () => {
           </div>
         </div>
       )}
+      {excelModalMode === 'EXAM_MARKS' && activeExam && (
+        <ExcelBulkImportModal
+          isOpen
+          kind="EXAM_MARKS"
+          onClose={() => setExcelModalMode('NONE')}
+          titleHi="परीक्षा के अंक Excel से अपलोड करें"
+          titleEn="Bulk Upload Exam Marks via Excel (.xlsx / .csv)"
+          contextSubtitle={`${activeExam.name} • ${activeExam.className} • कुल छात्र: ${examStudents.length}`}
+          templateActions={[
+            {
+              id: 'all-subjects',
+              label: 'सभी विषय Master Excel फॉर्मेट डाउनलोड करें',
+              sublabel: 'All Subjects in 1 Sheet',
+              variant: 'primary',
+              onClick: () =>
+                downloadExamMarksExcelTemplate({
+                  exam: activeExam,
+                  mode: 'ALL_SUBJECTS',
+                  subjects: examSubjectSpecs,
+                  students: examStudents,
+                  existingMarks: academicOps.examMarks,
+                  existingExamAttendance: examAttendances,
+                }),
+            },
+            ...(activeSingleSubjectSpec
+              ? [
+                  {
+                    id: 'single-subject',
+                    label: `केवल ${activeSingleSubjectSpec.subject} फॉर्मेट डाउनलोड करें`,
+                    sublabel: 'Theory + Prac + Attendance',
+                    variant: 'secondary' as const,
+                    onClick: () =>
+                      downloadExamMarksExcelTemplate({
+                        exam: activeExam,
+                        mode: 'SINGLE_SUBJECT',
+                        subjects: examSubjectSpecs,
+                        singleSubject: activeSingleSubjectSpec,
+                        students: examStudents,
+                        existingMarks: academicOps.examMarks,
+                        existingExamAttendance: examAttendances,
+                      }),
+                  },
+                ]
+              : []),
+          ]}
+          onParseFile={(file) =>
+            parseExamMarksExcelFile({
+              file,
+              exam: activeExam,
+              students: examStudents,
+              subjects: examSubjectSpecs,
+              activeSingleSubject: activeSingleSubjectSpec,
+              allowedSubjectNames: isTeacherUser
+                ? visibleSubjectsForActiveExam.map((s) => s.name)
+                : undefined,
+              existingMarks: academicOps.examMarks,
+              existingExamAttendance: examAttendances,
+              schedules: activeExamSchedules,
+            })
+          }
+          onConfirmSave={handleSaveImportedExamMarks}
+        />
+      )}
+
+      {excelModalMode === 'EXAM_ATTENDANCE' && activeExam && attSubject && (
+        <ExcelBulkImportModal
+          isOpen
+          kind="EXAM_ATTENDANCE"
+          onClose={() => setExcelModalMode('NONE')}
+          titleHi="परीक्षा हॉल उपस्थिति Excel से अपलोड करें"
+          titleEn="Bulk Upload Exam Hall Attendance via Excel (.xlsx / .csv)"
+          contextSubtitle={`${activeExam.name} • ${activeExam.className} • विषय: ${attSubject} • छात्र: ${examStudents.length}`}
+          templateActions={[
+            {
+              id: 'exam-att',
+              label: `${attSubject} परीक्षा उपस्थिति फॉर्मेट डाउनलोड करें`,
+              sublabel: 'P / A / L / UFM + Copy No',
+              variant: 'primary',
+              onClick: () =>
+                downloadExamAttendanceExcelTemplate({
+                  exam: activeExam,
+                  subject: attSubject,
+                  examDate: activeAttSchedule?.examDate || activeExam.startDate || todayIso(),
+                  students: examStudents,
+                  existingExamAttendance: examAttendances,
+                }),
+            },
+          ]}
+          onParseFile={(file) =>
+            parseExamAttendanceExcelFile({
+              file,
+              exam: activeExam,
+              subject: attSubject,
+              examDate: activeAttSchedule?.examDate || activeExam.startDate || todayIso(),
+              scheduleId: activeAttSchedule?.id,
+              invigilatorName: activeAttSchedule?.invigilatorName,
+              students: examStudents,
+              existingExamAttendance: examAttendances,
+            })
+          }
+          onConfirmSave={handleSaveImportedExamAttendance}
+        />
+      )}
     </div>
   );
 };
+
