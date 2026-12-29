@@ -3,15 +3,12 @@ import {
   UserPlus,
   IndianRupee,
   CalendarCheck,
-  Megaphone,
   Award,
   Briefcase,
   ArrowRight,
+  ArrowUpRight,
   Clock,
   Users,
-  CloudUpload,
-  CheckCircle2,
-  Receipt,
   Printer,
   Search,
   MessageCircle,
@@ -25,6 +22,13 @@ import {
   BookOpen,
   Calendar,
   Send,
+  CreditCard,
+  Bus,
+  Banknote,
+  ClipboardList,
+  Building2,
+  Layers,
+  GraduationCap,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { ActiveTab, Notice, Student } from '../../types/erp';
@@ -39,7 +43,6 @@ import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { printElementWithStyles } from '../../lib/printUtils';
 import { SHARED_APP_URL } from '../../lib/firebase';
-import { PWAInstallButton } from '../PWAControls';
 import { dispatchModuleSubTab } from '../Layout';
 
 interface DashboardViewProps {
@@ -49,6 +52,173 @@ interface DashboardViewProps {
 type FinanceChartTab = 'MONTHLY' | 'VILLAGE' | 'MODES';
 type AcademicChartTab = 'ATTENDANCE_TREND' | 'CLASSES' | 'VILLAGES';
 type FeedMiddleTab = 'RECEIPTS' | 'QUICK_NOTICE';
+type CoverageFilter = 'ALL' | 'NEEDS_FILL' | 'COMPLETE';
+
+type ColorThemeKey =
+  | 'blue'
+  | 'indigo'
+  | 'amber'
+  | 'cyan'
+  | 'emerald'
+  | 'teal'
+  | 'violet'
+  | 'fuchsia'
+  | 'rose'
+  | 'orange'
+  | 'sky'
+  | 'lime';
+
+interface ColorThemeStyle {
+  surface: string;
+  border: string;
+  iconBg: string;
+  title: string;
+  accent: string;
+  barFill: string;
+  barTrack: string;
+  divider: string;
+}
+
+const CARD_THEMES: Record<ColorThemeKey, ColorThemeStyle> = {
+  blue: {
+    surface: 'bg-gradient-to-br from-blue-50/90 via-white to-blue-50/40',
+    border: 'border-blue-200 hover:border-blue-400',
+    iconBg: 'bg-blue-600 text-white',
+    title: 'text-blue-950',
+    accent: 'text-blue-700',
+    barFill: 'bg-blue-600',
+    barTrack: 'bg-blue-200/75',
+    divider: 'border-blue-100',
+  },
+  indigo: {
+    surface: 'bg-gradient-to-br from-indigo-50/90 via-white to-indigo-50/40',
+    border: 'border-indigo-200 hover:border-indigo-400',
+    iconBg: 'bg-indigo-600 text-white',
+    title: 'text-indigo-950',
+    accent: 'text-indigo-700',
+    barFill: 'bg-indigo-600',
+    barTrack: 'bg-indigo-200/75',
+    divider: 'border-indigo-100',
+  },
+  amber: {
+    surface: 'bg-gradient-to-br from-amber-50/90 via-white to-amber-50/40',
+    border: 'border-amber-200 hover:border-amber-400',
+    iconBg: 'bg-amber-600 text-white',
+    title: 'text-amber-950',
+    accent: 'text-amber-700',
+    barFill: 'bg-amber-600',
+    barTrack: 'bg-amber-200/75',
+    divider: 'border-amber-100',
+  },
+  cyan: {
+    surface: 'bg-gradient-to-br from-cyan-50/90 via-white to-cyan-50/40',
+    border: 'border-cyan-200 hover:border-cyan-400',
+    iconBg: 'bg-cyan-600 text-white',
+    title: 'text-cyan-950',
+    accent: 'text-cyan-700',
+    barFill: 'bg-cyan-600',
+    barTrack: 'bg-cyan-200/75',
+    divider: 'border-cyan-100',
+  },
+  emerald: {
+    surface: 'bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40',
+    border: 'border-emerald-200 hover:border-emerald-400',
+    iconBg: 'bg-emerald-600 text-white',
+    title: 'text-emerald-950',
+    accent: 'text-emerald-700',
+    barFill: 'bg-emerald-600',
+    barTrack: 'bg-emerald-200/75',
+    divider: 'border-emerald-100',
+  },
+  teal: {
+    surface: 'bg-gradient-to-br from-teal-50/90 via-white to-teal-50/40',
+    border: 'border-teal-200 hover:border-teal-400',
+    iconBg: 'bg-teal-600 text-white',
+    title: 'text-teal-950',
+    accent: 'text-teal-700',
+    barFill: 'bg-teal-600',
+    barTrack: 'bg-teal-200/75',
+    divider: 'border-teal-100',
+  },
+  violet: {
+    surface: 'bg-gradient-to-br from-violet-50/90 via-white to-violet-50/40',
+    border: 'border-violet-200 hover:border-violet-400',
+    iconBg: 'bg-violet-600 text-white',
+    title: 'text-violet-950',
+    accent: 'text-violet-700',
+    barFill: 'bg-violet-600',
+    barTrack: 'bg-violet-200/75',
+    divider: 'border-violet-100',
+  },
+  fuchsia: {
+    surface: 'bg-gradient-to-br from-fuchsia-50/90 via-white to-fuchsia-50/40',
+    border: 'border-fuchsia-200 hover:border-fuchsia-400',
+    iconBg: 'bg-fuchsia-600 text-white',
+    title: 'text-fuchsia-950',
+    accent: 'text-fuchsia-700',
+    barFill: 'bg-fuchsia-600',
+    barTrack: 'bg-fuchsia-200/75',
+    divider: 'border-fuchsia-100',
+  },
+  rose: {
+    surface: 'bg-gradient-to-br from-rose-50/90 via-white to-rose-50/40',
+    border: 'border-rose-200 hover:border-rose-400',
+    iconBg: 'bg-rose-600 text-white',
+    title: 'text-rose-950',
+    accent: 'text-rose-700',
+    barFill: 'bg-rose-600',
+    barTrack: 'bg-rose-200/75',
+    divider: 'border-rose-100',
+  },
+  orange: {
+    surface: 'bg-gradient-to-br from-orange-50/90 via-white to-orange-50/40',
+    border: 'border-orange-200 hover:border-orange-400',
+    iconBg: 'bg-orange-600 text-white',
+    title: 'text-orange-950',
+    accent: 'text-orange-700',
+    barFill: 'bg-orange-600',
+    barTrack: 'bg-orange-200/75',
+    divider: 'border-orange-100',
+  },
+  sky: {
+    surface: 'bg-gradient-to-br from-sky-50/90 via-white to-sky-50/40',
+    border: 'border-sky-200 hover:border-sky-400',
+    iconBg: 'bg-sky-600 text-white',
+    title: 'text-sky-950',
+    accent: 'text-sky-700',
+    barFill: 'bg-sky-600',
+    barTrack: 'bg-sky-200/75',
+    divider: 'border-sky-100',
+  },
+  lime: {
+    surface: 'bg-gradient-to-br from-lime-50/90 via-white to-lime-50/40',
+    border: 'border-lime-300 hover:border-lime-500',
+    iconBg: 'bg-lime-700 text-white',
+    title: 'text-lime-950',
+    accent: 'text-lime-800',
+    barFill: 'bg-lime-600',
+    barTrack: 'bg-lime-200/80',
+    divider: 'border-lime-200/70',
+  },
+};
+
+interface ErpDataBoxItem {
+  id: string;
+  titleHi: string;
+  titleEn: string;
+  theme: ColorThemeKey;
+  icon: React.ComponentType<{ className?: string }>;
+  tab: ActiveTab;
+  subTab?: string;
+  filledCount: number;
+  blankCount: number;
+  totalCount: number;
+  levelPct: number;
+  headlineValue: string;
+  filledLabel: string;
+  blankLabel: string;
+  metaLine: string;
+}
 
 export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const {
@@ -60,19 +230,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     studentsData,
     financeData,
     academicOps,
+    accessControl,
     mediaCache,
     lastSyncedAt,
-    uploadMediaPhoto,
     updateCoreDirectory,
     updateAcademicOps,
   } = useErp();
 
-  const [syncingLogo, setSyncingLogo] = useState(false);
-  const [logoSyncedMsg, setLogoSyncedMsg] = useState(false);
-
   // Omni-search & Student Quick 360° Drawer
   const [omniQuery, setOmniQuery] = useState('');
   const [selectedQuickStudent, setSelectedQuickStudent] = useState<Student | null>(null);
+
+  // ERP Data Feed Coverage Filter
+  const [coverageFilter, setCoverageFilter] = useState<CoverageFilter>('ALL');
 
   // Interactive Chart Tabs
   const [financeTab, setFinanceTab] = useState<FinanceChartTab>('MONTHLY');
@@ -107,6 +277,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   }, [lang]);
 
   const portalUrl = `${SHARED_APP_URL}/?portal=admission`;
+
+  const openModule = (tab: ActiveTab, subTab?: string) => {
+    if (subTab) {
+      dispatchModuleSubTab(tab, subTab);
+      onNavigate(tab);
+      setTimeout(() => dispatchModuleSubTab(tab, subTab), 50);
+    } else {
+      onNavigate(tab);
+    }
+  };
 
   // Fallback class-wise fee map for the 5 villages when routeFeeGroups does not have an explicit override
   const DEFAULT_VILLAGE_CLASS_FEES: Record<string, Record<string, number>> = {
@@ -196,39 +376,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     return { village, annualFee, prevDues, discount, netPayable, paidFee, pendingFee };
   };
 
-  const handleSyncOfficialLogoToCloud = async () => {
-    setSyncingLogo(true);
-    setLogoSyncedMsg(false);
-    try {
-      const res = await fetch(DEFAULT_SCHOOL_CREST);
-      const blob = await res.blob();
-      const file = new File([blob], 'Mmps_Logo_and_Name.jpeg', { type: 'image/jpeg' });
-      const cloudUri = await uploadMediaPhoto('SCHOOL_LOGO', 'mmps_logo', file);
-      updateCoreDirectory((prev) => ({
-        ...prev,
-        settings: {
-          ...prev.settings,
-          schoolName: 'Madani Memorial Public School',
-          address: prev.settings.address || 'Nagora, Badnawar',
-          district: prev.settings.district || 'Dhar',
-          state: prev.settings.state || 'MP',
-          logoPath: cloudUri,
-        },
-      }));
-      setLogoSyncedMsg(true);
-      setTimeout(() => setLogoSyncedMsg(false), 4500);
-    } catch (err) {
-      console.error('Logo cloud sync error:', err);
-    } finally {
-      setSyncingLogo(false);
-    }
-  };
-
   // Comprehensive School Intelligence Metrics
   const intel = useMemo(() => {
     const activeStudents = studentsData.students.filter(
       (s) => s.status !== 'TC_ISSUED' && s.status !== 'INACTIVE'
     );
+    const totalRegisteredStudents = studentsData.students.length;
     const tcIssuedCount = studentsData.students.filter((s) => s.status === 'TC_ISSUED').length;
     const boysCount = activeStudents.filter((s) =>
       (s.gender || '').toLowerCase().startsWith('m')
@@ -237,7 +390,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       (s.gender || '').toLowerCase().startsWith('f')
     ).length;
 
-    const totalStaff = coreDirectory.teachers.filter((tch) => tch.isActive !== false).length;
+    const activeTeachers = coreDirectory.teachers.filter((tch) => tch.isActive !== false);
+    const totalStaff = activeTeachers.length;
     const todayTeacherRecs = academicOps.teacherAttendance.filter((a) => a.date === today);
     const staffPresentToday = todayTeacherRecs.filter(
       (a) => a.status === 'PRESENT' || a.status === 'LATE' || a.status === 'HALF_DAY'
@@ -265,7 +419,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       .reduce((sum, s) => sum + (Number(s.netPaid) || 0), 0);
     const totalOutflow = totalExpenses + totalSalaries;
 
-    // Student-by-student fee intelligence
+    // Student-by-student fee & profile completeness intelligence
     let totalExpectedSessionFee = 0;
     let totalPendingFee = 0;
     const defaulters: Array<{
@@ -291,6 +445,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     });
 
     let incompleteDocsCount = 0;
+    let profilesCompleteCount = 0;
+    let withPhotoCount = 0;
+    let withPhoneCount = 0;
+    let kycCompleteCount = 0;
+    let withAadharCount = 0;
+    let withSamagraCount = 0;
+    let withBankCount = 0;
+    let routeAssignedCount = 0;
     const birthdayStudents: Student[] = [];
 
     activeStudents.forEach((s) => {
@@ -319,6 +481,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       vEntry.collected += fb.paidFee;
       vEntry.pending += fb.pendingFee;
       villageMap.set(fb.village, vEntry);
+
+      // Profile completeness
+      const hasPhoto = Boolean(s.photoUrl && s.photoUrl.trim().length > 0);
+      const hasPhone = Boolean(s.guardianPhone && s.guardianPhone.trim().length >= 8);
+      const hasFather = Boolean(s.fatherName && s.fatherName.trim().length > 0);
+      const hasDob = Boolean(s.dob && s.dob.trim().length >= 6);
+      if (hasPhoto) withPhotoCount += 1;
+      if (hasPhone) withPhoneCount += 1;
+      if (hasPhoto && hasPhone && hasFather && hasDob) profilesCompleteCount += 1;
+
+      // KYC completeness
+      const hasAadhar = Boolean(s.aadharNo && s.aadharNo.trim().length >= 8);
+      const hasSamagra = Boolean(s.sssmId && s.sssmId.trim().length >= 6);
+      const hasBank = Boolean(s.bankAccountNo && s.bankAccountNo.trim().length >= 6);
+      if (hasAadhar) withAadharCount += 1;
+      if (hasSamagra) withSamagraCount += 1;
+      if (hasBank) withBankCount += 1;
+      if (hasAadhar && hasSamagra) kycCompleteCount += 1;
+
+      // Route / Village mapping completeness
+      const rawRoute = (s.villageCategory || studentsData.studentRouteMap?.[s.id] || s.busRouteId || '').trim();
+      if (rawRoute && rawRoute !== '-1') routeAssignedCount += 1;
 
       // Missing docs check (birthCert, aadhar, samagra, photo)
       const docs = s.documentsSubmitted || {};
@@ -414,9 +598,114 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       .sort((a, b) => (a.examDate || '').localeCompare(b.examDate || ''))
       .slice(0, 5);
 
+    // Exam Marks Student Coverage
+    const activeStudentIds = new Set(activeStudents.map((s) => s.id));
+    const latestExam = academicOps.exams[academicOps.exams.length - 1];
+    const latestExamMarks = latestExam
+      ? academicOps.examMarks.filter((m) => m.examId === latestExam.id)
+      : [];
+    const targetMarks = latestExamMarks.length > 0 ? latestExamMarks : academicOps.examMarks;
+    const studentsWithMarksSet = new Set<string>();
+    targetMarks.forEach((m) => {
+      if (activeStudentIds.has(m.studentId)) studentsWithMarksSet.add(m.studentId);
+    });
+
+    // Staff profile & payroll completeness
+    let staffProfileComplete = 0;
+    let staffWithBank = 0;
+    let staffWithSalary = 0;
+    let teachersWithPeriods = 0;
+    const classesWithTimetableSet = new Set<string>();
+    academicOps.timetableEntries.forEach((tt) => {
+      if (tt.className) classesWithTimetableSet.add(tt.className.toLowerCase());
+    });
+
+    activeTeachers.forEach((tch) => {
+      const hasPhone = Boolean(tch.phone && tch.phone.trim().length >= 8);
+      const hasSalary = Number(tch.salary || 0) > 0;
+      const hasBankOrUpi = Boolean(
+        tch.payoutDetails?.accountNumber?.trim() || tch.payoutDetails?.upiId?.trim()
+      );
+      if (hasSalary) staffWithSalary += 1;
+      if (hasBankOrUpi) staffWithBank += 1;
+      if (hasPhone && hasSalary && (hasBankOrUpi || Boolean(tch.aadharNo?.trim()))) {
+        staffProfileComplete += 1;
+      }
+      if ((tch.classSubjectAssignments || []).length > 0) {
+        teachersWithPeriods += 1;
+        (tch.classSubjectAssignments || []).forEach((a) => {
+          if (a.className) classesWithTimetableSet.add(a.className.toLowerCase());
+        });
+      }
+    });
+
+    const currentMonthName = now.toLocaleString('en-US', { month: 'long' });
+    const currentYearMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    const paidStaffThisMonthSet = new Set<string>();
+    const activeTeacherIdSet = new Set(activeTeachers.map((tch) => tch.id));
+    financeData.salaries.forEach((sal) => {
+      if (sal.status !== 'PAID') return;
+      const matchMonth =
+        (sal.month || '').toLowerCase() === currentMonthName.toLowerCase() ||
+        (sal.paymentDate || '').startsWith(currentYearMonth);
+      if (matchMonth && activeTeacherIdSet.has(sal.teacherId)) {
+        paidStaffThisMonthSet.add(sal.teacherId);
+      }
+    });
+
+    // Classes with timetable & subjects/homework
+    const schoolClassNames = coreDirectory.classes
+      .map((c) => (typeof c === 'string' ? c : c?.name || ''))
+      .filter(Boolean);
+    const classesWithTimetableCount = schoolClassNames.filter((cls) =>
+      classesWithTimetableSet.has(cls.toLowerCase())
+    ).length;
+
+    const classesWithAcadFeedSet = new Set<string>();
+    coreDirectory.subjects.forEach((sub) => {
+      if (sub.className) classesWithAcadFeedSet.add(sub.className.toLowerCase());
+    });
+    coreDirectory.homework.forEach((hw) => {
+      if (hw.className) classesWithAcadFeedSet.add(hw.className.toLowerCase());
+    });
+    (academicOps.syllabusItems || []).forEach((sy) => {
+      if (sy.className) classesWithAcadFeedSet.add(sy.className.toLowerCase());
+    });
+    const syllabusItems = academicOps.syllabusItems || [];
+    const syllabusCompletedCount = syllabusItems.filter(
+      (sy) =>
+        sy.status === 'COMPLETED' ||
+        sy.status === 'REVISION_DONE' ||
+        Number(sy.completionPercent || 0) >= 100
+    ).length;
+    const classesWithAcadFeedCount =
+      classesWithAcadFeedSet.size > 0
+        ? schoolClassNames.filter((cls) => classesWithAcadFeedSet.has(cls.toLowerCase())).length
+        : coreDirectory.subjects.length > 0
+        ? schoolClassNames.length
+        : 0;
+
+    // School Setup & Operations 10-point factual readiness check
+    const settings = coreDirectory.settings;
+    const setupChecks = [
+      Boolean(settings.schoolName?.trim()),
+      Boolean(settings.address?.trim() && settings.phone?.trim()),
+      Boolean(settings.uDiseCode?.trim()),
+      Boolean(settings.affiliationNo?.trim() || settings.affiliationBoard?.trim()),
+      Boolean(settings.principalName?.trim()),
+      Boolean(settings.logoPath?.trim()),
+      financeData.feeStructures.length > 0,
+      coreDirectory.notices.length > 0,
+      academicOps.libraryBooks.length > 0,
+      (academicOps.holidays || []).length > 0 || accessControl.credentials.length > 0,
+    ];
+    const setupFilledCount = setupChecks.filter(Boolean).length;
+
     return {
       activeStudents,
+      activeTeachers,
       totalStudents: activeStudents.length,
+      totalRegisteredStudents,
       tcIssuedCount,
       boysCount,
       girlsCount,
@@ -446,16 +735,292 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       issuedDocumentsCount,
       upcomingSchedules,
       totalExams: academicOps.exams.length,
+      // ERP-wide fill/blank analytics
+      profilesCompleteCount,
+      withPhotoCount,
+      withPhoneCount,
+      kycCompleteCount,
+      withAadharCount,
+      withSamagraCount,
+      withBankCount,
+      routeAssignedCount,
+      studentsWithMarksCount: studentsWithMarksSet.size,
+      latestExamName: latestExam?.name || '',
+      staffProfileComplete,
+      staffWithBank,
+      staffWithSalary,
+      teachersWithPeriods,
+      currentMonthName,
+      paidStaffThisMonthCount: paidStaffThisMonthSet.size,
+      totalClasses: schoolClassNames.length,
+      classesWithTimetableCount,
+      syllabusItemsCount: syllabusItems.length,
+      syllabusCompletedCount,
+      classesWithAcadFeedCount,
+      setupFilledCount,
+      setupTotalCount: setupChecks.length,
     };
   }, [
     studentsData,
     coreDirectory,
     academicOps,
     financeData,
+    accessControl,
     activeSession,
     today,
     todayMonthDay,
   ]);
+
+  // 12 Colorful ERP-Wide Data Feed Boxes (Every Module with Live Filled vs Blank Level Line)
+  const erpDataBoxes: ErpDataBoxItem[] = useMemo(() => {
+    const pct = (filled: number, total: number) =>
+      total > 0 ? Math.min(100, Math.max(0, Math.round((filled / total) * 100))) : 0;
+
+    const totalSt = intel.totalStudents;
+    const docsComplete = Math.max(0, totalSt - intel.incompleteDocsCount);
+    const feePaidStudents = Math.max(0, totalSt - intel.defaulters.length);
+    const markedTodayClamped = Math.min(intel.markedToday, totalSt);
+
+    const acadFilled =
+      intel.syllabusItemsCount > 0 ? intel.syllabusCompletedCount : intel.classesWithAcadFeedCount;
+    const acadTotal =
+      intel.syllabusItemsCount > 0 ? intel.syllabusItemsCount : intel.totalClasses;
+
+    return [
+      {
+        id: 'student_profiles',
+        titleHi: 'छात्र प्रोफ़ाइल व फोटो',
+        titleEn: 'Student Profiles & Photos',
+        theme: 'blue',
+        icon: Users,
+        tab: 'students',
+        subTab: 'directory',
+        filledCount: intel.profilesCompleteCount,
+        blankCount: Math.max(0, totalSt - intel.profilesCompleteCount),
+        totalCount: totalSt,
+        levelPct: pct(intel.profilesCompleteCount, totalSt),
+        headlineValue: `${intel.profilesCompleteCount} / ${totalSt}`,
+        filledLabel: `${intel.profilesCompleteCount} पूर्ण`,
+        blankLabel: `${Math.max(0, totalSt - intel.profilesCompleteCount)} खाली`,
+        metaLine: `Photos: ${intel.withPhotoCount}/${totalSt} · Mobile: ${intel.withPhoneCount}/${totalSt}`,
+      },
+      {
+        id: 'student_kyc',
+        titleHi: 'आधार, समग्र व बैंक KYC',
+        titleEn: 'Aadhaar, Samagra & Bank IDs',
+        theme: 'indigo',
+        icon: CreditCard,
+        tab: 'students',
+        subTab: 'bulk_edit',
+        filledCount: intel.kycCompleteCount,
+        blankCount: Math.max(0, totalSt - intel.kycCompleteCount),
+        totalCount: totalSt,
+        levelPct: pct(intel.kycCompleteCount, totalSt),
+        headlineValue: `${intel.kycCompleteCount} / ${totalSt}`,
+        filledLabel: `${intel.kycCompleteCount} भरा`,
+        blankLabel: `${Math.max(0, totalSt - intel.kycCompleteCount)} खाली`,
+        metaLine: `Aadhaar: ${intel.withAadharCount} · Samagra: ${intel.withSamagraCount} · Bank: ${intel.withBankCount}`,
+      },
+      {
+        id: 'student_docs',
+        titleHi: 'छात्र दस्तावेज़ चेकलिस्ट',
+        titleEn: 'Student Documents File',
+        theme: 'amber',
+        icon: FileCheck2,
+        tab: 'students',
+        subTab: 'documents',
+        filledCount: docsComplete,
+        blankCount: intel.incompleteDocsCount,
+        totalCount: totalSt,
+        levelPct: pct(docsComplete, totalSt),
+        headlineValue: `${docsComplete} / ${totalSt}`,
+        filledLabel: `${docsComplete} फ़ाइल पूर्ण`,
+        blankLabel: `${intel.incompleteDocsCount} अधूरा`,
+        metaLine:
+          lang === 'hi'
+            ? 'जन्म प्रमाण, आधार, समग्र व पासपोर्ट फोटो'
+            : 'Birth Cert, Aadhaar, Samagra & Photo',
+      },
+      {
+        id: 'village_routes',
+        titleHi: 'गाँव व बस रूट आवंटन',
+        titleEn: 'Village & Bus Route Feed',
+        theme: 'cyan',
+        icon: Bus,
+        tab: 'operations',
+        subTab: 'transport',
+        filledCount: intel.routeAssignedCount,
+        blankCount: Math.max(0, totalSt - intel.routeAssignedCount),
+        totalCount: totalSt,
+        levelPct: pct(intel.routeAssignedCount, totalSt),
+        headlineValue: `${intel.routeAssignedCount} / ${totalSt}`,
+        filledLabel: `${intel.routeAssignedCount} मैप`,
+        blankLabel: `${Math.max(0, totalSt - intel.routeAssignedCount)} खाली`,
+        metaLine: `Bus Routes: ${coreDirectory.transportRoutes.length} · Village Groups: ${coreDirectory.routeFeeGroups.length}`,
+      },
+      {
+        id: 'fee_collection',
+        titleHi: 'फीस वसूली बनाम बकाया',
+        titleEn: 'Fee Collection vs Dues',
+        theme: 'emerald',
+        icon: IndianRupee,
+        tab: 'finance',
+        subTab: 'collect',
+        filledCount: feePaidStudents,
+        blankCount: intel.defaulters.length,
+        totalCount: totalSt,
+        levelPct: intel.collectionRatePct,
+        headlineValue: formatCurrency(intel.totalFeeCollected),
+        filledLabel: `${feePaidStudents} छात्र क्लियर`,
+        blankLabel: `${intel.defaulters.length} बकाया (${formatCurrency(intel.totalPendingFee)})`,
+        metaLine: `Expected: ${formatCurrency(intel.totalExpectedSessionFee)} · Receipts: ${financeData.feeRecords.length}`,
+      },
+      {
+        id: 'attendance_feed',
+        titleHi: 'दैनिक व कुल उपस्थिति डेटा',
+        titleEn: 'Daily & Total Attendance',
+        theme: 'teal',
+        icon: CalendarCheck,
+        tab: 'attendance',
+        subTab: 'register',
+        filledCount: markedTodayClamped,
+        blankCount: Math.max(0, totalSt - markedTodayClamped),
+        totalCount: totalSt,
+        levelPct: pct(markedTodayClamped, totalSt),
+        headlineValue: `${markedTodayClamped} / ${totalSt}`,
+        filledLabel: `आज मार्क: ${markedTodayClamped}`,
+        blankLabel: `आज शेष: ${Math.max(0, totalSt - markedTodayClamped)}`,
+        metaLine: `Cloud Saved Rows: ${academicOps.studentAttendance.length.toLocaleString('en-IN')} · P: ${intel.presentToday} · A: ${intel.absentToday}`,
+      },
+      {
+        id: 'faculty_profiles',
+        titleHi: 'शिक्षक प्रोफ़ाइल व बैंक KYC',
+        titleEn: 'Faculty Profiles & Bank',
+        theme: 'violet',
+        icon: Briefcase,
+        tab: 'faculty',
+        filledCount: intel.staffProfileComplete,
+        blankCount: Math.max(0, intel.totalStaff - intel.staffProfileComplete),
+        totalCount: intel.totalStaff,
+        levelPct: pct(intel.staffProfileComplete, intel.totalStaff),
+        headlineValue: `${intel.staffProfileComplete} / ${intel.totalStaff}`,
+        filledLabel: `${intel.staffProfileComplete} पूर्ण`,
+        blankLabel: `${Math.max(0, intel.totalStaff - intel.staffProfileComplete)} खाली`,
+        metaLine: `Bank/UPI: ${intel.staffWithBank}/${intel.totalStaff} · Salary Set: ${intel.staffWithSalary}/${intel.totalStaff}`,
+      },
+      {
+        id: 'staff_payroll',
+        titleHi: 'मासिक वेतन भुगतान स्थिति',
+        titleEn: 'Monthly Staff Salary Slips',
+        theme: 'fuchsia',
+        icon: Banknote,
+        tab: 'finance',
+        subTab: 'salaries',
+        filledCount: intel.paidStaffThisMonthCount,
+        blankCount: Math.max(0, intel.totalStaff - intel.paidStaffThisMonthCount),
+        totalCount: intel.totalStaff,
+        levelPct: pct(intel.paidStaffThisMonthCount, intel.totalStaff),
+        headlineValue: `${intel.paidStaffThisMonthCount} / ${intel.totalStaff}`,
+        filledLabel: `${intel.paidStaffThisMonthCount} पेड (${intel.currentMonthName})`,
+        blankLabel: `${Math.max(0, intel.totalStaff - intel.paidStaffThisMonthCount)} शेष`,
+        metaLine: `Total Salary Slips Saved: ${financeData.salaries.length} · Expenses: ${financeData.expenses.length}`,
+      },
+      {
+        id: 'exam_marks',
+        titleHi: 'परीक्षा अंक प्रविष्टि स्तर',
+        titleEn: 'Exam Marks Entry Feed',
+        theme: 'rose',
+        icon: GraduationCap,
+        tab: 'exams',
+        subTab: 'marks',
+        filledCount: intel.studentsWithMarksCount,
+        blankCount: Math.max(0, totalSt - intel.studentsWithMarksCount),
+        totalCount: totalSt,
+        levelPct: pct(intel.studentsWithMarksCount, totalSt),
+        headlineValue: `${intel.studentsWithMarksCount} / ${totalSt}`,
+        filledLabel: `${intel.studentsWithMarksCount} अंक दर्ज`,
+        blankLabel: `${Math.max(0, totalSt - intel.studentsWithMarksCount)} खाली`,
+        metaLine: `Exams: ${intel.totalExams} · Marks Rows: ${academicOps.examMarks.length} · Date Sheets: ${(academicOps.examSchedules || []).length}`,
+      },
+      {
+        id: 'timetable_setup',
+        titleHi: 'टाइम-टेबल व पीरियड आवंटन',
+        titleEn: 'Weekly Timetable Coverage',
+        theme: 'orange',
+        icon: ClipboardList,
+        tab: 'academics',
+        subTab: 'timetable',
+        filledCount: intel.classesWithTimetableCount,
+        blankCount: Math.max(0, intel.totalClasses - intel.classesWithTimetableCount),
+        totalCount: intel.totalClasses,
+        levelPct: pct(intel.classesWithTimetableCount, intel.totalClasses),
+        headlineValue: `${intel.classesWithTimetableCount} / ${intel.totalClasses}`,
+        filledLabel: `${intel.classesWithTimetableCount} कक्षा सेट`,
+        blankLabel: `${Math.max(0, intel.totalClasses - intel.classesWithTimetableCount)} खाली`,
+        metaLine: `Periods: ${academicOps.timetableEntries.length} · Teachers Mapped: ${intel.teachersWithPeriods}/${intel.totalStaff}`,
+      },
+      {
+        id: 'academics_content',
+        titleHi: 'विषय, सिलेबस व होमवर्क',
+        titleEn: 'Subjects, Syllabus & Homework',
+        theme: 'sky',
+        icon: BookOpen,
+        tab: 'academics',
+        subTab: intel.syllabusItemsCount > 0 ? 'syllabus' : 'classes',
+        filledCount: acadFilled,
+        blankCount: Math.max(0, acadTotal - acadFilled),
+        totalCount: acadTotal,
+        levelPct: pct(acadFilled, acadTotal),
+        headlineValue: `${acadFilled} / ${acadTotal}`,
+        filledLabel:
+          intel.syllabusItemsCount > 0
+            ? `${acadFilled} अध्याय पूर्ण`
+            : `${acadFilled} कक्षा सक्रिय`,
+        blankLabel:
+          intel.syllabusItemsCount > 0
+            ? `${Math.max(0, acadTotal - acadFilled)} शेष`
+            : `${Math.max(0, acadTotal - acadFilled)} खाली`,
+        metaLine: `Subjects: ${coreDirectory.subjects.length} · Homework: ${coreDirectory.homework.length} · Syllabus: ${intel.syllabusItemsCount}`,
+      },
+      {
+        id: 'school_ops_setup',
+        titleHi: 'स्कूल सेटअप, नोटिस व लाइब्रेरी',
+        titleEn: 'School Identity & Operations',
+        theme: 'lime',
+        icon: Building2,
+        tab: 'admin',
+        filledCount: intel.setupFilledCount,
+        blankCount: Math.max(0, intel.setupTotalCount - intel.setupFilledCount),
+        totalCount: intel.setupTotalCount,
+        levelPct: pct(intel.setupFilledCount, intel.setupTotalCount),
+        headlineValue: `${intel.setupFilledCount} / ${intel.setupTotalCount}`,
+        filledLabel: `${intel.setupFilledCount} सेटअप पूर्ण`,
+        blankLabel: `${Math.max(0, intel.setupTotalCount - intel.setupFilledCount)} खाली`,
+        metaLine: `Notices: ${coreDirectory.notices.length} · Books: ${academicOps.libraryBooks.length} · Holidays: ${(academicOps.holidays || []).length} · Logins: ${accessControl.credentials.length}`,
+      },
+    ];
+  }, [intel, coreDirectory, financeData, academicOps, accessControl, lang]);
+
+  // Overall ERP Data Completeness Summary (Strictly computed from real Filled/Total across all 12 boxes)
+  const overallCoverage = useMemo(() => {
+    const totalPctSum = erpDataBoxes.reduce((sum, b) => sum + b.levelPct, 0);
+    const avgPct = erpDataBoxes.length > 0 ? Math.round(totalPctSum / erpDataBoxes.length) : 0;
+    const completeModules = erpDataBoxes.filter((b) => b.levelPct >= 100).length;
+    const needsFillModules = erpDataBoxes.filter((b) => b.levelPct < 100).length;
+    return {
+      avgPct,
+      blankPct: Math.max(0, 100 - avgPct),
+      completeModules,
+      needsFillModules,
+      totalModules: erpDataBoxes.length,
+    };
+  }, [erpDataBoxes]);
+
+  const filteredDataBoxes = useMemo(() => {
+    if (coverageFilter === 'NEEDS_FILL') return erpDataBoxes.filter((b) => b.levelPct < 100);
+    if (coverageFilter === 'COMPLETE') return erpDataBoxes.filter((b) => b.levelPct >= 100);
+    return erpDataBoxes;
+  }, [erpDataBoxes, coverageFilter]);
 
   const classCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -535,71 +1100,40 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
     ...intel.monthlyCashflow.map((m) => Math.max(m.collected, m.outflow))
   );
 
-  // SVG Attendance ring math
-  const ringRadius = 22;
-  const ringCircumference = 2 * Math.PI * ringRadius;
-  const ringOffset =
-    ringCircumference - (intel.attendancePct / 100) * ringCircumference;
+  // Derived KPI Level Percentages
+  const activeStudentsPct =
+    intel.totalRegisteredStudents > 0
+      ? Math.round((intel.totalStudents / intel.totalRegisteredStudents) * 100)
+      : 0;
+  const attMarkedPct =
+    intel.totalStudents > 0
+      ? Math.min(100, Math.round((intel.markedToday / intel.totalStudents) * 100))
+      : 0;
+  const pendingFeePct = Math.max(0, 100 - intel.collectionRatePct);
+  const staffPresentPct =
+    intel.totalStaff > 0
+      ? Math.min(100, Math.round((intel.staffPresentToday / intel.totalStaff) * 100))
+      : 0;
+  const examCoveragePct =
+    intel.totalStudents > 0
+      ? Math.min(100, Math.round((intel.studentsWithMarksCount / intel.totalStudents) * 100))
+      : 0;
 
   return (
     <div className="space-y-6 max-w-[1440px] mx-auto">
       {/* ================================================================= */}
-      {/* 0. DIRECT LIVE WEBSITE SETTINGS, THEMES & SUPABASE 24x7 BAR       */}
+      {/* 1. CLEAN EXECUTIVE COMMAND HEADER + OMNI-SEARCH                   */}
       {/* ================================================================= */}
-      <div className="rounded-2xl bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white p-4 border-2 border-amber-300 shadow-lg flex flex-wrap items-center justify-between gap-3">
-        <div className="space-y-0.5">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
-              🌐 DIRECT LIVE WEBSITE &amp; SUPABASE CLOUD
-            </span>
-            <span className="text-xs font-extrabold text-amber-200">
-              बिना किसी index.html फाइल के 100% डायरेक्ट लाइव सिंक · 6 वेबसाइट व सिस्टम थीम्स
-            </span>
-          </div>
-          <p className="text-sm font-black">
-            पब्लिक वेबसाइट का <span className="text-amber-300 underline">Admission Open बैनर, टिकर, थीम्स और कंटेंट</span> सीधे यहाँ से लाइव बदलें:
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => onNavigate('smart_hub')}
-            className="px-4 py-2.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer shadow-md"
-          >
-            <span>✨ 5-in-1 स्मार्ट एडवांस टूल्स खोलें (परिवार फीस, सर्टिफिकेट, पेपर मेकर)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('website')}
-            className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center gap-2 cursor-pointer shadow-md"
-          >
-            <span>🌐 वेबसाइट सेटिंग व थीम्स (Website CMS)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => onNavigate('students')}
-            className="px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white border border-white/25 text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
-          >
-            <Users className="w-4 h-4 text-amber-300" />
-            <span>⇅ छात्र लिस्ट सॉर्टिंग व 10/12 अंक जांच</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ================================================================= */}
-      {/* 1. EXECUTIVE ROYAL SCHOOL COMMAND HERO + OMNI-SEARCH              */}
-      {/* ================================================================= */}
-      <div className="rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-br from-[#081742] via-[#0B1D51] to-[#132C78] text-white">
-        <div className="h-1.5 bg-gradient-to-r from-[#D90429] via-[#E11D48] to-[#3B82F6]" />
+      <div className="rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-br from-[#081742] via-[#0B1D51] to-[#173688] text-white shadow-sm">
+        <div className="h-1 bg-gradient-to-r from-[#D90429] via-amber-400 to-emerald-400" />
         <div className="p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
           {/* Left: Official Crest + Greeting + School Identity */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="bg-white rounded-xl p-2 shrink-0 self-start sm:self-auto">
+            <div className="bg-white rounded-xl p-2 shrink-0 self-start sm:self-auto shadow-xs">
               <img
                 src={logoSrc}
                 alt="Madani Memorial Public School — Nagora, Badnawar, Dhar - MP"
-                className="h-16 w-auto max-w-[220px] object-contain"
+                className="h-14 w-auto max-w-[210px] object-contain"
                 referrerPolicy="no-referrer"
               />
             </div>
@@ -609,31 +1143,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <span aria-hidden="true">·</span>
                 <span className="font-mono text-white">Session {activeSession}</span>
                 <span aria-hidden="true">·</span>
-                <span className="inline-flex items-center gap-1 font-mono">
-                  <Clock className="w-3 h-3 text-rose-300" />
+                <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                  <Clock className="w-3 h-3 text-amber-300" />
                   {today}
                 </span>
                 {lastSyncedAt && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="text-emerald-300 font-mono">Synced {lastSyncedAt}</span>
+                    <span className="text-emerald-300 font-mono tabular-nums">
+                      Synced {lastSyncedAt}
+                    </span>
                   </>
                 )}
               </div>
               <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white mt-1">
-                MADANI MEMORIAL PUBLIC SCHOOL
+                {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
               </h1>
               <p className="text-xs text-blue-200 mt-0.5">
-                Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) ·{' '}
+                {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar'},{' '}
+                {coreDirectory.settings.district || 'Dhar'} ({coreDirectory.settings.state || 'M.P.'}) ·{' '}
                 {coreDirectory.settings.affiliationBoard || 'MPBSE / CBSE'}
                 {coreDirectory.settings.uDiseCode ? ` · UDISE: ${coreDirectory.settings.uDiseCode}` : ''}
               </p>
             </div>
           </div>
 
-          {/* Right: Global Omni-Search + Primary Actions */}
+          {/* Right: Live Omni-Search + 2 Essential Primary Actions */}
           <div className="flex flex-col sm:items-end gap-3 w-full xl:w-auto xl:min-w-[440px]">
-            {/* Live Omni-Search */}
             <div className="relative w-full">
               <Search className="w-4 h-4 text-blue-300 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
@@ -692,7 +1228,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                             </div>
                             <div className="text-right shrink-0">
                               <span
-                                className={`text-[11px] font-mono font-bold ${
+                                className={`text-[11px] font-mono font-bold tabular-nums ${
                                   fb.pendingFee > 0 ? 'text-[#D90429]' : 'text-emerald-700'
                                 }`}
                               >
@@ -731,8 +1267,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               )}
             </div>
 
-            {/* Hero Action Buttons */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-2.5">
               <button
                 type="button"
                 onClick={() =>
@@ -742,7 +1277,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     'A4 portrait'
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>{lang === 'hi' ? 'दैनिक रिपोर्ट प्रिंट' : 'Daily Report'}</span>
@@ -750,222 +1285,473 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
               <button
                 type="button"
-                onClick={handleSyncOfficialLogoToCloud}
-                disabled={syncingLogo}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-              >
-                {logoSyncedMsg ? (
-                  <>
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
-                    <span className="text-emerald-200">Logo Synced</span>
-                  </>
-                ) : (
-                  <>
-                    <CloudUpload className="w-3.5 h-3.5 text-rose-300" />
-                    <span>{syncingLogo ? 'Syncing...' : 'Sync Logo'}</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('documents')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-[#0B1D51] hover:bg-blue-50 text-xs font-bold cursor-pointer whitespace-nowrap"
-              >
-                <FileCheck2 className="w-3.5 h-3.5 text-[#0018A8]" />
-                <span>{lang === 'hi' ? 'प्रिंट स्टूडियो' : 'Print Studio'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('reports')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500 hover:bg-teal-600 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
-              >
-                <TrendingUp className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? 'समग्र रिपोर्ट्स (MIS)' : 'Reports & MIS'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onNavigate('students')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                onClick={() => openModule('students', 'directory')}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 <span>{t(lang, 'newAdmission')}</span>
               </button>
-
-              <PWAInstallButton lang={lang} variant="banner" />
             </div>
           </div>
         </div>
       </div>
 
       {/* ================================================================= */}
-      {/* 1B. DESKTOP & MOBILE PWA APP INSTALLER + WEBSITE / DOMAIN BANNER  */}
-      {/* ================================================================= */}
-      <PWAInstallButton lang={lang} variant="card" />
-
-      {/* ================================================================= */}
-      {/* 2. 6-METRIC EXECUTIVE KPI STRIP                                   */}
+      {/* 2. 6-COLOR EXECUTIVE KPI STRIP (WITH LIVE LEVEL LINES)            */}
       {/* ================================================================= */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        {/* KPI 1: Active Students */}
+        {/* KPI 1: Active Students — Indigo */}
         <button
           type="button"
-          onClick={() => onNavigate('students')}
-          className="bg-white border border-slate-200 hover:border-[#0018A8] rounded-xl p-4 text-left transition-colors cursor-pointer"
+          onClick={() => openModule('students', 'directory')}
+          className="bg-gradient-to-br from-indigo-50 via-white to-indigo-50/40 border border-indigo-200 hover:border-indigo-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">{t(lang, 'totalStudents')}</span>
-            <Users className="w-4 h-4 text-[#0018A8]" />
-          </div>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#0B1D51] mt-2">
-            {intel.totalStudents}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1.5 font-mono tabular-nums truncate">
-            B: {intel.boysCount} · G: {intel.girlsCount} · TC: {intel.tcIssuedCount}
-          </p>
-        </button>
-
-        {/* KPI 2: Today's Attendance with SVG Ring */}
-        <button
-          type="button"
-          onClick={() => onNavigate('attendance')}
-          className="bg-white border border-slate-200 hover:border-emerald-600 rounded-xl p-4 text-left transition-colors cursor-pointer flex items-center justify-between gap-2"
-        >
-          <div className="min-w-0">
-            <span className="text-xs font-semibold text-slate-500 block">
-              {t(lang, 'todayAttendance')}
-            </span>
-            <p className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 mt-2">
-              {intel.markedToday > 0 ? `${intel.attendancePct}%` : '—'}
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-indigo-900 truncate">
+                {t(lang, 'totalStudents')}
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                <Users className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-indigo-950 mt-2">
+              {intel.totalStudents}
             </p>
-            <p className="text-[11px] text-slate-500 mt-1.5 font-mono tabular-nums truncate">
-              P: {intel.presentToday} · A: {intel.absentToday}
+            <p className="text-[11px] text-indigo-800/80 mt-1 font-mono tabular-nums truncate">
+              B: {intel.boysCount} · G: {intel.girlsCount} · TC: {intel.tcIssuedCount}
             </p>
           </div>
-          <svg width="54" height="54" viewBox="0 0 54 54" className="shrink-0">
-            <circle cx="27" cy="27" r={ringRadius} fill="none" stroke="#E2E8F0" strokeWidth="5" />
-            <circle
-              cx="27"
-              cy="27"
-              r={ringRadius}
-              fill="none"
-              stroke={intel.attendancePct >= 75 ? '#16A34A' : '#D97706'}
-              strokeWidth="5"
-              strokeLinecap="round"
-              strokeDasharray={ringCircumference}
-              strokeDashoffset={intel.markedToday > 0 ? ringOffset : ringCircumference}
-              transform="rotate(-90 27 27)"
-            />
-          </svg>
-        </button>
-
-        {/* KPI 3: Total Fee Collected */}
-        <button
-          type="button"
-          onClick={() => onNavigate('finance')}
-          className="bg-white border border-slate-200 hover:border-[#0018A8] rounded-xl p-4 text-left transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              {t(lang, 'totalFeeCollected')}
-            </span>
-            <IndianRupee className="w-4 h-4 text-emerald-700" />
-          </div>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-emerald-700 mt-2 truncate">
-            {formatCurrency(intel.totalFeeCollected)}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1.5 font-mono tabular-nums truncate">
-            Today: <strong className="text-slate-800">{formatCurrency(intel.todayFeeCollected)}</strong>
-          </p>
-        </button>
-
-        {/* KPI 4: Pending Dues + Progress Bar */}
-        <button
-          type="button"
-          onClick={() => onNavigate('finance')}
-          className="bg-white border border-slate-200 hover:border-[#D90429] rounded-xl p-4 text-left transition-colors cursor-pointer"
-        >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              {lang === 'hi' ? 'बकाया शुल्क' : 'Pending Fee Dues'}
-            </span>
-            <TrendingUp className="w-4 h-4 text-[#D90429]" />
-          </div>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#D90429] mt-2 truncate">
-            {formatCurrency(intel.totalPendingFee)}
-          </p>
-          <div className="mt-2 flex items-center gap-2">
-            <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+          <div className="mt-3 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-indigo-200/75 overflow-hidden">
               <div
-                className="h-full bg-[#0018A8] rounded-full"
+                className="h-full bg-indigo-600 rounded-full transition-all"
+                style={{ width: `${activeStudentsPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-indigo-800">
+              <span>Active {activeStudentsPct}%</span>
+              <span>Total {intel.totalRegisteredStudents}</span>
+            </div>
+          </div>
+        </button>
+
+        {/* KPI 2: Today's Attendance — Emerald */}
+        <button
+          type="button"
+          onClick={() => openModule('attendance', 'register')}
+          className="bg-gradient-to-br from-emerald-50 via-white to-emerald-50/40 border border-emerald-200 hover:border-emerald-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-emerald-900 truncate">
+                {t(lang, 'todayAttendance')}
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                <CalendarCheck className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-emerald-800 mt-2">
+              {intel.markedToday > 0 ? `${intel.attendancePct}%` : '0%'}
+            </p>
+            <p className="text-[11px] text-emerald-900/80 mt-1 font-mono tabular-nums truncate">
+              P: {intel.presentToday} · A: {intel.absentToday} · Unmarked:{' '}
+              {Math.max(0, intel.totalStudents - intel.markedToday)}
+            </p>
+          </div>
+          <div className="mt-3 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-emerald-200/75 overflow-hidden">
+              <div
+                className="h-full bg-emerald-600 rounded-full transition-all"
+                style={{ width: `${attMarkedPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-emerald-800">
+              <span>Marked {attMarkedPct}%</span>
+              <span>Blank {100 - attMarkedPct}%</span>
+            </div>
+          </div>
+        </button>
+
+        {/* KPI 3: Total Fee Collected — Teal */}
+        <button
+          type="button"
+          onClick={() => openModule('finance', 'collect')}
+          className="bg-gradient-to-br from-teal-50 via-white to-teal-50/40 border border-teal-200 hover:border-teal-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-teal-900 truncate">
+                {t(lang, 'totalFeeCollected')}
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
+                <IndianRupee className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-teal-900 mt-2 truncate">
+              {formatCurrency(intel.totalFeeCollected)}
+            </p>
+            <p className="text-[11px] text-teal-800/80 mt-1 font-mono tabular-nums truncate">
+              Today: <strong>{formatCurrency(intel.todayFeeCollected)}</strong>
+            </p>
+          </div>
+          <div className="mt-3 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-teal-200/75 overflow-hidden">
+              <div
+                className="h-full bg-teal-600 rounded-full transition-all"
                 style={{ width: `${intel.collectionRatePct}%` }}
               />
             </div>
-            <span className="text-[10.5px] font-mono font-bold text-slate-600 tabular-nums">
-              {intel.collectionRatePct}%
-            </span>
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-teal-800">
+              <span>Collected {intel.collectionRatePct}%</span>
+              <span>Due {pendingFeePct}%</span>
+            </div>
           </div>
         </button>
 
-        {/* KPI 5: Faculty & Staff */}
+        {/* KPI 4: Pending Fee Dues — Rose */}
         <button
           type="button"
-          onClick={() => onNavigate('faculty')}
-          className="bg-white border border-slate-200 hover:border-[#0018A8] rounded-xl p-4 text-left transition-colors cursor-pointer"
+          onClick={() => openModule('finance', 'dues')}
+          className="bg-gradient-to-br from-rose-50 via-white to-rose-50/40 border border-rose-200 hover:border-rose-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              {t(lang, 'activeFaculty')}
-            </span>
-            <Briefcase className="w-4 h-4 text-[#0B1D51]" />
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-rose-900 truncate">
+                {lang === 'hi' ? 'बकाया शुल्क' : 'Pending Fee Dues'}
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                <TrendingUp className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-rose-700 mt-2 truncate">
+              {formatCurrency(intel.totalPendingFee)}
+            </p>
+            <p className="text-[11px] text-rose-800/80 mt-1 font-mono tabular-nums truncate">
+              Due Accounts: {intel.defaulters.length} / {intel.totalStudents}
+            </p>
           </div>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#0B1D51] mt-2">
-            {intel.totalStaff}
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1.5 font-mono tabular-nums truncate">
-            Present: {intel.staffPresentToday}/{intel.todayTeacherMarked || intel.totalStaff} · Leaves:{' '}
-            {intel.pendingLeavesList.length}
-          </p>
+          <div className="mt-3 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-rose-200/75 overflow-hidden">
+              <div
+                className="h-full bg-rose-600 rounded-full transition-all"
+                style={{ width: `${pendingFeePct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-rose-800">
+              <span>Pending {pendingFeePct}%</span>
+              <span>Paid {intel.collectionRatePct}%</span>
+            </div>
+          </div>
         </button>
 
-        {/* KPI 6: Admissions, Exams & Docs Pulse */}
+        {/* KPI 5: Faculty & Staff — Violet */}
         <button
           type="button"
-          onClick={() => onNavigate('students')}
-          className="bg-white border border-slate-200 hover:border-[#D90429] rounded-xl p-4 text-left transition-colors cursor-pointer"
+          onClick={() => openModule('faculty')}
+          className="bg-gradient-to-br from-violet-50 via-white to-violet-50/40 border border-violet-200 hover:border-violet-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
         >
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-slate-500">
-              {lang === 'hi' ? 'प्रवेश व दस्तावेज़' : 'Admissions & Docs'}
-            </span>
-            <Award className="w-4 h-4 text-[#D90429]" />
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-violet-900 truncate">
+                {t(lang, 'activeFaculty')}
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-violet-600 text-white flex items-center justify-center shrink-0">
+                <Briefcase className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-violet-950 mt-2">
+              {intel.totalStaff}
+            </p>
+            <p className="text-[11px] text-violet-800/80 mt-1 font-mono tabular-nums truncate">
+              Present: {intel.staffPresentToday}/{intel.totalStaff} · Leaves: {intel.pendingLeavesList.length}
+            </p>
           </div>
-          <p className="text-2xl font-extrabold font-mono tabular-nums text-[#0018A8] mt-2">
-            {intel.newAdmissionRequests.length}
-            <span className="text-xs font-sans font-semibold text-slate-500 ml-1">New</span>
-          </p>
-          <p className="text-[11px] text-slate-500 mt-1.5 font-mono tabular-nums truncate">
-            Exams: {intel.totalExams} · Docs Issued: {intel.issuedDocumentsCount}
-          </p>
+          <div className="mt-3 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-violet-200/75 overflow-hidden">
+              <div
+                className="h-full bg-violet-600 rounded-full transition-all"
+                style={{ width: `${staffPresentPct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-violet-800">
+              <span>Present {staffPresentPct}%</span>
+              <span>Blank {100 - staffPresentPct}%</span>
+            </div>
+          </div>
+        </button>
+
+        {/* KPI 6: Exams & Cloud Records — Amber */}
+        <button
+          type="button"
+          onClick={() => openModule('exams', 'marks')}
+          className="bg-gradient-to-br from-amber-50 via-white to-amber-50/40 border border-amber-200 hover:border-amber-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-amber-900 truncate">
+                {lang === 'hi' ? 'परीक्षा व क्लाउड डेटा' : 'Exams & Records'}
+              </span>
+              <span className="w-7 h-7 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+                <Award className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            <p className="text-2xl font-extrabold font-mono tabular-nums text-amber-950 mt-2">
+              {intel.totalExams}
+              <span className="text-xs font-sans font-semibold text-amber-800/80 ml-1">
+                {lang === 'hi' ? 'परीक्षाएँ' : 'Exams'}
+              </span>
+            </p>
+            <p className="text-[11px] text-amber-900/80 mt-1 font-mono tabular-nums truncate">
+              Marks: {academicOps.examMarks.length} · Docs: {intel.issuedDocumentsCount}
+            </p>
+          </div>
+          <div className="mt-3 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-amber-200/75 overflow-hidden">
+              <div
+                className="h-full bg-amber-600 rounded-full transition-all"
+                style={{ width: `${examCoveragePct}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-amber-900">
+              <span>Filled {examCoveragePct}%</span>
+              <span>Blank {100 - examCoveragePct}%</span>
+            </div>
+          </div>
         </button>
       </div>
 
       {/* ================================================================= */}
-      {/* 3. SMART ACTION RADAR (Birthdays, Pending Leaves, Online Requests) */}
+      {/* 3. COMPLETE ERP DATA FEED & FILL-LEVEL MATRIX (12 COLORFUL BOXES) */}
+      {/* ================================================================= */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-5 shadow-2xs">
+        {/* Matrix Header + Overall Level Bar + Filter Controls */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="w-8 h-8 rounded-lg bg-[#0B1D51] text-white flex items-center justify-center shrink-0">
+                <Layers className="w-4 h-4" />
+              </span>
+              <div>
+                <h2 className="text-base font-extrabold text-[#0B1D51] tracking-tight">
+                  {lang === 'hi'
+                    ? 'संपूर्ण ERP डेटा फीड स्थिति — भरा बनाम खाली स्तर'
+                    : 'Complete ERP Data Feed Status — Filled vs Blank Levels'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {lang === 'hi'
+                    ? 'पूरे ERP में हर मॉड्यूल का लाइव डेटा स्तर देखें · किसी भी बॉक्स पर क्लिक कर सीधे खाली डेटा भरें'
+                    : 'Live fill vs blank coverage across every ERP module · Click any box to open and fill blank records'}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Segmented Filter Tabs */}
+          <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-xl self-start lg:self-auto">
+            {(
+              [
+                ['ALL', lang === 'hi' ? `सभी (${overallCoverage.totalModules})` : `All (${overallCoverage.totalModules})`],
+                [
+                  'NEEDS_FILL',
+                  lang === 'hi'
+                    ? `खाली / शेष (${overallCoverage.needsFillModules})`
+                    : `Needs Fill (${overallCoverage.needsFillModules})`,
+                ],
+                [
+                  'COMPLETE',
+                  lang === 'hi'
+                    ? `पूर्ण (${overallCoverage.completeModules})`
+                    : `Complete (${overallCoverage.completeModules})`,
+                ],
+              ] as Array<[CoverageFilter, string]>
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setCoverageFilter(id)}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer whitespace-nowrap ${
+                  coverageFilter === id
+                    ? 'bg-white text-[#0B1D51] shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Overall ERP Fill vs Blank Master Level Strip */}
+        <div className="rounded-xl bg-slate-50 border border-slate-200 px-4 py-3.5 flex flex-col md:flex-row md:items-center gap-4">
+          <div className="shrink-0">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              {lang === 'hi' ? 'कुल ERP डेटा पूर्णता स्तर' : 'Overall ERP Fill Level'}
+            </p>
+            <div className="flex items-baseline gap-2 mt-0.5">
+              <span className="text-2xl font-extrabold font-mono tabular-nums text-[#0B1D51]">
+                {overallCoverage.avgPct}%
+              </span>
+              <span className="text-xs font-semibold text-emerald-700 font-mono tabular-nums">
+                {lang === 'hi' ? 'भरा हुआ' : 'Filled'}
+              </span>
+              <span className="text-slate-300">·</span>
+              <span className="text-xs font-semibold text-rose-600 font-mono tabular-nums">
+                {overallCoverage.blankPct}% {lang === 'hi' ? 'खाली' : 'Blank'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex-1 space-y-1.5">
+            <div className="relative h-3.5 w-full rounded-full bg-rose-100 overflow-hidden border border-slate-200/80">
+              <div
+                className="h-full bg-gradient-to-r from-[#0018A8] via-teal-600 to-emerald-500 rounded-full transition-all duration-500"
+                style={{ width: `${overallCoverage.avgPct}%` }}
+              />
+              {/* Precision Quarter Level Markers */}
+              <div className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-white/70" />
+              <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-white/70" />
+              <div className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-white/70" />
+            </div>
+            <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-600">
+              <span>0%</span>
+              <span>
+                {overallCoverage.completeModules} / {overallCoverage.totalModules}{' '}
+                {lang === 'hi' ? 'मॉड्यूल 100% पूर्ण' : 'Modules 100% Filled'}
+              </span>
+              <span>100%</span>
+            </div>
+          </div>
+        </div>
+
+        {/* 12 Distinct Color-Coded ERP Data Boxes */}
+        {filteredDataBoxes.length === 0 ? (
+          <div className="py-10 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60">
+            <p className="text-sm font-bold text-slate-700">
+              {coverageFilter === 'COMPLETE'
+                ? lang === 'hi'
+                  ? 'अभी कोई मॉड्यूल 100% पूर्ण नहीं है — खाली डेटा भरने के लिए "सभी" देखें।'
+                  : 'No module is at 100% yet — switch to "All" to fill pending records.'
+                : lang === 'hi'
+                ? 'शानदार! सभी ERP मॉड्यूल का डेटा 100% भरा हुआ है।'
+                : 'Great! All tracked ERP modules are 100% filled.'}
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+            {filteredDataBoxes.map((box) => {
+              const Icon = box.icon;
+              const style = CARD_THEMES[box.theme];
+              const blankPct = Math.max(0, 100 - box.levelPct);
+
+              return (
+                <button
+                  key={box.id}
+                  type="button"
+                  onClick={() => openModule(box.tab, box.subTab)}
+                  className={`group rounded-xl border p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-md cursor-pointer flex flex-col justify-between ${style.surface} ${style.border}`}
+                >
+                  {/* Top Row: Colored Icon + Bilingual Title + Percentage */}
+                  <div>
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-9 h-9 rounded-lg ${style.iconBg} flex items-center justify-center shrink-0 shadow-2xs`}
+                        >
+                          <Icon className="w-4 h-4" />
+                        </span>
+                        <div className="min-w-0">
+                          <h3 className={`text-xs font-extrabold leading-tight truncate ${style.title}`}>
+                            {lang === 'hi' ? box.titleHi : box.titleEn}
+                          </h3>
+                          <p className="text-[10.5px] text-slate-500 truncate mt-0.5">
+                            {lang === 'hi' ? box.titleEn : box.titleHi}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`text-sm font-black font-mono tabular-nums shrink-0 ${style.accent}`}
+                      >
+                        {box.levelPct}%
+                      </span>
+                    </div>
+
+                    {/* Primary Count Display */}
+                    <div className="mt-3.5 flex items-baseline justify-between gap-2">
+                      <p className={`text-xl font-extrabold font-mono tabular-nums truncate ${style.title}`}>
+                        {box.headlineValue}
+                      </p>
+                      <span className="text-[10.5px] font-bold text-slate-500 group-hover:text-slate-900 inline-flex items-center gap-0.5 shrink-0 transition-colors">
+                        <span>{lang === 'hi' ? 'खोलें' : 'Open'}</span>
+                        <ArrowUpRight className="w-3 h-3" />
+                      </span>
+                    </div>
+
+                    {/* Dedicated Filled vs Blank Level Line */}
+                    <div className="mt-3 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10.5px] font-mono tabular-nums font-bold">
+                        <span className={style.accent}>
+                          {lang === 'hi' ? 'भरा' : 'Filled'} {box.levelPct}%
+                        </span>
+                        <span className={blankPct > 0 ? 'text-rose-600' : 'text-emerald-700'}>
+                          {lang === 'hi' ? 'खाली' : 'Blank'} {blankPct}%
+                        </span>
+                      </div>
+
+                      <div
+                        className={`relative h-2.5 w-full rounded-full overflow-hidden ${style.barTrack}`}
+                      >
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${style.barFill}`}
+                          style={{
+                            width: `${box.levelPct > 0 ? Math.max(box.levelPct, 3) : 0}%`,
+                          }}
+                        />
+                        <div className="pointer-events-none absolute inset-y-0 left-1/4 w-px bg-white/55" />
+                        <div className="pointer-events-none absolute inset-y-0 left-1/2 w-px bg-white/55" />
+                        <div className="pointer-events-none absolute inset-y-0 left-3/4 w-px bg-white/55" />
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold tabular-nums">
+                        <span className="text-slate-800 truncate">{box.filledLabel}</span>
+                        <span
+                          className={`truncate font-bold ${
+                            box.blankCount > 0 ? 'text-rose-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {box.blankLabel}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Subtle Footer Metadata */}
+                  <div className={`mt-3 pt-2.5 border-t ${style.divider}`}>
+                    <p className="text-[10.5px] text-slate-600 font-mono tabular-nums truncate">
+                      {box.metaLine}
+                    </p>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* ================================================================= */}
+      {/* 4. SMART ACTION RADAR (Birthdays, Pending Leaves, Enquiries)      */}
       {/* ================================================================= */}
       {(intel.birthdayStudents.length > 0 ||
         intel.pendingLeavesList.length > 0 ||
         intel.newAdmissionRequests.length > 0 ||
         intel.incompleteDocsCount > 0) && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+        <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1D51] flex items-center gap-1.5">
               <AlertCircle className="w-4 h-4 text-[#D90429]" />
               <span>
                 {lang === 'hi'
-                  ? 'आज के आवश्यक कार्य और अलर्ट (Smart Action Radar)'
+                  ? 'आज के आवश्यक कार्य और अलर्ट (Action Radar)'
                   : "Today's Action Radar & Approvals"}
               </span>
             </h2>
@@ -973,7 +1759,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               {intel.newAdmissionRequests.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('students')}
+                  onClick={() => openModule('students', 'requests')}
                   className="font-semibold text-[#0018A8] hover:underline cursor-pointer"
                 >
                   {intel.newAdmissionRequests.length} Online Admission Enquiries →
@@ -982,7 +1768,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               {intel.incompleteDocsCount > 0 && (
                 <button
                   type="button"
-                  onClick={() => onNavigate('students')}
+                  onClick={() => openModule('students', 'documents')}
                   className="font-semibold text-amber-700 hover:underline cursor-pointer"
                 >
                   {intel.incompleteDocsCount} Incomplete Document Files →
@@ -994,12 +1780,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             {/* Pending Leave Quick Approvals */}
             {intel.pendingLeavesList.length > 0 && (
-              <div className="border border-slate-200 rounded-lg divide-y divide-slate-100">
+              <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 overflow-hidden">
                 <div className="px-3.5 py-2 bg-slate-50 flex items-center justify-between text-xs font-bold text-slate-700">
                   <span>Pending Leave Approvals ({intel.pendingLeavesList.length})</span>
                   <button
                     type="button"
-                    onClick={() => onNavigate('operations')}
+                    onClick={() => openModule('operations', 'leaves')}
                     className="text-[#0018A8] font-semibold hover:underline cursor-pointer"
                   >
                     All Leaves
@@ -1043,13 +1829,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
             {/* Today's Student Birthdays with 1-Click WhatsApp Wish */}
             {intel.birthdayStudents.length > 0 && (
-              <div className="border border-amber-200 bg-amber-50/40 rounded-lg divide-y divide-amber-100">
+              <div className="border border-amber-200 bg-amber-50/40 rounded-xl divide-y divide-amber-100 overflow-hidden">
                 <div className="px-3.5 py-2 bg-amber-50 flex items-center justify-between text-xs font-bold text-amber-900">
                   <span className="flex items-center gap-1.5">
                     <Cake className="w-3.5 h-3.5 text-[#D90429]" />
                     <span>Today&apos;s Student Birthdays ({intel.birthdayStudents.length})</span>
                   </span>
-                  <span className="font-mono text-[11px]">{today}</span>
+                  <span className="font-mono text-[11px] tabular-nums">{today}</span>
                 </div>
                 {intel.birthdayStudents.slice(0, 3).map((st) => (
                   <div
@@ -1088,11 +1874,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       )}
 
       {/* ================================================================= */}
-      {/* 4. INTERACTIVE ANALYTICS STUDIO (Financial + Academic Visuals)    */}
+      {/* 5. INTERACTIVE ANALYTICS STUDIO (Financial + Academic Visuals)    */}
       {/* ================================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         {/* LEFT (7 cols): Financial Intelligence Charts */}
-        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
               <div>
@@ -1103,7 +1889,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Session {activeSession} · Net Surplus:{' '}
-                  <strong className="font-mono text-emerald-700">
+                  <strong className="font-mono tabular-nums text-emerald-700">
                     {formatCurrency(intel.netBalance)}
                   </strong>
                 </p>
@@ -1147,7 +1933,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     </span>
                   </div>
                   {hoveredBarIdx !== null && intel.monthlyCashflow[hoveredBarIdx] && (
-                    <span className="font-mono text-[11px] font-bold text-[#0B1D51]">
+                    <span className="font-mono tabular-nums text-[11px] font-bold text-[#0B1D51]">
                       {intel.monthlyCashflow[hoveredBarIdx].label}: +
                       {formatCurrency(intel.monthlyCashflow[hoveredBarIdx].collected)} / -
                       {formatCurrency(intel.monthlyCashflow[hoveredBarIdx].outflow)}
@@ -1157,7 +1943,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
 
                 <div className="w-full overflow-x-auto">
                   <svg viewBox="0 0 600 220" className="w-full h-52 min-w-[440px]">
-                    {/* Horizontal grid lines */}
                     {[0, 0.25, 0.5, 0.75, 1].map((step, i) => {
                       const y = 185 - step * 155;
                       const val = Math.round(maxCashflowVal * step);
@@ -1185,7 +1970,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       );
                     })}
 
-                    {/* Grouped Bars */}
                     {intel.monthlyCashflow.map((m, idx) => {
                       const groupX = 72 + idx * 85;
                       const colH = Math.max(
@@ -1253,7 +2037,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             {financeTab === 'VILLAGE' && (
               <div className="pt-4 space-y-3 max-h-60 overflow-y-auto pr-1">
                 {intel.villageStats.map((v) => {
-                  const pct =
+                  const pctVal =
                     v.expected > 0 ? Math.min(100, Math.round((v.collected / v.expected) * 100)) : 0;
                   return (
                     <div key={v.name} className="space-y-1">
@@ -1273,7 +2057,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <div className="h-2.5 bg-slate-100 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-gradient-to-r from-[#0018A8] to-emerald-600 rounded-full"
-                          style={{ width: `${Math.max(pct, v.collected > 0 ? 4 : 0)}%` }}
+                          style={{ width: `${Math.max(pctVal, v.collected > 0 ? 4 : 0)}%` }}
                         />
                       </div>
                     </div>
@@ -1286,10 +2070,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             {financeTab === 'MODES' && (
               <div className="pt-5 grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {[
-                  { key: 'CASH', label: 'Cash Counter', color: 'text-emerald-700' },
-                  { key: 'UPI', label: 'UPI / QR Pay', color: 'text-[#0018A8]' },
-                  { key: 'BANK_TRANSFER', label: 'Bank Transfer', color: 'text-[#0B1D51]' },
-                  { key: 'CHEQUE', label: 'Cheque / DD', color: 'text-amber-700' },
+                  { key: 'CASH', label: 'Cash Counter', bg: 'bg-emerald-50/70 border-emerald-200', color: 'text-emerald-700' },
+                  { key: 'UPI', label: 'UPI / QR Pay', bg: 'bg-blue-50/70 border-blue-200', color: 'text-blue-700' },
+                  { key: 'BANK_TRANSFER', label: 'Bank Transfer', bg: 'bg-indigo-50/70 border-indigo-200', color: 'text-indigo-800' },
+                  { key: 'CHEQUE', label: 'Cheque / DD', bg: 'bg-amber-50/70 border-amber-200', color: 'text-amber-700' },
                 ].map((m) => {
                   const amt = intel.modeTotals[m.key] || 0;
                   const share =
@@ -1297,15 +2081,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       ? Math.round((amt / intel.totalFeeCollected) * 100)
                       : 0;
                   return (
-                    <div
-                      key={m.key}
-                      className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70"
-                    >
-                      <p className="text-[11px] font-semibold text-slate-500">{m.label}</p>
+                    <div key={m.key} className={`border rounded-xl p-3.5 ${m.bg}`}>
+                      <p className="text-[11px] font-bold text-slate-600">{m.label}</p>
                       <p className={`text-lg font-extrabold font-mono tabular-nums mt-1 ${m.color}`}>
                         {formatCurrency(amt)}
                       </p>
-                      <p className="text-[11px] font-mono text-slate-500 mt-1">{share}% share</p>
+                      <p className="text-[11px] font-mono tabular-nums text-slate-500 mt-1">
+                        {share}% share
+                      </p>
                     </div>
                   );
                 })}
@@ -1330,7 +2113,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             <div className="text-right">
               <button
                 type="button"
-                onClick={() => onNavigate('finance')}
+                onClick={() => openModule('finance', 'collect')}
                 className="text-xs font-bold text-[#0018A8] hover:underline cursor-pointer"
               >
                 Open Full Ledger →
@@ -1340,7 +2123,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
 
         {/* RIGHT (5 cols): Enrollment, Village & 7-Day Attendance Intelligence */}
-        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between">
+        <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
               <h2 className="text-sm font-extrabold text-[#0B1D51]">
@@ -1374,7 +2157,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             {academicTab === 'CLASSES' && (
               <div className="pt-3 space-y-2 max-h-60 overflow-y-auto pr-1">
                 {classCounts.map(([cls, count], idx) => {
-                  const pct =
+                  const pctVal =
                     intel.totalStudents > 0 ? Math.round((count / intel.totalStudents) * 100) : 0;
                   return (
                     <div
@@ -1387,7 +2170,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-gradient-to-r from-[#D90429] to-[#0018A8] rounded-full"
-                          style={{ width: `${Math.max(pct, count > 0 ? 5 : 0)}%` }}
+                          style={{ width: `${Math.max(pctVal, count > 0 ? 5 : 0)}%` }}
                         />
                       </div>
                       <span className="font-mono tabular-nums font-bold text-[#0B1D51] w-9 text-right">
@@ -1403,7 +2186,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             {academicTab === 'VILLAGES' && (
               <div className="pt-3 space-y-2.5 max-h-60 overflow-y-auto pr-1">
                 {intel.villageStats.map((v) => {
-                  const pct =
+                  const pctVal =
                     intel.totalStudents > 0
                       ? Math.round((v.students / intel.totalStudents) * 100)
                       : 0;
@@ -1418,11 +2201,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                       <div className="flex-1 h-2.5 bg-slate-100 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-[#0018A8] rounded-full"
-                          style={{ width: `${Math.max(pct, v.students > 0 ? 6 : 0)}%` }}
+                          style={{ width: `${Math.max(pctVal, v.students > 0 ? 6 : 0)}%` }}
                         />
                       </div>
                       <span className="font-mono tabular-nums font-bold text-slate-800 w-16 text-right">
-                        {v.students} ({pct}%)
+                        {v.students} ({pctVal}%)
                       </span>
                     </div>
                   );
@@ -1439,7 +2222,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     <div className="mt-3">
                       <button
                         type="button"
-                        onClick={() => onNavigate('attendance')}
+                        onClick={() => openModule('attendance', 'register')}
                         className="px-3.5 py-1.5 rounded-lg bg-[#0018A8] text-white font-semibold cursor-pointer"
                       >
                         Mark Today&apos;s Attendance
@@ -1551,19 +2334,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* ================================================================= */}
-      {/* 5. 3-COLUMN LIVE OPERATIONAL COMMAND GRID                         */}
+      {/* 6. 3-COLUMN LIVE OPERATIONAL COMMAND GRID                         */}
       {/* ================================================================= */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* COL 1 (4 cols): Priority Pending Fee Defaulters with 1-Click WhatsApp */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1D51]">
+        <div className="lg:col-span-4 bg-white border border-rose-200/80 rounded-2xl overflow-hidden">
+          <div className="px-4 py-3.5 bg-rose-50/70 border-b border-rose-100 flex items-center justify-between">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-rose-950">
               {lang === 'hi' ? 'शीर्ष बकाया शुल्क छात्र' : 'Top Pending Fee Accounts'}
             </h2>
             <button
               type="button"
-              onClick={() => onNavigate('finance')}
-              className="text-xs font-semibold text-[#D90429] hover:underline cursor-pointer"
+              onClick={() => openModule('finance', 'dues')}
+              className="text-xs font-bold text-[#D90429] hover:underline cursor-pointer"
             >
               Collect Fee
             </button>
@@ -1577,7 +2360,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               {intel.defaulters.slice(0, 6).map((d) => (
                 <div
                   key={d.student.id}
-                  className="px-4 py-2.5 flex items-center justify-between gap-2.5 text-xs"
+                  className="px-4 py-2.5 flex items-center justify-between gap-2.5 text-xs hover:bg-rose-50/30 transition-colors"
                 >
                   <button
                     type="button"
@@ -1617,14 +2400,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
 
         {/* COL 2 (4 cols): Recent Fee Receipts OR Quick Notice Publisher */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1 p-0.5 bg-slate-100 rounded-lg">
+        <div className="lg:col-span-4 bg-white border border-emerald-200/80 rounded-2xl overflow-hidden">
+          <div className="px-4 py-3 bg-emerald-50/60 border-b border-emerald-100 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1 p-0.5 bg-white/80 border border-emerald-200/70 rounded-lg">
               <button
                 type="button"
                 onClick={() => setMiddleTab('RECEIPTS')}
                 className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
-                  middleTab === 'RECEIPTS' ? 'bg-white text-[#0B1D51] shadow-2xs' : 'text-slate-600'
+                  middleTab === 'RECEIPTS' ? 'bg-emerald-700 text-white' : 'text-slate-600'
                 }`}
               >
                 Recent Receipts
@@ -1633,9 +2416,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 type="button"
                 onClick={() => setMiddleTab('QUICK_NOTICE')}
                 className={`px-2.5 py-1 rounded text-[11px] font-bold cursor-pointer ${
-                  middleTab === 'QUICK_NOTICE'
-                    ? 'bg-white text-[#D90429] shadow-2xs'
-                    : 'text-slate-600'
+                  middleTab === 'QUICK_NOTICE' ? 'bg-[#D90429] text-white' : 'text-slate-600'
                 }`}
               >
                 + Quick Notice
@@ -1643,8 +2424,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
             </div>
             <button
               type="button"
-              onClick={() => onNavigate(middleTab === 'RECEIPTS' ? 'finance' : 'operations')}
-              className="text-xs font-semibold text-[#0018A8] hover:underline cursor-pointer"
+              onClick={() =>
+                openModule(
+                  middleTab === 'RECEIPTS' ? 'finance' : 'operations',
+                  middleTab === 'RECEIPTS' ? 'collect' : 'notices'
+                )
+              }
+              className="text-xs font-bold text-emerald-800 hover:underline cursor-pointer"
             >
               View All
             </button>
@@ -1660,7 +2446,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {recentFees.map((f, idx) => (
                   <div
                     key={f.id || `fee_${idx}`}
-                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                    className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs hover:bg-emerald-50/30 transition-colors"
                   >
                     <div className="min-w-0">
                       <p className="font-bold text-slate-900 truncate">{f.studentName}</p>
@@ -1721,16 +2507,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         </div>
 
         {/* COL 3 (4 cols): Upcoming Exam Dates & Recent Bilingual Notices */}
-        <div className="lg:col-span-4 bg-white border border-slate-200 rounded-xl overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
-            <h2 className="text-xs font-extrabold uppercase tracking-wider text-[#0B1D51] flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-[#0018A8]" />
+        <div className="lg:col-span-4 bg-white border border-blue-200/80 rounded-2xl overflow-hidden">
+          <div className="px-4 py-3.5 bg-blue-50/70 border-b border-blue-100 flex items-center justify-between">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-blue-950 flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-blue-700" />
               <span>{lang === 'hi' ? 'सूचनाएँ एवं आगामी परीक्षाएं' : 'Notices & Upcoming Exams'}</span>
             </h2>
             <button
               type="button"
-              onClick={() => onNavigate('exams')}
-              className="text-xs font-semibold text-[#0018A8] hover:underline cursor-pointer"
+              onClick={() => openModule('exams', 'datesheet')}
+              className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
             >
               Date Sheet
             </button>
@@ -1749,7 +2535,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     <span className="truncate font-semibold">
                       {es.className} · {es.subject}
                     </span>
-                    <span className="font-mono text-[11px] text-slate-600 shrink-0">
+                    <span className="font-mono tabular-nums text-[11px] text-slate-600 shrink-0">
                       {es.examDate} ({es.startTime})
                     </span>
                   </div>
@@ -1768,7 +2554,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     <h3 className="text-xs font-bold text-slate-900 truncate">
                       {lang === 'hi' ? n.titleHi || n.titleEn : n.titleEn || n.titleHi}
                     </h3>
-                    <span className="text-[10.5px] font-mono text-slate-500 shrink-0">
+                    <span className="text-[10.5px] font-mono tabular-nums text-slate-500 shrink-0">
                       {n.date}
                     </span>
                   </div>
@@ -1779,63 +2565,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               ))
             )}
           </div>
-        </div>
-      </div>
-
-      {/* ================================================================= */}
-      {/* 6. 8-MODULE COMPACT WORKSPACE LAUNCHPAD                           */}
-      {/* ================================================================= */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-extrabold text-[#0B1D51] uppercase tracking-wider">
-            {t(lang, 'quickActions')}
-          </h2>
-          <span className="text-[11px] text-slate-500">Direct module shortcuts</span>
-        </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-9 gap-2.5">
-          {[
-            { id: 'students', tab: 'students' as ActiveTab, label: t(lang, 'newAdmission'), icon: UserPlus, accent: 'bg-[#D90429]' },
-            { id: 'finance', tab: 'finance' as ActiveTab, label: t(lang, 'collectFee'), icon: IndianRupee, accent: 'bg-[#0018A8]' },
-            { id: 'attendance', tab: 'attendance' as ActiveTab, label: t(lang, 'markAttendance'), icon: CalendarCheck, accent: 'bg-emerald-700' },
-            { id: 'exams', tab: 'exams' as ActiveTab, label: t(lang, 'navExams'), icon: Award, accent: 'bg-[#0B1D51]' },
-            {
-              id: 'homework_shortcut',
-              tab: 'academics' as ActiveTab,
-              subTab: 'homework',
-              label: lang === 'hi' ? 'गृहकार्य (PDF/Word/JPG)' : 'Homework (PDF/Word/JPG)',
-              icon: BookOpen,
-              accent: 'bg-amber-600',
-            },
-            { id: 'documents', tab: 'documents' as ActiveTab, label: t(lang, 'navDocuments'), icon: Printer, accent: 'bg-[#D90429]' },
-            { id: 'faculty', tab: 'faculty' as ActiveTab, label: t(lang, 'navFaculty'), icon: Briefcase, accent: 'bg-[#0018A8]' },
-            { id: 'academics', tab: 'academics' as ActiveTab, label: t(lang, 'navAcademics'), icon: BookOpen, accent: 'bg-[#0B1D51]' },
-            { id: 'operations', tab: 'operations' as ActiveTab, label: t(lang, 'publishNotice'), icon: Megaphone, accent: 'bg-amber-700' },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  if (item.subTab) {
-                    dispatchModuleSubTab(item.tab, item.subTab);
-                    onNavigate(item.tab);
-                    setTimeout(() => dispatchModuleSubTab(item.tab, item.subTab!), 40);
-                  } else {
-                    onNavigate(item.tab);
-                  }
-                }}
-                className="flex items-center gap-2.5 p-2.5 rounded-lg border border-slate-200 hover:border-[#0018A8] hover:bg-slate-50 text-left transition-colors cursor-pointer"
-              >
-                <div
-                  className={`w-7 h-7 rounded-md ${item.accent} text-white flex items-center justify-center shrink-0`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-xs font-bold text-slate-800 truncate">{item.label}</span>
-              </button>
-            );
-          })}
         </div>
       </div>
 
@@ -1914,19 +2643,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 <div className="grid grid-cols-3 gap-2.5 text-center">
                   <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
                     <span className="text-[10.5px] text-slate-500 block">Net Session Fee</span>
-                    <strong className="font-mono text-sm text-slate-900">
+                    <strong className="font-mono tabular-nums text-sm text-slate-900">
                       {formatCurrency(fb.netPayable)}
                     </strong>
                   </div>
                   <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
                     <span className="text-[10.5px] text-emerald-700 block">Paid</span>
-                    <strong className="font-mono text-sm text-emerald-800">
+                    <strong className="font-mono tabular-nums text-sm text-emerald-800">
                       {formatCurrency(fb.paidFee)}
                     </strong>
                   </div>
                   <div className="p-2.5 rounded-lg bg-rose-50 border border-rose-200">
                     <span className="text-[10.5px] text-rose-700 block">Pending Due</span>
-                    <strong className="font-mono text-sm text-[#D90429]">
+                    <strong className="font-mono tabular-nums text-sm text-[#D90429]">
                       {formatCurrency(fb.pendingFee)}
                     </strong>
                   </div>
