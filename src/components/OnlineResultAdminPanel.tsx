@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Ban,
   Check,
@@ -51,6 +51,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
     financeData,
     academicOps,
     updateAcademicOps,
+    waitForCloudSave,
   } = useErp();
 
   const config = useMemo<OnlineResultConfig>(
@@ -87,11 +88,36 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
+  // Keep draft inputs synced when Cloud hydrates onlineResultConfig
+  useEffect(() => {
+    setReleaseDateDraft(config.releaseDateLabel || '');
+    setHeadingHiDraft(config.portalHeadingHi || '');
+    setTickerHiDraft(config.tickerTextHi || '');
+    setHelplineHoursDraft(config.helplineHours || '');
+    setNoticeHiDraft(config.customNoticeHi || '');
+    if (config.scheduledReleaseAt) {
+      const d = new Date(config.scheduledReleaseAt);
+      if (Number.isFinite(d.getTime())) {
+        setScheduledDraft(toLocalDateTimeInput(d));
+      }
+    } else {
+      setScheduledDraft('');
+    }
+  }, [
+    config.updatedAt,
+    config.scheduledReleaseAt,
+    config.releaseDateLabel,
+    config.portalHeadingHi,
+    config.tickerTextHi,
+    config.helplineHours,
+    config.customNoticeHi,
+  ]);
+
   const officialUrl = getOfficialOnlineResultUrl();
   const liveUrl = getLiveOnlineResultUrl();
   const schoolName = coreDirectory.settings.schoolName || 'Madani Memorial Public School';
 
-  const saveConfig = (patch: Partial<OnlineResultConfig>, toast?: string) => {
+  const saveConfig = async (patch: Partial<OnlineResultConfig>, toast?: string) => {
     const next: OnlineResultConfig = normalizeOnlineResultConfig({
       ...config,
       ...patch,
@@ -101,13 +127,14 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
       ...prev,
       onlineResultConfig: next,
     }));
+    const synced = await waitForCloudSave('academic_ops');
     if (toast) {
-      setNoticeText(toast);
-      setTimeout(() => setNoticeText(null), 3000);
+      setNoticeText(synced ? `${toast} (Cloud Synced ✓)` : `${toast} (Local Saved)`);
+      setTimeout(() => setNoticeText(null), 3500);
     }
   };
 
-  const toggleExamPublish = (examId: string) => {
+  const toggleExamPublish = async (examId: string) => {
     const targetExam = (academicOps.exams || []).find((e) => e.id === examId);
     const isCurrentlyPublished = targetExam ? isExamPublishedOnline(targetExam, config) : false;
 
@@ -135,12 +162,44 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
         updatedAt: new Date().toISOString(),
       }),
     }));
+    const synced = await waitForCloudSave('academic_ops');
     setNoticeText(
       isCurrentlyPublished
-        ? 'Exam removed from Online Result Portal.'
-        : 'Exam is now LIVE on Online Result Portal!'
+        ? `परीक्षा ऑनलाइन पोर्टल से हटाई गई${synced ? ' (Cloud Synced ✓)' : ''}`
+        : `परीक्षा ऑनलाइन पोर्टल पर LIVE हो गई!${synced ? ' (Cloud Synced ✓)' : ''}`
     );
-    setTimeout(() => setNoticeText(null), 3000);
+    setTimeout(() => setNoticeText(null), 3500);
+  };
+
+  const handleBulkPublishAllExams = async (publish: boolean) => {
+    const allExams = academicOps.exams || [];
+    if (allExams.length === 0) return;
+    const allIds = publish ? allExams.map((e) => e.id) : [];
+
+    updateAcademicOps((prev) => ({
+      ...prev,
+      exams: (prev.exams || []).map((ex) => ({
+        ...ex,
+        status: publish
+          ? 'RESULT_PUBLISHED'
+          : ex.status === 'RESULT_PUBLISHED'
+          ? 'COMPLETED'
+          : ex.status,
+      })),
+      onlineResultConfig: normalizeOnlineResultConfig({
+        ...config,
+        isPortalEnabled: publish ? true : config.isPortalEnabled,
+        publishedExamIds: allIds,
+        updatedAt: new Date().toISOString(),
+      }),
+    }));
+    const synced = await waitForCloudSave('academic_ops');
+    setNoticeText(
+      publish
+        ? `✓ सभी ${allExams.length} परीक्षाएं ऑनलाइन रिजल्ट पोर्टल पर LIVE कर दी गई हैं!${synced ? ' (Cloud Synced ✓)' : ''}`
+        : `सभी परीक्षाएं ऑनलाइन पोर्टल से हटाई गई हैं।${synced ? ' (Cloud Synced ✓)' : ''}`
+    );
+    setTimeout(() => setNoticeText(null), 3500);
   };
 
   const setStudentOverride = (
@@ -199,20 +258,22 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
     null;
 
   const studentRows = useMemo(() => {
-    return (studentsData.students || []).map((st) => {
-      const fee = computeStudentFeeSummary(st, coreDirectory, studentsData, financeData);
-      const access = evaluateStudentResultAccess(st.id, fee.pendingTotal, config);
-      const marksheet = selectedExam
-        ? computeExamMarksheetSummary(st, selectedExam, academicOps.examMarks || [])
-        : null;
-      return {
-        student: st,
-        fee,
-        access,
-        marksheet,
-        remark: config.studentRemarks?.[st.id] || '',
-      };
-    });
+    return (studentsData.students || [])
+      .filter((st) => st.status !== 'TC_ISSUED')
+      .map((st) => {
+        const fee = computeStudentFeeSummary(st, coreDirectory, studentsData, financeData);
+        const access = evaluateStudentResultAccess(st.id, fee.pendingTotal, config);
+        const marksheet = selectedExam
+          ? computeExamMarksheetSummary(st, selectedExam, academicOps.examMarks || [])
+          : null;
+        return {
+          student: st,
+          fee,
+          access,
+          marksheet,
+          remark: config.studentRemarks?.[st.id] || '',
+        };
+      });
   }, [
     studentsData,
     coreDirectory,
@@ -430,7 +491,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                   Require School Fees Clear (फीस क्लियर अनिवार्य)
                 </p>
                 <p className="text-[11px] text-amber-900">
-                  चालू होने पर केवल फीस क्लियर या Admin द्वारा Allowed छात्र ही मार्कशीट देख व डाउनलोड कर पाएंगे।
+                  चालू होने पर Allowed / फीस क्लियर छात्रों को पूरा रिजल्ट व PDF दिखेगा, और Disallow / फीस बकाया छात्रों का रिजल्ट खुलेगा परंतु विषयवार अंक Blur (छिपे) रहेंगे।
                 </p>
               </div>
               <input
@@ -628,9 +689,29 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
 
         {/* Publish Exams Checklist */}
         <div className="lg:col-span-5 bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
-          <h3 className="text-sm font-black text-[#0B1D51]">
-            कौन सी परीक्षाएं ऑनलाइन दिखें? (Publish Exams)
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-black text-[#0B1D51]">
+              कौन सी परीक्षाएं ऑनलाइन दिखें? (Publish Exams)
+            </h3>
+            {(academicOps.exams || []).length > 0 && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handleBulkPublishAllExams(true)}
+                  className="px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-black cursor-pointer"
+                >
+                  सभी LIVE करें
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleBulkPublishAllExams(false)}
+                  className="px-2.5 py-1 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-[10px] font-bold cursor-pointer"
+                >
+                  सभी हटाएँ
+                </button>
+              </div>
+            )}
+          </div>
           {(academicOps.exams || []).length === 0 ? (
             <p className="text-xs text-slate-500 py-6 text-center">
               पहले &quot;1. Exams &amp; Terms&quot; में परीक्षा बनाएं।
@@ -639,6 +720,11 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
             <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
               {(academicOps.exams || []).map((ex) => {
                 const live = isExamPublishedOnline(ex, config);
+                const markedStudentCount = new Set(
+                  (academicOps.examMarks || [])
+                    .filter((m) => m.examId === ex.id)
+                    .map((m) => m.studentId)
+                ).size;
                 return (
                   <div
                     key={ex.id}
@@ -651,7 +737,10 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                     <div>
                       <p className="font-black text-slate-900">{ex.name}</p>
                       <p className="text-[11px] text-slate-600">
-                        {ex.className} · {ex.academicYear}
+                        {ex.className} · {ex.academicYear} ·{' '}
+                        <span className={markedStudentCount > 0 ? 'text-emerald-700 font-bold' : 'text-slate-400'}>
+                          {markedStudentCount} छात्र अंक दर्ज
+                        </span>
                       </p>
                     </div>
                     <button
@@ -810,14 +899,14 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                         )}
                         <span>
                           {access.reason === 'FEE_CLEAR'
-                            ? 'Fee Clear ✓'
+                            ? 'Full Result (Fee Clear ✓)'
                             : access.reason === 'ADMIN_ALLOWED'
-                            ? 'Admin Allowed ✓'
+                            ? 'Full Result (Allowed ✓)'
                             : access.reason === 'FEE_GATE_OFF'
-                            ? 'Open (Gate Off)'
+                            ? 'Full Result (Open)'
                             : access.reason === 'ADMIN_BLOCKED'
-                            ? 'Admin Blocked'
-                            : 'Fee Due (Held)'}
+                            ? 'Marks Blurred (Disallow)'
+                            : 'Marks Blurred (Fee Due)'}
                         </span>
                       </span>
                     </td>
@@ -870,10 +959,10 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                               ? 'bg-rose-700 text-white'
                               : 'bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-800 border border-rose-300'
                           }`}
-                          title="Withhold result manually"
+                          title="Disallow: Result opens with subject-wise marks blurred & hidden"
                         >
                           <Ban className="w-3 h-3" />
-                          Block
+                          Disallow
                         </button>
                         {(access.reason === 'ADMIN_ALLOWED' ||
                           access.reason === 'ADMIN_BLOCKED') && (

@@ -325,6 +325,104 @@ export function isExamPublishedOnline(
   return false;
 }
 
+/**
+ * Returns exams that should be live on the Online Result Portal.
+ * - If Admin explicitly published one or more exams, returns those exact exams.
+ * - If Admin enabled the portal and the scheduled release time is already LIVE (e.g. 28 Dec passed)
+ *   but no individual exam checkboxes were clicked yet, automatically surfaces exams that have
+ *   marks entered (falling back to all configured exams) so the live portal NEVER shows a dead empty screen.
+ */
+export function getEffectivePublishedExams(
+  allExams: Exam[],
+  allMarks: ExamMark[],
+  config: OnlineResultConfig,
+  isReleaseTimeLive: boolean
+): { exams: Exam[]; isAutoFallback: boolean } {
+  const safeExams = Array.isArray(allExams) ? allExams : [];
+  if (safeExams.length === 0) {
+    return { exams: [], isAutoFallback: false };
+  }
+
+  const explicit = safeExams.filter((ex) => isExamPublishedOnline(ex, config));
+  if (explicit.length > 0) {
+    return { exams: explicit, isAutoFallback: false };
+  }
+
+  if (config.isPortalEnabled && isReleaseTimeLive) {
+    const examIdsWithMarks = new Set((allMarks || []).map((m) => m.examId));
+    const withMarks = safeExams.filter((ex) => examIdsWithMarks.has(ex.id));
+    if (withMarks.length > 0) {
+      return { exams: withMarks, isAutoFallback: true };
+    }
+    return { exams: safeExams, isAutoFallback: true };
+  }
+
+  return { exams: [], isAutoFallback: false };
+}
+
+export interface GroupedOnlineExam {
+  groupKey: string;
+  name: string;
+  academicYear: string;
+  examIds: string[];
+  classNames: string[];
+  exams: Exam[];
+}
+
+/**
+ * Groups per-class exam records that share the same exam name & academic session
+ * (e.g., "Half Yearly Exam 2026" across Nursery..Class 8) into clean selectable exam groups.
+ */
+export function groupPublishedExams(exams: Exam[]): GroupedOnlineExam[] {
+  const map = new Map<string, GroupedOnlineExam>();
+  (exams || []).forEach((ex) => {
+    const cleanName = (ex.name || '').trim();
+    const cleanYear = (ex.academicYear || '').trim();
+    const key = `${cleanName.toLowerCase()}|||${cleanYear.toLowerCase()}`;
+    const existing = map.get(key);
+    if (existing) {
+      existing.examIds.push(ex.id);
+      if (ex.className && !existing.classNames.includes(ex.className)) {
+        existing.classNames.push(ex.className);
+      }
+      existing.exams.push(ex);
+    } else {
+      map.set(key, {
+        groupKey: key,
+        name: cleanName || 'Examination',
+        academicYear: cleanYear,
+        examIds: [ex.id],
+        classNames: ex.className ? [ex.className] : [],
+        exams: [ex],
+      });
+    }
+  });
+  return Array.from(map.values());
+}
+
+/**
+ * Normalizes a roll number or admission number for forgiving exact matching
+ * (e.g., "01" matches "1", "ADM-005" matches "adm005", trims whitespace).
+ */
+export function isRollOrAdmMatch(student: Student, rawQuery: string): boolean {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q) return false;
+  const qCompact = q.replace(/[\s-]+/g, '');
+  const qNumeric = /^\d+$/.test(q) ? String(Number(q)) : null;
+
+  const roll = String(student.rollNo || '').trim().toLowerCase();
+  const rollCompact = roll.replace(/[\s-]+/g, '');
+  const rollNumeric = /^\d+$/.test(roll) ? String(Number(roll)) : null;
+
+  const adm = String(student.admissionNo || '').trim().toLowerCase();
+  const admCompact = adm.replace(/[\s-]+/g, '');
+
+  if (roll && (roll === q || rollCompact === qCompact)) return true;
+  if (qNumeric !== null && rollNumeric !== null && qNumeric === rollNumeric) return true;
+  if (adm && (adm === q || admCompact === qCompact)) return true;
+  return false;
+}
+
 export function getGradeFromPercent(pct: number): string {
   if (pct >= 91) return 'A1';
   if (pct >= 81) return 'A2';
@@ -369,9 +467,16 @@ export function computeExamMarksheetSummary(
   allMarks: ExamMark[]
 ): ExamMarksheetSummary {
   const passingPct = Number(exam.passingPercent || 33);
-  const marks = (allMarks || []).filter(
+  const rawMarks = (allMarks || []).filter(
     (m) => m.examId === exam.id && m.studentId === student.id
   );
+  // Deduplicate by normalized subject name (keep latest entry) for 100% accurate totals
+  const bySubject = new Map<string, ExamMark>();
+  rawMarks.forEach((m) => {
+    const key = String(m.subject || '').trim().toLowerCase();
+    if (key) bySubject.set(key, m);
+  });
+  const marks = Array.from(bySubject.values());
 
   const rows: MarksheetSubjectRow[] = marks.map((m) => {
     const maxMarks = Math.max(1, Number(m.maxMarks || 100));

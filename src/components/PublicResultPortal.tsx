@@ -21,6 +21,8 @@ import {
   ShieldCheck,
   Sparkles,
   Trophy,
+  EyeOff,
+  Loader2,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { Exam, Student } from '../types/erp';
@@ -42,9 +44,11 @@ import {
   ExamMarksheetSummary,
   formatScheduledDateTime,
   getCountdownParts,
+  getEffectivePublishedExams,
   getOfficialOnlineResultUrl,
   GRADING_SCALE_ROWS,
-  isExamPublishedOnline,
+  groupPublishedExams,
+  isRollOrAdmMatch,
   normalizeDobForMatch,
   normalizeOnlineResultConfig,
   ResultAccessReason,
@@ -65,6 +69,8 @@ interface LookupResultState {
   accessReason: ResultAccessReason;
   adminRemark?: string;
   marksheet: ExamMarksheetSummary;
+  classRank?: number;
+  classTotalAppeared?: number;
 }
 
 const FAQS = [
@@ -101,14 +107,14 @@ function pad2(n: number): string {
 export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
   onBackToWebsite,
 }) => {
-  const { coreDirectory, studentsData, financeData, academicOps, mediaCache } = useErp();
+  const { coreDirectory, studentsData, financeData, academicOps, mediaCache, syncStatus } = useErp();
 
   const [lang, setLang] = useState<'hi' | 'en'>('hi');
   const [activeTab, setActiveTab] = useState<PortalTab>('check');
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [openFaqIdx, setOpenFaqIdx] = useState<number | null>(0);
 
-  const [selectedExamId, setSelectedExamId] = useState('');
+  const [selectedExamGroupKey, setSelectedExamGroupKey] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [rollOrAdm, setRollOrAdm] = useState('');
   const [verifyValue, setVerifyValue] = useState('');
@@ -165,24 +171,41 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
     [config.scheduledReleaseAt, lang]
   );
 
-  const publishedExams = useMemo(() => {
-    const all = academicOps.exams || [];
-    return all.filter((ex) => isExamPublishedOnline(ex, config));
-  }, [academicOps.exams, config]);
+  const { exams: publishedExams } = useMemo(
+    () =>
+      getEffectivePublishedExams(
+        academicOps.exams || [],
+        academicOps.examMarks || [],
+        config,
+        !isWaitingCountdown
+      ),
+    [academicOps.exams, academicOps.examMarks, config, isWaitingCountdown]
+  );
 
-  const activeExamId = useMemo(() => {
-    if (selectedExamId && publishedExams.some((e) => e.id === selectedExamId)) {
-      return selectedExamId;
+  const groupedExams = useMemo(() => groupPublishedExams(publishedExams), [publishedExams]);
+
+  const activeExamGroupKey = useMemo(() => {
+    if (selectedExamGroupKey && groupedExams.some((g) => g.groupKey === selectedExamGroupKey)) {
+      return selectedExamGroupKey;
     }
-    return publishedExams[0]?.id || '';
-  }, [selectedExamId, publishedExams]);
+    return groupedExams[0]?.groupKey || '';
+  }, [selectedExamGroupKey, groupedExams]);
 
-  const activeExam = useMemo(
-    () => publishedExams.find((e) => e.id === activeExamId) || null,
-    [publishedExams, activeExamId]
+  const activeExamGroup = useMemo(
+    () => groupedExams.find((g) => g.groupKey === activeExamGroupKey) || null,
+    [groupedExams, activeExamGroupKey]
   );
 
   const availableClasses = useMemo(() => {
+    if (activeExamGroup && activeExamGroup.classNames.length > 0) {
+      const orderMap = new Map<string, number>();
+      (coreDirectory.classes || []).forEach((c, idx) => orderMap.set(c.name, idx));
+      return [...activeExamGroup.classNames].sort((a, b) => {
+        const oa = orderMap.has(a) ? orderMap.get(a)! : 999;
+        const ob = orderMap.has(b) ? orderMap.get(b)! : 999;
+        return oa !== ob ? oa - ob : a.localeCompare(b);
+      });
+    }
     const set = new Set<string>();
     (coreDirectory.classes || []).forEach((c) => {
       if (c.name) set.add(c.name);
@@ -191,7 +214,10 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       if (s.className) set.add(s.className);
     });
     return Array.from(set);
-  }, [coreDirectory.classes, studentsData.students]);
+  }, [activeExamGroup, coreDirectory.classes, studentsData.students]);
+
+  const isPortalHydrating =
+    syncStatus === 'syncing' && (academicOps.exams || []).length === 0;
 
   // Aggregate live stats & permitted Merit Toppers (never leaks unpaid student marks)
   const portalInsights = useMemo(() => {
@@ -215,12 +241,13 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       division: string;
     }> = [];
 
-    const allStudents = studentsData.students || [];
+    const allStudents = (studentsData.students || []).filter((s) => s.status !== 'TC_ISSUED');
     const allMarks = academicOps.examMarks || [];
-    const targetExams = activeExam ? [activeExam] : publishedExams;
+    const targetExams = activeExamGroup ? activeExamGroup.exams : publishedExams;
 
     targetExams.forEach((ex) => {
       allStudents.forEach((st) => {
+        if (ex.className && st.className !== ex.className) return;
         const ms = computeExamMarksheetSummary(st, ex, allMarks);
         if (ms.rows.length === 0) return;
         appeared++;
@@ -254,7 +281,7 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
     config,
     isWaitingCountdown,
     publishedExams,
-    activeExam,
+    activeExamGroup,
     studentsData,
     academicOps.examMarks,
     coreDirectory,
@@ -284,7 +311,7 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       return;
     }
 
-    if (!activeExam) {
+    if (!activeExamGroup || activeExamGroup.exams.length === 0) {
       setErrorMsg(
         lang === 'hi'
           ? 'अभी कोई परीक्षा परिणाम ऑनलाइन प्रकाशित नहीं किया गया है।'
@@ -293,7 +320,7 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       return;
     }
 
-    const q = rollOrAdm.trim().toLowerCase();
+    const q = rollOrAdm.trim();
     if (!q) {
       setErrorMsg(
         lang === 'hi'
@@ -303,12 +330,26 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       return;
     }
 
-    const candidates = (studentsData.students || []).filter((st) => {
-      if (selectedClass !== 'ALL' && st.className !== selectedClass) return false;
-      const roll = String(st.rollNo || '').trim().toLowerCase();
-      const adm = String(st.admissionNo || '').trim().toLowerCase();
-      return roll === q || adm === q;
-    });
+    const activePool = (studentsData.students || []).filter((st) => st.status !== 'TC_ISSUED');
+    const fullPool = studentsData.students || [];
+
+    const matchPool = (pool: Student[]) =>
+      pool.filter((st) => {
+        if (selectedClass !== 'ALL' && st.className !== selectedClass) return false;
+        if (
+          selectedClass === 'ALL' &&
+          activeExamGroup.classNames.length > 0 &&
+          !activeExamGroup.classNames.includes(st.className)
+        ) {
+          return false;
+        }
+        return isRollOrAdmMatch(st, q);
+      });
+
+    let candidates = matchPool(activePool);
+    if (candidates.length === 0) {
+      candidates = matchPool(fullPool);
+    }
 
     if (candidates.length === 0) {
       setErrorMsg(
@@ -335,24 +376,23 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       const vDob = normalizeDobForMatch(vRaw);
       const vDigits = vRaw.replace(/\D/g, '');
 
-      matchedStudent =
-        candidates.find((st) => {
-          const stDob = normalizeDobForMatch(st.dob);
-          const phoneDigits = String(st.guardianPhone || '').replace(/\D/g, '');
-          const last4 = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
-          if (vDob && stDob && vDob === stDob) return true;
-          if (vDigits.length === 4 && last4 && vDigits === last4) return true;
-          if (
-            vDigits.length >= 10 &&
-            phoneDigits &&
-            vDigits.slice(-10) === phoneDigits.slice(-10)
-          ) {
-            return true;
-          }
-          return false;
-        }) || null;
+      const verifiedCandidates = candidates.filter((st) => {
+        const stDob = normalizeDobForMatch(st.dob);
+        const phoneDigits = String(st.guardianPhone || '').replace(/\D/g, '');
+        const last4 = phoneDigits.length >= 4 ? phoneDigits.slice(-4) : '';
+        if (vDob && stDob && vDob === stDob) return true;
+        if (vDigits.length === 4 && last4 && vDigits === last4) return true;
+        if (
+          vDigits.length >= 10 &&
+          phoneDigits &&
+          vDigits.slice(-10) === phoneDigits.slice(-10)
+        ) {
+          return true;
+        }
+        return false;
+      });
 
-      if (!matchedStudent) {
+      if (verifiedCandidates.length === 0) {
         setErrorMsg(
           lang === 'hi'
             ? 'जन्म तिथि या मोबाइल के अंतिम 4 अंक रिकॉर्ड से मेल नहीं खाए। कृपया सही जानकारी दर्ज करें।'
@@ -360,12 +400,47 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
         );
         return;
       }
+
+      if (verifiedCandidates.length > 1 && selectedClass === 'ALL') {
+        setErrorMsg(
+          lang === 'hi'
+            ? 'इस रोल नंबर पर एक से अधिक कक्षाओं में छात्र मिले हैं। कृपया ऊपर से अपनी कक्षा (Class) चुनें।'
+            : 'Multiple students matched this Roll Number across classes. Please select your Class above.'
+        );
+        return;
+      }
+      matchedStudent = verifiedCandidates[0];
     } else if (candidates.length > 1) {
-      matchedStudent =
-        candidates.find((s) => s.className === activeExam.className) || candidates[0];
+      if (selectedClass === 'ALL') {
+        setErrorMsg(
+          lang === 'hi'
+            ? 'इस रोल नंबर पर एक से अधिक कक्षाओं में छात्र मिले हैं। कृपया ऊपर से अपनी कक्षा (Class) चुनें या प्रवेश संख्या (Admission No.) डालें।'
+            : 'Multiple students share this Roll Number across classes. Please select your Class or enter Admission No.'
+        );
+        return;
+      }
+      matchedStudent = candidates[0];
     } else {
       matchedStudent = candidates[0];
     }
+
+    // Resolve the exact Exam record for matchedStudent's class inside the selected exam group
+    const allMarks = academicOps.examMarks || [];
+    const resolvedExam =
+      activeExamGroup.exams.find(
+        (ex) =>
+          ex.className.trim().toLowerCase() === matchedStudent!.className.trim().toLowerCase() &&
+          allMarks.some((m) => m.examId === ex.id && m.studentId === matchedStudent!.id)
+      ) ||
+      activeExamGroup.exams.find(
+        (ex) => ex.className.trim().toLowerCase() === matchedStudent!.className.trim().toLowerCase()
+      ) ||
+      publishedExams.find(
+        (ex) =>
+          ex.className.trim().toLowerCase() === matchedStudent!.className.trim().toLowerCase() &&
+          allMarks.some((m) => m.examId === ex.id && m.studentId === matchedStudent!.id)
+      ) ||
+      activeExamGroup.exams[0];
 
     const feeSummary = computeStudentFeeSummary(
       matchedStudent,
@@ -378,18 +453,33 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       feeSummary.pendingTotal,
       config
     );
-    const marksheet = computeExamMarksheetSummary(
-      matchedStudent,
-      activeExam,
-      academicOps.examMarks || []
-    );
+    const marksheet = computeExamMarksheetSummary(matchedStudent, resolvedExam, allMarks);
     const adminRemark = config.studentRemarks?.[matchedStudent.id];
+
+    // Compute accurate class rank for ALLOWED students who passed / have marks
+    let classRank: number | undefined;
+    let classTotalAppeared: number | undefined;
+    if (access.canView && marksheet.rows.length > 0) {
+      const classmates = activePool.filter(
+        (s) => s.className.trim().toLowerCase() === matchedStudent!.className.trim().toLowerCase()
+      );
+      const scored = classmates
+        .map((cm) => ({
+          id: cm.id,
+          ms: computeExamMarksheetSummary(cm, resolvedExam, allMarks),
+        }))
+        .filter((item) => item.ms.rows.length > 0)
+        .sort((a, b) => b.ms.percentage - a.ms.percentage || b.ms.totalObtained - a.ms.totalObtained);
+      classTotalAppeared = scored.length;
+      const idx = scored.findIndex((item) => item.id === matchedStudent!.id);
+      if (idx >= 0) classRank = idx + 1;
+    }
 
     if (!access.canView) {
       setLookupResult({
         status: 'WITHHELD',
         student: matchedStudent,
-        exam: activeExam,
+        exam: resolvedExam,
         feeSummary,
         accessReason: access.reason,
         adminRemark,
@@ -402,7 +492,7 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       setLookupResult({
         status: 'NO_MARKS',
         student: matchedStudent,
-        exam: activeExam,
+        exam: resolvedExam,
         feeSummary,
         accessReason: access.reason,
         adminRemark,
@@ -414,11 +504,13 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
     setLookupResult({
       status: 'ALLOWED',
       student: matchedStudent,
-      exam: activeExam,
+      exam: resolvedExam,
       feeSummary,
       accessReason: access.reason,
       adminRemark,
       marksheet,
+      classRank,
+      classTotalAppeared,
     });
   };
 
@@ -716,6 +808,16 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>{lang === 'hi' ? 'जल्द लाइव होगा' : 'Going Live Soon'}</span>
                 </span>
+              ) : !config.isPortalEnabled ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-400 text-rose-950 text-xs font-black">
+                  <Lock className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'पोर्टल अभी बंद है' : 'Portal Closed'}</span>
+                </span>
+              ) : isPortalHydrating ? (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-300 text-[#0B1D51] text-xs font-black">
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  <span>{lang === 'hi' ? 'लोड हो रहा है...' : 'Loading...'}</span>
+                </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400 text-emerald-950 text-xs font-black">
                   <CheckCircle2 className="w-3.5 h-3.5" />
@@ -858,6 +960,20 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                     : 'This link will reopen when results are declared. Please contact the school office for updates.'}
                 </p>
               </div>
+            ) : isPortalHydrating ? (
+              <div className="bg-white border-2 border-blue-200 rounded-2xl p-8 text-center shadow-sm space-y-3">
+                <Loader2 className="w-10 h-10 text-[#0018A8] mx-auto animate-spin" />
+                <h2 className="text-base font-black text-[#0B1D51]">
+                  {lang === 'hi'
+                    ? 'आधिकारिक परीक्षा परिणाम लोड हो रहे हैं...'
+                    : 'Loading Official Examination Results...'}
+                </h2>
+                <p className="text-xs text-slate-600 max-w-md mx-auto">
+                  {lang === 'hi'
+                    ? 'कृपया 2 सेकंड प्रतीक्षा करें, विद्यालय सर्वर से लाइव रिजल्ट डेटा सिंक हो रहा है।'
+                    : 'Please wait a moment while live examination records load from the school server.'}
+                </p>
+              </div>
             ) : publishedExams.length === 0 ? (
               <div className="bg-white border-2 border-blue-200 rounded-2xl p-8 text-center shadow-sm space-y-3">
                 <GraduationCap className="w-11 h-11 text-[#0018A8] mx-auto" />
@@ -914,13 +1030,18 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                             {lang === 'hi' ? 'परीक्षा चुनें (Select Exam) *' : 'Select Examination *'}
                           </label>
                           <select
-                            value={activeExamId}
-                            onChange={(e) => setSelectedExamId(e.target.value)}
+                            value={activeExamGroupKey}
+                            onChange={(e) => {
+                              setSelectedExamGroupKey(e.target.value);
+                              setSelectedClass('ALL');
+                            }}
                             className="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 focus:border-[#0018A8] focus:outline-hidden text-sm font-bold text-slate-900 bg-white"
                           >
-                            {publishedExams.map((ex) => (
-                              <option key={ex.id} value={ex.id}>
-                                {ex.name} ({ex.className} · {ex.academicYear})
+                            {groupedExams.map((grp) => (
+                              <option key={grp.groupKey} value={grp.groupKey}>
+                                {grp.name}
+                                {grp.academicYear ? ` (${grp.academicYear})` : ''}
+                                {grp.classNames.length === 1 ? ` — ${grp.classNames[0]}` : ''}
                               </option>
                             ))}
                           </select>
@@ -1061,105 +1182,382 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                   </div>
                 )}
 
-                {/* State A: WITHHELD */}
-                {lookupResult?.status === 'WITHHELD' && (
-                  <div className="bg-white border-2 border-rose-300 rounded-2xl shadow-lg overflow-hidden">
-                    <div className="bg-gradient-to-r from-rose-700 to-red-800 px-5 py-4 text-white flex items-center gap-2.5">
-                      <Lock className="w-6 h-6 text-amber-300 shrink-0" />
-                      <div>
-                        <h2 className="text-base font-black">
-                          {lang === 'hi' ? 'परिणाम रोका गया (Result Withheld)' : 'Result Withheld'}
-                        </h2>
-                        <p className="text-xs text-rose-100">
-                          {lookupResult.accessReason === 'ADMIN_BLOCKED'
-                            ? lang === 'hi'
-                              ? 'प्रशासनिक कारण से आपका परिणाम अभी रोका गया है।'
-                              : 'Your result is currently held by school administration.'
-                            : lang === 'hi'
-                            ? 'विद्यालय की बकाया फीस के कारण ऑनलाइन परिणाम लॉक है।'
-                            : 'Online result is locked due to pending school fees.'}
-                        </p>
-                      </div>
-                    </div>
+                {/* State A: WITHHELD / DISALLOWED — Result Card Opens, Subject-Wise Marks Blurred & Hidden */}
+                {lookupResult?.status === 'WITHHELD' && (() => {
+                  const fallbackSubjects =
+                    lookupResult.marksheet.rows.length > 0
+                      ? lookupResult.marksheet.rows.map((r) => ({
+                          subject: r.subject,
+                          maxMarks: r.maxMarks,
+                          hasPractical: r.maxPractical > 0,
+                        }))
+                      : (academicOps.examSchedules || [])
+                          .filter((sc) => sc.examId === lookupResult.exam.id)
+                          .map((sc) => ({
+                            subject: sc.subject,
+                            maxMarks: (sc.maxTheoryMarks || 80) + (sc.maxPracticalMarks || 0),
+                            hasPractical: (sc.maxPracticalMarks || 0) > 0,
+                          }));
+                  const maskedSubjectRows =
+                    fallbackSubjects.length > 0
+                      ? fallbackSubjects
+                      : (coreDirectory.subjects || []).slice(0, 6).map((s) => ({
+                          subject: s.name,
+                          maxMarks: 100,
+                          hasPractical: false,
+                        }));
+                  const photo = lookupResult.student.photoUrl
+                    ? resolveMediaUri(lookupResult.student.photoUrl, mediaCache)
+                    : '';
 
-                    <div className="p-6 space-y-4 text-center">
-                      <div className="inline-flex flex-col sm:flex-row items-center gap-4 px-5 py-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                        <span>
-                          <strong>{lang === 'hi' ? 'विद्यार्थी:' : 'Student:'}</strong>{' '}
-                          <span className="font-black text-[#0B1D51]">
-                            {lookupResult.student.firstName} {lookupResult.student.lastName}
+                  return (
+                    <div className="space-y-4">
+                      {/* Top Action & Status Bar */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 bg-rose-50 border-2 border-rose-300 rounded-xl px-4 py-3 shadow-2xs">
+                        <div className="flex items-center gap-2 text-xs font-extrabold text-rose-900">
+                          <EyeOff className="w-4 h-4 text-rose-600 shrink-0" />
+                          <span>
+                            {lookupResult.accessReason === 'ADMIN_BLOCKED'
+                              ? lang === 'hi'
+                                ? 'परिणाम खुला है, परंतु विद्यालय प्रशासन द्वारा विषयवार अंक छिपाए (Blur) गए हैं।'
+                                : 'Result opened — Subject-wise marks are hidden/blurred by School Admin.'
+                              : lang === 'hi'
+                              ? 'परिणाम खुला है, परंतु बकाया फीस के कारण विषयवार अंक छिपाए (Blur) गए हैं।'
+                              : 'Result opened — Subject-wise marks are blurred due to pending school fees.'}
                           </span>
-                        </span>
-                        <span>
-                          <strong>{lang === 'hi' ? 'कक्षा:' : 'Class:'}</strong>{' '}
-                          {lookupResult.student.className}
-                        </span>
-                        <span>
-                          <strong>{lang === 'hi' ? 'रोल नं.:' : 'Roll No.:'}</strong>{' '}
-                          <span className="font-mono font-bold">{lookupResult.student.rollNo}</span>
-                        </span>
-                      </div>
-
-                      {lookupResult.accessReason === 'FEE_DUE' && (
-                        <div className="max-w-md mx-auto p-4 rounded-xl bg-amber-50 border-2 border-amber-300 space-y-1">
-                          <span className="text-xs font-extrabold text-amber-900 block">
-                            {lang === 'hi' ? 'बकाया स्कूल फीस (Pending Fees)' : 'Pending School Fees'}
-                          </span>
-                          <div className="text-3xl font-black font-mono text-rose-700">
-                            {formatCurrency(lookupResult.feeSummary.pendingTotal)}
-                          </div>
-                          <p className="text-[11px] text-amber-900 font-semibold pt-1">
-                            {lang === 'hi'
-                              ? 'कृपया विद्यालय कार्यालय में फीस जमा करें या विशेष अनुमति के लिए Admin से संपर्क करें। फीस क्लियर होते ही आपका परिणाम इसी लिंक पर तुरंत खुल जाएगा।'
-                              : 'Please clear your pending dues at the school office or request Admin approval. Once cleared, your marksheet unlocks immediately.'}
-                          </p>
                         </div>
-                      )}
-
-                      {lookupResult.adminRemark && (
-                        <p className="text-xs font-bold text-slate-700 bg-slate-100 inline-block px-4 py-2 rounded-lg">
-                          {lang === 'hi' ? 'कार्यालय टिप्पणी:' : 'Office Note:'} {lookupResult.adminRemark}
-                        </p>
-                      )}
-
-                      <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-                        {schoolPhone && (
-                          <a
-                            href={buildWhatsAppUrl(
-                              schoolPhone,
-                              `नमस्ते ${schoolName}, मैं ${lookupResult.student.firstName} ${lookupResult.student.lastName} (कक्षा ${lookupResult.student.className}, रोल नं. ${lookupResult.student.rollNo}) के ऑनलाइन रिजल्ट एवं फीस के संबंध में बात करना चाहता/चाहती हूँ।`
-                            )}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm"
-                          >
-                            <MessageCircle className="w-4 h-4" />
-                            <span>
-                              {lang === 'hi' ? 'WhatsApp स्कूल कार्यालय' : 'WhatsApp School Office'}
-                            </span>
-                          </a>
-                        )}
-                        {schoolPhone && (
-                          <a
-                            href={`tel:${schoolPhone.replace(/[^\d+]/g, '')}`}
-                            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-black shadow-sm"
-                          >
-                            <Phone className="w-4 h-4" />
-                            <span>{schoolPhone}</span>
-                          </a>
-                        )}
                         <button
                           type="button"
                           onClick={resetSearch}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
                           <span>{lang === 'hi' ? 'दूसरा रिजल्ट देखें' : 'Check Another'}</span>
                         </button>
                       </div>
+
+                      {/* Official Marksheet Frame (Student Info Visible, Marks Blurred & Protected) */}
+                      <div className="bg-white border-4 border-[#0B1D51] ring-4 ring-rose-300/60 rounded-2xl shadow-xl overflow-hidden">
+                        <div className="h-2 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8]" />
+                        <div className="p-5 sm:p-7 space-y-5">
+                          {/* School Header + Student Photo */}
+                          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b-2 border-amber-400 pb-4">
+                            <img
+                              src={docLogo}
+                              alt={schoolName}
+                              className="w-16 h-16 rounded-full border-2 border-amber-500 p-1 object-contain bg-white"
+                            />
+                            <div className="text-center flex-1">
+                              <h2 className="text-lg sm:text-xl font-black text-[#0B1D51] uppercase tracking-tight">
+                                {schoolName}
+                              </h2>
+                              <p className="text-xs font-bold text-slate-600">{schoolAddress}</p>
+                              <div className="mt-2 inline-flex flex-wrap items-center justify-center gap-2">
+                                <span className="px-4 py-1 rounded-full bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-amber-300 text-xs font-black tracking-wide">
+                                  {lookupResult.exam.name} ({lookupResult.exam.academicYear})
+                                </span>
+                                <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-rose-100 border border-rose-300 text-rose-800 text-[11px] font-black">
+                                  <Lock className="w-3 h-3" />
+                                  <span>
+                                    {lang === 'hi' ? 'अंक लॉक (Marks Hidden)' : 'Marks Locked'}
+                                  </span>
+                                </span>
+                              </div>
+                            </div>
+                            {photo ? (
+                              <img
+                                src={photo}
+                                alt="Student"
+                                className="w-16 h-20 rounded-lg object-cover border-2 border-[#0B1D51]"
+                              />
+                            ) : null}
+                          </div>
+
+                          {/* Visible Student Details */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs bg-slate-50 border border-slate-200 rounded-xl p-4">
+                            <div>
+                              <span className="text-slate-500 font-semibold">Student Name:</span>{' '}
+                              <strong className="text-[#0B1D51] font-black">
+                                {lookupResult.student.firstName} {lookupResult.student.lastName}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 font-semibold">Roll Number:</span>{' '}
+                              <strong className="font-mono text-[#D90429] font-black">
+                                {lookupResult.student.rollNo}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 font-semibold">Father&apos;s Name:</span>{' '}
+                              <strong className="text-slate-900">
+                                {lookupResult.student.fatherName || '—'}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 font-semibold">Admission No.:</span>{' '}
+                              <strong className="font-mono text-slate-900">
+                                {lookupResult.student.admissionNo}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 font-semibold">Mother&apos;s Name:</span>{' '}
+                              <strong className="text-slate-900">
+                                {lookupResult.student.motherName || '—'}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 font-semibold">Class &amp; Section:</span>{' '}
+                              <strong className="text-[#0018A8]">
+                                {lookupResult.student.className}
+                                {lookupResult.student.section ? ` - ${lookupResult.student.section}` : ''}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
+                              <strong className="font-mono text-slate-900">
+                                {lookupResult.student.dob ? formatDateDMY(lookupResult.student.dob) : '—'}
+                              </strong>
+                            </div>
+                            <div>
+                              <span className="text-slate-500 font-semibold">Result Access:</span>{' '}
+                              <strong className="text-rose-700 font-black">
+                                {lang === 'hi'
+                                  ? 'अंक लॉक (कार्यालय अनुमति आवश्यक)'
+                                  : 'Marks Locked (Approval Required)'}
+                              </strong>
+                            </div>
+                          </div>
+
+                          {/* Blurred Subject-Wise Marks Table with Centered Unlock Notice Overlay */}
+                          <div className="relative rounded-xl border-2 border-slate-300 overflow-hidden">
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-xs border-collapse">
+                                <thead>
+                                  <tr className="bg-[#0B1D51] text-white">
+                                    <th className="py-2.5 px-2 text-center">#</th>
+                                    <th className="py-2.5 px-3 text-left">Subject / विषय</th>
+                                    <th className="py-2.5 px-2 text-center">Max</th>
+                                    <th className="py-2.5 px-2 text-center">Theory</th>
+                                    <th className="py-2.5 px-2 text-center">Prac.</th>
+                                    <th className="py-2.5 px-2 text-center">Obtained</th>
+                                    <th className="py-2.5 px-2 text-center">Grade</th>
+                                    <th className="py-2.5 px-2 text-center">Result</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-200">
+                                  {maskedSubjectRows.map((row, idx) => (
+                                    <tr key={`${row.subject}_${idx}`} className="bg-white">
+                                      <td className="py-2.5 px-2 text-center font-mono text-slate-500">
+                                        {idx + 1}
+                                      </td>
+                                      <td className="py-2.5 px-3 font-bold text-slate-900">
+                                        {row.subject}
+                                      </td>
+                                      <td className="py-2.5 px-2 text-center font-mono text-slate-600">
+                                        {row.maxMarks}
+                                      </td>
+                                      <td
+                                        aria-hidden="true"
+                                        className="py-2.5 px-2 text-center font-mono font-bold text-slate-500 blur-[6px] opacity-65 select-none pointer-events-none"
+                                      >
+                                        ••
+                                      </td>
+                                      <td
+                                        aria-hidden="true"
+                                        className="py-2.5 px-2 text-center font-mono font-bold text-slate-500 blur-[6px] opacity-65 select-none pointer-events-none"
+                                      >
+                                        {row.hasPractical ? '••' : '—'}
+                                      </td>
+                                      <td
+                                        aria-hidden="true"
+                                        className="py-2.5 px-2 text-center font-mono font-black text-slate-600 blur-[6px] opacity-65 select-none pointer-events-none"
+                                      >
+                                        ••
+                                      </td>
+                                      <td
+                                        aria-hidden="true"
+                                        className="py-2.5 px-2 text-center font-bold text-slate-500 blur-[6px] opacity-65 select-none pointer-events-none"
+                                      >
+                                        ••
+                                      </td>
+                                      <td
+                                        aria-hidden="true"
+                                        className="py-2.5 px-2 text-center font-black text-slate-500 blur-[6px] opacity-65 select-none pointer-events-none"
+                                      >
+                                        ••••
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                                <tfoot>
+                                  <tr className="bg-slate-100 border-t-2 border-slate-300 font-black text-sm">
+                                    <td colSpan={2} className="py-3 px-3 text-slate-800">
+                                      GRAND TOTAL / महायोग
+                                    </td>
+                                    <td className="py-3 px-2 text-center font-mono text-slate-600">
+                                      {lookupResult.marksheet.totalMax ||
+                                        maskedSubjectRows.reduce((s, r) => s + r.maxMarks, 0)}
+                                    </td>
+                                    <td
+                                      colSpan={2}
+                                      aria-hidden="true"
+                                      className="py-3 px-2 text-center font-mono text-slate-500 blur-[6px] opacity-65 select-none pointer-events-none"
+                                    >
+                                      ••.••%
+                                    </td>
+                                    <td
+                                      aria-hidden="true"
+                                      className="py-3 px-2 text-center font-mono text-slate-600 blur-[6px] opacity-65 select-none pointer-events-none"
+                                    >
+                                      •••
+                                    </td>
+                                    <td
+                                      aria-hidden="true"
+                                      className="py-3 px-2 text-center text-slate-500 blur-[6px] opacity-65 select-none pointer-events-none"
+                                    >
+                                      ••
+                                    </td>
+                                    <td
+                                      aria-hidden="true"
+                                      className="py-3 px-2 text-center text-slate-500 blur-[6px] opacity-65 select-none pointer-events-none"
+                                    >
+                                      LOCKED
+                                    </td>
+                                  </tr>
+                                </tfoot>
+                              </table>
+                            </div>
+
+                            {/* Frosted Center Overlay Card over Marks */}
+                            <div className="inset-0 sm:absolute flex items-center justify-center p-4 bg-white/70 sm:bg-white/45 backdrop-blur-[1.5px]">
+                              <div className="w-full max-w-md bg-white/95 border-2 border-rose-300 rounded-2xl shadow-xl p-4 sm:p-5 text-center space-y-2.5">
+                                <div className="w-10 h-10 rounded-full bg-rose-100 border border-rose-300 text-rose-700 flex items-center justify-center mx-auto">
+                                  <Lock className="w-5 h-5" />
+                                </div>
+                                <h3 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                                  {lang === 'hi'
+                                    ? 'विषयवार अंक छिपाए गए हैं (Subject Marks Locked)'
+                                    : 'Subject-Wise Marks Hidden / Blurred'}
+                                </h3>
+                                {lookupResult.accessReason === 'FEE_DUE' ? (
+                                  <div className="space-y-1">
+                                    <p className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-1.5 inline-block">
+                                      {lang === 'hi' ? 'बकाया स्कूल फीस:' : 'Pending School Fees:'}{' '}
+                                      <strong className="font-mono text-rose-700 text-sm">
+                                        {formatCurrency(lookupResult.feeSummary.pendingTotal)}
+                                      </strong>
+                                    </p>
+                                    <p className="text-[11px] text-slate-600 font-semibold leading-relaxed">
+                                      {lang === 'hi'
+                                        ? 'पूर्ण विषयवार अंक व मार्कशीट PDF देखने के लिए कृपया विद्यालय कार्यालय में फीस जमा करें या Admin से अनुमति प्राप्त करें।'
+                                        : 'Please clear pending fees at the school office or request Admin approval to view full subject-wise marks & download PDF.'}
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <p className="text-[11px] text-slate-600 font-semibold leading-relaxed">
+                                    {lang === 'hi'
+                                      ? 'विद्यालय प्रशासन (Admin) द्वारा इस विद्यार्थी के विषयवार अंक अभी लॉक किए गए हैं। पूर्ण मार्कशीट खुलवाने के लिए विद्यालय कार्यालय से संपर्क करें।'
+                                      : 'Subject-wise marks for this student are currently withheld by School Administration. Please contact the school office.'}
+                                  </p>
+                                )}
+
+                                {lookupResult.adminRemark && (
+                                  <p className="text-[11px] font-bold text-slate-800 bg-slate-100 border border-slate-200 px-3 py-1.5 rounded-lg">
+                                    {lang === 'hi' ? 'कार्यालय टिप्पणी:' : 'Office Note:'}{' '}
+                                    {lookupResult.adminRemark}
+                                  </p>
+                                )}
+
+                                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                  {schoolPhone && (
+                                    <a
+                                      href={buildWhatsAppUrl(
+                                        schoolPhone,
+                                        `नमस्ते ${schoolName}, मैं ${lookupResult.student.firstName} ${lookupResult.student.lastName} (कक्षा ${lookupResult.student.className}, रोल नं. ${lookupResult.student.rollNo}) के ऑनलाइन रिजल्ट के विषयवार अंक अनलॉक कराने के संबंध में संपर्क कर रहा/रही हूँ।`
+                                      )}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-xs"
+                                    >
+                                      <MessageCircle className="w-3.5 h-3.5" />
+                                      <span>
+                                        {lang === 'hi' ? 'WhatsApp कार्यालय' : 'WhatsApp Office'}
+                                      </span>
+                                    </a>
+                                  )}
+                                  {schoolPhone && (
+                                    <a
+                                      href={`tel:${schoolPhone.replace(/[^\d+]/g, '')}`}
+                                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-black shadow-xs"
+                                    >
+                                      <Phone className="w-3.5 h-3.5" />
+                                      <span>{schoolPhone}</span>
+                                    </a>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Blurred Summary Cards */}
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                              <span className="text-[11px] font-bold text-slate-500 block">
+                                Percentage / प्रतिशत
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className="text-xl font-black font-mono text-slate-400 blur-[6px] select-none pointer-events-none inline-block"
+                              >
+                                ••.••%
+                              </span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200">
+                              <span className="text-[11px] font-bold text-slate-500 block">
+                                Division / श्रेणी
+                              </span>
+                              <span
+                                aria-hidden="true"
+                                className="text-sm font-black text-slate-400 blur-[6px] select-none pointer-events-none inline-block mt-1"
+                              >
+                                ••••••••
+                              </span>
+                            </div>
+                            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
+                              <span className="text-[11px] font-bold text-rose-700 block">
+                                Final Result / परिणाम
+                              </span>
+                              <span className="text-xs font-black text-rose-700 inline-flex items-center gap-1 mt-1">
+                                <Lock className="w-3.5 h-3.5" />
+                                <span>{lang === 'hi' ? 'अनलॉक प्रतीक्षित' : 'LOCKED'}</span>
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Footer notice — PDF locked */}
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-dashed border-slate-300 text-[11px] text-slate-600">
+                            <span className="font-bold flex items-center gap-1.5 text-rose-800">
+                              <Lock className="w-3.5 h-3.5 shrink-0" />
+                              <span>
+                                {lang === 'hi'
+                                  ? 'सत्यापन कोड (QR) व PDF डाउनलोड अनुमति मिलने के बाद स्वतः अनलॉक हो जाएंगे।'
+                                  : 'QR Verification ID and PDF download will unlock automatically once approved.'}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={resetSearch}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                            >
+                              <RefreshCw className="w-3.5 h-3.5" />
+                              <span>{lang === 'hi' ? 'नया सर्च' : 'Check Another'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {/* State B: NO MARKS */}
                 {lookupResult?.status === 'NO_MARKS' && (
@@ -1359,7 +1757,7 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                           </table>
                         </div>
 
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-center">
+                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-center">
                           <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
                             <span className="text-[11px] font-bold text-blue-700 block">Percentage / प्रतिशत</span>
                             <span className="text-xl font-black font-mono text-[#0018A8]">
@@ -1370,6 +1768,14 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                             <span className="text-[11px] font-bold text-amber-800 block">Division / श्रेणी</span>
                             <span className="text-sm font-black text-amber-950 block mt-0.5">
                               {lang === 'hi' ? lookupResult.marksheet.divisionHi : lookupResult.marksheet.divisionEn}
+                            </span>
+                          </div>
+                          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+                            <span className="text-[11px] font-bold text-indigo-800 block">Class Rank / स्थान</span>
+                            <span className="text-xl font-black font-mono text-indigo-900">
+                              {lookupResult.classRank
+                                ? `#${lookupResult.classRank}${lookupResult.classTotalAppeared ? ` / ${lookupResult.classTotalAppeared}` : ''}`
+                                : '—'}
                             </span>
                           </div>
                           <div className={`p-3 rounded-xl border ${lookupResult.marksheet.overallStatus === 'PASS' ? 'bg-emerald-50 border-emerald-300' : 'bg-rose-50 border-rose-300'}`}>
