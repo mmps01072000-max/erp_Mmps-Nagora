@@ -471,6 +471,16 @@ export const AttendanceView: React.FC = () => {
 
     updateAcademicOps((prev) => {
       const next = [...prev.studentAttendance];
+      const indexByKey = new Map<string, number>();
+      for (let i = 0; i < next.length; i += 1) {
+        const rec = next[i];
+        if (rec?.studentId && rec?.date) {
+          indexByKey.set(`${rec.studentId}__${rec.date}`, i);
+        }
+      }
+      const deletedIndices = new Set<number>();
+      const newlyAdded: typeof next = [];
+
       entries.forEach(([compositeKey, statusOrClear]) => {
         const sepIdx = compositeKey.lastIndexOf('__');
         if (sepIdx <= 0) return;
@@ -486,13 +496,17 @@ export const AttendanceView: React.FC = () => {
         }
         touchedDates.add(dateStr);
 
-        const idx = next.findIndex((a) => a.studentId === studentId && a.date === dateStr);
+        const lookupKey = `${studentId}__${dateStr}`;
+        const idx = indexByKey.get(lookupKey);
         if (statusOrClear === 'CLEAR') {
-          if (idx >= 0) next.splice(idx, 1);
+          if (idx !== undefined) {
+            deletedIndices.add(idx);
+            indexByKey.delete(lookupKey);
+          }
           return;
         }
         const record = {
-          id: idx >= 0 ? next[idx].id : generateId('att'),
+          id: idx !== undefined ? next[idx].id : `att_${studentId}_${dateStr}`,
           studentId,
           className: stu?.className || selectedClass,
           section: stu?.section || selectedSection,
@@ -502,10 +516,22 @@ export const AttendanceView: React.FC = () => {
           markedBy: user?.email || 'Desktop ERP',
           method: 'REGISTER' as const,
         };
-        if (idx >= 0) next[idx] = record;
-        else next.unshift(record);
+        if (idx !== undefined) {
+          deletedIndices.delete(idx);
+          next[idx] = record;
+        } else {
+          newlyAdded.push(record);
+        }
       });
-      return { ...prev, studentAttendance: next };
+
+      const compacted =
+        deletedIndices.size > 0
+          ? next.filter((_, i) => !deletedIndices.has(i))
+          : next;
+      return {
+        ...prev,
+        studentAttendance: newlyAdded.length > 0 ? [...newlyAdded, ...compacted] : compacted,
+      };
     });
     setStudentDrafts({});
     setSaveBanner(

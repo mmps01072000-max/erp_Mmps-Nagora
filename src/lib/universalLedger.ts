@@ -123,10 +123,10 @@ export const UNIVERSAL_MODULE_SCHEMAS: Record<ModuleId, UniversalModuleSchema> =
     collections: [
       { field: 'exams', keyFn: byIdKey },
       { field: 'examSchedules', keyFn: byIdKey },
-      { field: 'examAttendance', keyFn: byIdKey, maxActiveEntries: 1200 },
-      { field: 'examMarks', keyFn: byIdKey, maxActiveEntries: 1500 },
-      { field: 'studentAttendance', keyFn: byStudentAttendanceKey, maxActiveEntries: 400 },
-      { field: 'teacherAttendance', keyFn: byTeacherAttendanceKey, maxActiveEntries: 300 },
+      { field: 'examAttendance', keyFn: byIdKey, maxActiveEntries: 600 },
+      { field: 'examMarks', keyFn: byIdKey, maxActiveEntries: 1000 },
+      { field: 'studentAttendance', keyFn: byStudentAttendanceKey, maxActiveEntries: 150 },
+      { field: 'teacherAttendance', keyFn: byTeacherAttendanceKey, maxActiveEntries: 150 },
       { field: 'timetableEntries', keyFn: byIdKey },
       { field: 'combinedClassGroups', keyFn: byIdKey },
       { field: 'leaveRequests', keyFn: byIdKey },
@@ -230,9 +230,10 @@ export function persistLocalUniversalLedger(
   ledger: ModuleUniversalLedger,
   forceReplace = false
 ): ModuleUniversalLedger {
-  const finalLedger = forceReplace
+  const mergedRaw = forceReplace
     ? ledger
     : mergeUniversalLedgers(loadLocalUniversalLedgerSync(targetSchoolId, moduleId), ledger);
+  const finalLedger = pruneUniversalLedgerForModule(moduleId, mergedRaw);
   const storageKey = getLocalStorageKey(targetSchoolId, moduleId);
 
   // Always save full universal ledger to Unlimited IndexedDB (zero 5MB quota failures)
@@ -371,6 +372,31 @@ function pruneExcessActiveEntries(
     }
   }
   return next;
+}
+
+function pruneUniversalLedgerForModule(
+  moduleId: ModuleId,
+  ledger: ModuleUniversalLedger
+): ModuleUniversalLedger {
+  const schema = UNIVERSAL_MODULE_SCHEMAS[moduleId];
+  if (!schema || !ledger?.collections) return ledger;
+  let changed = false;
+  const nextCollections: ModuleUniversalLedger['collections'] = { ...ledger.collections };
+  for (const spec of schema.collections) {
+    if (!spec.maxActiveEntries) continue;
+    const colMap = nextCollections[spec.field];
+    if (!colMap) continue;
+    const pruned = pruneExcessActiveEntries(colMap, spec.maxActiveEntries);
+    if (pruned !== colMap) {
+      nextCollections[spec.field] = pruned;
+      changed = true;
+    }
+  }
+  if (!changed) return ledger;
+  return {
+    ...ledger,
+    collections: nextCollections,
+  };
 }
 
 /**
@@ -883,12 +909,16 @@ export async function saveUniversalLedgerToCloud(
         if (mustDownloadRemote) {
           const remote = await readChunkedSyncDoc<ModuleUniversalLedger>(docId, true);
           if (remote && typeof remote === 'object') {
-            finalLedger = mergeUniversalLedgers(remote, finalLedger);
+            finalLedger = pruneUniversalLedgerForModule(
+              job.moduleId,
+              mergeUniversalLedgers(remote, finalLedger)
+            );
             persistLocalUniversalLedger(job.targetSchoolId, job.moduleId, finalLedger, true);
           }
         }
       }
 
+      finalLedger = pruneUniversalLedgerForModule(job.moduleId, finalLedger);
       const writeTs = Math.max(Date.now(), job.updatedAtMs, (lastKnownULedgerTs[docId] || 0) + 1);
       lastOk = await writeChunkedSyncDoc(
         docId,

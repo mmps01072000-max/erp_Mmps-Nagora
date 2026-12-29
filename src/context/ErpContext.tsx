@@ -1771,10 +1771,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 shrinkDetected;
 
               if (mustFetchAndMerge) {
-                const [freshCloud] = await Promise.all([
-                  readModuleFromFirestore(job.schoolId, job.moduleId, true, 0),
-                  syncModuleLedgersFromCloud(job.schoolId, job.moduleId),
-                ]);
+                const freshCloud = await readModuleFromFirestore(job.schoolId, job.moduleId, true, 0);
+                if (job.forcePush || shrinkDetected) {
+                  await syncModuleLedgersFromCloud(job.schoolId, job.moduleId);
+                }
                 if (freshCloud.exists && freshCloud.data && mergePayloadRef.current) {
                   const merged = mergePayloadRef.current(
                     job.moduleId,
@@ -3485,16 +3485,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
-    // 2) Await both the in-flight module snapshot push AND the Universal CRDT Ledger Cloud commit
+    // 2) Await the authoritative primary module Cloud commit (including attendance monthly shards).
+    // Secondary universal ledger sync completes silently in the background without blocking UI confirmation.
     let allConfirmed = true;
-    for (let pass = 0; pass < 4; pass++) {
+    for (let pass = 0; pass < 3; pass++) {
       const activeTasks: Array<Promise<boolean>> = [];
       for (const mod of targetModules) {
         const hashKey = `${targetSchoolId}__${mod}`;
         const modPromise = inFlightModulePromisesRef.current[hashKey];
-        const ledgerPromise = latestLedgerSavePromisesRef.current[hashKey];
         if (modPromise) activeTasks.push(modPromise);
-        if (ledgerPromise) activeTasks.push(ledgerPromise);
       }
       if (activeTasks.length === 0) break;
       const results = await Promise.allSettled(activeTasks);
