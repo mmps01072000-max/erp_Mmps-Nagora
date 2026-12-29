@@ -955,6 +955,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return promise;
   }, []);
   const quotaWritePausedRef = useRef<boolean>(false);
+  const expressApiAvailableRef = useRef<boolean | null>(
+    typeof window !== 'undefined' &&
+      /^(www\.)?mmpsnagora\.in$|\.netlify\.app$|\.pages\.dev$|\.vercel\.app$/i.test(
+        window.location.hostname || ''
+      )
+      ? false
+      : null
+  );
   const storageModeRef = useRef<StorageQuotaMode>(storageMode);
   useEffect(() => {
     storageModeRef.current = storageMode;
@@ -1681,19 +1689,28 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else {
             setSyncStatus('syncing');
 
-            // 2) Push to Express server DB in background (when running inside AI Studio / Node server)
-            fetch('/api/web-erp-db', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                schoolId: job.schoolId,
-                moduleId: job.moduleId,
-                data: job.payload,
-                updatedAtMs: job.updatedAtMs,
-              }),
-            }).catch(() => {
-              // Expected on static Netlify hosting (mmpsnagora.in)
-            });
+            // 2) Push to Express server DB in background ONLY when Node/Express API is available
+            // (Skip on static hosting like mmpsnagora.in so we NEVER waste 4+ MB cellular upload to a 404 endpoint!)
+            if (expressApiAvailableRef.current === true) {
+              fetch('/api/web-erp-db', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  schoolId: job.schoolId,
+                  moduleId: job.moduleId,
+                  data: job.payload,
+                  updatedAtMs: job.updatedAtMs,
+                }),
+              })
+                .then((res) => {
+                  if (res.status === 404 || res.status === 405) {
+                    expressApiAvailableRef.current = false;
+                  }
+                })
+                .catch(() => {
+                  // Ignore network error on optional Express mirror
+                });
+            }
 
             // 2.5) UNCONDITIONAL OPTIMISTIC CONCURRENCY + ANTI-SHRINK SAFETY GUARD:
             // Runs on EVERY normal write, retry, forceFullSync, and fresh device.
@@ -1862,19 +1879,20 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
             } else {
               lastOk = false;
-              // Cloud write FAILED on BOTH primary & backup — stay 100% HONEST, keep pendingCloudWrite=true in IndexedDB!
-              if (cloudRes.isQuotaError) {
+              // Cloud write FAILED — stay 100% HONEST, keep pendingCloudWrite=true in IndexedDB!
+              // IMPORTANT: Only pause auto-retry for Firebase daily quota when NOT using Supabase primary!
+              if (cloudRes.isQuotaError && !isSupabaseEnabled()) {
                 quotaWritePausedRef.current = true;
                 setSyncError(
                   '⚠️ Firebase फ्री कोटा आज के लिए भर गया है। आपका नया डेटा अभी इस डिवाइस में सुरक्षित है (Cloud पर सेव बाकी है) — कृपया तुरंत "PC बैकअप" डाउनलोड करें और बाद में "अभी Cloud पर सेव करें" दबाएँ।'
                 );
               } else if (cloudRes.isOfflineError) {
                 setSyncError(
-                  '⚠️ इंटरनेट या Cloud से कनेक्शन टूट गया है। आपका बदलाव इस डिवाइस में सुरक्षित है — नेटवर्क आते ही अपने-आप Cloud पर सेव हो जाएगा।'
+                  '⚠️ इंटरनेट धीमा या डिस्कनेक्ट होने से Cloud सेव पूरा नहीं हो पाया। आपका डेटा इस डिवाइस में सुरक्षित है — बेहतर नेटवर्क आते ही अपने-आप Cloud पर सेव हो जाएगा (या "Sync & Merge" दबाएँ)।'
                 );
               } else {
                 setSyncError(
-                  `⚠️ Cloud पर सेव करने में त्रुटि आई (${cloudRes.errorMessage || 'Unknown error'})। आपका डेटा इस डिवाइस में सुरक्षित है — कृपया "अभी Cloud पर सेव करें" दबाएँ या PC बैकअप लें।`
+                  `⚠️ Cloud पर सेव करने में अस्थायी त्रुटि आई (${cloudRes.errorMessage || 'Network timeout'})। आपका डेटा इस डिवाइस में सुरक्षित है — कृपया "Sync & Merge with Cloud Now" दबाएँ।`
                 );
               }
               setSyncStatus('error');
@@ -2544,14 +2562,15 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const anyCloudReachable = moduleIds.some((mId) => cloudResults[mId]?.reachable);
       const anyCloudQuotaError = moduleIds.some((mId) => cloudResults[mId]?.isQuotaError);
-      if (anyCloudQuotaError) {
+      if (anyCloudQuotaError && !isSupabaseEnabled()) {
         quotaWritePausedRef.current = true;
       }
 
-      // Step 3: Read Express Server DB (/api/web-erp-db) with a strict 2.5s timeout if running inside AI Studio / Node server
+      // Step 3: Read Express Server DB (/api/web-erp-db) with a strict 2.5s timeout ONLY if not known static host
       let expressModules: Record<string, unknown> = {};
       let expressTimestamps: Record<string, number> = {};
       let expressAvailable = false;
+      if (expressApiAvailableRef.current !== false) {
       try {
         const expressController = new AbortController();
         const expressTimer = setTimeout(() => expressController.abort(), 2500);
@@ -2570,6 +2589,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               schoolsRegistry?: SchoolTenantDoc[];
             };
             expressAvailable = true;
+            expressApiAvailableRef.current = true;
             expressModules = json.modules || {};
             expressTimestamps = json.moduleTimestamps || {};
 
@@ -2594,12 +2614,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             } else if (!isPrimarySchool) {
               setAuthorizedEmails([]);
             }
+          } else {
+            expressApiAvailableRef.current = false;
           }
         } finally {
           clearTimeout(expressTimer);
         }
       } catch {
         // Expected on static hosting (https://mmpsnagora.in)
+        expressApiAvailableRef.current = false;
+      }
       }
 
       // Step 4: Read static embedded snapshot from index.html (ONLY read-only emergency fallback if both Cloud & Local are empty)
@@ -3310,18 +3334,22 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [pushModuleUpdate, retryPendingCloudSync, trackCloudWrite]);
 
-  // Silent rolling Cloud Backup Vault refresh (throttled every 3 mins) after ANY ERP edit across ALL 5 modules
-  // so today's Cloud Restore Point ALWAYS stays automatically up-to-date without manual backup!
+  // Silent rolling Cloud Backup Vault refresh (throttled every 30 mins & only when network is idle)
+  // so today's Cloud Restore Point stays up-to-date WITHOUT competing with live mobile attendance/marks saves!
   const scheduleRollingAutoBackup = useCallback((nowMs: number) => {
     const canPushCloud =
       storageModeRef.current !== 'LOCAL_UNLIMITED' && !quotaWritePausedRef.current;
     if (!canPushCloud) return;
     const elapsed = nowMs - lastAutoBackupRefreshAtRef.current;
-    if (elapsed < 3 * 60 * 1000) return;
+    if (elapsed < 30 * 60 * 1000) return;
 
     if (autoBackupTimerRef.current) clearTimeout(autoBackupTimerRef.current);
     autoBackupTimerRef.current = setTimeout(() => {
       autoBackupTimerRef.current = null;
+      // Never compete with active module writes on slow mobile connections
+      if (inFlightModuleKeysRef.current.size > 0 || dirtyLocalModulesRef.current.size > 0) {
+        return;
+      }
       lastAutoBackupRefreshAtRef.current = Date.now();
       const snap = latestStateRef.current;
       const schId = activeSchoolIdRef.current || SCHOOL_ID;
@@ -3365,7 +3393,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         },
         'Auto-Synced Full ERP Snapshot'
       );
-    }, 6000);
+    }, 20_000);
   }, []);
 
   // Records EVERY add/edit/delete across ALL 45 fields into the Universal CRDT Ledger (IndexedDB + Dual-Cloud)
@@ -3394,13 +3422,25 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         );
         if (canPushCloud) {
           const hashKey = `${targetSchoolId}__${moduleId}`;
+          // Wait for the primary module write to settle first so mobile bandwidth is NOT split in half!
           const ledgerPromise = trackCloudWrite(
-            saveUniversalLedgerToCloud(
-              targetSchoolId,
-              moduleId,
-              universalLedgersRef.current[moduleId],
-              nowMs
-            )
+            (async () => {
+              await new Promise((r) => setTimeout(r, 150));
+              const activePrimary = inFlightModulePromisesRef.current[hashKey];
+              if (activePrimary) {
+                try {
+                  await activePrimary;
+                } catch {
+                  // Continue with ledger push attempt regardless
+                }
+              }
+              return saveUniversalLedgerToCloud(
+                targetSchoolId,
+                moduleId,
+                universalLedgersRef.current[moduleId],
+                nowMs
+              );
+            })()
           );
           latestLedgerSavePromisesRef.current[hashKey] = ledgerPromise;
           void ledgerPromise.finally(() => {

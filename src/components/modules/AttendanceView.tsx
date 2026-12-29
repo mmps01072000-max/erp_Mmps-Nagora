@@ -510,9 +510,20 @@ export const AttendanceView: React.FC = () => {
     setStudentDrafts({});
     setSaveBanner(
       lang === 'hi'
-        ? `✓ ${entries.length} छात्र उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) सफलतापूर्वक सहेज ली गई हैं!`
-        : `✓ Saved ${entries.length} student attendance entries across ${touchedDates.size} day(s)!`
+        ? `⏳ ${entries.length} छात्र उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) Cloud पर सेव हो रही हैं... कृपया कुछ सेकंड प्रतीक्षा करें।`
+        : `⏳ Saving ${entries.length} student attendance entries (${touchedDates.size} day(s)) to Cloud...`
     );
+    void waitForCloudSave('academic_ops').then((synced) => {
+      setSaveBanner(
+        synced
+          ? lang === 'hi'
+            ? `✓ ${entries.length} छात्र उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) सफलतापूर्वक Cloud पर सेव हो गई हैं!`
+            : `✓ Saved ${entries.length} student attendance entries across ${touchedDates.size} day(s) to Cloud!`
+          : lang === 'hi'
+          ? `⚠️ ${entries.length} उपस्थिति प्रविष्टियाँ फोन में सुरक्षित हैं — नेटवर्क आते ही अपने-आप Cloud पर सेव हो जाएँगी।`
+          : `⚠️ Saved ${entries.length} attendance entries on this device — will auto-sync to Cloud when network stabilizes.`
+      );
+    });
   };
 
   // Direct save for QR check-in form submission
@@ -678,9 +689,20 @@ export const AttendanceView: React.FC = () => {
     setTeacherReasonDrafts({});
     setSaveBanner(
       lang === 'hi'
-        ? `✓ ${allKeys.length} शिक्षक/स्टाफ उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) सफलतापूर्वक सहेज ली गई हैं!`
-        : `✓ Saved ${allKeys.length} staff attendance entries across ${touchedDates.size} day(s)!`
+        ? `⏳ ${allKeys.length} शिक्षक/स्टाफ उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) Cloud पर सेव हो रही हैं...`
+        : `⏳ Saving ${allKeys.length} staff attendance entries (${touchedDates.size} day(s)) to Cloud...`
     );
+    void waitForCloudSave('academic_ops').then((synced) => {
+      setSaveBanner(
+        synced
+          ? lang === 'hi'
+            ? `✓ ${allKeys.length} शिक्षक/स्टाफ उपस्थिति प्रविष्टियाँ (${touchedDates.size} दिन) सफलतापूर्वक Cloud पर सेव हो गई हैं!`
+            : `✓ Saved ${allKeys.length} staff attendance entries across ${touchedDates.size} day(s) to Cloud!`
+          : lang === 'hi'
+          ? `⚠️ ${allKeys.length} स्टाफ उपस्थिति प्रविष्टियाँ फोन में सुरक्षित हैं — नेटवर्क आते ही Cloud पर सेव हो जाएँगी।`
+          : `⚠️ Saved ${allKeys.length} staff attendance entries locally — will auto-sync when online.`
+      );
+    });
   };
 
   // Holiday Management Handlers

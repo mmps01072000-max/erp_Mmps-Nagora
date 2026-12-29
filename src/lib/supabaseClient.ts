@@ -22,10 +22,10 @@ export function isSupabaseEnabled(): boolean {
   );
 }
 
-const SUPABASE_READ_TIMEOUT_MS = 20_000;
-const SUPABASE_WRITE_TIMEOUT_MS = 28_000;
-const SUPABASE_META_TIMEOUT_MS = 6_000;
-const SUPABASE_MEDIA_TIMEOUT_MS = 25_000;
+const SUPABASE_READ_TIMEOUT_MS = 25_000;
+const SUPABASE_WRITE_TIMEOUT_MS = 65_000;
+const SUPABASE_META_TIMEOUT_MS = 8_000;
+const SUPABASE_MEDIA_TIMEOUT_MS = 30_000;
 
 function createTimedSupabaseFetch(): typeof fetch {
   return async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -335,7 +335,7 @@ export async function writeModuleToSupabase(
 
   const cleanSchool = (targetSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
   const docId = getSupabaseModuleDocId(cleanSchool, moduleId);
-  const maxAttempts = 2;
+  const maxAttempts = 3;
 
   let payload: Record<string, unknown>;
   try {
@@ -493,14 +493,27 @@ export async function writeAuxiliaryDocToSupabase(
     return ka.ok;
   }
 
-  try {
-    const { error } = await client
-      .from('mmps_erp_modules')
-      .upsert(row, { onConflict: 'doc_id' });
-    return !error;
-  } catch {
-    return false;
+  for (let attempt = 1; attempt <= 2; attempt += 1) {
+    try {
+      const { error } = await client
+        .from('mmps_erp_modules')
+        .upsert(row, { onConflict: 'doc_id' });
+      if (!error) return true;
+      if (attempt < 2 && isTransientSupabaseNetworkError(error.message)) {
+        await waitMs(1000);
+        continue;
+      }
+      return false;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (attempt < 2 && isTransientSupabaseNetworkError(msg)) {
+        await waitMs(1000);
+        continue;
+      }
+      return false;
+    }
   }
+  return false;
 }
 
 export async function saveMediaToSupabase(mediaDoc: MediaDoc): Promise<boolean> {

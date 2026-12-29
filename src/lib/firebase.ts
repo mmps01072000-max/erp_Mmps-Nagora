@@ -78,6 +78,17 @@ export interface FirestoreErrorInfo {
   };
 }
 
+let firestoreQuotaExhaustedUntilMs = 0;
+
+export function markFirestoreQuotaExhausted(): void {
+  // Back off Firestore backup failover for 30 minutes when genuine quota exhaustion is reported
+  firestoreQuotaExhaustedUntilMs = Date.now() + 30 * 60 * 1000;
+}
+
+export function isFirestoreQuotaExhausted(): boolean {
+  return Date.now() < firestoreQuotaExhaustedUntilMs;
+}
+
 export function isFirestoreQuotaError(error: unknown): boolean {
   const msg = error instanceof Error ? error.message : String(error || '');
   const code = (error as { code?: string } | null)?.code || '';
@@ -85,8 +96,7 @@ export function isFirestoreQuotaError(error: unknown): boolean {
     code === 'resource-exhausted' ||
     msg.includes('resource-exhausted') ||
     msg.includes('Quota limit exceeded') ||
-    msg.includes('Quota exceeded') ||
-    msg.includes('WRITE_QUOTA_BACKOFF_TIMEOUT')
+    msg.includes('Quota exceeded')
   );
 }
 
@@ -97,6 +107,9 @@ export function handleFirestoreError(
   rethrow = false
 ): FirestoreErrorInfo {
   const quotaErr = isFirestoreQuotaError(error);
+  if (quotaErr) {
+    markFirestoreQuotaExhausted();
+  }
   const errInfo: FirestoreErrorInfo = {
     error: error instanceof Error ? error.message : String(error),
     isQuotaError: quotaErr,

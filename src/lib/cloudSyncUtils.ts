@@ -3,6 +3,7 @@ import {
   db,
   handleFirestoreError,
   isFirestoreQuotaError,
+  isFirestoreQuotaExhausted,
   OperationType,
   SCHOOL_ID,
 } from './firebase';
@@ -171,7 +172,9 @@ export function isNetworkOfflineError(error: unknown): boolean {
     msg.includes('client is offline') ||
     msg.includes('failed to get document because the client is offline') ||
     msg.includes('network') ||
-    msg.includes('unavailable')
+    msg.includes('unavailable') ||
+    msg.includes('cloud_write_timeout') ||
+    msg.includes('timed out')
   );
 }
 
@@ -182,7 +185,7 @@ export function isNetworkOfflineError(error: unknown): boolean {
 function withWriteTimeout<T>(promise: Promise<T>, ms = 18000): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new Error('WRITE_QUOTA_BACKOFF_TIMEOUT: Cloud write timed out (likely daily write quota reached).'));
+      reject(new Error('CLOUD_WRITE_TIMEOUT: Cloud write timed out on slow network.'));
     }, ms);
     promise.then(
       (val) => {
@@ -314,11 +317,16 @@ export async function writeModuleToFirestore(
       };
     }
 
-    // DUAL-CLOUD AUTOMATIC FAILOVER:
-    // If browser is online but Supabase timed out / returned 504 / 57014 / was momentarily unreachable,
-    // immediately fail over to Firebase Firestore chunked write so user edits are STILL safely saved in Cloud!
+    // DUAL-CLOUD AUTOMATIC FAILOVER (Quota-Safe):
+    // Only fail over to Firebase Firestore for compact modules (<= 550 KB) when Firestore daily quota is healthy.
+    // Multi-MB modules (e.g. 4 MB academic_ops) must NEVER dump 7+ chunks (4,000+ write units) into Firestore failover;
+    // instead report a retryable network error so Supabase retries automatically without pausing cloud sync.
     const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
-    if (browserOnline) {
+    const payloadBytes = getUtf8ByteLength(serializedJson);
+    const allowFirestoreFailover =
+      browserOnline && !isFirestoreQuotaExhausted() && payloadBytes <= 550_000;
+
+    if (allowFirestoreFailover) {
       const fbRes = await writeModuleToFirestoreInternal(
         targetSchoolId,
         moduleId,
@@ -330,14 +338,14 @@ export async function writeModuleToFirestore(
         markSupabaseCatchupNeeded(targetSchoolId, moduleId, updatedAtMs);
         return fbRes;
       }
-      // Both clouds failed — return accurate combined error
+      // Supabase is primary (no Firebase quota cap): never freeze Supabase retries with isQuotaError=true!
       return {
         ok: false,
         updatedAtMs: supaRes.updatedAtMs,
         chunkCount: fbRes.chunkCount,
         provider: 'supabase',
-        isQuotaError: Boolean(fbRes.isQuotaError),
-        isOfflineError: Boolean(supaRes.isOfflineError || fbRes.isOfflineError),
+        isQuotaError: false,
+        isOfflineError: Boolean(supaRes.isOfflineError || fbRes.isOfflineError || true),
         errorMessage: supaRes.errorMessage || fbRes.errorMessage,
       };
     }
@@ -349,7 +357,7 @@ export async function writeModuleToFirestore(
       provider: 'supabase',
       isQuotaError: false,
       isOfflineError: true,
-      errorMessage: supaRes.errorMessage,
+      errorMessage: supaRes.errorMessage || 'Network timeout while uploading to Cloud',
     };
   }
 

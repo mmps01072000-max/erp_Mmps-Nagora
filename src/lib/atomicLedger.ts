@@ -1,5 +1,11 @@
 import { doc, getDoc, getDocFromServer, setDoc } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType, SCHOOL_ID } from './firebase';
+import {
+  db,
+  handleFirestoreError,
+  isFirestoreQuotaExhausted,
+  OperationType,
+  SCHOOL_ID,
+} from './firebase';
 import {
   AcademicOpsPayload,
   AccessControlPayload,
@@ -16,7 +22,7 @@ import {
   Student,
   StudentsDataPayload,
 } from '../types/erp';
-import { splitJsonIntoByteChunks } from './cloudSyncUtils';
+import { getUtf8ByteLength, splitJsonIntoByteChunks } from './cloudSyncUtils';
 import { stripUndefinedDeep } from './normalizePayload';
 import {
   isSupabaseEnabled,
@@ -439,11 +445,15 @@ export async function writeChunkedSyncDoc(
       if (typeof navigator !== 'undefined' && navigator.onLine === false) {
         return false;
       }
-      // Fall through to Firebase Firestore backup cloud if Supabase timed out while online
-    } catch {
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      // Quota-Safe Guard: Never fail over huge backup snapshots or >500 KB ledgers to Firebase Firestore!
+      // A single 6 MB daily backup snapshot costs ~6,000 Firestore write units and exhausts daily free quota.
+      const isBackupDoc = docId.includes('backup');
+      const payloadBytes = getUtf8ByteLength(serializedJson);
+      if (isBackupDoc || payloadBytes > 500_000 || isFirestoreQuotaExhausted()) {
         return false;
       }
+    } catch {
+      return false;
     }
   }
 
