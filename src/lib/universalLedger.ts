@@ -22,9 +22,14 @@ export interface UniversalCollectionSpec {
   /**
    * Optional cap on active (non-deleted) entries stored in the delta ledger for huge daily logs
    * (e.g. studentAttendance, examMarks) so the ledger stays compact and fast forever while
-   * preserving ALL tombstones and recent months of edits.
+   * preserving recent tombstones and recent months of edits.
    */
   maxActiveEntries?: number;
+  /**
+   * Optional cap on deleted tombstones for huge collections so thousands of old bulk-deleted
+   * rows (e.g. old examMarks) never bloat web_uledger_* past ~150 KB.
+   */
+  maxTombstones?: number;
 }
 
 export interface UniversalModuleSchema {
@@ -352,22 +357,34 @@ export function absorbLegacyCollectionLedger<T>(
 
 function pruneExcessActiveEntries(
   colMap: Record<string, AtomicRecordEntry<Record<string, unknown>>>,
-  maxActiveEntries?: number
+  maxActiveEntries?: number,
+  maxTombstones?: number
 ): Record<string, AtomicRecordEntry<Record<string, unknown>>> {
   if (!maxActiveEntries || maxActiveEntries <= 0) return colMap;
+  const tombstoneLimit =
+    typeof maxTombstones === 'number' && maxTombstones > 0 ? maxTombstones : 250;
   const activeKeys: Array<[string, number]> = [];
+  const deletedKeys: Array<[string, number]> = [];
   for (const [k, v] of Object.entries(colMap)) {
-    if (v && !v.isDeleted) {
+    if (!v) continue;
+    if (v.isDeleted) {
+      deletedKeys.push([k, v.updatedAtMs]);
+    } else {
       activeKeys.push([k, v.updatedAtMs]);
     }
   }
-  if (activeKeys.length <= maxActiveEntries) return colMap;
-  // Keep ALL tombstones forever + the newest maxActiveEntries active records
+  if (activeKeys.length <= maxActiveEntries && deletedKeys.length <= tombstoneLimit) {
+    return colMap;
+  }
+  // Keep the newest maxActiveEntries active records + newest tombstoneLimit tombstones
   activeKeys.sort((a, b) => b[1] - a[1]);
-  const keepSet = new Set(activeKeys.slice(0, maxActiveEntries).map(([k]) => k));
+  deletedKeys.sort((a, b) => b[1] - a[1]);
+  const keepActive = new Set(activeKeys.slice(0, maxActiveEntries).map(([k]) => k));
+  const keepDeleted = new Set(deletedKeys.slice(0, tombstoneLimit).map(([k]) => k));
   const next: Record<string, AtomicRecordEntry<Record<string, unknown>>> = {};
   for (const [k, v] of Object.entries(colMap)) {
-    if (v?.isDeleted || keepSet.has(k)) {
+    if (!v) continue;
+    if ((v.isDeleted && keepDeleted.has(k)) || (!v.isDeleted && keepActive.has(k))) {
       next[k] = v;
     }
   }
@@ -386,7 +403,7 @@ function pruneUniversalLedgerForModule(
     if (!spec.maxActiveEntries) continue;
     const colMap = nextCollections[spec.field];
     if (!colMap) continue;
-    const pruned = pruneExcessActiveEntries(colMap, spec.maxActiveEntries);
+    const pruned = pruneExcessActiveEntries(colMap, spec.maxActiveEntries, spec.maxTombstones);
     if (pruned !== colMap) {
       nextCollections[spec.field] = pruned;
       changed = true;
@@ -470,7 +487,7 @@ export function diffAndUpdateUniversalLedger(
     });
 
     if (fieldChanged) {
-      fieldLedger = pruneExcessActiveEntries(fieldLedger, spec.maxActiveEntries);
+      fieldLedger = pruneExcessActiveEntries(fieldLedger, spec.maxActiveEntries, spec.maxTombstones);
       nextCollections[spec.field] = fieldLedger;
       changed = true;
     }

@@ -993,9 +993,19 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
 
   // All accessible features based on role & granular permissions
   const accessibleFeatures = useMemo(() => {
+    // STRICT STAFF PRIVACY FOR TEACHER PORTAL:
+    // Never expose other staff members' attendance, directory, payroll, or admin staff tools in A-Z Features.
+    const teacherHiddenIds = new Set([
+      's-staff-attendance',
+      'f-faculty-staff',
+      'j-staff-ledger',
+      'p-payroll-salary',
+    ]);
+
     return AZ_FEATURES.filter((item) => {
       if (item.action === 'OPEN_MANUAL') return true;
       if (item.superAdminOnly && userRole !== 'SUPER_ADMIN') return false;
+      if (userRole === 'TEACHER' && teacherHiddenIds.has(item.id)) return false;
       if (!item.tab) return false;
       if (!allowedTabs.includes(item.tab)) return false;
       if (item.requiresTeacherAttendance && userRole === 'TEACHER' && !teacherCanTakeAttendance) {
@@ -1008,6 +1018,26 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
         return false;
       }
       return true;
+    }).map((item) => {
+      if (userRole === 'TEACHER' && item.id === 'l-leave-applications') {
+        return {
+          ...item,
+          titleEn: 'My Leave Application',
+          titleHi: 'मेरा अवकाश आवेदन (निजी)',
+          subtitleEn: 'Only your own leave requests · Privacy Protected',
+          subtitleHi: 'केवल आपका स्वयं का अवकाश आवेदन · अन्य स्टाफ गोपनीय',
+        };
+      }
+      if (userRole === 'TEACHER' && item.id === 't-timetable') {
+        return {
+          ...item,
+          titleEn: 'My Personal Timetable',
+          titleHi: 'मेरी व्यक्तिगत समय-सारणी',
+          subtitleEn: 'Only your assigned periods · Other staff hidden',
+          subtitleHi: 'केवल आपके पीरियड्स · अन्य स्टाफ का टाइम टेबल गोपनीय',
+        };
+      }
+      return item;
     });
   }, [allowedTabs, userRole, teacherCanTakeAttendance, accessControl.permissions]);
 

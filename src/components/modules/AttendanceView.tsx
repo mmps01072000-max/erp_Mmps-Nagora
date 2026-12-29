@@ -121,10 +121,11 @@ export const AttendanceView: React.FC = () => {
       'holidays',
       'auto_generator',
     ];
-    return all.filter((id) =>
-      isSubTabAllowedForRole(userRole, accessControl.permissions, 'attendance', id)
-    );
-  }, [userRole, accessControl.permissions]);
+    return all.filter((id) => {
+      if (isTeacherUser && id === 'teachers') return false;
+      return isSubTabAllowedForRole(userRole, accessControl.permissions, 'attendance', id);
+    });
+  }, [isTeacherUser, userRole, accessControl.permissions]);
 
   const [subTab, setSubTab] = useState<AttendanceSubTab>(
     () => allowedAttendanceSubTabs[0] || 'register'
@@ -2943,17 +2944,19 @@ export const AttendanceView: React.FC = () => {
                 >
                   🎓 छात्र मासिक रजिस्टर (Students)
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setMonthlyReportEntity('STAFF')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
-                    monthlyReportEntity === 'STAFF'
-                      ? 'bg-[#D90429] text-white shadow-xs'
-                      : 'text-slate-700 hover:text-slate-950'
-                  }`}
-                >
-                  👨‍🏫 स्टाफ / शिक्षक मासिक रजिस्टर (Staff)
-                </button>
+                {!isTeacherUser && (
+                  <button
+                    type="button"
+                    onClick={() => setMonthlyReportEntity('STAFF')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold cursor-pointer transition-all ${
+                      monthlyReportEntity === 'STAFF'
+                        ? 'bg-[#D90429] text-white shadow-xs'
+                        : 'text-slate-700 hover:text-slate-950'
+                    }`}
+                  >
+                    👨‍🏫 स्टाफ / शिक्षक मासिक रजिस्टर (Staff)
+                  </button>
+                )}
               </div>
 
               <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-extrabold">

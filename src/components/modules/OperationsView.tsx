@@ -16,6 +16,7 @@ import {
   ShieldCheck,
   Package,
   Printer,
+  Lock,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
@@ -35,11 +36,13 @@ import { InventoryAssetItem, NoticeCategory, VisitorGatePassItem } from '../../t
 import { getEmbedVideoUrl } from '../../lib/routeUtils';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { resolveLoggedInTeacher } from '../../lib/teacherAssignmentUtils';
 
 export const OperationsView: React.FC = () => {
   const {
     lang,
     user,
+    member,
     userRole,
     accessControl,
     coreDirectory,
@@ -49,6 +52,29 @@ export const OperationsView: React.FC = () => {
     updateCoreDirectory,
     updateAcademicOps,
   } = useErp();
+
+  const isTeacherUser = userRole === 'TEACHER';
+  const loggedInTeacher = useMemo(
+    () => (isTeacherUser ? resolveLoggedInTeacher(coreDirectory.teachers, member) : null),
+    [isTeacherUser, coreDirectory.teachers, member]
+  );
+
+  // STRICT PRIVACY FOR TEACHER PORTAL:
+  // Teachers must NEVER see other staff members' or students' leave applications.
+  const visibleLeaveRequests = useMemo(() => {
+    if (!isTeacherUser) return academicOps.leaveRequests;
+    const myId = (loggedInTeacher?.id || member?.entityId || member?.userId || '').trim();
+    const myName = (loggedInTeacher?.name || member?.displayName || '').trim().toLowerCase();
+    const myPhone = (loggedInTeacher?.phone || member?.loginId || '').replace(/\D/g, '').slice(-10);
+    return academicOps.leaveRequests.filter((lv) => {
+      if (lv.applicantType !== 'TEACHER') return false;
+      if (myId && lv.applicantId && lv.applicantId.trim() === myId) return true;
+      const lvPhone = (lv.applicantPhone || '').replace(/\D/g, '').slice(-10);
+      if (myPhone && myPhone.length >= 10 && lvPhone && lvPhone === myPhone) return true;
+      if (myName && lv.applicantName.trim().toLowerCase() === myName) return true;
+      return false;
+    });
+  }, [isTeacherUser, academicOps.leaveRequests, loggedInTeacher, member]);
 
   const allowedOpsSubTabs = useMemo<
     Array<'notices' | 'transport' | 'library' | 'leaves' | 'visitors' | 'inventory'>
@@ -377,20 +403,35 @@ export const OperationsView: React.FC = () => {
 
   const handleSaveLeave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!leaveName.trim()) return;
+    const effectiveType: 'STUDENT' | 'TEACHER' = isTeacherUser ? 'TEACHER' : leaveType;
+    const effectiveName = isTeacherUser
+      ? (loggedInTeacher?.name || member?.displayName || leaveName).trim()
+      : leaveName.trim();
+    if (!effectiveName) return;
     const lvId = editingLeaveId || generateId('lv');
-    const matchedTeacher = coreDirectory.teachers.find(
-      (tItem) => tItem.name.trim().toLowerCase() === leaveName.trim().toLowerCase()
-    );
+    const matchedTeacher = isTeacherUser
+      ? loggedInTeacher
+      : coreDirectory.teachers.find(
+          (tItem) => tItem.name.trim().toLowerCase() === effectiveName.toLowerCase()
+        );
     updateAcademicOps((prev) => {
       const existing = prev.leaveRequests.find((x) => x.id === lvId);
       const lvObj = {
         id: lvId,
-        applicantType: leaveType,
-        applicantId: existing?.applicantId || matchedTeacher?.id || generateId('app'),
-        applicantName: leaveName.trim(),
-        applicantPhone: matchedTeacher?.phone || existing?.applicantPhone || '',
-        classOrRole: matchedTeacher?.designation || leaveType,
+        applicantType: effectiveType,
+        applicantId:
+          existing?.applicantId ||
+          matchedTeacher?.id ||
+          (isTeacherUser
+            ? member?.entityId || member?.userId || generateId('app')
+            : generateId('app')),
+        applicantName: effectiveName,
+        applicantPhone:
+          matchedTeacher?.phone ||
+          (isTeacherUser ? member?.loginId || '' : '') ||
+          existing?.applicantPhone ||
+          '',
+        classOrRole: matchedTeacher?.designation || effectiveType,
         fromDate: leaveFrom,
         toDate: leaveTo,
         reason: leaveReason.trim(),
@@ -411,7 +452,7 @@ export const OperationsView: React.FC = () => {
     const waText =
       `🚨 *स्टाफ अवकाश आवेदन अलर्ट (STAFF LEAVE REQUEST)*\n` +
       `🏫 *${schoolTitle}*\n\n` +
-      `👤 *आवेदक:* ${leaveName.trim()} (${matchedTeacher?.designation || leaveType})\n` +
+      `👤 *आवेदक:* ${effectiveName} (${matchedTeacher?.designation || effectiveType})\n` +
       (matchedTeacher?.phone ? `📞 *मोबाइल:* ${matchedTeacher.phone}\n` : '') +
       `📅 *अवकाश दिनांक:* ${leaveFrom} से ${leaveTo}\n` +
       `📝 *कारण:* ${leaveReason.trim()}\n` +
@@ -419,7 +460,7 @@ export const OperationsView: React.FC = () => {
     const waUrl = buildWhatsAppUrl(managementOfficialPhone, waText);
     setLastLoggedLeaveWaUrl(waUrl);
 
-    if (!editingLeaveId && leaveType === 'TEACHER') {
+    if (!editingLeaveId && effectiveType === 'TEACHER') {
       try {
         const a = document.createElement('a');
         a.href = waUrl;
@@ -434,11 +475,14 @@ export const OperationsView: React.FC = () => {
     }
 
     setEditingLeaveId(null);
-    setLeaveName('');
+    if (!isTeacherUser) {
+      setLeaveName('');
+    }
     setLeaveReason('');
   };
 
   const handleLeaveDecision = (id: string, status: 'APPROVED' | 'REJECTED' | 'PENDING') => {
+    if (isTeacherUser) return;
     updateAcademicOps((prev) => ({
       ...prev,
       leaveRequests: prev.leaveRequests.map((l) =>
@@ -1215,11 +1259,26 @@ export const OperationsView: React.FC = () => {
                   </span>
                 </a>
               )}
-              <select value={leaveType} onChange={(e) => setLeaveType(e.target.value as 'STUDENT' | 'TEACHER')} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white">
-                <option value="TEACHER">Teacher / Staff</option>
-                <option value="STUDENT">Student</option>
-              </select>
-              <input required value={leaveName} onChange={(e) => setLeaveName(e.target.value)} placeholder="Applicant Name" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+              {isTeacherUser ? (
+                <div className="space-y-2">
+                  <div className="px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900 flex items-center gap-2">
+                    <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                    <span>
+                      {lang === 'hi'
+                        ? `आवेदक (लॉक): ${loggedInTeacher?.name || member?.displayName || 'शिक्षक'}`
+                        : `Applicant (Locked): ${loggedInTeacher?.name || member?.displayName || 'Teacher'}`}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <select value={leaveType} onChange={(e) => setLeaveType(e.target.value as 'STUDENT' | 'TEACHER')} className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg bg-white">
+                    <option value="TEACHER">Teacher / Staff</option>
+                    <option value="STUDENT">Student</option>
+                  </select>
+                  <input required value={leaveName} onChange={(e) => setLeaveName(e.target.value)} placeholder="Applicant Name" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                </>
+              )}
               <div className="grid grid-cols-2 gap-2">
                 <input type="date" value={leaveFrom} onChange={(e) => setLeaveFrom(e.target.value)} className="h-9 px-2.5 text-xs font-mono border border-slate-200 rounded-lg" />
                 <input type="date" value={leaveTo} onChange={(e) => setLeaveTo(e.target.value)} className="h-9 px-2.5 text-xs font-mono border border-slate-200 rounded-lg" />
@@ -1235,10 +1294,26 @@ export const OperationsView: React.FC = () => {
             </form>
 
             <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-              {academicOps.leaveRequests.length === 0 ? (
-                <div className="p-8 text-center text-sm text-slate-500">No leave requests pending.</div>
+              {isTeacherUser && (
+                <div className="px-4 py-3 bg-indigo-50/80 border-b border-indigo-200 flex items-center gap-2.5 text-xs text-indigo-900 font-semibold">
+                  <Lock className="w-4 h-4 text-indigo-700 shrink-0" />
+                  <span>
+                    {lang === 'hi'
+                      ? 'प्राइवेसी सुरक्षित: यहाँ केवल आपके स्वयं के अवकाश आवेदन दिखाई दे रहे हैं। अन्य स्टाफ सदस्यों के अवकाश आवेदन गोपनीय रखे गए हैं।'
+                      : 'Privacy Protected: Showing only your own leave applications. Other staff leave records remain confidential.'}
+                  </span>
+                </div>
+              )}
+              {visibleLeaveRequests.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">
+                  {isTeacherUser
+                    ? lang === 'hi'
+                      ? 'आपका अभी कोई अवकाश आवेदन दर्ज नहीं है।'
+                      : 'You have no leave requests submitted yet.'
+                    : 'No leave requests pending.'}
+                </div>
               ) : (
-                academicOps.leaveRequests.map((lv) => {
+                visibleLeaveRequests.map((lv) => {
                   const matchedTch = coreDirectory.teachers.find(
                     (tItem) =>
                       tItem.id === lv.applicantId ||
@@ -1261,6 +1336,7 @@ export const OperationsView: React.FC = () => {
                         ? '❌ अस्वीकृत (REJECTED)'
                         : '⏳ विचाराधीन (PENDING)'
                     }* किया गया है।`;
+                  const canModifyThisLeave = !isTeacherUser || lv.status === 'PENDING';
                   return (
                     <div key={lv.id} className="p-4 flex flex-wrap items-center justify-between gap-4 text-xs">
                       <div>
@@ -1283,34 +1359,38 @@ export const OperationsView: React.FC = () => {
                         <p className="text-slate-600 mt-0.5">{lv.reason}</p>
                         <p className="font-mono text-slate-500 mt-0.5">
                           {lv.fromDate} to {lv.toDate}
-                          {staffPhone ? ` • 📞 ${staffPhone}` : ''}
+                          {!isTeacherUser && staffPhone ? ` • 📞 ${staffPhone}` : ''}
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleLeaveDecision(lv.id, 'APPROVED')}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                            lv.status === 'APPROVED'
-                              ? 'bg-emerald-700 text-white'
-                              : 'border border-emerald-200 text-emerald-700 hover:bg-emerald-50'
-                          }`}
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Approve</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleLeaveDecision(lv.id, 'REJECTED')}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
-                            lv.status === 'REJECTED'
-                              ? 'bg-red-600 text-white'
-                              : 'border border-red-200 text-red-600 hover:bg-red-50'
-                          }`}
-                        >
-                          <XIcon className="w-3.5 h-3.5" />
-                          <span>Reject</span>
-                        </button>
+                        {!isTeacherUser && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleLeaveDecision(lv.id, 'APPROVED')}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                                lv.status === 'APPROVED'
+                                  ? 'bg-emerald-700 text-white'
+                                  : 'border border-emerald-200 text-emerald-700 hover:bg-emerald-50'
+                              }`}
+                            >
+                              <Check className="w-3.5 h-3.5" />
+                              <span>Approve</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleLeaveDecision(lv.id, 'REJECTED')}
+                              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer ${
+                                lv.status === 'REJECTED'
+                                  ? 'bg-red-600 text-white'
+                                  : 'border border-red-200 text-red-600 hover:bg-red-50'
+                              }`}
+                            >
+                              <XIcon className="w-3.5 h-3.5" />
+                              <span>Reject</span>
+                            </button>
+                          </>
+                        )}
                         <a
                           href={buildWhatsAppUrl(managementOfficialPhone, mgmtWaMsg)}
                           target="_blank"
@@ -1321,7 +1401,7 @@ export const OperationsView: React.FC = () => {
                           <MessageCircle className="w-3.5 h-3.5" />
                           <span>{lang === 'hi' ? 'मैनेजमेंट WhatsApp' : 'Mgmt WA'}</span>
                         </a>
-                        {staffPhone && (
+                        {!isTeacherUser && staffPhone && (
                           <a
                             href={buildWhatsAppUrl(staffPhone, staffReplyMsg)}
                             target="_blank"
@@ -1333,34 +1413,38 @@ export const OperationsView: React.FC = () => {
                             <span>{lang === 'hi' ? 'स्टाफ को सूचित करें' : 'Notify Staff'}</span>
                           </a>
                         )}
-                        <button
-                          type="button"
-                          title="Edit Leave Request"
-                          onClick={() => {
-                            setEditingLeaveId(lv.id);
-                            setLeaveType(lv.applicantType);
-                            setLeaveName(lv.applicantName);
-                            setLeaveFrom(lv.fromDate);
-                            setLeaveTo(lv.toDate);
-                            setLeaveReason(lv.reason);
-                          }}
-                          className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
-                        >
-                          <Edit2 className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          title="Delete Leave Request"
-                          onClick={() =>
-                            updateAcademicOps((prev) => ({
-                              ...prev,
-                              leaveRequests: prev.leaveRequests.filter((x) => x.id !== lv.id),
-                            }))
-                          }
-                          className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {canModifyThisLeave && (
+                          <>
+                            <button
+                              type="button"
+                              title="Edit Leave Request"
+                              onClick={() => {
+                                setEditingLeaveId(lv.id);
+                                setLeaveType(lv.applicantType);
+                                setLeaveName(lv.applicantName);
+                                setLeaveFrom(lv.fromDate);
+                                setLeaveTo(lv.toDate);
+                                setLeaveReason(lv.reason);
+                              }}
+                              className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              title="Delete Leave Request"
+                              onClick={() =>
+                                updateAcademicOps((prev) => ({
+                                  ...prev,
+                                  leaveRequests: prev.leaveRequests.filter((x) => x.id !== lv.id),
+                                }))
+                              }
+                              className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );

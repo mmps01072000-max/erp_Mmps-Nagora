@@ -78,6 +78,7 @@ import {
   fetchMediaByIdFromSupabase,
   isSupabaseEnabled,
   loadMediaFromSupabase,
+  readModuleFromSupabase,
   readModuleTimestampFromSupabase,
   saveMediaToSupabase,
   subscribeSupabaseModules,
@@ -1571,7 +1572,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       explicitSchoolId?: string,
       explicitUpdatedAtMs?: number,
       forcePush = false,
-      skipRemoteMerge = false
+      skipRemoteMerge = false,
+      skipInitialLocalBackup = false
     ): Promise<boolean> => {
       const targetSchoolId = (explicitSchoolId || activeSchoolIdRef.current || SCHOOL_ID).trim();
       const hashKey = `${targetSchoolId}__${moduleId}`;
@@ -1589,7 +1591,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // If user selected 100% Local Unlimited mode, save locally + Express only (keep pendingCloudWrite=true so switching back to Cloud never wipes local edits!)
       if (storageModeRef.current === 'LOCAL_UNLIMITED') {
         const serializedHash = JSON.stringify(outgoingPayload);
-        saveLocalModuleBackup(moduleId, payload, true, targetSchoolId, updatedAtMs);
+        if (!skipInitialLocalBackup) {
+          saveLocalModuleBackup(moduleId, payload, true, targetSchoolId, updatedAtMs);
+        }
         pendingPayloadsRef.current[hashKey] = {
           moduleId,
           data: payload,
@@ -1630,7 +1634,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         schoolId: targetSchoolId,
         updatedAtMs,
       };
-      saveLocalModuleBackup(moduleId, payload, true, targetSchoolId, updatedAtMs);
+      if (!skipInitialLocalBackup) {
+        saveLocalModuleBackup(moduleId, payload, true, targetSchoolId, updatedAtMs);
+      }
       updatePendingCounter();
 
       // SERIALIZED PER-MODULE LOCK:
@@ -1809,14 +1815,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
 
               // Always apply our Universal CRDT Ledger right before Cloud write so no ledger-protected
-              // record (salary slip, fee receipt, attendance, notice, student) can ever be dropped
-              const ledgerEnforced = stripUndefinedDeep(
-                applyUniversalLedgerToModule(
-                  job.moduleId,
-                  payloadToSave,
-                  finalUpdatedAtMs,
-                  universalLedgersRef.current[job.moduleId]
-                )
+              // record (salary slip, fee receipt, attendance, notice, student) can ever be dropped.
+              // Both payloadToSave and ledger entries are already undefined-stripped, avoiding a second O(N) deep-clone.
+              const ledgerEnforced = applyUniversalLedgerToModule(
+                job.moduleId,
+                payloadToSave,
+                finalUpdatedAtMs,
+                universalLedgersRef.current[job.moduleId]
               );
               const ledgerEnforcedJson = JSON.stringify(ledgerEnforced);
               if (ledgerEnforcedJson !== finalSerializedHash) {
@@ -3107,20 +3112,51 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (updatedAtMs <= currentTs) return;
 
         void (async () => {
-          await syncModuleLedgersFromCloud(targetSchoolId, mId);
+          let finalPayload = payload;
+          let finalTs = updatedAtMs;
+
+          // CRITICAL SHARD REHYDRATION GUARD FOR academic_ops:
+          // web_academic_ops stores studentAttendance: [] + _attendanceSharded: true while the real
+          // attendance rows live in compact monthly shards (web_att_YYYY-MM). NEVER apply the raw
+          // Realtime row directly or back-month attendance will instantly disappear!
+          const isShardedAcademicOps =
+            mId === 'academic_ops' &&
+            (Boolean(payload._attendanceSharded) ||
+              !Array.isArray(payload.studentAttendance) ||
+              payload.studentAttendance.length === 0);
+
+          if (isShardedAcademicOps) {
+            const hydrated = await readModuleFromSupabase(targetSchoolId, 'academic_ops', 0, 1);
+            if (!hydrated.reachable || !hydrated.exists || !hydrated.data) {
+              return;
+            }
+            const localAttCount = latestStateRef.current.academicOps?.studentAttendance?.length || 0;
+            const remoteAttCount = Array.isArray(hydrated.data.studentAttendance)
+              ? hydrated.data.studentAttendance.length
+              : 0;
+            if (localAttCount > 0 && remoteAttCount === 0) {
+              // Never wipe existing local attendance with an unexpectedly empty shard hydration
+              return;
+            }
+            finalPayload = hydrated.data;
+            finalTs = Math.max(updatedAtMs, hydrated.updatedAtMs || updatedAtMs);
+          } else {
+            await syncModuleLedgersFromCloud(targetSchoolId, mId);
+          }
+
           if (dirtyLocalModulesRef.current.has(hashKey) || inFlightModuleKeysRef.current.has(hashKey)) {
             return;
           }
           const latestCurrentTs = moduleTimestampsRef.current[hashKey] || 0;
-          if (updatedAtMs <= latestCurrentTs) return;
+          if (finalTs <= latestCurrentTs) return;
 
           const nextKnown = Math.max(
             lastKnownCloudTsRef.current[hashKey] || 0,
-            updatedAtMs
+            finalTs
           );
           lastKnownCloudTsRef.current[hashKey] = nextKnown;
           persistCloudTsEntry(hashKey, nextKnown);
-          applySingleModuleToState(mId, payload, targetSchoolId, updatedAtMs, false);
+          applySingleModuleToState(mId, finalPayload, targetSchoolId, finalTs, false);
           if (dirtyLocalModulesRef.current.size === 0) {
             setSyncStatus('connected');
             setSyncError(null);
@@ -3236,8 +3272,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       // ZERO-DELAY IMMEDIATE CLOUD WRITE FOR ALL 5 ERP MODULES!
       // pushModuleUpdate already serializes per-module writes via inFlightModuleKeysRef + queuedModulePayloadsRef,
-      // so rapid clicks coalesce safely with ZERO race conditions AND ZERO 450ms drop window on mobile/tab close.
-      void trackCloudWrite(pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs));
+      // and skipInitialLocalBackup=true avoids duplicating the saveLocalModuleBackup call we just ran above.
+      void trackCloudWrite(
+        pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs, false, false, true)
+      );
     },
     [markLiveSaveState, pushModuleUpdate, trackCloudWrite, updatePendingCounter]
   );

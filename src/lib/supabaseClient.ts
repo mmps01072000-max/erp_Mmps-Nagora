@@ -231,41 +231,56 @@ export async function readModuleFromSupabase(
       let payloadObj = data.payload as Record<string, unknown>;
       let updatedAtMs = Number(data.updated_at_ms || 1);
 
-      if (moduleId === 'academic_ops' && !shardRes.error && Array.isArray(shardRes.data)) {
-        const unpackedShardRows = [];
-        const remoteMonths = new Set<string>();
-        for (const row of shardRes.data as Array<{
-          doc_id?: string;
-          payload?: unknown;
-          updated_at_ms?: number;
-        }>) {
-          if (!row?.payload || !isCompactAttendanceMonthShard(row.payload)) continue;
-          const monthKey = row.payload.month;
-          remoteMonths.add(monthKey);
-          lastSyncedAttShardHashByKey.set(
-            `${cleanSchool}__${monthKey}`,
-            JSON.stringify(row.payload)
-          );
-          const rowTs = Number(row.updated_at_ms || 0);
-          if (rowTs > updatedAtMs) updatedAtMs = rowTs;
-          const rows = unpackAttendanceMonthShard(row.payload);
-          for (const rec of rows) unpackedShardRows.push(rec);
-        }
-
-        if (remoteMonths.size > 0) {
-          knownRemoteAttMonthsBySchool.set(cleanSchool, remoteMonths);
-        }
-
-        const legacyAtt = Array.isArray(payloadObj.studentAttendance)
-          ? payloadObj.studentAttendance
-          : [];
-        if (unpackedShardRows.length > 0 || payloadObj._attendanceSharded) {
-          const mergedAtt = mergeShardedAndLegacyAttendance(unpackedShardRows, legacyAtt);
-          const { _attendanceSharded: _s, _attendanceMonths: _m, ...restPayload } = payloadObj;
-          payloadObj = {
-            ...restPayload,
-            studentAttendance: mergedAtt,
+      if (moduleId === 'academic_ops') {
+        if (shardRes.error && payloadObj._attendanceSharded) {
+          if (attempt < attempts && isTransientSupabaseNetworkError(shardRes.error.message)) {
+            await waitMs(450 * attempt);
+            continue;
+          }
+          return {
+            reachable: false,
+            exists: false,
+            updatedAtMs: 0,
+            errorMessage: shardRes.error.message || 'Attendance shards failed to load',
           };
+        }
+
+        if (!shardRes.error && Array.isArray(shardRes.data)) {
+          const unpackedShardRows = [];
+          const remoteMonths = new Set<string>();
+          for (const row of shardRes.data as Array<{
+            doc_id?: string;
+            payload?: unknown;
+            updated_at_ms?: number;
+          }>) {
+            if (!row?.payload || !isCompactAttendanceMonthShard(row.payload)) continue;
+            const monthKey = row.payload.month;
+            remoteMonths.add(monthKey);
+            lastSyncedAttShardHashByKey.set(
+              `${cleanSchool}__${monthKey}`,
+              JSON.stringify(row.payload)
+            );
+            const rowTs = Number(row.updated_at_ms || 0);
+            if (rowTs > updatedAtMs) updatedAtMs = rowTs;
+            const rows = unpackAttendanceMonthShard(row.payload);
+            for (const rec of rows) unpackedShardRows.push(rec);
+          }
+
+          if (remoteMonths.size > 0) {
+            knownRemoteAttMonthsBySchool.set(cleanSchool, remoteMonths);
+          }
+
+          const legacyAtt = Array.isArray(payloadObj.studentAttendance)
+            ? payloadObj.studentAttendance
+            : [];
+          if (unpackedShardRows.length > 0 || payloadObj._attendanceSharded) {
+            const mergedAtt = mergeShardedAndLegacyAttendance(unpackedShardRows, legacyAtt);
+            const { _attendanceSharded: _s, _attendanceMonths: _m, ...restPayload } = payloadObj;
+            payloadObj = {
+              ...restPayload,
+              studentAttendance: mergedAtt,
+            };
+          }
         }
       }
 
@@ -498,7 +513,14 @@ export async function writeModuleToSupabase(
   if (moduleId === 'academic_ops' && Array.isArray(payload.studentAttendance)) {
     const shards = packAttendanceByMonth(payload.studentAttendance);
     const knownMonths = knownRemoteAttMonthsBySchool.get(cleanSchool) || new Set<string>();
-    const allMonthKeys = new Set<string>([...shards.keys(), ...knownMonths]);
+
+    // ANTI-WIPE SAFETY GUARD:
+    // If remote shards are known to exist (e.g., 6 historical months) but the outgoing payload
+    // somehow has 0 attendance rows (e.g., race/stale state), NEVER overwrite existing remote shards with empty rows!
+    const allMonthKeys =
+      shards.size === 0 && knownMonths.size > 0
+        ? new Set<string>()
+        : new Set<string>(shards.keys());
 
     const dirtyShards: Array<{
       monthKey: string;
@@ -508,15 +530,8 @@ export async function writeModuleToSupabase(
     }> = [];
 
     for (const monthKey of allMonthKeys) {
-      const shard: CompactAttendanceMonthShard = shards.get(monthKey) || {
-        v: 1,
-        month: monthKey,
-        students: [],
-        classes: [],
-        sections: [],
-        markers: [],
-        rows: [],
-      };
+      const shard = shards.get(monthKey);
+      if (!shard) continue;
       const serialized = JSON.stringify(shard);
       const cacheKey = `${cleanSchool}__${monthKey}`;
       if (lastSyncedAttShardHashByKey.get(cacheKey) !== serialized) {
@@ -568,12 +583,13 @@ export async function writeModuleToSupabase(
       knownRemoteAttMonthsBySchool.set(cleanSchool, nextKnown);
     }
 
+    const preservedMonths = Array.from(new Set([...knownMonths, ...shards.keys()])).sort();
     // Strip bulky studentAttendance from web_academic_ops (now ~290 KB instead of 4.03 MB!)
     payloadToWrite = {
       ...payload,
       studentAttendance: [],
       _attendanceSharded: true,
-      _attendanceMonths: Array.from(shards.keys()).sort(),
+      _attendanceMonths: preservedMonths,
     };
   }
 

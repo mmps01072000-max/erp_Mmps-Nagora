@@ -21,6 +21,10 @@ import {
   Copy,
   ClipboardPaste,
   Check,
+  Lock,
+  Printer,
+  Download,
+  Clock,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
@@ -32,6 +36,14 @@ import { copyTextSafe, HomeworkAttachmentList, HomeworkTextDisplay } from '../Ho
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { SchoolBellControlView } from './SchoolBellControlView';
 import { CombinedTimetableSection } from '../CombinedTimetableSection';
+import {
+  buildTeacherPersonalSchedule,
+  resolveLoggedInTeacher,
+} from '../../lib/teacherAssignmentUtils';
+import {
+  exportSingleTeacherTimetableExcel,
+  printSingleTeacherTimetable,
+} from '../../lib/timetableExportUtils';
 
 type AcademicsSubTab = 'sessions' | 'classes' | 'timetable' | 'homework' | 'syllabus' | 'ptm' | 'bell';
 
@@ -39,6 +51,7 @@ export const AcademicsView: React.FC = () => {
   const {
     lang,
     userRole,
+    member,
     accessControl,
     activeSession,
     setActiveSession,
@@ -54,6 +67,19 @@ export const AcademicsView: React.FC = () => {
     deleteCloudAttachment,
     user,
   } = useErp();
+
+  const isTeacherUser = userRole === 'TEACHER';
+  const loggedInTeacher = useMemo(
+    () => (isTeacherUser ? resolveLoggedInTeacher(coreDirectory.teachers, member) : null),
+    [isTeacherUser, coreDirectory.teachers, member]
+  );
+  const personalTeacherSlots = useMemo(
+    () =>
+      isTeacherUser && loggedInTeacher
+        ? buildTeacherPersonalSchedule(loggedInTeacher, academicOps.timetableEntries)
+        : [],
+    [isTeacherUser, loggedInTeacher, academicOps.timetableEntries]
+  );
 
   const allowedAcademicsSubTabs = useMemo<AcademicsSubTab[]>(() => {
     const all: AcademicsSubTab[] = [
@@ -1324,27 +1350,150 @@ export const AcademicsView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 3: Weekly Timetable (with Combined Class Groups) */}
-      {subTab === 'timetable' && (
-        <CombinedTimetableSection
-          lang={lang}
-          coreDirectory={coreDirectory}
-          timetableEntries={academicOps.timetableEntries}
-          combinedClassGroups={academicOps.combinedClassGroups || []}
-          onSaveTimetable={(updater) =>
-            updateAcademicOps((prev) => ({
-              ...prev,
-              timetableEntries: updater(prev.timetableEntries),
-            }))
-          }
-          onSaveGroups={(updater) =>
-            updateAcademicOps((prev) => ({
-              ...prev,
-              combinedClassGroups: updater(prev.combinedClassGroups || []),
-            }))
-          }
-        />
-      )}
+      {/* SubTab 3: Weekly Timetable (Privacy-Scoped Personal View for Teachers; Full Master Timetable for Admin) */}
+      {subTab === 'timetable' &&
+        (isTeacherUser ? (
+          <div className="space-y-4">
+            <div className="bg-white border-2 border-indigo-200 rounded-2xl p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                <div>
+                  <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-[11px] font-black mb-1.5">
+                    <Lock className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'hi'
+                        ? 'प्राइवेसी सुरक्षित · केवल आपकी व्यक्तिगत समय-सारणी'
+                        : 'Privacy Protected · Personal Teaching Timetable Only'}
+                    </span>
+                  </div>
+                  <h2 className="text-lg font-black text-[#0B1D51]">
+                    {lang === 'hi' ? 'मेरी समय-सारणी' : 'My Personal Timetable'} —{' '}
+                    {loggedInTeacher?.name || member?.displayName || 'Teacher'}
+                  </h2>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {lang === 'hi'
+                      ? 'अन्य स्टाफ सदस्यों का टाइम टेबल गोपनीय रखा गया है। यहाँ केवल आपके निर्धारित पीरियड्स दिखाए जा रहे हैं।'
+                      : 'Other staff members’ timetables are hidden for privacy. Only periods assigned to you are shown below.'}
+                  </p>
+                </div>
+                {loggedInTeacher && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        printSingleTeacherTimetable(
+                          loggedInTeacher,
+                          academicOps.timetableEntries,
+                          coreDirectory.settings
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-bold cursor-pointer shadow-xs"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>{lang === 'hi' ? 'मेरा टाइम टेबल प्रिंट करें' : 'Print My Timetable'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        exportSingleTeacherTimetableExcel(
+                          loggedInTeacher,
+                          academicOps.timetableEntries,
+                          coreDirectory.settings
+                        )
+                      }
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer shadow-xs"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{lang === 'hi' ? 'Excel डाउनलोड' : 'Export Excel'}</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {personalTeacherSlots.length === 0 ? (
+                <div className="py-12 text-center text-sm text-slate-500">
+                  {lang === 'hi'
+                    ? 'अभी आपके लिए कोई पीरियड असाइन नहीं किया गया है। कृपया प्राचार्य / एडमिन से संपर्क करें।'
+                    : 'No teaching periods have been assigned to you yet. Please contact Admin / Principal.'}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 pt-4">
+                  {(['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const).map(
+                    (dayName) => {
+                      const daySlots = personalTeacherSlots
+                        .filter((s) => s.day === dayName || s.day === 'All Days')
+                        .sort((a, b) => a.periodNo - b.periodNo);
+                      return (
+                        <div
+                          key={dayName}
+                          className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden"
+                        >
+                          <div className="px-3.5 py-2 bg-[#0B1D51] text-white flex items-center justify-between">
+                            <span className="text-xs font-black tracking-wide">{dayName}</span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-white/15">
+                              {daySlots.length} {lang === 'hi' ? 'पीरियड' : 'Periods'}
+                            </span>
+                          </div>
+                          {daySlots.length === 0 ? (
+                            <div className="p-4 text-center text-xs text-slate-400">
+                              {lang === 'hi' ? 'कोई पीरियड नहीं' : 'No periods'}
+                            </div>
+                          ) : (
+                            <div className="divide-y divide-slate-200/80 bg-white">
+                              {daySlots.map((slot) => (
+                                <div key={`${dayName}_${slot.id}`} className="p-3 flex items-start justify-between gap-2">
+                                  <div>
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="inline-flex items-center justify-center px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800 text-[10px] font-black">
+                                        P{slot.periodNo}
+                                      </span>
+                                      <span className="text-xs font-black text-slate-900">
+                                        {slot.subject}
+                                      </span>
+                                    </div>
+                                    <p className="text-[11px] font-bold text-[#0018A8] mt-1">
+                                      {slot.combinedGroupLabel
+                                        ? `${slot.combinedGroupLabel}`
+                                        : `${slot.className}${slot.section ? ` (${slot.section})` : ''}`}
+                                    </p>
+                                  </div>
+                                  <div className="text-[11px] font-mono text-slate-500 flex items-center gap-1 shrink-0">
+                                    <Clock className="w-3 h-3 text-slate-400" />
+                                    <span>
+                                      {slot.startTime}–{slot.endTime}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+          <CombinedTimetableSection
+            lang={lang}
+            coreDirectory={coreDirectory}
+            timetableEntries={academicOps.timetableEntries}
+            combinedClassGroups={academicOps.combinedClassGroups || []}
+            onSaveTimetable={(updater) =>
+              updateAcademicOps((prev) => ({
+                ...prev,
+                timetableEntries: updater(prev.timetableEntries),
+              }))
+            }
+            onSaveGroups={(updater) =>
+              updateAcademicOps((prev) => ({
+                ...prev,
+                combinedClassGroups: updater(prev.combinedClassGroups || []),
+              }))
+            }
+          />
+        ))}
 
       {/* SubTab 4: Homework (Class-wise PDF / Word / JPG Images) */}
       {subTab === 'homework' && (
