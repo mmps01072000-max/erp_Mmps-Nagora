@@ -38,6 +38,7 @@ import { SchoolBellControlView } from './SchoolBellControlView';
 import { CombinedTimetableSection } from '../CombinedTimetableSection';
 import {
   buildTeacherPersonalSchedule,
+  getTeacherAcademicScope,
   resolveLoggedInTeacher,
 } from '../../lib/teacherAssignmentUtils';
 import {
@@ -80,6 +81,28 @@ export const AcademicsView: React.FC = () => {
         : [],
     [isTeacherUser, loggedInTeacher, academicOps.timetableEntries]
   );
+
+  // Strict Teacher Class + Subject Scope for Homework & Syllabus (Admin sees all; Teacher sees ONLY assigned class+subject)
+  const teacherAcademicScope = useMemo(
+    () =>
+      getTeacherAcademicScope(
+        loggedInTeacher,
+        academicOps.timetableEntries,
+        coreDirectory.classes.map((c) => c.name),
+        coreDirectory.subjects.map((s) => s.name)
+      ),
+    [loggedInTeacher, academicOps.timetableEntries, coreDirectory.classes, coreDirectory.subjects]
+  );
+  const isTeacherAcademicLocked = isTeacherUser && !teacherAcademicScope.hasAnyAssignment;
+
+  const visibleHomeworkClasses = useMemo(() => {
+    if (!isTeacherUser) return coreDirectory.classes;
+    return coreDirectory.classes.filter((c) =>
+      teacherAcademicScope.allowedClassNames.some(
+        (ac) => ac.trim().toLowerCase() === c.name.trim().toLowerCase()
+      )
+    );
+  }, [isTeacherUser, coreDirectory.classes, teacherAcademicScope.allowedClassNames]);
 
   const allowedAcademicsSubTabs = useMemo<AcademicsSubTab[]>(() => {
     const all: AcademicsSubTab[] = [
@@ -225,11 +248,72 @@ export const AcademicsView: React.FC = () => {
   const [ptmVenue, setPtmVenue] = useState('विद्यालय मुख्य सभागार (MMPS Main Campus)');
   const [ptmAgenda, setPtmAgenda] = useState('');
 
-  const syllabusList = useMemo(() => {
+  const visibleHwSubjects = useMemo(() => {
+    if (!isTeacherUser) return coreDirectory.subjects.map((s) => s.name);
+    return teacherAcademicScope.getAllowedSubjectsForClass(hwClass);
+  }, [isTeacherUser, coreDirectory.subjects, teacherAcademicScope, hwClass]);
+
+  const visibleSylSubjects = useMemo(() => {
+    if (!isTeacherUser) return coreDirectory.subjects.map((s) => s.name);
+    return teacherAcademicScope.getAllowedSubjectsForClass(sylClass);
+  }, [isTeacherUser, coreDirectory.subjects, teacherAcademicScope, sylClass]);
+
+  // Keep Teacher's selected homework class & subject strictly inside their assigned scope
+  useEffect(() => {
+    if (!isTeacherUser) return;
+    if (visibleHomeworkClasses.length === 0) {
+      setHwClass('');
+      setHwSubject('');
+      return;
+    }
+    const validClass = visibleHomeworkClasses.some(
+      (c) => c.name.trim().toLowerCase() === hwClass.trim().toLowerCase()
+    );
+    const nextClass = validClass ? hwClass : visibleHomeworkClasses[0].name;
+    if (!validClass) setHwClass(nextClass);
+    const allowedSubs = teacherAcademicScope.getAllowedSubjectsForClass(nextClass);
+    if (
+      allowedSubs.length > 0 &&
+      !allowedSubs.some((s) => s.trim().toLowerCase() === hwSubject.trim().toLowerCase())
+    ) {
+      setHwSubject(allowedSubs[0]);
+    }
+  }, [isTeacherUser, visibleHomeworkClasses, hwClass, hwSubject, teacherAcademicScope]);
+
+  // Keep Teacher's selected syllabus class & subject strictly inside their assigned scope
+  useEffect(() => {
+    if (!isTeacherUser) return;
+    if (visibleHomeworkClasses.length === 0) {
+      setSylClass('');
+      setSylSubject('');
+      return;
+    }
+    const validClass = visibleHomeworkClasses.some(
+      (c) => c.name.trim().toLowerCase() === sylClass.trim().toLowerCase()
+    );
+    const nextClass = validClass ? sylClass : visibleHomeworkClasses[0].name;
+    if (!validClass) setSylClass(nextClass);
+    const allowedSubs = teacherAcademicScope.getAllowedSubjectsForClass(nextClass);
+    if (
+      allowedSubs.length > 0 &&
+      !allowedSubs.some((s) => s.trim().toLowerCase() === sylSubject.trim().toLowerCase())
+    ) {
+      setSylSubject(allowedSubs[0]);
+    }
+  }, [isTeacherUser, visibleHomeworkClasses, sylClass, sylSubject, teacherAcademicScope]);
+
+  const scopedSyllabusAll = useMemo(() => {
     const all = academicOps.syllabusItems || [];
-    if (sylFilterClass === 'ALL') return all;
-    return all.filter((item) => item.className === sylFilterClass);
-  }, [academicOps.syllabusItems, sylFilterClass]);
+    if (!isTeacherUser) return all;
+    return all.filter((item) => teacherAcademicScope.canAccessSyllabus(item));
+  }, [academicOps.syllabusItems, isTeacherUser, teacherAcademicScope]);
+
+  const syllabusList = useMemo(() => {
+    if (sylFilterClass === 'ALL') return scopedSyllabusAll;
+    return scopedSyllabusAll.filter(
+      (item) => item.className.trim().toLowerCase() === sylFilterClass.trim().toLowerCase()
+    );
+  }, [scopedSyllabusAll, sylFilterClass]);
 
   const overallSyllabusAverage = useMemo(() => {
     if (syllabusList.length === 0) return 0;
@@ -458,6 +542,7 @@ export const AcademicsView: React.FC = () => {
 
   const handleSaveHomework = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isTeacherAcademicLocked) return;
     const cleanHi = hwTextHi.trim();
     const cleanEn = hwTextEn.trim();
     const cleanLegacyDesc = hwDesc.trim();
@@ -484,6 +569,9 @@ export const AcademicsView: React.FC = () => {
       '';
 
     if (editingHwId) {
+      if (isTeacherUser && !teacherAcademicScope.canAccessHomework({ className: hwClass, subject: hwSubject })) {
+        return;
+      }
       const existing = coreDirectory.homework.find((x) => x.id === editingHwId);
       const hwObj: HomeworkItem = {
         id: editingHwId,
@@ -496,7 +584,7 @@ export const AcademicsView: React.FC = () => {
         textEn: cleanEn || undefined,
         dueDate: hwDueDate,
         assignedDate: existing?.assignedDate || todayIso(),
-        teacherName: existing?.teacherName || user?.displayName || 'Admin',
+        teacherName: existing?.teacherName || loggedInTeacher?.name || user?.displayName || 'Admin',
         attachments: hwAttachments.length > 0 ? hwAttachments : undefined,
       };
       updateCoreDirectory((prev) => ({
@@ -512,10 +600,17 @@ export const AcademicsView: React.FC = () => {
       return;
     }
 
-    const targetClasses =
+    const rawTargets =
       hwMultiClassMode && hwSelectedClasses.length > 0 ? hwSelectedClasses : [hwClass];
+    const targetClasses = isTeacherUser
+      ? rawTargets.filter((cls) =>
+          teacherAcademicScope.canAccessHomework({ className: cls, subject: hwSubject })
+        )
+      : rawTargets;
+    if (targetClasses.length === 0) return;
+
     const assignedDate = todayIso();
-    const authorName = user?.displayName || 'Admin';
+    const authorName = loggedInTeacher?.name || user?.displayName || 'Admin';
 
     const newItems: HomeworkItem[] = targetClasses.map((clsName) => ({
       id: generateId('hw'),
@@ -546,6 +641,7 @@ export const AcademicsView: React.FC = () => {
   };
 
   const handleDeleteHomework = (hw: HomeworkItem) => {
+    if (isTeacherUser && !teacherAcademicScope.canAccessHomework(hw)) return;
     const remaining = coreDirectory.homework.filter((x) => x.id !== hw.id);
     updateCoreDirectory((prev) => ({
       ...prev,
@@ -562,16 +658,25 @@ export const AcademicsView: React.FC = () => {
     });
   };
 
-  const filteredHomeworkList = useMemo(() => {
+  const scopedHomeworkAll = useMemo(() => {
     const list = coreDirectory.homework || [];
-    if (hwFilterClass === 'ALL') return list;
-    return list.filter(
+    if (!isTeacherUser) return list;
+    return list.filter((hw) => teacherAcademicScope.canAccessHomework(hw));
+  }, [coreDirectory.homework, isTeacherUser, teacherAcademicScope]);
+
+  const filteredHomeworkList = useMemo(() => {
+    if (hwFilterClass === 'ALL') return scopedHomeworkAll;
+    return scopedHomeworkAll.filter(
       (hw) => hw.className.trim().toLowerCase() === hwFilterClass.trim().toLowerCase()
     );
-  }, [coreDirectory.homework, hwFilterClass]);
+  }, [scopedHomeworkAll, hwFilterClass]);
 
   const handleSaveSyllabus = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isTeacherAcademicLocked) return;
+    if (isTeacherUser && !teacherAcademicScope.canAccessSyllabus({ className: sylClass, subject: sylSubject })) {
+      return;
+    }
     if (!sylTitle.trim()) return;
     const sylId = editingSylId || generateId('syl');
     const pct = Math.min(100, Math.max(0, Number(sylPercent) || 0));
@@ -1497,6 +1602,29 @@ export const AcademicsView: React.FC = () => {
 
       {/* SubTab 4: Homework (Class-wise PDF / Word / JPG Images) */}
       {subTab === 'homework' && (
+        <div className="space-y-4">
+          {isTeacherUser && (
+            <div
+              className={`rounded-xl border px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                isTeacherAcademicLocked
+                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                  : 'bg-blue-50 border-blue-200 text-blue-950'
+              }`}
+            >
+              <div className="flex items-center gap-2 font-bold">
+                <Lock className="w-4 h-4 shrink-0" />
+                <span>
+                  {isTeacherAcademicLocked
+                    ? 'एडमिन द्वारा अभी आपको कोई कक्षा या विषय आवंटित नहीं किया गया है — इसलिए गृहकार्य लॉक है।'
+                    : `आपकी आवंटित कक्षाएं (${teacherAcademicScope.allowedClassNames.join(', ')}) एवं विषय (${teacherAcademicScope.allowedSubjectNames.join(', ')}) का ही गृहकार्य यहाँ दिखाया व भेजा जा सकता है।`}
+                </span>
+              </div>
+              <span className="font-mono text-[11px] font-extrabold">
+                {scopedHomeworkAll.length} {lang === 'hi' ? 'आवंटित गृहकार्य' : 'Scoped Homework'}
+              </span>
+            </div>
+          )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={handleSaveHomework}
@@ -1586,7 +1714,7 @@ export const AcademicsView: React.FC = () => {
                       <button
                         type="button"
                         onClick={() =>
-                          setHwSelectedClasses(coreDirectory.classes.map((c) => c.name))
+                          setHwSelectedClasses(visibleHomeworkClasses.map((c) => c.name))
                         }
                         className="underline cursor-pointer"
                       >
@@ -1602,7 +1730,7 @@ export const AcademicsView: React.FC = () => {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
-                    {coreDirectory.classes.map((c) => {
+                    {visibleHomeworkClasses.map((c) => {
                       const active = hwSelectedClasses.includes(c.name);
                       return (
                         <button
@@ -1631,14 +1759,19 @@ export const AcademicsView: React.FC = () => {
                 <div className="grid grid-cols-2 gap-2">
                   <select
                     value={hwClass}
+                    disabled={isTeacherAcademicLocked}
                     onChange={(e) => setHwClass(e.target.value)}
-                    className="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-900"
+                    className="h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-900 disabled:bg-slate-100"
                   >
-                    {coreDirectory.classes.map((c) => (
-                      <option key={c.id} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
+                    {visibleHomeworkClasses.length === 0 ? (
+                      <option value="">कोई कक्षा आवंटित नहीं</option>
+                    ) : (
+                      visibleHomeworkClasses.map((c) => (
+                        <option key={c.id} value={c.name}>
+                          {c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                   <select
                     value={hwSection}
@@ -1683,17 +1816,24 @@ export const AcademicsView: React.FC = () => {
                 </label>
                 <select
                   value={hwSubject}
+                  disabled={isTeacherAcademicLocked}
                   onChange={(e) => setHwSubject(e.target.value)}
-                  className="w-full h-9 px-2.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white"
+                  className="w-full h-9 px-2.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
                 >
-                  <option value="All Subjects">
-                    {lang === 'hi' ? 'सभी विषय (All Subjects)' : 'All Subjects'}
-                  </option>
-                  {coreDirectory.subjects.map((sub) => (
-                    <option key={sub.id} value={sub.name}>
-                      {sub.name}
+                  {(!isTeacherUser || teacherAcademicScope.hasAllSubjectsForClass(hwClass)) && (
+                    <option value="All Subjects">
+                      {lang === 'hi' ? 'सभी विषय (All Subjects)' : 'All Subjects'}
                     </option>
-                  ))}
+                  )}
+                  {visibleHwSubjects.length === 0 ? (
+                    <option value="">कोई विषय आवंटित नहीं</option>
+                  ) : (
+                    visibleHwSubjects.map((subName) => (
+                      <option key={subName} value={subName}>
+                        {subName}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
@@ -2018,12 +2158,16 @@ export const AcademicsView: React.FC = () => {
                 className="h-8 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white text-slate-800"
               >
                 <option value="ALL">
-                  {lang === 'hi'
-                    ? `सभी कक्षाएं (${coreDirectory.homework.length})`
-                    : `All Classes (${coreDirectory.homework.length})`}
+                  {isTeacherUser
+                    ? lang === 'hi'
+                      ? `मेरी आवंटित कक्षाएं (${scopedHomeworkAll.length})`
+                      : `My Assigned Classes (${scopedHomeworkAll.length})`
+                    : lang === 'hi'
+                    ? `सभी कक्षाएं (${scopedHomeworkAll.length})`
+                    : `All Classes (${scopedHomeworkAll.length})`}
                 </option>
-                {coreDirectory.classes.map((c) => {
-                  const count = coreDirectory.homework.filter(
+                {visibleHomeworkClasses.map((c) => {
+                  const count = scopedHomeworkAll.filter(
                     (h) => h.className.trim().toLowerCase() === c.name.trim().toLowerCase()
                   ).length;
                   return (
@@ -2135,6 +2279,7 @@ export const AcademicsView: React.FC = () => {
             </div>
           </div>
         </div>
+        </div>
       )}
 
       {/* SubTab 5: Syllabus & Lesson Tracker */}
@@ -2170,28 +2315,38 @@ export const AcademicsView: React.FC = () => {
                 <label className="block text-[10px] font-bold text-slate-600 mb-0.5">कक्षा (Class)</label>
                 <select
                   value={sylClass}
+                  disabled={isTeacherAcademicLocked}
                   onChange={(e) => setSylClass(e.target.value)}
-                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
                 >
-                  {coreDirectory.classes.map((c) => (
-                    <option key={c.id} value={c.name}>
-                      {c.name}
-                    </option>
-                  ))}
+                  {visibleHomeworkClasses.length === 0 ? (
+                    <option value="">कोई कक्षा आवंटित नहीं</option>
+                  ) : (
+                    visibleHomeworkClasses.map((c) => (
+                      <option key={c.id} value={c.name}>
+                        {c.name}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
               <div>
                 <label className="block text-[10px] font-bold text-slate-600 mb-0.5">विषय (Subject)</label>
                 <select
                   value={sylSubject}
+                  disabled={isTeacherAcademicLocked}
                   onChange={(e) => setSylSubject(e.target.value)}
-                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white"
+                  className="w-full h-9 px-2.5 text-xs font-bold border border-slate-300 rounded-lg bg-white disabled:bg-slate-100"
                 >
-                  {coreDirectory.subjects.map((sub) => (
-                    <option key={sub.id} value={sub.name}>
-                      {sub.name}
-                    </option>
-                  ))}
+                  {visibleSylSubjects.length === 0 ? (
+                    <option value="">कोई विषय आवंटित नहीं</option>
+                  ) : (
+                    visibleSylSubjects.map((subName) => (
+                      <option key={subName} value={subName}>
+                        {subName}
+                      </option>
+                    ))
+                  )}
                 </select>
               </div>
             </div>
@@ -2292,8 +2447,12 @@ export const AcademicsView: React.FC = () => {
                   onChange={(e) => setSylFilterClass(e.target.value)}
                   className="h-9 px-3 text-xs font-extrabold border border-emerald-300 rounded-lg bg-emerald-50 text-[#0B1D51]"
                 >
-                  <option value="ALL">सभी कक्षाएं (All Classes — {academicOps.syllabusItems?.length || 0})</option>
-                  {coreDirectory.classes.map((c) => (
+                  <option value="ALL">
+                    {isTeacherUser
+                      ? `मेरी आवंटित कक्षाएं (${scopedSyllabusAll.length})`
+                      : `सभी कक्षाएं (All Classes — ${scopedSyllabusAll.length})`}
+                  </option>
+                  {visibleHomeworkClasses.map((c) => (
                     <option key={c.id} value={c.name}>
                       {c.name}
                     </option>

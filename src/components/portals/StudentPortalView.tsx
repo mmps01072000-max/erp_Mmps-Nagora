@@ -5,6 +5,8 @@ import {
   Award,
   BellRing,
   BookOpen,
+  Bus,
+  Calendar,
   CalendarCheck,
   Camera,
   CheckCircle2,
@@ -26,8 +28,10 @@ import {
   MapPin,
   Megaphone,
   Menu,
+  MessageCircle,
   Phone,
   Printer,
+  Search,
   Send,
   ShieldCheck,
   User as UserIcon,
@@ -83,6 +87,8 @@ import {
 import { FeeRecord } from '../../types/erp';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 import { UserManualPdfModal } from '../manual/UserManualPdfModal';
+import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
+import { getTodayWeekdayName } from '../../lib/teacherAssignmentUtils';
 
 export const STUDENT_PORTAL_TABS = [
   {
@@ -247,6 +253,9 @@ export const StudentPortalView: React.FC = () => {
   const reportCardRef = useRef<HTMLDivElement>(null);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
+  const [hwSubjectFilter, setHwSubjectFilter] = useState<string>('ALL');
+  const [hwSearchQuery, setHwSearchQuery] = useState<string>('');
+  const [completedHwIds, setCompletedHwIds] = useState<string[]>([]);
 
   // Determine which student panels Super Admin has allowed for STUDENT role
   const allowedStudentTabs = useMemo(() => {
@@ -1114,6 +1123,129 @@ export const StudentPortalView: React.FC = () => {
       )
       .sort((a, b) => a.periodNo - b.periodNo);
   }, [academicOps.timetableEntries, currentStudent]);
+
+  // Persist Student's local Homework Completion Checklist per student
+  useEffect(() => {
+    if (!currentStudent) {
+      setCompletedHwIds([]);
+      return;
+    }
+    try {
+      const saved = localStorage.getItem(`mmps_stu_hw_done_${currentStudent.id}`);
+      setCompletedHwIds(saved ? (JSON.parse(saved) as string[]) : []);
+    } catch {
+      setCompletedHwIds([]);
+    }
+  }, [currentStudent]);
+
+  const toggleHomeworkDone = (hwId: string) => {
+    if (!currentStudent) return;
+    setCompletedHwIds((prev) => {
+      const next = prev.includes(hwId) ? prev.filter((x) => x !== hwId) : [...prev, hwId];
+      try {
+        localStorage.setItem(`mmps_stu_hw_done_${currentStudent.id}`, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const hwSubjectOptions = useMemo(() => {
+    const set = new Set<string>();
+    classHomework.forEach((hw) => {
+      if (hw.subject) set.add(hw.subject);
+    });
+    return Array.from(set);
+  }, [classHomework]);
+
+  const filteredClassHomework = useMemo(() => {
+    const q = hwSearchQuery.trim().toLowerCase();
+    return classHomework.filter((hw) => {
+      if (hwSubjectFilter !== 'ALL' && hw.subject !== hwSubjectFilter) return false;
+      if (!q) return true;
+      return `${hw.subject} ${hw.title} ${hw.textHi || ''} ${hw.textEn || ''} ${hw.description || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [classHomework, hwSubjectFilter, hwSearchQuery]);
+
+  const completedClassHwCount = useMemo(
+    () => classHomework.filter((hw) => completedHwIds.includes(hw.id)).length,
+    [classHomework, completedHwIds]
+  );
+
+  // Class Syllabus Progress for Student's Class
+  const classSyllabus = useMemo(() => {
+    if (!currentStudent) return [];
+    return (academicOps.syllabusItems || []).filter(
+      (sy) => sy.className.trim().toLowerCase() === currentStudent.className.trim().toLowerCase()
+    );
+  }, [academicOps.syllabusItems, currentStudent]);
+
+  const classSyllabusAvgPct = useMemo(() => {
+    if (classSyllabus.length === 0) return 0;
+    const sum = classSyllabus.reduce((acc, s) => acc + (Number(s.completionPercent) || 0), 0);
+    return Math.round(sum / classSyllabus.length);
+  }, [classSyllabus]);
+
+  const todayWeekdayName = useMemo(() => getTodayWeekdayName(), []);
+  const todayClassPeriods = useMemo(
+    () => classTimetable.filter((tt) => tt.day === todayWeekdayName),
+    [classTimetable, todayWeekdayName]
+  );
+
+  const studentBusRoute = useMemo(() => {
+    if (!currentStudent) return null;
+    const routeKey = (
+      studentsData.studentRouteMap?.[currentStudent.id] ||
+      currentStudent.busRouteId ||
+      currentStudent.villageCategory ||
+      ''
+    )
+      .trim()
+      .toLowerCase();
+    if (!routeKey) return null;
+    return (
+      coreDirectory.transportRoutes.find(
+        (r) =>
+          r.id.toLowerCase() === routeKey ||
+          r.routeName.toLowerCase() === routeKey ||
+          (r.stops || []).some((st) => st.toLowerCase() === routeKey)
+      ) || null
+    );
+  }, [currentStudent, studentsData.studentRouteMap, coreDirectory.transportRoutes]);
+
+  const studentLibraryBooks = useMemo(() => {
+    if (!currentStudent) return [];
+    return (academicOps.libraryIssues || []).filter(
+      (iss) =>
+        iss.status === 'ISSUED' &&
+        (iss.borrowerId === currentStudent.id ||
+          iss.borrowerName.trim().toLowerCase() ===
+            `${currentStudent.firstName} ${currentStudent.lastName}`.trim().toLowerCase())
+    );
+  }, [academicOps.libraryIssues, currentStudent]);
+
+  const upcomingSchoolHolidays = useMemo(() => {
+    const todayD = todayIso();
+    const list =
+      (academicOps.holidays || []).length > 0
+        ? academicOps.holidays || []
+        : DEFAULT_MP_SCHOOL_HOLIDAYS;
+    return [...list]
+      .filter((h) => (h.toDate || h.fromDate) >= todayD)
+      .sort((a, b) => (a.fromDate || '').localeCompare(b.fromDate || ''))
+      .slice(0, 4);
+  }, [academicOps.holidays]);
+
+  const upcomingClassExamPapers = useMemo(() => {
+    const todayD = todayIso();
+    return [...examData.schedules]
+      .filter((es) => !es.examDate || es.examDate >= todayD)
+      .sort((a, b) => (a.examDate || '').localeCompare(b.examDate || ''))
+      .slice(0, 4);
+  }, [examData.schedules]);
 
   const studentNotices = useMemo(() => {
     const filtered = (coreDirectory.notices || [])
@@ -2188,37 +2320,57 @@ export const StudentPortalView: React.FC = () => {
             {/* TAB 1: MAIN DASHBOARD (Attendance, Fees, Exam Result, Homework Summary + Menu/Sub-Menu Options + Profile & Digital QR ID Card) */}
             {activeTab === 'student_overview' && (
               <div className="space-y-6">
-                {/* 4-CARD STUDENT DASHBOARD SUMMARY: 1. Attendance, 2. Fees, 3. Exam Result, 4. Homework & Timetable */}
+                {/* 4-CARD COLORFUL STUDENT DASHBOARD SUMMARY WITH LIVE LEVEL LINES */}
+                {(() => {
+                  const feePaidPct =
+                    feeStats.netPayableTotal > 0
+                      ? Math.min(100, Math.round((feeStats.totalPaid / feeStats.netPayableTotal) * 100))
+                      : 100;
+                  const hwDonePct =
+                    classHomework.length > 0
+                      ? Math.round((completedClassHwCount / classHomework.length) * 100)
+                      : 0;
+                  return (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                  {/* Card 1: Attendance Summary */}
+                  {/* Card 1: Attendance Summary — Emerald */}
                   <div
                     onClick={() => setActiveTab('student_attendance')}
-                    className="bg-white border-2 border-emerald-300 hover:border-emerald-500 rounded-2xl p-4 shadow-xs cursor-pointer transition-all flex flex-col justify-between"
+                    className="bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 border border-emerald-200 hover:border-emerald-400 rounded-2xl p-4 shadow-2xs cursor-pointer transition-all hover:-translate-y-0.5 flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-extrabold">
+                        <span className="text-xs font-extrabold text-emerald-900">
                           1. उपस्थिति / Attendance
                         </span>
-                        <CalendarCheck className="w-5 h-5 text-emerald-600" />
+                        <span className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                          <CalendarCheck className="w-4 h-4" />
+                        </span>
                       </div>
-                      <div className="mt-3 flex items-baseline justify-between">
-                        <div className="text-2xl font-black font-mono text-emerald-700">
+                      <div className="mt-2.5 flex items-baseline justify-between">
+                        <div className="text-2xl font-black font-mono tabular-nums text-emerald-800">
                           {attendanceStats.percentage}%
                         </div>
-                        <span className="text-xs font-bold text-slate-600">
+                        <span className="text-xs font-bold font-mono tabular-nums text-slate-600">
                           {attendanceStats.present + attendanceStats.late} / {attendanceStats.total}{' '}
                           {lang === 'hi' ? 'दिन' : 'Days'}
                         </span>
                       </div>
-                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden mt-2">
+                      <div className="w-full h-2 bg-emerald-200/75 rounded-full overflow-hidden mt-2">
                         <div
-                          className="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full"
+                          className="h-full bg-emerald-600 rounded-full transition-all"
                           style={{ width: `${Math.min(100, attendanceStats.percentage)}%` }}
                         />
                       </div>
+                      <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums font-bold">
+                        <span className="text-emerald-800">
+                          उपस्थित: {attendanceStats.present + attendanceStats.late}
+                        </span>
+                        <span className="text-rose-600">
+                          अनुपस्थित: {attendanceStats.absent}
+                        </span>
+                      </div>
                     </div>
-                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold text-emerald-700">
+                    <div className="mt-3 pt-2 border-t border-emerald-100 flex items-center justify-between text-xs font-extrabold text-emerald-800">
                       <span>
                         {lang === 'hi' ? 'मासिक व दैनिक रजिस्टर देखें' : 'View Attendance Register'}
                       </span>
@@ -2226,38 +2378,50 @@ export const StudentPortalView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Card 2: Fees & Receipts Summary */}
+                  {/* Card 2: Fees & Receipts Summary — Amber */}
                   <div
                     onClick={() => setActiveTab('student_fees')}
-                    className="bg-white border-2 border-amber-300 hover:border-amber-500 rounded-2xl p-4 shadow-xs cursor-pointer transition-all flex flex-col justify-between"
+                    className="bg-gradient-to-br from-amber-50/90 via-white to-amber-50/40 border border-amber-200 hover:border-amber-400 rounded-2xl p-4 shadow-2xs cursor-pointer transition-all hover:-translate-y-0.5 flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-extrabold">
+                        <span className="text-xs font-extrabold text-amber-950">
                           2. फीस व रसीदें / Fees
                         </span>
-                        <IndianRupee className="w-5 h-5 text-amber-600" />
+                        <span className="w-8 h-8 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
+                          <IndianRupee className="w-4 h-4" />
+                        </span>
                       </div>
-                      <div className="mt-3 space-y-1">
+                      <div className="mt-2.5 space-y-1">
                         <div className="flex items-center justify-between text-xs">
                           <span className="text-slate-600 font-semibold">
-                            {lang === 'hi' ? 'जमा फीस (Paid):' : 'Total Paid:'}
+                            {lang === 'hi' ? 'जमा फीस:' : 'Paid:'}
                           </span>
-                          <strong className="font-mono font-extrabold text-emerald-700">
+                          <strong className="font-mono tabular-nums font-extrabold text-emerald-700">
                             {formatCurrency(feeStats.totalPaid)}
                           </strong>
                         </div>
                         <div className="flex items-center justify-between text-sm">
                           <span className="text-slate-700 font-bold">
-                            {lang === 'hi' ? 'शेष बकाया (Due):' : 'Balance Due:'}
+                            {lang === 'hi' ? 'शेष बकाया:' : 'Due:'}
                           </span>
-                          <strong className="font-mono font-black text-[#D90429]">
+                          <strong className="font-mono tabular-nums font-black text-[#D90429]">
                             {formatCurrency(feeStats.balanceDue)}
                           </strong>
                         </div>
                       </div>
+                      <div className="w-full h-2 bg-amber-200/75 rounded-full overflow-hidden mt-2">
+                        <div
+                          className="h-full bg-emerald-600 rounded-full transition-all"
+                          style={{ width: `${feePaidPct}%` }}
+                        />
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums font-bold">
+                        <span className="text-emerald-800">जमा {feePaidPct}%</span>
+                        <span className="text-rose-600">शेष {100 - feePaidPct}%</span>
+                      </div>
                     </div>
-                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold text-amber-800">
+                    <div className="mt-3 pt-2 border-t border-amber-100 flex items-center justify-between text-xs font-extrabold text-amber-900">
                       <span>
                         {lang === 'hi'
                           ? `रसीदें डाउनलोड करें (${feeStats.receipts.length})`
@@ -2267,31 +2431,39 @@ export const StudentPortalView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Card 3: Exam Result & Admit Card Summary */}
+                  {/* Card 3: Exam Result & Admit Card Summary — Rose */}
                   <div
                     onClick={() => setActiveTab('student_report_card')}
-                    className="bg-white border-2 border-rose-300 hover:border-rose-500 rounded-2xl p-4 shadow-xs cursor-pointer transition-all flex flex-col justify-between"
+                    className="bg-gradient-to-br from-rose-50/90 via-white to-rose-50/40 border border-rose-200 hover:border-rose-400 rounded-2xl p-4 shadow-2xs cursor-pointer transition-all hover:-translate-y-0.5 flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-rose-100 text-rose-800 text-[11px] font-extrabold">
+                        <span className="text-xs font-extrabold text-rose-950">
                           3. एग्जाम रिजल्ट / Result
                         </span>
-                        <Award className="w-5 h-5 text-[#D90429]" />
+                        <span className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
+                          <Award className="w-4 h-4" />
+                        </span>
                       </div>
-                      <div className="mt-3 flex items-baseline justify-between">
-                        <div className="text-2xl font-black font-mono text-[#0B1D51]">
+                      <div className="mt-2.5 flex items-baseline justify-between">
+                        <div className="text-2xl font-black font-mono tabular-nums text-[#0B1D51]">
                           {examData.percentage > 0 ? `${examData.percentage}%` : '—'}
                         </div>
-                        <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-xs font-extrabold">
+                        <span className="text-xs font-extrabold text-rose-800 font-mono">
                           {lang === 'hi' ? 'ग्रेड:' : 'Grade:'} {examData.grade}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-600 font-semibold mt-1 truncate">
+                      <div className="w-full h-2 bg-rose-200/75 rounded-full overflow-hidden mt-2">
+                        <div
+                          className="h-full bg-rose-600 rounded-full transition-all"
+                          style={{ width: `${Math.min(100, examData.percentage)}%` }}
+                        />
+                      </div>
+                      <p className="text-[10.5px] text-slate-600 font-semibold mt-1 truncate">
                         {activeExam?.name || (lang === 'hi' ? 'वार्षिक परीक्षा परिणाम' : 'Annual Exam Result')}
                       </p>
                     </div>
-                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold text-[#D90429]">
+                    <div className="mt-3 pt-2 border-t border-rose-100 flex items-center justify-between text-xs font-extrabold text-[#D90429]">
                       <span>
                         {lang === 'hi'
                           ? 'रिपोर्ट कार्ड व प्रवेश पत्र देखें'
@@ -2301,38 +2473,221 @@ export const StudentPortalView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* Card 4: Homework, Timetable & Leave Summary */}
+                  {/* Card 4: Homework, Syllabus & Timetable Summary — Blue */}
                   <div
                     onClick={() => setActiveTab('student_homework')}
-                    className="bg-white border-2 border-blue-300 hover:border-blue-500 rounded-2xl p-4 shadow-xs cursor-pointer transition-all flex flex-col justify-between"
+                    className="bg-gradient-to-br from-blue-50/90 via-white to-blue-50/40 border border-blue-200 hover:border-blue-400 rounded-2xl p-4 shadow-2xs cursor-pointer transition-all hover:-translate-y-0.5 flex flex-col justify-between"
                   >
                     <div>
                       <div className="flex items-center justify-between gap-2">
-                        <span className="px-2.5 py-0.5 rounded-md bg-blue-100 text-[#0018A8] text-[11px] font-extrabold">
-                          4. गृहकार्य व समय-सारणी
+                        <span className="text-xs font-extrabold text-blue-950">
+                          4. गृहकार्य व सिलेबस
                         </span>
-                        <BookOpen className="w-5 h-5 text-[#0018A8]" />
+                        <span className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                          <BookOpen className="w-4 h-4" />
+                        </span>
                       </div>
-                      <div className="mt-3 flex items-baseline justify-between">
-                        <div className="text-2xl font-black font-mono text-[#0018A8]">
+                      <div className="mt-2.5 flex items-baseline justify-between">
+                        <div className="text-2xl font-black font-mono tabular-nums text-blue-900">
                           {classHomework.length}
                         </div>
-                        <span className="text-xs font-bold text-slate-600">
-                          {classTimetable.length} {lang === 'hi' ? 'कालांश (Periods)' : 'Periods'}
+                        <span className="text-xs font-bold font-mono tabular-nums text-slate-600">
+                          {classTimetable.length} {lang === 'hi' ? 'पीरियड' : 'Periods'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-slate-600 font-semibold mt-1">
-                        {lang === 'hi'
-                          ? `अवकाश आवेदन: ${myLeaveRequests.length}`
-                          : `Leave Requests: ${myLeaveRequests.length}`}
-                      </p>
+                      <div className="w-full h-2 bg-blue-200/75 rounded-full overflow-hidden mt-2">
+                        <div
+                          className="h-full bg-blue-600 rounded-full transition-all"
+                          style={{
+                            width: `${classHomework.length > 0 ? hwDonePct : classSyllabusAvgPct}%`,
+                          }}
+                        />
+                      </div>
+                      <div className="mt-1 flex items-center justify-between text-[10px] font-mono tabular-nums font-bold">
+                        <span className="text-blue-800">
+                          पूर्ण: {completedClassHwCount}/{classHomework.length}
+                        </span>
+                        <span className="text-slate-600">सिलेबस: {classSyllabusAvgPct}%</span>
+                      </div>
                     </div>
-                    <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs font-extrabold text-[#0018A8]">
+                    <div className="mt-3 pt-2 border-t border-blue-100 flex items-center justify-between text-xs font-extrabold text-[#0018A8]">
                       <span>
-                        {lang === 'hi' ? 'होमवर्क व टाइम-टेबल खोलें' : 'Open Homework & Timetable'}
+                        {lang === 'hi' ? 'होमवर्क व सिलेबस खोलें' : 'Open Homework & Syllabus'}
                       </span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </div>
+                  </div>
+                </div>
+                  );
+                })()}
+
+                {/* SMART DAILY STUDENT & PARENT HUB: Today's Periods, Transport/Library & Upcoming Holidays */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 no-print">
+                  {/* Col 1: Today's Periods & Upcoming Exams */}
+                  <div className="bg-white border border-indigo-200 rounded-2xl p-4 shadow-2xs space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h3 className="text-xs font-black text-indigo-950 flex items-center gap-1.5">
+                        <Clock className="w-4 h-4 text-indigo-600" />
+                        <span>आज की कक्षा समय-सारणी ({todayWeekdayName})</span>
+                      </h3>
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab('student_homework')}
+                        className="text-[11px] font-bold text-indigo-700 hover:underline cursor-pointer"
+                      >
+                        पूरा देखें →
+                      </button>
+                    </div>
+                    {todayClassPeriods.length === 0 ? (
+                      <p className="text-xs text-slate-500 py-2">
+                        आज ({todayWeekdayName}) के लिए कोई विशेष पीरियड दर्ज नहीं है।
+                      </p>
+                    ) : (
+                      <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                        {todayClassPeriods.map((tt) => (
+                          <div
+                            key={tt.id}
+                            className="px-2.5 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-100 flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="font-bold text-indigo-950 truncate">
+                              P-{tt.periodNo} · {tt.subject}
+                            </span>
+                            <span className="font-mono text-[10.5px] text-indigo-700 shrink-0">
+                              {tt.startTime}–{tt.endTime}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {upcomingClassExamPapers.length > 0 && (
+                      <div className="pt-2 border-t border-slate-100 space-y-1">
+                        <p className="text-[11px] font-extrabold text-rose-700">
+                          आगामी परीक्षा पेपर ({upcomingClassExamPapers.length})
+                        </p>
+                        {upcomingClassExamPapers.slice(0, 2).map((es) => (
+                          <div
+                            key={es.id}
+                            className="flex items-center justify-between text-[11px] text-slate-700"
+                          >
+                            <span className="font-semibold truncate">{es.subject}</span>
+                            <span className="font-mono text-rose-700 shrink-0">
+                              {formatDateDMY(es.examDate)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Col 2: Transport / Bus Route & Library Books */}
+                  <div className="bg-white border border-teal-200 rounded-2xl p-4 shadow-2xs space-y-3">
+                    <h3 className="text-xs font-black text-teal-950 flex items-center gap-1.5">
+                      <Bus className="w-4 h-4 text-teal-600" />
+                      <span>बस परिवहन व लाइब्रेरी विवरण</span>
+                    </h3>
+                    {studentBusRoute ? (
+                      <div className="rounded-xl bg-teal-50/70 border border-teal-200 p-3 space-y-1 text-xs">
+                        <p className="font-extrabold text-teal-950">{studentBusRoute.routeName}</p>
+                        <p className="text-[11px] text-teal-900">
+                          वाहन क्र.: <strong className="font-mono">{studentBusRoute.vehicleNo || '—'}</strong> · ड्राइवर:{' '}
+                          <strong>{studentBusRoute.driverName || '—'}</strong>
+                        </p>
+                        {studentBusRoute.driverPhone && (
+                          <a
+                            href={`tel:${studentBusRoute.driverPhone}`}
+                            className="inline-flex items-center gap-1 mt-1 px-2.5 py-1 rounded-md bg-teal-700 text-white text-[11px] font-bold"
+                          >
+                            <Phone className="w-3 h-3" />
+                            <span>ड्राइवर कॉल: {studentBusRoute.driverPhone}</span>
+                          </a>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
+                        गाँव / कैटेगरी:{' '}
+                        <strong className="text-slate-900">
+                          {currentStudent.villageCategory || 'Nagora (स्वयं आगमन / लोकल)'}
+                        </strong>
+                      </div>
+                    )}
+
+                    <div className="pt-2 border-t border-slate-100 space-y-1.5">
+                      <p className="text-[11px] font-extrabold text-slate-700">
+                        लाइब्रेरी से ली गई पुस्तकें ({studentLibraryBooks.length})
+                      </p>
+                      {studentLibraryBooks.length === 0 ? (
+                        <p className="text-[11px] text-slate-500">
+                          अभी कोई लाइब्रेरी पुस्तक बकाया नहीं है।
+                        </p>
+                      ) : (
+                        studentLibraryBooks.slice(0, 2).map((bk) => (
+                          <div
+                            key={bk.id}
+                            className="flex items-center justify-between text-[11px] text-slate-800"
+                          >
+                            <span className="font-bold truncate">{bk.bookTitle}</span>
+                            <span className="font-mono text-amber-700 shrink-0">
+                              वापसी: {formatDateDMY(bk.dueDate)}
+                            </span>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Col 3: Upcoming Holidays & Direct School Office Helpline */}
+                  <div className="bg-white border border-violet-200 rounded-2xl p-4 shadow-2xs flex flex-col justify-between space-y-3">
+                    <div className="space-y-2.5">
+                      <h3 className="text-xs font-black text-violet-950 flex items-center gap-1.5">
+                        <Calendar className="w-4 h-4 text-violet-600" />
+                        <span>आगामी विद्यालय अवकाश (Upcoming Holidays)</span>
+                      </h3>
+                      {upcomingSchoolHolidays.length === 0 ? (
+                        <p className="text-xs text-slate-500">कोई आगामी अवकाश दर्ज नहीं है।</p>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {upcomingSchoolHolidays.slice(0, 3).map((hol) => (
+                            <div
+                              key={hol.id}
+                              className="px-2.5 py-1.5 rounded-lg bg-violet-50/70 border border-violet-100 flex items-center justify-between gap-2 text-xs"
+                            >
+                              <span className="font-bold text-violet-950 truncate">
+                                {hol.titleHi || hol.title}
+                              </span>
+                              <span className="font-mono text-[10.5px] text-violet-700 shrink-0">
+                                {formatDateDMY(hol.fromDate)}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {(coreDirectory.settings.phone || coreDirectory.websiteConfig?.whatsappInquiryPhone) && (
+                      <div className="pt-2.5 border-t border-violet-100 flex items-center gap-2">
+                        <a
+                          href={`tel:${coreDirectory.settings.phone || coreDirectory.websiteConfig?.whatsappInquiryPhone}`}
+                          className="flex-1 py-1.5 px-2.5 rounded-lg border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 text-[11px] font-bold inline-flex items-center justify-center gap-1"
+                        >
+                          <Phone className="w-3.5 h-3.5" />
+                          <span>ऑफिस कॉल</span>
+                        </a>
+                        <a
+                          href={buildWhatsAppUrl(
+                            coreDirectory.websiteConfig?.whatsappInquiryPhone ||
+                              coreDirectory.settings.phone ||
+                              '',
+                            `नमस्ते, मैं छात्र *${currentStudent.firstName} ${currentStudent.lastName}* (${currentStudent.className}, प्रवेश क्र. ${currentStudent.admissionNo}) का अभिभावक बोल रहा हूँ। मुझे जानकारी चाहिए:`
+                          )}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>स्कूल WhatsApp</span>
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
 
@@ -3433,16 +3788,72 @@ export const StudentPortalView: React.FC = () => {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Left Column: Homework & Timetable */}
                 <div className="lg:col-span-7 space-y-5">
-                  <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-3">
-                    <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
-                      <BookOpen className="w-4 h-4 text-[#0018A8]" />
-                      <span>
-                        {lang === 'hi'
-                          ? `📚 दैनिक गृहकार्य (${currentStudent.className}-${currentStudent.section})`
-                          : `📚 Daily Homework (${currentStudent.className}-${currentStudent.section})`}
-                      </span>
-                    </h3>
-                    {classHomework.length === 0 ? (
+                  <div className="bg-white border border-blue-200 rounded-2xl p-5 shadow-2xs space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
+                        <BookOpen className="w-4 h-4 text-[#0018A8]" />
+                        <span>
+                          {lang === 'hi'
+                            ? `दैनिक गृहकार्य (${currentStudent.className}-${currentStudent.section})`
+                            : `Daily Homework (${currentStudent.className}-${currentStudent.section})`}
+                        </span>
+                      </h3>
+                      {classHomework.length > 0 && (
+                        <span className="text-xs font-mono font-extrabold text-emerald-700">
+                          पूर्ण: {completedClassHwCount}/{classHomework.length}
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Homework Completion Progress Bar + Subject Filter & Search */}
+                    {classHomework.length > 0 && (
+                      <div className="space-y-2.5">
+                        <div className="space-y-1">
+                          <div className="h-2 w-full rounded-full bg-blue-100 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-blue-600 to-emerald-600 rounded-full transition-all"
+                              style={{
+                                width: `${Math.round((completedClassHwCount / classHomework.length) * 100)}%`,
+                              }}
+                            />
+                          </div>
+                          <div className="flex items-center justify-between text-[10.5px] font-mono text-slate-600">
+                            <span>
+                              पूर्ण किया: {completedClassHwCount} (
+                              {Math.round((completedClassHwCount / classHomework.length) * 100)}%)
+                            </span>
+                            <span>शेष: {classHomework.length - completedClassHwCount}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="relative flex-1 min-w-[160px]">
+                            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <input
+                              type="text"
+                              value={hwSearchQuery}
+                              onChange={(e) => setHwSearchQuery(e.target.value)}
+                              placeholder="विषय या पाठ खोजें..."
+                              className="w-full h-8 pl-8 pr-2.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:outline-none focus:border-blue-500"
+                            />
+                          </div>
+                          <select
+                            value={hwSubjectFilter}
+                            onChange={(e) => setHwSubjectFilter(e.target.value)}
+                            className="h-8 px-2.5 text-xs font-bold border border-slate-200 rounded-lg bg-white text-slate-800"
+                          >
+                            <option value="ALL">सभी विषय ({classHomework.length})</option>
+                            {hwSubjectOptions.map((sub) => (
+                              <option key={sub} value={sub}>
+                                {sub}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    )}
+
+                    {filteredClassHomework.length === 0 ? (
                       <p className="text-xs text-slate-500 py-4 text-center">
                         {lang === 'hi'
                           ? 'आपकी कक्षा के लिए अभी कोई नया गृहकार्य नहीं है।'
@@ -3450,38 +3861,110 @@ export const StudentPortalView: React.FC = () => {
                       </p>
                     ) : (
                       <div className="space-y-2.5">
-                        {classHomework.map((hw) => (
-                          <div
-                            key={hw.id}
-                            className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5"
-                          >
-                            <div className="flex flex-wrap items-center justify-between gap-2">
-                              <span className="px-2 py-0.5 rounded bg-[#0018A8] text-white text-[11px] font-bold">
-                                {hw.subject}
-                              </span>
-                              <span className="text-[11px] font-mono text-slate-500">
-                                {formatDateDMY(hw.assignedDate)} · Due: {formatDateDMY(hw.dueDate)}
-                              </span>
-                            </div>
-                            <h4 className="text-xs sm:text-sm font-extrabold text-slate-900">{hw.title}</h4>
-                            <HomeworkTextDisplay
-                              textHi={hw.textHi}
-                              textEn={hw.textEn}
-                              description={hw.description}
-                              lang={lang}
-                            />
-                            {hw.attachments && hw.attachments.length > 0 && (
-                              <HomeworkAttachmentList
-                                attachments={hw.attachments}
+                        {filteredClassHomework.map((hw) => {
+                          const isDone = completedHwIds.includes(hw.id);
+                          return (
+                            <div
+                              key={hw.id}
+                              className={`p-3.5 rounded-xl border space-y-1.5 transition-colors ${
+                                isDone
+                                  ? 'bg-emerald-50/50 border-emerald-200'
+                                  : 'bg-slate-50 border-slate-200'
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                  <span className="px-2 py-0.5 rounded bg-[#0018A8] text-white text-[11px] font-bold">
+                                    {hw.subject}
+                                  </span>
+                                  {hw.teacherName && (
+                                    <span className="text-[11px] text-slate-500 font-semibold">
+                                      शिक्षक: {hw.teacherName}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="text-[11px] font-mono text-slate-500">
+                                    {formatDateDMY(hw.assignedDate)} · अंतिम:{' '}
+                                    {formatDateDMY(hw.dueDate)}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleHomeworkDone(hw.id)}
+                                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-bold cursor-pointer border transition-colors ${
+                                      isDone
+                                        ? 'bg-emerald-600 text-white border-emerald-600'
+                                        : 'bg-white text-slate-700 border-slate-300 hover:bg-emerald-50'
+                                    }`}
+                                  >
+                                    {isDone ? '✓ पूर्ण' : '○ पूर्ण करें'}
+                                  </button>
+                                </div>
+                              </div>
+                              <h4
+                                className={`text-xs sm:text-sm font-extrabold ${
+                                  isDone ? 'text-emerald-950 line-through' : 'text-slate-900'
+                                }`}
+                              >
+                                {hw.title}
+                              </h4>
+                              <HomeworkTextDisplay
+                                textHi={hw.textHi}
+                                textEn={hw.textEn}
+                                description={hw.description}
                                 lang={lang}
-                                homeworkTitle={`${hw.subject}: ${hw.title}`}
                               />
-                            )}
-                          </div>
-                        ))}
+                              {hw.attachments && hw.attachments.length > 0 && (
+                                <HomeworkAttachmentList
+                                  attachments={hw.attachments}
+                                  lang={lang}
+                                  homeworkTitle={`${hw.subject}: ${hw.title}`}
+                                />
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
+
+                  {/* Class Syllabus Progress Tracker */}
+                  {classSyllabus.length > 0 && (
+                    <div className="bg-white border border-emerald-200 rounded-2xl p-5 shadow-2xs space-y-3">
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-black text-emerald-950 flex items-center gap-2">
+                          <FileCheck2 className="w-4 h-4 text-emerald-600" />
+                          <span>मेरी कक्षा का पाठ्यक्रम प्रगति ({currentStudent.className})</span>
+                        </h3>
+                        <span className="text-xs font-mono font-black text-emerald-700">
+                          {classSyllabusAvgPct}% पूर्ण
+                        </span>
+                      </div>
+                      <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
+                        {classSyllabus.map((sy) => (
+                          <div
+                            key={sy.id}
+                            className="p-3 rounded-xl bg-emerald-50/40 border border-emerald-100 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-xs">
+                              <span className="font-bold text-slate-900 truncate">
+                                {sy.subject} · {sy.chapterNo}: {sy.chapterTitle}
+                              </span>
+                              <span className="font-mono font-extrabold text-emerald-700 shrink-0">
+                                {sy.completionPercent}%
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full rounded-full bg-emerald-200/70 overflow-hidden">
+                              <div
+                                className="h-full bg-emerald-600 rounded-full"
+                                style={{ width: `${sy.completionPercent}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Class Timetable */}
                   <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">

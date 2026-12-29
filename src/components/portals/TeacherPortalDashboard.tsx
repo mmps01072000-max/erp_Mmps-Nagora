@@ -20,8 +20,10 @@ import {
   KeyRound,
   Lock,
   Megaphone,
+  MessageCircle,
   Phone,
   Printer,
+  Search,
   Send,
   ShieldCheck,
   User as UserIcon,
@@ -31,7 +33,13 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
-import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
+import {
+  formatCurrency,
+  formatDateDMY,
+  generateId,
+  resolveMediaUri,
+  todayIso,
+} from '../../lib/mediaUtils';
 import {
   ActiveTab,
   AttendanceStatus,
@@ -59,9 +67,12 @@ import {
   WEEKDAY_HI_LABELS,
   buildTeacherPersonalSchedule,
   formatTime12h,
+  getTeacherAcademicScope,
   getTeacherAttendanceAccess,
+  getTeacherExamAccess,
   getTodayWeekdayName,
 } from '../../lib/teacherAssignmentUtils';
+import { HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
 import { TeacherPayoutDetailsCard } from '../TeacherPayoutDetailsCard';
 import {
   exportSingleTeacherTimetableExcel,
@@ -134,6 +145,9 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   const [photoUploading, setPhotoUploading] = useState(false);
   const [attendanceMonth, setAttendanceMonth] = useState<string>(() => todayIso().slice(0, 7));
   const [selectedAttDate, setSelectedAttDate] = useState<string | null>(null);
+  const [myHwClassFilter, setMyHwClassFilter] = useState<string>('ALL');
+  const [myStudentSearch, setMyStudentSearch] = useState<string>('');
+  const [myStudentClassFilter, setMyStudentClassFilter] = useState<string>('ALL');
 
   const overviewRef = useRef<HTMLDivElement>(null);
   const myAttendanceRef = useRef<HTMLDivElement>(null);
@@ -843,10 +857,156 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     [currentTeacher, coreDirectory.classes, coreDirectory.sections]
   );
 
+  // Per-teacher exam marks entry permission (respects Admin's canEnterMarks toggle on assigned classes/subjects)
+  const teacherExamAccess = useMemo(
+    () =>
+      getTeacherExamAccess(
+        currentTeacher,
+        coreDirectory.classes.map((c) => c.name),
+        coreDirectory.subjects.map((s) => s.name)
+      ),
+    [currentTeacher, coreDirectory.classes, coreDirectory.subjects]
+  );
+
+  // Per-teacher strict class + subject academic scope (for Homework, Syllabus & My Students)
+  const teacherAcademicScope = useMemo(
+    () =>
+      getTeacherAcademicScope(
+        currentTeacher,
+        academicOps.timetableEntries,
+        coreDirectory.classes.map((c) => c.name),
+        coreDirectory.subjects.map((s) => s.name)
+      ),
+    [currentTeacher, academicOps.timetableEntries, coreDirectory.classes, coreDirectory.subjects]
+  );
+
   const canTakeAnyAttendance =
     userRole !== 'TEACHER'
       ? allowedModules.includes('attendance')
       : allowedModules.includes('attendance') && teacherAttendanceAccess.hasAnyAssignment;
+
+  const canEnterAnyMarks =
+    userRole !== 'TEACHER'
+      ? allowedModules.includes('exams')
+      : allowedModules.includes('exams') && teacherExamAccess.hasAnyAssignment;
+
+  // Strictly scoped Homework for this Teacher's assigned classes & subjects ONLY
+  const myScopedHomework = useMemo(() => {
+    const list = coreDirectory.homework || [];
+    if (userRole !== 'TEACHER') return list;
+    return list
+      .filter((hw) => teacherAcademicScope.canAccessHomework(hw))
+      .sort((a, b) => (b.assignedDate || '').localeCompare(a.assignedDate || ''));
+  }, [coreDirectory.homework, userRole, teacherAcademicScope]);
+
+  const filteredMyHomework = useMemo(() => {
+    if (myHwClassFilter === 'ALL') return myScopedHomework;
+    return myScopedHomework.filter(
+      (hw) => hw.className.trim().toLowerCase() === myHwClassFilter.trim().toLowerCase()
+    );
+  }, [myScopedHomework, myHwClassFilter]);
+
+  // Strictly scoped Syllabus progress for this Teacher's assigned classes & subjects
+  const myScopedSyllabus = useMemo(() => {
+    const list = academicOps.syllabusItems || [];
+    if (userRole !== 'TEACHER') return list;
+    return list.filter((s) => teacherAcademicScope.canAccessSyllabus(s));
+  }, [academicOps.syllabusItems, userRole, teacherAcademicScope]);
+
+  const mySyllabusAvgPct = useMemo(() => {
+    if (myScopedSyllabus.length === 0) return 0;
+    const sum = myScopedSyllabus.reduce((acc, s) => acc + (Number(s.completionPercent) || 0), 0);
+    return Math.round(sum / myScopedSyllabus.length);
+  }, [myScopedSyllabus]);
+
+  // Active students belonging ONLY to this Teacher's assigned classes
+  const myAssignedStudents = useMemo(() => {
+    const active = studentsData.students.filter(
+      (s) => s.status !== 'TC_ISSUED' && s.status !== 'INACTIVE'
+    );
+    if (userRole !== 'TEACHER') return active;
+    if (!teacherAcademicScope.hasAnyAssignment) return [];
+    const allowedSet = new Set(
+      teacherAcademicScope.allowedClassNames.map((c) => c.trim().toLowerCase())
+    );
+    return active.filter((s) => allowedSet.has((s.className || '').trim().toLowerCase()));
+  }, [studentsData.students, userRole, teacherAcademicScope]);
+
+  const todayStr = todayIso();
+
+  // Today's student attendance completion within this Teacher's attendance-permitted classes
+  const myAttendanceClassStats = useMemo(() => {
+    const allowedAttSet = new Set(
+      teacherAttendanceAccess.allowedClassNames.map((c) => c.trim().toLowerCase())
+    );
+    const eligibleStudents =
+      userRole !== 'TEACHER'
+        ? myAssignedStudents
+        : myAssignedStudents.filter((s) =>
+            allowedAttSet.has((s.className || '').trim().toLowerCase())
+          );
+    const eligibleIds = new Set(eligibleStudents.map((s) => s.id));
+    const markedToday = academicOps.studentAttendance.filter(
+      (a) => a.date === todayStr && eligibleIds.has(a.studentId)
+    ).length;
+    const total = eligibleStudents.length;
+    const pct = total > 0 ? Math.min(100, Math.round((markedToday / total) * 100)) : 0;
+    return { total, markedToday, blankToday: Math.max(0, total - markedToday), pct };
+  }, [
+    myAssignedStudents,
+    teacherAttendanceAccess.allowedClassNames,
+    academicOps.studentAttendance,
+    todayStr,
+    userRole,
+  ]);
+
+  // Scoped Exams & Marks completion for this Teacher
+  const myExamProgress = useMemo(() => {
+    const scopedExams =
+      userRole !== 'TEACHER'
+        ? academicOps.exams
+        : academicOps.exams.filter((ex) => teacherExamAccess.canAccessClass(ex.className));
+    const scopedMarks =
+      userRole !== 'TEACHER'
+        ? academicOps.examMarks
+        : academicOps.examMarks.filter((m) =>
+            teacherExamAccess.canAccessClassSubject(m.className, m.subject)
+          );
+    const examAllowedStudents =
+      userRole !== 'TEACHER'
+        ? myAssignedStudents
+        : myAssignedStudents.filter((s) => teacherExamAccess.canAccessClass(s.className));
+    const markedStudentsSet = new Set(scopedMarks.map((m) => m.studentId));
+    const filledStudents = examAllowedStudents.filter((s) => markedStudentsSet.has(s.id)).length;
+    const total = examAllowedStudents.length;
+    const pct = total > 0 ? Math.min(100, Math.round((filledStudents / total) * 100)) : 0;
+    return {
+      examsCount: scopedExams.length,
+      marksCount: scopedMarks.length,
+      filledStudents,
+      blankStudents: Math.max(0, total - filledStudents),
+      totalStudents: total,
+      pct,
+    };
+  }, [academicOps.exams, academicOps.examMarks, myAssignedStudents, teacherExamAccess, userRole]);
+
+  const filteredMyStudents = useMemo(() => {
+    const q = myStudentSearch.trim().toLowerCase();
+    return myAssignedStudents
+      .filter((s) => {
+        if (
+          myStudentClassFilter !== 'ALL' &&
+          s.className.trim().toLowerCase() !== myStudentClassFilter.trim().toLowerCase()
+        ) {
+          return false;
+        }
+        if (!q) return true;
+        return `${s.firstName} ${s.lastName} ${s.rollNo} ${s.admissionNo} ${s.fatherName} ${s.guardianPhone} ${s.className}`
+          .toLowerCase()
+          .includes(q);
+      })
+      .slice(0, 30);
+  }, [myAssignedStudents, myStudentClassFilter, myStudentSearch]);
 
   const canShowDashboardSub = (subId: string) =>
     isSubTabAllowedForRole(userRole, accessControl.permissions, 'dashboard', subId);
@@ -937,6 +1097,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
   const permittedCards = QUICK_MODULES.filter((m) => {
     if (!allowedModules.includes(m.id)) return false;
     if (m.id === 'attendance' && !canTakeAnyAttendance) return false;
+    if (m.id === 'exams' && !canEnterAnyMarks) return false;
     return true;
   });
 
@@ -1919,7 +2080,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                         <span>हाजिरी लें</span>
                       </button>
                     )}
-                    {slot.canEnterMarks && allowedModules.includes('exams') && (
+                    {slot.canEnterMarks && canEnterAnyMarks && (
                       <button
                         type="button"
                         onClick={() => openClassMarksEntry(slot.className, slot.subject)}
@@ -2263,7 +2424,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       </div>
 
       {/* =====================================================================
-          2. DASHBOARD SUMMARY STRIP: ATTENDANCE, FEES/SALARY, EXAM RESULTS & HOMEWORK
+          2. MY LIVE PERMISSIONS & COLORFUL SCOPED WORKSPACE SUMMARY
          ===================================================================== */}
       {canShowDashboardSub('summary') && (() => {
         const showSummaryCard3 =
@@ -2271,124 +2432,283 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           allowedModules.includes('finance') ||
           Boolean(currentTeacher && canShowDashboardSub('bank_upi'));
         return (
-      <div ref={summaryRef} className="space-y-3">
+      <div ref={summaryRef} className="space-y-4">
+        {/* Live Teacher Permissions & Assigned Scope Banner */}
+        {userRole === 'TEACHER' && (
+          <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
+                <ShieldCheck className="w-4 h-4 text-[#0018A8]" />
+                <span>
+                  {lang === 'hi'
+                    ? 'मेरी अनुमतियाँ एवं आवंटित कक्षा/विषय (My Active Permissions & Scope)'
+                    : 'My Active Permissions & Assigned Scope'}
+                </span>
+              </h2>
+              <span className="text-[11px] font-mono text-slate-500">
+                {teacherAcademicScope.allowedClassNames.length} कक्षाएं ·{' '}
+                {teacherAcademicScope.allowedSubjectNames.length} विषय
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+              <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 space-y-1">
+                <p className="text-[11px] font-bold text-indigo-800">आवंटित कक्षाएं व विषय</p>
+                <p className="font-extrabold text-indigo-950 truncate">
+                  {teacherAcademicScope.allowedClassNames.length > 0
+                    ? teacherAcademicScope.allowedClassNames.join(', ')
+                    : 'कोई कक्षा आवंटित नहीं'}
+                </p>
+                <p className="text-[11px] text-indigo-700 truncate">
+                  विषय:{' '}
+                  {teacherAcademicScope.allowedSubjectNames.length > 0
+                    ? teacherAcademicScope.allowedSubjectNames.join(', ')
+                    : '—'}
+                </p>
+              </div>
+
+              <div
+                className={`rounded-xl border p-3 space-y-1 ${
+                  canTakeAnyAttendance
+                    ? 'border-emerald-200 bg-emerald-50/70'
+                    : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-bold text-slate-700">छात्र उपस्थिति अनुमति</p>
+                  <span
+                    className={`text-[10.5px] font-black ${
+                      canTakeAnyAttendance ? 'text-emerald-700' : 'text-slate-500'
+                    }`}
+                  >
+                    {canTakeAnyAttendance ? '✓ चालू (Allowed)' : '✕ बंद (Locked)'}
+                  </span>
+                </div>
+                <p className="font-extrabold text-slate-900 truncate">
+                  {canTakeAnyAttendance
+                    ? teacherAttendanceAccess.allowedClassNames.join(', ')
+                    : 'एडमिन द्वारा बंद है'}
+                </p>
+                <p className="text-[11px] text-slate-600 font-mono tabular-nums">
+                  {canTakeAnyAttendance
+                    ? `आज मार्क: ${myAttendanceClassStats.markedToday}/${myAttendanceClassStats.total}`
+                    : 'केवल स्वयं की हाजिरी दिखती है'}
+                </p>
+              </div>
+
+              <div
+                className={`rounded-xl border p-3 space-y-1 ${
+                  canEnterAnyMarks
+                    ? 'border-rose-200 bg-rose-50/70'
+                    : 'border-slate-200 bg-slate-50'
+                }`}
+              >
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] font-bold text-slate-700">परीक्षा अंक प्रविष्टि</p>
+                  <span
+                    className={`text-[10.5px] font-black ${
+                      canEnterAnyMarks ? 'text-rose-700' : 'text-slate-500'
+                    }`}
+                  >
+                    {canEnterAnyMarks ? '✓ चालू (Allowed)' : '✕ बंद (Locked)'}
+                  </span>
+                </div>
+                <p className="font-extrabold text-slate-900 truncate">
+                  {canEnterAnyMarks
+                    ? teacherExamAccess.allowedClassNames.join(', ')
+                    : 'एडमिन द्वारा बंद है'}
+                </p>
+                <p className="text-[11px] text-slate-600 font-mono tabular-nums">
+                  {canEnterAnyMarks
+                    ? `अंक भरे: ${myExamProgress.filledStudents}/${myExamProgress.totalStudents} छात्र`
+                    : 'अंक फीडिंग की अनुमति नहीं'}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 space-y-1">
+                <p className="text-[11px] font-bold text-amber-900">मेरे आवंटित गृहकार्य व छात्र</p>
+                <p className="font-extrabold text-amber-950 font-mono tabular-nums">
+                  {myScopedHomework.length} गृहकार्य · {myAssignedStudents.length} छात्र
+                </p>
+                <p className="text-[11px] text-amber-800 truncate">
+                  केवल आपके विषय का ही डेटा दिखता है
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
             {canShowMySalary
-              ? '📊 डैशबोर्ड सारांश — उपस्थिति, फीस/वेतन एवं परीक्षा परिणाम (Attendance, Fees & Exam Result Dashboard)'
-              : '📊 डैशबोर्ड सारांश — उपस्थिति, परीक्षा परिणाम एवं शैक्षणिक विवरण (Attendance & Academic Dashboard)'}
+              ? 'डैशबोर्ड सारांश — उपस्थिति, परीक्षा अंक, वेतन एवं मेरा गृहकार्य'
+              : 'डैशबोर्ड सारांश — उपस्थिति, परीक्षा अंक एवं मेरा शैक्षणिक विवरण'}
           </h2>
           <span className="text-xs font-bold text-slate-600">
-            बाएं ऊपर <strong className="text-[#0B1D51]">☰ मेनू</strong> बटन से सभी मेनू और सब-मेनू खोलें
+            बाएं ऊपर <strong className="text-[#0B1D51]">☰ मेनू</strong> बटन से सभी विकल्प खोलें
           </span>
         </div>
 
         <div className={`grid grid-cols-1 sm:grid-cols-2 ${showSummaryCard3 ? 'lg:grid-cols-4' : 'lg:grid-cols-3'} gap-4`}>
-          {/* Card 1: Attendance Summary */}
-          <div className="bg-white border-2 border-emerald-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
+          {/* Card 1: Attendance Summary — Emerald */}
+          <div className="bg-gradient-to-br from-emerald-50/90 via-white to-emerald-50/40 border border-emerald-200 rounded-2xl p-4 shadow-2xs flex flex-col justify-between space-y-3">
             <div>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-emerald-800">
+                <span className="text-xs font-extrabold text-emerald-900">
                   1. उपस्थिति (Attendance)
                 </span>
-                <CalendarCheck className="w-5 h-5 text-emerald-600" />
+                <span className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
+                  <CalendarCheck className="w-4 h-4" />
+                </span>
               </div>
-              <div className="text-2xl font-black font-mono text-emerald-700 mt-1">
-                {teacherAttendanceStats.percentage}%
+              <div className="text-2xl font-black font-mono tabular-nums text-emerald-800 mt-2">
+                {canTakeAnyAttendance
+                  ? `${myAttendanceClassStats.pct}%`
+                  : `${teacherAttendanceStats.percentage}%`}
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                मेरी उपस्थिति: {teacherAttendanceStats.present}/{teacherAttendanceStats.total} दिन · कुल छात्र उपस्थिति रिकॉर्ड: {academicOps.studentAttendance.length}
+              <p className="text-[11px] text-slate-600 mt-0.5 font-mono tabular-nums">
+                {canTakeAnyAttendance
+                  ? `आज कक्षा हाजिरी: ${myAttendanceClassStats.markedToday}/${myAttendanceClassStats.total} · मेरी हाजिरी: ${teacherAttendanceStats.percentage}%`
+                  : `मेरी उपस्थिति: ${teacherAttendanceStats.present}/${teacherAttendanceStats.total} दिन`}
               </p>
+              <div className="mt-2.5 space-y-1">
+                <div className="h-2 w-full rounded-full bg-emerald-200/75 overflow-hidden">
+                  <div
+                    className="h-full bg-emerald-600 rounded-full transition-all"
+                    style={{
+                      width: `${canTakeAnyAttendance ? myAttendanceClassStats.pct : teacherAttendanceStats.percentage}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums font-bold">
+                  <span className="text-emerald-800">
+                    भरा: {canTakeAnyAttendance ? myAttendanceClassStats.markedToday : teacherAttendanceStats.present}
+                  </span>
+                  <span className="text-rose-600">
+                    शेष:{' '}
+                    {canTakeAnyAttendance
+                      ? myAttendanceClassStats.blankToday
+                      : Math.max(0, teacherAttendanceStats.total - teacherAttendanceStats.present)}
+                  </span>
+                </div>
+              </div>
             </div>
-            {canTakeAnyAttendance && (
+            {canTakeAnyAttendance ? (
               <button
                 type="button"
                 onClick={() => openModuleSubMenu('attendance', 'register')}
-                className="w-full py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
+                className="w-full py-2 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
               >
-                <span>उपस्थिति रजिस्टर खोलें</span>
+                <span>छात्र उपस्थिति रजिस्टर खोलें</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
+            ) : (
+              <div className="py-1.5 px-2.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center justify-center gap-1.5">
+                <Lock className="w-3 h-3" />
+                <span>छात्र हाजिरी अनुमति बंद है</span>
+              </div>
             )}
           </div>
 
-          {/* Card 2: Exam Results & Marks Summary */}
-          <div className="bg-white border-2 border-rose-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
+          {/* Card 2: Exam Marks & Result Summary — Rose */}
+          <div className="bg-gradient-to-br from-rose-50/90 via-white to-rose-50/40 border border-rose-200 rounded-2xl p-4 shadow-2xs flex flex-col justify-between space-y-3">
             <div>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#D90429]">
-                  2. परीक्षा व रिजल्ट (Exam &amp; Result)
+                <span className="text-xs font-extrabold text-rose-900">
+                  2. परीक्षा अंक (Exam Marks)
                 </span>
-                <Award className="w-5 h-5 text-[#D90429]" />
+                <span className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center">
+                  <Award className="w-4 h-4" />
+                </span>
               </div>
-              <div className="text-2xl font-black font-mono text-[#0B1D51] mt-1">
-                {academicOps.exams.length} {lang === 'hi' ? 'परीक्षाएं' : 'Exams'}
+              <div className="text-2xl font-black font-mono tabular-nums text-rose-950 mt-2">
+                {canEnterAnyMarks ? `${myExamProgress.pct}%` : 'लॉक'}
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                दर्ज प्राप्तांक (Marks Entries): {academicOps.examMarks.length} · प्रवेश पत्र व रिपोर्ट कार्ड तैयार
+              <p className="text-[11px] text-slate-600 mt-0.5 font-mono tabular-nums">
+                {canEnterAnyMarks
+                  ? `मेरे विषय परीक्षाएं: ${myExamProgress.examsCount} · दर्ज अंक: ${myExamProgress.marksCount}`
+                  : 'एडमिन द्वारा अंक प्रविष्टि की अनुमति चालू नहीं है'}
               </p>
+              {canEnterAnyMarks && (
+                <div className="mt-2.5 space-y-1">
+                  <div className="h-2 w-full rounded-full bg-rose-200/75 overflow-hidden">
+                    <div
+                      className="h-full bg-rose-600 rounded-full transition-all"
+                      style={{ width: `${myExamProgress.pct}%` }}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] font-mono tabular-nums font-bold">
+                    <span className="text-rose-800">भरे: {myExamProgress.filledStudents}</span>
+                    <span className="text-slate-600">खाली: {myExamProgress.blankStudents}</span>
+                  </div>
+                </div>
+              )}
             </div>
-            {allowedModules.includes('exams') && (
+            {canEnterAnyMarks ? (
               <button
                 type="button"
-                onClick={() => openModuleSubMenu('exams', 'results')}
-                className="w-full py-1.5 px-3 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
+                onClick={() => openModuleSubMenu('exams', 'marks')}
+                className="w-full py-2 px-3 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
               >
-                <span>अंक एवं रिजल्ट खोलें</span>
+                <span>अंक प्रविष्टि (Marks Feed) खोलें</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
+            ) : (
+              <div className="py-1.5 px-2.5 rounded-lg bg-slate-100 text-slate-600 text-[11px] font-bold flex items-center justify-center gap-1.5">
+                <Lock className="w-3 h-3" />
+                <span>अंक फीडिंग अनुमति बंद है</span>
+              </div>
             )}
           </div>
 
-          {/* Card 3: Fees & Salary Summary (strictly hides salary details when Admin sets showSalaryInPortal = false) */}
+          {/* Card 3: Fees / Salary / Bank Summary — Amber */}
           {showSummaryCard3 && (
-          <div className="bg-white border-2 border-amber-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
+          <div className="bg-gradient-to-br from-amber-50/90 via-white to-amber-50/40 border border-amber-200 rounded-2xl p-4 shadow-2xs flex flex-col justify-between space-y-3">
             {canShowMySalary ? (
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-amber-800">
-                    3. वेतन व फीस (Salary &amp; Fees)
+                  <span className="text-xs font-extrabold text-amber-900">
+                    3. वेतन व बैंक (Salary &amp; Bank)
                   </span>
-                  <IndianRupee className="w-5 h-5 text-amber-600" />
+                  <span className="w-8 h-8 rounded-lg bg-amber-600 text-white flex items-center justify-center">
+                    <IndianRupee className="w-4 h-4" />
+                  </span>
                 </div>
-                <div className="text-2xl font-black font-mono text-amber-700 mt-1">
+                <div className="text-2xl font-black font-mono tabular-nums text-amber-900 mt-2">
                   {formatCurrency(totalSalaryPaid || currentTeacher?.salary || 0)}
                 </div>
-                <p className="text-[11px] text-slate-600 mt-0.5">
-                  वेतन वाउचर: {teacherSalaries.length} · स्कूल फीस रसीदें: {financeData.feeRecords.length}
+                <p className="text-[11px] text-slate-600 mt-0.5 font-mono tabular-nums">
+                  मेरे वेतन वाउचर: {teacherSalaries.length} · बैंक KYC:{' '}
+                  {currentTeacher?.payoutDetails?.verificationStatus === 'VERIFIED'
+                    ? 'सत्यापित'
+                    : 'लंबित'}
                 </p>
               </div>
             ) : (
               <div>
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-extrabold text-amber-800">
+                  <span className="text-xs font-extrabold text-amber-900">
                     {allowedModules.includes('finance')
-                      ? '3. फीस व बैंक विवरण (Fees & Bank)'
-                      : '3. बैंक / UPI विवरण (Bank & UPI)'}
+                      ? '3. फीस व बैंक विवरण'
+                      : '3. बैंक / UPI विवरण'}
                   </span>
-                  <Building2 className="w-5 h-5 text-amber-600" />
+                  <span className="w-8 h-8 rounded-lg bg-amber-600 text-white flex items-center justify-center">
+                    <Building2 className="w-4 h-4" />
+                  </span>
                 </div>
-                <div className="text-xl font-black font-mono text-amber-700 mt-1">
+                <div className="text-xl font-black font-mono text-amber-900 mt-2">
                   {allowedModules.includes('finance')
-                    ? `${financeData.feeRecords.length} ${lang === 'hi' ? 'रसीदें' : 'Receipts'}`
+                    ? `${financeData.feeRecords.length} रसीदें`
                     : currentTeacher?.payoutDetails?.verificationStatus === 'VERIFIED'
-                    ? lang === 'hi'
-                      ? 'सत्यापित ✓'
-                      : 'Verified ✓'
+                    ? 'सत्यापित ✓'
                     : currentTeacher?.payoutDetails?.verificationStatus === 'PENDING_VERIFICATION'
-                    ? lang === 'hi'
-                      ? 'सत्यापन लंबित'
-                      : 'Pending'
-                    : lang === 'hi'
-                    ? 'अपडेट करें'
-                    : 'Not Added'}
+                    ? 'सत्यापन लंबित'
+                    : 'अपडेट करें'}
                 </div>
                 <p className="text-[11px] text-slate-600 mt-0.5">
                   {allowedModules.includes('finance')
                     ? `स्कूल फीस रसीदें: ${financeData.feeRecords.length}`
-                    : lang === 'hi'
-                    ? 'अपना बैंक खाता, UPI आईडी और QR विवरण सुरक्षित रखें'
-                    : 'Manage your Bank Account, UPI ID & QR profile'}
+                    : 'अपना बैंक खाता, UPI आईडी और QR विवरण सुरक्षित रखें'}
                 </p>
               </div>
             )}
@@ -2403,9 +2723,9 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                       scheduleRef.current?.scrollIntoView({ behavior: 'smooth' });
                     }
                   }}
-                  className="w-full py-1.5 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
+                  className="w-full py-2 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
                 >
-                  <span>{canShowMySalary ? 'वेतन व फीस विवरण देखें' : 'फीस विवरण देखें'}</span>
+                  <span>{canShowMySalary ? 'वेतन रिकॉर्ड देखें' : 'फीस विवरण देखें'}</span>
                   <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               )}
@@ -2421,12 +2741,8 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                   <Building2 className="w-3.5 h-3.5" />
                   <span>
                     {currentTeacher.payoutDetails?.verificationStatus === 'VERIFIED'
-                      ? lang === 'hi'
-                        ? 'बैंक/UPI सत्यापित ✓'
-                        : 'Bank/UPI Verified ✓'
-                      : lang === 'hi'
-                      ? 'बैंक / UPI / QR जोड़ें'
-                      : 'Add Bank / UPI / QR'}
+                      ? 'बैंक/UPI सत्यापित ✓'
+                      : 'बैंक / UPI / QR जोड़ें'}
                   </span>
                 </button>
               )}
@@ -2434,31 +2750,276 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
           </div>
           )}
 
-          {/* Card 4: Homework & Timetable Summary */}
-          <div className="bg-white border-2 border-blue-200 rounded-2xl p-4 shadow-xs flex flex-col justify-between space-y-3">
+          {/* Card 4: My Assigned Homework & Syllabus Summary — Blue */}
+          <div className="bg-gradient-to-br from-blue-50/90 via-white to-blue-50/40 border border-blue-200 rounded-2xl p-4 shadow-2xs flex flex-col justify-between space-y-3">
             <div>
               <div className="flex items-center justify-between">
-                <span className="text-xs font-extrabold text-[#0018A8]">
-                  {showSummaryCard3 ? '4.' : '3.'} गृहकार्य व समय-सारणी
+                <span className="text-xs font-extrabold text-blue-950">
+                  {showSummaryCard3 ? '4.' : '3.'} मेरा गृहकार्य व सिलेबस
                 </span>
-                <BookOpen className="w-5 h-5 text-[#0018A8]" />
+                <span className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
+                  <BookOpen className="w-4 h-4" />
+                </span>
               </div>
-              <div className="text-2xl font-black font-mono text-[#0018A8] mt-1">
-                {coreDirectory.homework.length} {lang === 'hi' ? 'होमवर्क' : 'Homework'}
+              <div className="text-2xl font-black font-mono tabular-nums text-blue-900 mt-2">
+                {myScopedHomework.length} {lang === 'hi' ? 'गृहकार्य' : 'Homework'}
               </div>
-              <p className="text-[11px] text-slate-600 mt-0.5">
-                मेरे पीरियड्स: {myScheduleSlots.length} · कुल कक्षाएं: {coreDirectory.classes.length}
+              <p className="text-[11px] text-slate-600 mt-0.5 font-mono tabular-nums">
+                मेरे पीरियड्स: {myScheduleSlots.length} · सिलेबस: {mySyllabusAvgPct}%
               </p>
+              <div className="mt-2.5 space-y-1">
+                <div className="h-2 w-full rounded-full bg-blue-200/75 overflow-hidden">
+                  <div
+                    className="h-full bg-blue-600 rounded-full transition-all"
+                    style={{ width: `${mySyllabusAvgPct}%` }}
+                  />
+                </div>
+                <div className="flex items-center justify-between text-[10px] font-mono tabular-nums font-bold">
+                  <span className="text-blue-800">सिलेबस पूर्ण: {mySyllabusAvgPct}%</span>
+                  <span className="text-slate-600">अध्याय: {myScopedSyllabus.length}</span>
+                </div>
+              </div>
             </div>
             {allowedModules.includes('academics') && (
               <button
                 type="button"
                 onClick={() => openModuleSubMenu('academics', 'homework')}
-                className="w-full py-1.5 px-3 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
+                className="w-full py-2 px-3 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1"
               >
-                <span>होमवर्क व टाइम-टेबल खोलें</span>
+                <span>मेरा गृहकार्य भेजें / देखें</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
+            )}
+          </div>
+        </div>
+
+        {/* ================================================================= */}
+        {/* 2B. TEACHER DAILY WORKSPACE: SCOPED HOMEWORK FEED + MY CLASS STUDENTS */}
+        {/* ================================================================= */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* LEFT (7 cols): My Assigned Class & Subject Homework Hub */}
+          <div className="lg:col-span-7 bg-white border border-blue-200 rounded-2xl overflow-hidden shadow-2xs">
+            <div className="px-4 py-3.5 bg-blue-50/75 border-b border-blue-100 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <BookOpen className="w-4 h-4" />
+                </span>
+                <div className="min-w-0">
+                  <h3 className="text-xs sm:text-sm font-black text-blue-950 truncate">
+                    मेरे आवंटित विषय का गृहकार्य ({filteredMyHomework.length})
+                  </h3>
+                  <p className="text-[11px] text-blue-800/80 truncate">
+                    केवल आपकी आवंटित कक्षा और विषय का गृहकार्य (एडमिन या आपके द्वारा अपलोड)
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                {teacherAcademicScope.allowedClassNames.length > 1 && (
+                  <select
+                    value={myHwClassFilter}
+                    onChange={(e) => setMyHwClassFilter(e.target.value)}
+                    className="h-8 px-2 text-xs font-bold border border-blue-200 rounded-lg bg-white text-slate-800"
+                  >
+                    <option value="ALL">मेरी सभी कक्षाएं ({myScopedHomework.length})</option>
+                    {teacherAcademicScope.allowedClassNames.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {allowedModules.includes('academics') && teacherAcademicScope.hasAnyAssignment && (
+                  <button
+                    type="button"
+                    onClick={() => openModuleSubMenu('academics', 'homework')}
+                    className="px-3 py-1.5 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+                  >
+                    + गृहकार्य भेजें
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {!teacherAcademicScope.hasAnyAssignment && userRole === 'TEACHER' ? (
+              <div className="p-8 text-center space-y-1.5">
+                <p className="text-xs font-bold text-rose-700">
+                  अभी एडमिन द्वारा आपको कोई कक्षा या विषय आवंटित नहीं किया गया है।
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  जैसे ही आपकी कक्षा और विषय आवंटित होंगे, केवल आपके विषय का गृहकार्य यहाँ दिखने लगेगा।
+                </p>
+              </div>
+            ) : filteredMyHomework.length === 0 ? (
+              <div className="p-8 text-center space-y-2">
+                <p className="text-xs font-bold text-slate-600">
+                  आपकी आवंटित कक्षा व विषय के लिए अभी कोई गृहकार्य अपलोड नहीं है।
+                </p>
+                {allowedModules.includes('academics') && (
+                  <button
+                    type="button"
+                    onClick={() => openModuleSubMenu('academics', 'homework')}
+                    className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    पहला गृहकार्य अपलोड करें
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-[420px] overflow-y-auto">
+                {filteredMyHomework.slice(0, 8).map((hw) => (
+                  <div key={hw.id} className="p-4 space-y-2 hover:bg-blue-50/25 transition-colors">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-extrabold text-blue-950 bg-blue-100 px-2 py-0.5 rounded">
+                          {hw.className}
+                          {hw.section && hw.section !== 'ALL' ? `-${hw.section}` : ''}
+                        </span>
+                        <span className="font-extrabold text-indigo-900 bg-indigo-100 px-2 py-0.5 rounded">
+                          {hw.subject}
+                        </span>
+                        {hw.teacherName && (
+                          <span className="text-slate-500 font-semibold">
+                            द्वारा: {hw.teacherName}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono tabular-nums text-slate-500">
+                        {formatDateDMY(hw.assignedDate)} · अंतिम: {formatDateDMY(hw.dueDate)}
+                      </span>
+                    </div>
+                    <p className="text-xs sm:text-sm font-extrabold text-slate-900">{hw.title}</p>
+                    <HomeworkTextDisplay
+                      textHi={hw.textHi}
+                      textEn={hw.textEn}
+                      description={hw.description}
+                      lang={lang}
+                    />
+                    {hw.attachments && hw.attachments.length > 0 && (
+                      <HomeworkAttachmentList
+                        attachments={hw.attachments}
+                        lang={lang}
+                        homeworkTitle={`${hw.className} - ${hw.subject}: ${hw.title}`}
+                      />
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT (5 cols): My Assigned Class Students Quick Lookup & Parent WhatsApp */}
+          <div className="lg:col-span-5 bg-white border border-indigo-200 rounded-2xl overflow-hidden shadow-2xs">
+            <div className="px-4 py-3.5 bg-indigo-50/75 border-b border-indigo-100 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="w-8 h-8 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                    <Users className="w-4 h-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-xs sm:text-sm font-black text-indigo-950">
+                      मेरी कक्षा के छात्र ({myAssignedStudents.length})
+                    </h3>
+                    <p className="text-[11px] text-indigo-800/80">
+                      त्वरित खोज, उपस्थिति % व अभिभावक कॉल / WhatsApp
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={myStudentSearch}
+                    onChange={(e) => setMyStudentSearch(e.target.value)}
+                    placeholder="छात्र का नाम, रोल नं. या मोबाइल खोजें..."
+                    className="w-full h-8 pl-8 pr-2.5 text-xs bg-white border border-indigo-200 rounded-lg focus:outline-none focus:border-indigo-500"
+                  />
+                </div>
+                {teacherAcademicScope.allowedClassNames.length > 1 && (
+                  <select
+                    value={myStudentClassFilter}
+                    onChange={(e) => setMyStudentClassFilter(e.target.value)}
+                    className="h-8 px-2 text-xs font-bold border border-indigo-200 rounded-lg bg-white text-slate-800"
+                  >
+                    <option value="ALL">सभी</option>
+                    {teacherAcademicScope.allowedClassNames.map((cls) => (
+                      <option key={cls} value={cls}>
+                        {cls}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
+
+            {filteredMyStudents.length === 0 ? (
+              <div className="p-8 text-center text-xs text-slate-500">
+                {myAssignedStudents.length === 0
+                  ? 'आपकी आवंटित कक्षा में अभी कोई सक्रिय छात्र नहीं है।'
+                  : 'खोज के अनुसार कोई छात्र नहीं मिला।'}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 max-h-[360px] overflow-y-auto">
+                {filteredMyStudents.map((st) => {
+                  const stRecs = academicOps.studentAttendance.filter((a) => a.studentId === st.id);
+                  const stPres = stRecs.filter(
+                    (a) => a.status === 'PRESENT' || a.status === 'LATE'
+                  ).length;
+                  const stPct = stRecs.length > 0 ? Math.round((stPres / stRecs.length) * 100) : 0;
+                  return (
+                    <div
+                      key={st.id}
+                      className="px-4 py-2.5 flex items-center justify-between gap-2 text-xs hover:bg-indigo-50/30 transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-slate-900 truncate">
+                          {st.rollNo ? `#${st.rollNo} · ` : ''}
+                          {st.firstName} {st.lastName}{' '}
+                          <span className="font-mono text-[10.5px] text-indigo-700 font-semibold">
+                            ({st.className}-{st.section})
+                          </span>
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          पिता: {st.fatherName || '—'} · हाजिरी:{' '}
+                          <strong
+                            className={`font-mono ${
+                              stPct >= 75 ? 'text-emerald-700' : 'text-amber-700'
+                            }`}
+                          >
+                            {stRecs.length > 0 ? `${stPct}%` : '—'}
+                          </strong>
+                        </p>
+                      </div>
+
+                      {st.guardianPhone && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          <a
+                            href={`tel:${st.guardianPhone}`}
+                            title="अभिभावक को कॉल करें"
+                            className="p-1.5 rounded-lg border border-blue-200 text-blue-700 hover:bg-blue-50"
+                          >
+                            <Phone className="w-3.5 h-3.5" />
+                          </a>
+                          <a
+                            href={buildWhatsAppUrl(
+                              st.guardianPhone,
+                              `नमस्ते ${st.fatherName || 'अभिभावक'} जी,\nMadani Memorial Public School, Nagora की ओर से ${st.firstName} ${st.lastName} (${st.className}) के संबंध में संदेश:\n`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title="WhatsApp संदेश भेजें"
+                            className="p-1.5 rounded-lg border border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
             )}
           </div>
         </div>
@@ -2636,13 +3197,13 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                                 हाजिरी
                               </span>
                             )}
-                            {slot.canEnterMarks && allowedModules.includes('exams') && (
+                            {slot.canEnterMarks && canEnterAnyMarks && (
                               <span className="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-bold">
                                 अंक
                               </span>
                             )}
                             {!(slot.canTakeAttendance && canTakeAnyAttendance) &&
-                              !(slot.canEnterMarks && allowedModules.includes('exams')) && (
+                              !(slot.canEnterMarks && canEnterAnyMarks) && (
                                 <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-500 text-[10px] font-semibold">
                                   सिर्फ देखें
                                 </span>

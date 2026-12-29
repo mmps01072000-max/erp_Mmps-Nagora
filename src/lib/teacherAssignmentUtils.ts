@@ -91,7 +91,11 @@ export function getTeacherAttendanceAccess(
 
   if (hasStructuredAssignments) {
     // Strictly obey per-slot canTakeAttendance permissions — never fall back to assignedClasses!
-    structured.forEach((a) => addClassSec(a.className, a.section || 'ALL'));
+    structured.forEach((a) => {
+      const targetClasses =
+        a.combinedClasses && a.combinedClasses.length > 0 ? a.combinedClasses : [a.className];
+      targetClasses.forEach((cls) => addClassSec(cls, a.section || 'ALL'));
+    });
   } else {
     // Backward compatibility only when teacher has no structured classSubjectAssignments yet
     (teacher.assignedClasses || []).forEach((cls) => addClassSec(cls, 'ALL'));
@@ -160,12 +164,16 @@ export function getTeacherExamAccess(
   if (hasStructuredAssignments) {
     // Strictly obey per-slot canEnterMarks permissions — never fall back to assignedClasses!
     structured.forEach((a) => {
-      if (a.subject && a.subject.toUpperCase() !== 'ALL') {
-        addPair(a.className, a.subject);
-      } else {
-        // Class teacher assigned 'ALL' subjects for that class
-        allSubjectNames.forEach((sub) => addPair(a.className, sub));
-      }
+      const targetClasses =
+        a.combinedClasses && a.combinedClasses.length > 0 ? a.combinedClasses : [a.className];
+      targetClasses.forEach((cls) => {
+        if (a.subject && a.subject.toUpperCase() !== 'ALL') {
+          addPair(cls, a.subject);
+        } else {
+          // Class teacher assigned 'ALL' subjects for that class
+          allSubjectNames.forEach((sub) => addPair(cls, sub));
+        }
+      });
     });
   } else if ((teacher.assignedClasses || []).length > 0) {
     // Legacy fallback: assignedClasses × subjects (or all subjects if subjects[] empty)
@@ -195,6 +203,161 @@ export function getTeacherExamAccess(
       allowedClassNames.some((c) => norm(c) === norm(className)),
     canAccessClassSubject: (className: string, subjectName: string) =>
       getAllowedSubjectsForClass(className).some((s) => norm(s) === norm(subjectName)),
+  };
+}
+
+/**
+ * Returns the exact set of (className, subject) pairs assigned to a Teacher
+ * for strictly scoping Homework and Syllabus views/forms.
+ * NEVER leaks unassigned classes or unassigned subjects (including Admin-uploaded homework
+ * for other classes/subjects).
+ */
+export function getTeacherAcademicScope(
+  teacher: Teacher | null,
+  timetableEntries: TimetableEntry[],
+  allClassNames: string[],
+  allSubjectNames: string[]
+): {
+  hasAnyAssignment: boolean;
+  allowedClassNames: string[];
+  allowedSubjectNames: string[];
+  hasAllSubjectsForClass: (className: string) => boolean;
+  getAllowedSubjectsForClass: (className: string) => string[];
+  canAccessClassSubject: (className: string, subjectName: string) => boolean;
+  canAccessHomework: (hw: { className?: string; subject?: string }) => boolean;
+  canAccessSyllabus: (syl: { className?: string; subject?: string }) => boolean;
+} {
+  if (!teacher) {
+    return {
+      hasAnyAssignment: false,
+      allowedClassNames: [],
+      allowedSubjectNames: [],
+      hasAllSubjectsForClass: () => false,
+      getAllowedSubjectsForClass: () => [],
+      canAccessClassSubject: () => false,
+      canAccessHomework: () => false,
+      canAccessSyllabus: () => false,
+    };
+  }
+
+  const classSubjectsMap = new Map<string, Set<string>>();
+  const allSubjectsClassSet = new Set<string>();
+  const globalSubjectSet = new Set<string>();
+
+  const addPair = (clsName: string, subjName?: string) => {
+    const canonicalCls =
+      allClassNames.find((c) => norm(c) === norm(clsName)) || (clsName || '').trim();
+    if (!canonicalCls) return;
+    if (!classSubjectsMap.has(canonicalCls)) {
+      classSubjectsMap.set(canonicalCls, new Set<string>());
+    }
+    const cleanSub = (subjName || '').trim();
+    if (!cleanSub || cleanSub.toUpperCase() === 'ALL' || norm(cleanSub) === 'all subjects') {
+      allSubjectsClassSet.add(canonicalCls);
+      allSubjectNames.forEach((sub) => {
+        classSubjectsMap.get(canonicalCls)!.add(sub);
+        globalSubjectSet.add(sub);
+      });
+    } else {
+      const canonicalSub =
+        allSubjectNames.find((s) => norm(s) === norm(cleanSub)) || cleanSub;
+      classSubjectsMap.get(canonicalCls)!.add(canonicalSub);
+      globalSubjectSet.add(canonicalSub);
+    }
+  };
+
+  // 1. Primary source: Structured classSubjectAssignments from Admin -> Faculty -> Assign Class
+  const structured = teacher.classSubjectAssignments || [];
+  structured.forEach((asg) => {
+    const targetClasses =
+      asg.combinedClasses && asg.combinedClasses.length > 0
+        ? asg.combinedClasses
+        : [asg.className];
+    targetClasses.forEach((cls) => {
+      if (cls) addPair(cls, asg.subject);
+    });
+  });
+
+  // 2. Secondary source: Manual timetable periods specifically assigned to this teacher
+  const tNameNorm = norm(teacher.name);
+  timetableEntries.forEach((tt) => {
+    if (tt.assignmentId) return;
+    const matchesTeacher =
+      (tt.teacherId && tt.teacherId === teacher.id) ||
+      (tNameNorm && norm(tt.teacherName) === tNameNorm);
+    if (!matchesTeacher) return;
+    const targetClasses =
+      tt.combinedClasses && tt.combinedClasses.length > 0
+        ? tt.combinedClasses
+        : [tt.className];
+    targetClasses.forEach((cls) => {
+      if (cls) addPair(cls, tt.subject);
+    });
+  });
+
+  // 3. Legacy fallback ONLY when teacher has neither structured assignments nor timetable slots
+  if (classSubjectsMap.size === 0 && (teacher.assignedClasses || []).length > 0) {
+    const legacySubs = (teacher.subjects || []).map((s) => s.trim()).filter(Boolean);
+    (teacher.assignedClasses || []).forEach((cls) => {
+      if (legacySubs.length > 0) {
+        legacySubs.forEach((sub) => addPair(cls, sub));
+      } else {
+        addPair(cls, 'ALL');
+      }
+    });
+  }
+
+  const allowedClassNames = Array.from(classSubjectsMap.keys());
+  const allowedSubjectNames = Array.from(globalSubjectSet);
+
+  const findCanonicalClass = (className?: string) =>
+    allowedClassNames.find((c) => norm(c) === norm(className));
+
+  const hasAllSubjectsForClass = (className: string) => {
+    const canonicalCls = findCanonicalClass(className);
+    return Boolean(canonicalCls && allSubjectsClassSet.has(canonicalCls));
+  };
+
+  const getAllowedSubjectsForClass = (className: string): string[] => {
+    const canonicalCls = findCanonicalClass(className);
+    if (!canonicalCls) return [];
+    return Array.from(classSubjectsMap.get(canonicalCls) || []);
+  };
+
+  const canAccessClassSubject = (className: string, subjectName: string): boolean => {
+    const canonicalCls = findCanonicalClass(className);
+    if (!canonicalCls) return false;
+    const subNorm = norm(subjectName);
+    if (!subNorm) return false;
+    // 'All Subjects' homework is visible to teachers assigned to that class (e.g. class teachers / subject teachers of that class)
+    // ONLY when the homework itself is explicitly marked 'All Subjects' / 'ALL', OR when the teacher has ALL subjects for that class
+    if (allSubjectsClassSet.has(canonicalCls)) return true;
+    const allowedSubs = classSubjectsMap.get(canonicalCls);
+    if (!allowedSubs || allowedSubs.size === 0) return false;
+    return Array.from(allowedSubs).some((s) => norm(s) === subNorm);
+  };
+
+  const canAccessHomework = (hw: { className?: string; subject?: string }): boolean => {
+    if (!hw.className) return false;
+    const canonicalCls = findCanonicalClass(hw.className);
+    if (!canonicalCls) return false;
+    const subNorm = norm(hw.subject);
+    if (!subNorm) return allSubjectsClassSet.has(canonicalCls);
+    if (subNorm === 'all subjects' || subNorm === 'all') {
+      return allSubjectsClassSet.has(canonicalCls);
+    }
+    return canAccessClassSubject(canonicalCls, hw.subject || '');
+  };
+
+  return {
+    hasAnyAssignment: allowedClassNames.length > 0,
+    allowedClassNames,
+    allowedSubjectNames,
+    hasAllSubjectsForClass,
+    getAllowedSubjectsForClass,
+    canAccessClassSubject,
+    canAccessHomework,
+    canAccessSyllabus: canAccessHomework,
   };
 }
 
