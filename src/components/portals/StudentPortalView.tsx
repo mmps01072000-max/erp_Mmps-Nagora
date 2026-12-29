@@ -73,6 +73,13 @@ import {
   getBrowserRouteSegments,
   setBrowserRoute,
 } from '../../lib/routeUtils';
+import { getGradeFromPercent } from '../../lib/onlineResultUtils';
+import {
+  MARKSHEET_DESIGN_OPTIONS,
+  MarksheetDesignId,
+  MarksheetRenderRow,
+  MarksheetTemplateRenderer,
+} from '../MarksheetTemplateRenderer';
 import { FeeRecord } from '../../types/erp';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 import { UserManualPdfModal } from '../manual/UserManualPdfModal';
@@ -668,6 +675,8 @@ export const StudentPortalView: React.FC = () => {
   }, [academicOps.exams, currentStudent]);
 
   const [selectedExamId, setSelectedExamId] = useState<string>('');
+  const [marksheetDesign, setMarksheetDesign] =
+    useState<MarksheetDesignId>('ROYAL_PRESTIGE');
   const activeExam = useMemo(() => {
     if (selectedExamId) {
       const found = studentClassExams.find((e) => e.id === selectedExamId);
@@ -902,12 +911,19 @@ export const StudentPortalView: React.FC = () => {
     if (!currentStudent || !activeExam) {
       return {
         schedules: [],
-        marksRows: [],
+        marksRows: [] as Array<
+          MarksheetRenderRow & {
+            hasEntry: boolean;
+          }
+        >,
         totalMax: 0,
         totalObtained: 0,
         percentage: 0,
         grade: '—',
         division: '—',
+        divisionHi: 'परिणाम प्रतीक्षित',
+        divisionEn: 'Result Awaited',
+        overallStatus: 'AWAITING_MARKS' as 'PASS' | 'SUPPLEMENTARY' | 'FAIL' | 'AWAITING_MARKS',
         isPass: true,
       };
     }
@@ -920,44 +936,75 @@ export const StudentPortalView: React.FC = () => {
       )
       .sort((a, b) => (a.examDate || '').localeCompare(b.examDate || ''));
 
-    const studentMarks = academicOps.examMarks.filter(
+    // Deduplicate marks for this student + exam by normalized subject (keep latest entry)
+    const rawStudentMarks = academicOps.examMarks.filter(
       (m) => m.examId === activeExam.id && m.studentId === currentStudent.id
     );
+    const dedupedMarkMap = new Map<string, (typeof rawStudentMarks)[number]>();
+    for (const m of rawStudentMarks) {
+      const key = (m.subject || '').trim().toLowerCase();
+      if (!key) continue;
+      dedupedMarkMap.set(key, m);
+    }
+    const studentMarks = Array.from(dedupedMarkMap.values());
 
-    const subjectNames = Array.from(
-      new Set([
-        ...coreDirectory.subjects.map((s) => s.name),
-        ...schedules.map((s) => s.subject),
-        ...studentMarks.map((m) => m.subject),
-      ])
-    ).filter(Boolean);
+    // Helper for consistent subject display order (schedules -> ERP subjects -> entry order)
+    const scheduleOrder = new Map<string, number>();
+    schedules.forEach((s, i) => {
+      const key = (s.subject || '').trim().toLowerCase();
+      if (key && !scheduleOrder.has(key)) scheduleOrder.set(key, i);
+    });
+    const erpSubjectOrder = new Map<string, number>();
+    coreDirectory.subjects.forEach((s, i) => {
+      const key = (s.name || '').trim().toLowerCase();
+      if (key && !erpSubjectOrder.has(key)) erpSubjectOrder.set(key, i);
+    });
+
+    // CRITICAL FIX: Show ONLY subjects the student actually gave exams for (entered marks).
+    // Never dump unrelated school-wide ERP subjects (e.g., EVS/Arabic/Urdu) with blank dashes!
+    // Only fall back to this exam's scheduled subjects if no marks have been entered yet.
+    const subjectNames =
+      studentMarks.length > 0
+        ? studentMarks
+            .map((m, idx) => ({ name: m.subject.trim(), idx }))
+            .sort((a, b) => {
+              const ka = a.name.toLowerCase();
+              const kb = b.name.toLowerCase();
+              const sa = scheduleOrder.has(ka)
+                ? scheduleOrder.get(ka)!
+                : erpSubjectOrder.has(ka)
+                ? 1000 + erpSubjectOrder.get(ka)!
+                : 2000 + a.idx;
+              const sb = scheduleOrder.has(kb)
+                ? scheduleOrder.get(kb)!
+                : erpSubjectOrder.has(kb)
+                ? 1000 + erpSubjectOrder.get(kb)!
+                : 2000 + b.idx;
+              return sa - sb;
+            })
+            .map((item) => item.name)
+        : Array.from(new Set(schedules.map((s) => (s.subject || '').trim()).filter(Boolean)));
+
+    const passingPct = activeExam.passingPercent || 33;
 
     const marksRows = subjectNames.map((subj) => {
-      const m = studentMarks.find(
-        (item) => item.subject.trim().toLowerCase() === subj.trim().toLowerCase()
-      );
+      const key = subj.trim().toLowerCase();
+      const m = dedupedMarkMap.get(key);
       const sch = schedules.find(
-        (item) => item.subject.trim().toLowerCase() === subj.trim().toLowerCase()
+        (item) => (item.subject || '').trim().toLowerCase() === key
       );
       const maxTheory = m?.maxTheoryMarks ?? sch?.maxTheoryMarks ?? 80;
-      const maxPractical = m?.maxPracticalMarks ?? sch?.maxPracticalMarks ?? 20;
-      const maxTotal = m?.maxMarks ?? maxTheory + maxPractical;
+      const maxPractical = m?.maxPracticalMarks ?? sch?.maxPracticalMarks ?? 0;
+      const maxTotal =
+        m?.maxMarks ?? (maxTheory + maxPractical > 0 ? maxTheory + maxPractical : 100);
+      const isAbsent = Boolean(m?.isAbsent);
       const theory = m?.theoryMarks ?? (m ? m.obtainedMarks : undefined);
       const practical = m?.practicalMarks ?? 0;
-      const obtained = m ? m.obtainedMarks : 0;
-      const pct = maxTotal > 0 ? Math.round((obtained / maxTotal) * 100) : 0;
-      const grade =
-        pct >= 90
-          ? 'A+'
-          : pct >= 75
-          ? 'A'
-          : pct >= 60
-          ? 'B'
-          : pct >= 45
-          ? 'C'
-          : pct >= 33
-          ? 'D'
-          : 'E';
+      const obtained = isAbsent ? 0 : m ? m.obtainedMarks : 0;
+      const passThreshold = Math.ceil(maxTotal * (passingPct / 100));
+      const percent = maxTotal > 0 ? Math.round((obtained / maxTotal) * 1000) / 10 : 0;
+      const passed = m ? !isAbsent && obtained >= passThreshold : true;
+      const computedGrade = isAbsent ? 'AB' : m ? getGradeFromPercent(percent) : '—';
 
       return {
         subject: subj,
@@ -968,9 +1015,11 @@ export const StudentPortalView: React.FC = () => {
         theory,
         practical,
         obtained,
-        isAbsent: Boolean(m?.isAbsent),
-        grade: m?.grade || (m ? grade : '—'),
-        passThreshold: Math.ceil(maxTotal * ((activeExam.passingPercent || 33) / 100)),
+        isAbsent,
+        grade: computedGrade,
+        passThreshold,
+        passed,
+        percent,
       };
     });
 
@@ -983,35 +1032,50 @@ export const StudentPortalView: React.FC = () => {
         ? Math.round((totalObtained / totalMax) * 1000) / 10
         : 0;
 
-    const grade =
-      enteredRows.length === 0
-        ? '—'
-        : percentage >= 85
-        ? 'A+'
-        : percentage >= 75
-        ? 'A'
-        : percentage >= 60
-        ? 'B'
-        : percentage >= 45
-        ? 'C'
-        : percentage >= 33
-        ? 'D'
-        : 'F';
+    const grade = enteredRows.length === 0 ? '—' : getGradeFromPercent(percentage);
+    const failedCount = enteredRows.filter((r) => !r.passed).length;
 
-    const division =
+    const overallStatus: 'PASS' | 'SUPPLEMENTARY' | 'FAIL' | 'AWAITING_MARKS' =
       enteredRows.length === 0
+        ? 'AWAITING_MARKS'
+        : failedCount === 0
+        ? 'PASS'
+        : failedCount <= 2
+        ? 'SUPPLEMENTARY'
+        : 'FAIL';
+
+    const divisionEn =
+      overallStatus === 'AWAITING_MARKS'
         ? 'Result Awaited'
+        : overallStatus !== 'PASS'
+        ? overallStatus === 'SUPPLEMENTARY'
+          ? 'Supplementary'
+          : 'Needs Improvement'
+        : percentage >= 75
+        ? 'First Division (Distinction)'
         : percentage >= 60
-        ? 'First Division (प्रथम श्रेणी)'
+        ? 'First Division'
         : percentage >= 45
-        ? 'Second Division (द्वितीय श्रेणी)'
-        : percentage >= 33
-        ? 'Third Division (तृतीय श्रेणी)'
-        : 'Supplementary / Needs Improvement';
+        ? 'Second Division'
+        : 'Third Division';
 
-    const isPass =
-      enteredRows.length === 0 ||
-      enteredRows.every((r) => !r.isAbsent && r.obtained >= r.passThreshold);
+    const divisionHi =
+      overallStatus === 'AWAITING_MARKS'
+        ? 'परिणाम प्रतीक्षित'
+        : overallStatus !== 'PASS'
+        ? overallStatus === 'SUPPLEMENTARY'
+          ? 'पूरक (Supplementary)'
+          : 'सुधार आवश्यक'
+        : percentage >= 75
+        ? 'प्रथम श्रेणी (विशेष योग्यता)'
+        : percentage >= 60
+        ? 'प्रथम श्रेणी'
+        : percentage >= 45
+        ? 'द्वितीय श्रेणी'
+        : 'तृतीय श्रेणी';
+
+    const division = `${divisionEn} (${divisionHi})`;
+    const isPass = overallStatus === 'PASS' || overallStatus === 'AWAITING_MARKS';
 
     return {
       schedules,
@@ -1021,6 +1085,9 @@ export const StudentPortalView: React.FC = () => {
       percentage,
       grade,
       division,
+      divisionHi,
+      divisionEn,
+      overallStatus,
       isPass,
     };
   }, [currentStudent, activeExam, academicOps.examSchedules, academicOps.examMarks, coreDirectory.subjects]);
@@ -3218,265 +3285,144 @@ export const StudentPortalView: React.FC = () => {
             {/* TAB 5: PROGRESS REPORT CARD (प्रगति पत्रक / रिजल्ट) */}
             {activeTab === 'student_report_card' && (
               <div className="space-y-4">
-                <div className="bg-white border-2 border-blue-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <label className="text-xs font-extrabold text-[#0B1D51]">
-                      {lang === 'hi' ? 'परीक्षा परिणाम चुनें:' : 'Select Exam Result:'}
-                    </label>
-                    <select
-                      value={activeExam?.id || ''}
-                      onChange={(e) => setSelectedExamId(e.target.value)}
-                      className="h-9 px-3 rounded-xl border border-blue-300 bg-blue-50/60 text-xs font-bold text-[#0B1D51]"
-                    >
-                      {studentClassExams.map((ex) => (
-                        <option key={ex.id} value={ex.id}>
-                          {ex.name} ({ex.className} · {ex.academicYear})
-                        </option>
-                      ))}
-                      {studentClassExams.length === 0 && (
-                        <option value="">Annual Examination {activeSession}</option>
-                      )}
-                    </select>
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-2xs no-print">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <label className="text-xs font-extrabold text-[#0B1D51]">
+                        {lang === 'hi' ? 'परीक्षा परिणाम चुनें:' : 'Select Exam Result:'}
+                      </label>
+                      <select
+                        value={activeExam?.id || ''}
+                        onChange={(e) => setSelectedExamId(e.target.value)}
+                        className="h-9 px-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-[#0B1D51]"
+                      >
+                        {studentClassExams.map((ex) => (
+                          <option key={ex.id} value={ex.id}>
+                            {ex.name} ({ex.className} · {ex.academicYear})
+                          </option>
+                        ))}
+                        {studentClassExams.length === 0 && (
+                          <option value="">Annual Examination {activeSession}</option>
+                        )}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          printElementWithStyles(
+                            reportCardRef.current,
+                            `Report_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Result'}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                      >
+                        <Printer className="w-4 h-4" />
+                        <span>
+                          {lang === 'hi' ? 'मार्कशीट प्रिंट करें' : 'Print Report Card'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveElementToPdf(
+                            reportCardRef.current,
+                            `Report_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Result'}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                      >
+                        <Download className="w-4 h-4" />
+                        <span>{lang === 'hi' ? 'PDF डाउनलोड' : 'Save PDF'}</span>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        printElementWithStyles(
-                          reportCardRef.current,
-                          `Report_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Result'}`
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
-                    >
-                      <Printer className="w-4 h-4" />
-                      <span>
-                        {lang === 'hi' ? 'प्रगति पत्रक प्रिंट करें' : 'Print Report Card'}
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void saveElementToPdf(
-                          reportCardRef.current,
-                          `Report_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Result'}`
-                        )
-                      }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer shadow-xs"
-                    >
-                      <Download className="w-4 h-4" />
-                      <span>{lang === 'hi' ? 'PDF डाउनलोड' : 'Save PDF'}</span>
-                    </button>
+                  {/* 4 Distinct Branded Marksheet Design Switcher */}
+                  <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                      {lang === 'hi'
+                        ? 'मार्कशीट डिज़ाइन / फॉर्मेट चुनें:'
+                        : 'Marksheet Design & Format:'}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {MARKSHEET_DESIGN_OPTIONS.map((opt) => {
+                        const isSelected = marksheetDesign === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setMarksheetDesign(opt.id)}
+                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-extrabold border transition-all cursor-pointer ${
+                              isSelected
+                                ? 'bg-[#0B1D51] text-white border-[#0B1D51] shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                            }`}
+                          >
+                            <span
+                              className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/60"
+                              style={{ backgroundColor: opt.accentHex }}
+                            />
+                            <span>{lang === 'hi' ? opt.labelHi : opt.labelEn}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 </div>
 
-                {/* Printable Official Progress Report Card Sheet */}
-                <div className="overflow-x-auto">
-                  <div
-                    ref={reportCardRef}
-                    className="relative overflow-hidden bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[660px]"
-                  >
-                    {/* Center Watermark */}
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
-                      <img
-                        src={docLogo}
-                        alt=""
-                        className="w-72 h-72 rounded-full object-contain opacity-[0.08] mix-blend-multiply"
-                        referrerPolicy="no-referrer"
-                      />
-                    </div>
-
-                    {/* Header */}
-                    <div className="relative z-10 flex items-center justify-between border-b-2 border-[#0B1D51] pb-3">
-                      <img
-                        src={docLogo}
-                        alt="School Crest Logo"
-                        className="h-20 w-20 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0 shadow-xs"
-                        referrerPolicy="no-referrer"
-                      />
-                      <div className="text-center flex-1 px-4 flex flex-col items-center">
-                        <img
-                          src={DEFAULT_SCHOOL_CREST}
-                          alt="Madani Memorial Public School"
-                          className="h-22 w-full max-w-[600px] object-contain mix-blend-multiply"
-                          referrerPolicy="no-referrer"
-                        />
-                        <p className="text-[11px] text-slate-600 font-semibold">
-                          UDISE: {coreDirectory.settings.uDiseCode || '—'} · Affiliation:{' '}
-                          {coreDirectory.settings.affiliationNo || 'MPBSE'}
-                        </p>
-                        <div className="inline-block mt-1.5 px-4 py-1 rounded-md bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white text-xs font-black uppercase tracking-wider">
-                          वार्षिक प्रगति पत्रक / PROGRESS REPORT CARD ·{' '}
-                          {activeExam?.name || activeSession}
-                        </div>
-                      </div>
-                      {studentPhoto ? (
-                        <img
-                          src={studentPhoto}
-                          alt={currentStudent.firstName}
-                          className="w-20 h-24 rounded-xl object-cover border-2 border-[#0B1D51]"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div className="w-20 h-24 rounded-xl border-2 border-[#0B1D51] bg-slate-50 flex items-center justify-center text-[10px] font-bold text-slate-400">
-                          PHOTO
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Student Info Grid */}
-                    <div className="grid grid-cols-3 gap-2.5 bg-transparent border border-slate-300 rounded-xl p-3.5 text-xs">
-                      <div>
-                        <span className="text-slate-500">छात्र का नाम (Name):</span>{' '}
-                        <strong className="text-[#0B1D51]">
-                          {currentStudent.firstName} {currentStudent.lastName}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">कक्षा एवं वर्ग (Class):</span>{' '}
-                        <strong>
-                          {currentStudent.className} ({currentStudent.section})
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">रोल नं. / प्रवेश क्र.:</span>{' '}
-                        <strong className="font-mono">
-                          {currentStudent.rollNo || '—'} / {currentStudent.admissionNo}
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">पिता का नाम (Father):</span>{' '}
-                        <strong>{currentStudent.fatherName || '—'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">माता का नाम (Mother):</span>{' '}
-                        <strong>{currentStudent.motherName || '—'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">जन्म तिथि (DOB):</span>{' '}
-                        <strong className="font-mono">{formatDateDMY(currentStudent.dob)}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">समग्र आईडी (SSSM ID):</span>{' '}
-                        <strong className="font-mono">{currentStudent.sssmId || '—'}</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">उपस्थिति % (Attendance):</span>{' '}
-                        <strong className="font-mono text-emerald-700">
-                          {attendanceStats.percentage}% ({attendanceStats.present + attendanceStats.late}/
-                          {attendanceStats.total})
-                        </strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500">शैक्षणिक सत्र (Session):</span>{' '}
-                        <strong className="font-mono">{activeSession}</strong>
-                      </div>
-                    </div>
-
-                    {/* Marks Table */}
-                    <table className="w-full text-left text-xs border-collapse border border-slate-300">
-                      <thead>
-                        <tr className="bg-[#0B1D51] text-white">
-                          <th className="py-2 px-3 border border-slate-300">विषय (Subject)</th>
-                          <th className="py-2 px-3 border border-slate-300 text-center">
-                            पूर्णांक (Max Marks)
-                          </th>
-                          <th className="py-2 px-3 border border-slate-300 text-center">
-                            उत्तीर्णांक (Min Pass)
-                          </th>
-                          <th className="py-2 px-3 border border-slate-300 text-center">
-                            प्राप्तांक (Obtained Marks)
-                          </th>
-                          <th className="py-2 px-3 border border-slate-300 text-center">
-                            ग्रेड (Grade)
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {examData.marksRows.map((row) => (
-                          <tr key={row.subject} className="bg-transparent">
-                            <td className="py-2 px-3 border border-slate-300 font-bold text-slate-900">
-                              {row.subject}
-                            </td>
-                            <td className="py-2 px-3 border border-slate-300 text-center font-mono">
-                              {row.maxTotal}
-                            </td>
-                            <td className="py-2 px-3 border border-slate-300 text-center font-mono text-slate-600">
-                              {row.passThreshold}
-                            </td>
-                            <td className="py-2 px-3 border border-slate-300 text-center font-mono font-black text-[#0018A8]">
-                              {row.isAbsent ? (
-                                <span className="text-rose-600">ABSENT</span>
-                              ) : row.hasEntry ? (
-                                row.obtained
-                              ) : (
-                                '—'
-                              )}
-                            </td>
-                            <td className="py-2 px-3 border border-slate-300 text-center font-black">
-                              {row.grade}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                      <tfoot>
-                        <tr className="bg-amber-50 font-black text-slate-900">
-                          <td className="py-2.5 px-3 border border-slate-300">
-                            महायोग (Grand Total)
-                          </td>
-                          <td className="py-2.5 px-3 border border-slate-300 text-center font-mono">
-                            {examData.totalMax}
-                          </td>
-                          <td className="py-2.5 px-3 border border-slate-300 text-center">—</td>
-                          <td className="py-2.5 px-3 border border-slate-300 text-center font-mono text-base text-[#0018A8]">
-                            {examData.totalObtained}
-                          </td>
-                          <td className="py-2.5 px-3 border border-slate-300 text-center text-[#D90429]">
-                            {examData.grade}
-                          </td>
-                        </tr>
-                      </tfoot>
-                    </table>
-
-                    {/* Result Summary Strip */}
-                    <div className="grid grid-cols-3 gap-3 bg-blue-50/70 border border-blue-200 rounded-xl p-3.5 text-xs font-bold">
-                      <div>
-                        प्रतिशत (Percentage):{' '}
-                        <span className="text-base font-black font-mono text-[#0018A8]">
-                          {examData.percentage}%
-                        </span>
-                      </div>
-                      <div>
-                        श्रेणी (Division):{' '}
-                        <span className="text-[#0B1D51]">{examData.division}</span>
-                      </div>
-                      <div className="text-right">
-                        परिणाम (Result):{' '}
-                        <span
-                          className={`px-2.5 py-0.5 rounded ${
-                            examData.isPass
-                              ? 'bg-emerald-700 text-white'
-                              : 'bg-rose-600 text-white'
-                          }`}
-                        >
-                          {examData.isPass ? 'PASS (उत्तीर्ण)' : 'NEEDS IMPROVEMENT'}
-                        </span>
-                      </div>
-                    </div>
-
-                    {/* Signatures */}
-                    <div className="pt-8 flex items-end justify-between text-xs font-bold text-[#0B1D51]">
-                      <div className="text-center border-t border-slate-400 pt-1 px-4">
-                        कक्षा अध्यापक (Class Teacher)
-                      </div>
-                      <div className="text-center border-t border-slate-400 pt-1 px-4">
-                        अभिभावक हस्ताक्षर (Parent Sign)
-                      </div>
-                      <div className="text-center border-t border-[#0B1D51] pt-1 px-4">
-                        प्राचार्य हस्ताक्षर एवं सील (Principal)
-                      </div>
-                    </div>
+                {/* Printable Multi-Design School-Branded Marksheet */}
+                <div className="overflow-x-auto pb-2">
+                  <div ref={reportCardRef} className="min-w-[680px]">
+                    <MarksheetTemplateRenderer
+                      design={marksheetDesign}
+                      lang={lang}
+                      data={{
+                        schoolName:
+                          coreDirectory.settings.schoolName ||
+                          'MADANI MEMORIAL PUBLIC SCHOOL',
+                        schoolNameHi: 'मदनी मेमोरियल पब्लिक स्कूल, नगोरा',
+                        schoolAddress:
+                          coreDirectory.settings.address ||
+                          'Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) - 454001',
+                        udiseCode: coreDirectory.settings.uDiseCode || '23250117311',
+                        affiliation:
+                          coreDirectory.settings.affiliationNo ||
+                          coreDirectory.settings.affiliationBoard ||
+                          'MP-2018-8841',
+                        schoolPhone: coreDirectory.settings.phone || '+91 6260078274',
+                        docLogo,
+                        examName: activeExam?.name || `Annual Examination ${activeSession}`,
+                        examType: activeExam?.examType,
+                        session: activeExam?.academicYear || activeSession,
+                        studentName: `${currentStudent.firstName} ${currentStudent.lastName}`.trim(),
+                        fatherName: currentStudent.fatherName || '—',
+                        motherName: currentStudent.motherName || '—',
+                        className: currentStudent.className,
+                        section: currentStudent.section,
+                        rollNo: currentStudent.rollNo || '—',
+                        admissionNo: currentStudent.admissionNo || '—',
+                        dob: currentStudent.dob,
+                        sssmId: currentStudent.sssmId,
+                        studentPhoto: studentPhoto || undefined,
+                        attendanceLabel:
+                          attendanceStats.total > 0
+                            ? `${attendanceStats.percentage}% (${attendanceStats.present + attendanceStats.late}/${attendanceStats.total})`
+                            : '—',
+                        rows: examData.marksRows,
+                        totalMax: examData.totalMax,
+                        totalObtained: examData.totalObtained,
+                        percentage: examData.percentage,
+                        overallGrade: examData.grade,
+                        divisionHi: examData.divisionHi,
+                        divisionEn: examData.divisionEn,
+                        overallStatus: examData.overallStatus,
+                        verificationCode: `MMPS-${(currentStudent.admissionNo || 'STD')
+                          .replace(/[^A-Z0-9]/gi, '')
+                          .slice(-6)}-${(activeExam?.id || 'EX').slice(-4).toUpperCase()}`,
+                      }}
+                    />
                   </div>
                 </div>
               </div>

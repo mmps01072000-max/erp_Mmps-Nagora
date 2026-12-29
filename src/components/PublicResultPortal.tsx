@@ -1,5 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { QRCodeSVG } from 'qrcode.react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -34,8 +33,17 @@ import {
   resolveMediaUri,
 } from '../lib/mediaUtils';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
-import { printHtmlDocument } from '../lib/printUtils';
+import {
+  printElementWithStyles,
+  printHtmlDocument,
+  saveElementToPdf,
+} from '../lib/printUtils';
 import { escapeHtmlText } from '../lib/payoutSecurityUtils';
+import {
+  MARKSHEET_DESIGN_OPTIONS,
+  MarksheetDesignId,
+  MarksheetTemplateRenderer,
+} from './MarksheetTemplateRenderer';
 import {
   computeExamMarksheetSummary,
   computeStudentFeeSummary,
@@ -116,6 +124,9 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
 
   const [selectedExamGroupKey, setSelectedExamGroupKey] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
+  const [marksheetDesign, setMarksheetDesign] =
+    useState<MarksheetDesignId>('ROYAL_PRESTIGE');
+  const allowedMarksheetRef = useRef<HTMLDivElement | null>(null);
   const [rollOrAdm, setRollOrAdm] = useState('');
   const [verifyValue, setVerifyValue] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -581,6 +592,14 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
   const handlePrintOfficialMarksheet = () => {
     if (!lookupResult || lookupResult.status !== 'ALLOWED') return;
     const { student, exam, marksheet } = lookupResult;
+
+    if (allowedMarksheetRef.current) {
+      printElementWithStyles(
+        allowedMarksheetRef.current,
+        `Marksheet_${student.rollNo || student.admissionNo}_${exam.name}`
+      );
+      return;
+    }
 
     const safeSchool = escapeHtmlText(schoolName.toUpperCase());
     const safeAddr = escapeHtmlText(schoolAddress);
@@ -1582,243 +1601,157 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                   </div>
                 )}
 
-                {/* State C: ALLOWED — Official Board-Style Marksheet with QR */}
+                {/* State C: ALLOWED — Multi-Design Official Branded Marksheet with QR */}
                 {lookupResult?.status === 'ALLOWED' && (
                   <div className="space-y-4">
-                    <div className="flex flex-wrap items-center justify-between gap-3 bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-2xs">
-                      <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800">
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                        <span>
-                          {lookupResult.accessReason === 'ADMIN_ALLOWED'
-                            ? lang === 'hi'
-                              ? 'Admin विशेष अनुमति द्वारा सत्यापित'
-                              : 'Approved by School Admin'
-                            : lang === 'hi'
-                            ? 'आधिकारिक परिणाम उपलब्ध है'
-                            : 'Official Result Verified'}
-                        </span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handlePrintOfficialMarksheet}
-                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer shadow-xs"
-                        >
-                          <Download className="w-3.5 h-3.5" />
+                    <div className="bg-white border border-slate-200 rounded-xl px-4 py-3 shadow-2xs space-y-3 no-print">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2 text-xs font-extrabold text-emerald-800">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                           <span>
-                            {lang === 'hi' ? 'मार्कशीट डाउनलोड / प्रिंट (PDF)' : 'Download / Print PDF'}
+                            {lookupResult.accessReason === 'ADMIN_ALLOWED'
+                              ? lang === 'hi'
+                                ? 'Admin विशेष अनुमति द्वारा सत्यापित'
+                                : 'Approved by School Admin'
+                              : lang === 'hi'
+                              ? 'आधिकारिक परिणाम उपलब्ध है'
+                              : 'Official Result Verified'}
                           </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={resetSearch}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
-                        >
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          <span>{lang === 'hi' ? 'नया सर्च' : 'Check Another'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="bg-white border-4 border-[#0B1D51] ring-4 ring-amber-400/50 rounded-2xl shadow-xl overflow-hidden">
-                      <div className="h-2 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8]" />
-                      <div className="p-5 sm:p-7 space-y-5">
-                        <div className="flex flex-col sm:flex-row items-center justify-between gap-4 border-b-2 border-amber-400 pb-4">
-                          <img
-                            src={docLogo}
-                            alt={schoolName}
-                            className="w-16 h-16 rounded-full border-2 border-amber-500 p-1 object-contain bg-white"
-                          />
-                          <div className="text-center flex-1">
-                            <h2 className="text-lg sm:text-xl font-black text-[#0B1D51] uppercase tracking-tight">
-                              {schoolName}
-                            </h2>
-                            <p className="text-xs font-bold text-slate-600">{schoolAddress}</p>
-                            <div className="mt-2 inline-block px-4 py-1 rounded-full bg-gradient-to-r from-[#0B1D51] to-[#0018A8] text-amber-300 text-xs font-black tracking-wide">
-                              {lookupResult.exam.name} ({lookupResult.exam.academicYear})
-                            </div>
-                          </div>
-                          {(() => {
-                            const photo = lookupResult.student.photoUrl
-                              ? resolveMediaUri(lookupResult.student.photoUrl, mediaCache)
-                              : '';
-                            return photo ? (
-                              <img
-                                src={photo}
-                                alt="Student"
-                                className="w-16 h-20 rounded-lg object-cover border-2 border-[#0B1D51]"
-                              />
-                            ) : null;
-                          })()}
                         </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs bg-slate-50 border border-slate-200 rounded-xl p-4">
-                          <div>
-                            <span className="text-slate-500 font-semibold">Student Name:</span>{' '}
-                            <strong className="text-[#0B1D51] font-black">
-                              {lookupResult.student.firstName} {lookupResult.student.lastName}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Roll Number:</span>{' '}
-                            <strong className="font-mono text-[#D90429] font-black">
-                              {lookupResult.student.rollNo}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Father&apos;s Name:</span>{' '}
-                            <strong className="text-slate-900">
-                              {lookupResult.student.fatherName || '—'}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Admission No.:</span>{' '}
-                            <strong className="font-mono text-slate-900">
-                              {lookupResult.student.admissionNo}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Mother&apos;s Name:</span>{' '}
-                            <strong className="text-slate-900">
-                              {lookupResult.student.motherName || '—'}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Class &amp; Section:</span>{' '}
-                            <strong className="text-[#0018A8]">
-                              {lookupResult.student.className}
-                              {lookupResult.student.section ? ` - ${lookupResult.student.section}` : ''}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Date of Birth:</span>{' '}
-                            <strong className="font-mono text-slate-900">
-                              {lookupResult.student.dob ? formatDateDMY(lookupResult.student.dob) : '—'}
-                            </strong>
-                          </div>
-                          <div>
-                            <span className="text-slate-500 font-semibold">Verification ID:</span>{' '}
-                            <strong className="font-mono text-emerald-700">
-                              {lookupResult.marksheet.verificationCode}
-                            </strong>
-                          </div>
-                        </div>
-
-                        <div className="overflow-x-auto rounded-xl border border-slate-300">
-                          <table className="w-full text-xs border-collapse">
-                            <thead>
-                              <tr className="bg-[#0B1D51] text-white">
-                                <th className="py-2.5 px-2 text-center">#</th>
-                                <th className="py-2.5 px-3 text-left">Subject / विषय</th>
-                                <th className="py-2.5 px-2 text-center">Max</th>
-                                <th className="py-2.5 px-2 text-center">Theory</th>
-                                <th className="py-2.5 px-2 text-center">Prac.</th>
-                                <th className="py-2.5 px-2 text-center">Obtained</th>
-                                <th className="py-2.5 px-2 text-center">Grade</th>
-                                <th className="py-2.5 px-2 text-center">Result</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-slate-200">
-                              {lookupResult.marksheet.rows.map((row, idx) => (
-                                <tr key={`${row.subject}_${idx}`} className="hover:bg-blue-50/40">
-                                  <td className="py-2.5 px-2 text-center font-mono text-slate-500">{idx + 1}</td>
-                                  <td className="py-2.5 px-3 font-bold text-slate-900">{row.subject}</td>
-                                  <td className="py-2.5 px-2 text-center font-mono">{row.maxMarks}</td>
-                                  <td className="py-2.5 px-2 text-center font-mono">{row.isAbsent ? 'AB' : row.theory}</td>
-                                  <td className="py-2.5 px-2 text-center font-mono">
-                                    {row.maxPractical > 0 ? (row.isAbsent ? 'AB' : row.practical) : '—'}
-                                  </td>
-                                  <td className={`py-2.5 px-2 text-center font-mono font-black ${row.passed ? 'text-emerald-700' : 'text-rose-700'}`}>
-                                    {row.isAbsent ? 'ABSENT' : row.obtainedMarks}
-                                  </td>
-                                  <td className="py-2.5 px-2 text-center font-bold">{row.grade}</td>
-                                  <td className={`py-2.5 px-2 text-center font-black ${row.passed ? 'text-emerald-700' : 'text-rose-700'}`}>
-                                    {row.passed ? 'PASS' : row.isAbsent ? 'AB' : 'SUPP'}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                            <tfoot>
-                              <tr className="bg-emerald-50 border-t-2 border-emerald-400 font-black text-sm">
-                                <td colSpan={2} className="py-3 px-3 text-emerald-900">GRAND TOTAL / महायोग</td>
-                                <td className="py-3 px-2 text-center font-mono">{lookupResult.marksheet.totalMax}</td>
-                                <td colSpan={2} className="py-3 px-2 text-center text-[#0018A8] font-mono">
-                                  {lookupResult.marksheet.percentage.toFixed(2)}%
-                                </td>
-                                <td className="py-3 px-2 text-center font-mono text-emerald-800">
-                                  {lookupResult.marksheet.totalObtained}
-                                </td>
-                                <td className="py-3 px-2 text-center">{lookupResult.marksheet.overallGrade}</td>
-                                <td className={`py-3 px-2 text-center ${lookupResult.marksheet.overallStatus === 'PASS' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                                  {lookupResult.marksheet.overallStatus}
-                                </td>
-                              </tr>
-                            </tfoot>
-                          </table>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-center">
-                          <div className="p-3 rounded-xl bg-blue-50 border border-blue-200">
-                            <span className="text-[11px] font-bold text-blue-700 block">Percentage / प्रतिशत</span>
-                            <span className="text-xl font-black font-mono text-[#0018A8]">
-                              {lookupResult.marksheet.percentage.toFixed(2)}%
-                            </span>
-                          </div>
-                          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
-                            <span className="text-[11px] font-bold text-amber-800 block">Division / श्रेणी</span>
-                            <span className="text-sm font-black text-amber-950 block mt-0.5">
-                              {lang === 'hi' ? lookupResult.marksheet.divisionHi : lookupResult.marksheet.divisionEn}
-                            </span>
-                          </div>
-                          <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
-                            <span className="text-[11px] font-bold text-indigo-800 block">Class Rank / स्थान</span>
-                            <span className="text-xl font-black font-mono text-indigo-900">
-                              {lookupResult.classRank
-                                ? `#${lookupResult.classRank}${lookupResult.classTotalAppeared ? ` / ${lookupResult.classTotalAppeared}` : ''}`
-                                : '—'}
-                            </span>
-                          </div>
-                          <div className={`p-3 rounded-xl border ${lookupResult.marksheet.overallStatus === 'PASS' ? 'bg-emerald-50 border-emerald-300' : 'bg-rose-50 border-rose-300'}`}>
-                            <span className="text-[11px] font-bold text-slate-700 block">Final Result / परिणाम</span>
-                            <span className={`text-xl font-black block ${lookupResult.marksheet.overallStatus === 'PASS' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                              {lookupResult.marksheet.overallStatus}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* QR Authenticity Footer */}
-                        <div className="flex flex-wrap items-center justify-between gap-4 pt-4 border-t border-dashed border-slate-300">
-                          <div className="flex items-center gap-3">
-                            <div className="p-1.5 bg-white border border-slate-300 rounded-lg shrink-0">
-                              <QRCodeSVG
-                                value={`${getOfficialOnlineResultUrl()} | ID:${lookupResult.marksheet.verificationCode} | Roll:${lookupResult.student.rollNo} | ${lookupResult.marksheet.percentage.toFixed(2)}% | ${lookupResult.marksheet.overallStatus}`}
-                                size={64}
-                                level="M"
-                              />
-                            </div>
-                            <div className="text-[11px] text-slate-600 space-y-0.5">
-                              <p className="font-black text-[#0B1D51]">
-                                Digital Verification Code:{' '}
-                                <span className="font-mono text-emerald-700">
-                                  {lookupResult.marksheet.verificationCode}
-                                </span>
-                              </p>
-                              <p>
-                                {lang === 'hi'
-                                  ? 'यह ऑनलाइन कंप्यूटर-जनित अस्थायी अंकतालिका है। मूल अंकतालिका विद्यालय कार्यालय से प्राप्त करें।'
-                                  : 'Computer-generated provisional online marksheet. Collect original printed copy from the school office.'}
-                              </p>
-                            </div>
-                          </div>
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
                             onClick={handlePrintOfficialMarksheet}
-                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-blue-50 hover:bg-blue-100 text-[#0018A8] text-xs font-extrabold cursor-pointer"
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-black cursor-pointer shadow-xs"
                           >
                             <Printer className="w-3.5 h-3.5" />
-                            <span>Print Marksheet</span>
+                            <span>
+                              {lang === 'hi' ? 'मार्कशीट प्रिंट करें' : 'Print Marksheet'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void saveElementToPdf(
+                                allowedMarksheetRef.current,
+                                `Marksheet_${lookupResult.student.rollNo || lookupResult.student.admissionNo}_${lookupResult.exam.name}`
+                              )
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-black cursor-pointer shadow-xs"
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>
+                              {lang === 'hi' ? 'PDF डाउनलोड' : 'Save PDF'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={resetSearch}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold cursor-pointer"
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                            <span>{lang === 'hi' ? 'नया सर्च' : 'Check Another'}</span>
                           </button>
                         </div>
+                      </div>
+
+                      {/* 4 Branded Marksheet Design Switcher */}
+                      <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                          {lang === 'hi'
+                            ? 'मार्कशीट डिज़ाइन / फॉर्मेट चुनें:'
+                            : 'Select Marksheet Style:'}
+                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {MARKSHEET_DESIGN_OPTIONS.map((opt) => {
+                            const isSelected = marksheetDesign === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => setMarksheetDesign(opt.id)}
+                                className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-extrabold border transition-all cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-[#0B1D51] text-white border-[#0B1D51] shadow-xs'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                <span
+                                  className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/60"
+                                  style={{ backgroundColor: opt.accentHex }}
+                                />
+                                <span>{lang === 'hi' ? opt.labelHi : opt.labelEn}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="overflow-x-auto pb-2">
+                      <div ref={allowedMarksheetRef} className="min-w-[680px]">
+                        <MarksheetTemplateRenderer
+                          design={marksheetDesign}
+                          lang={lang}
+                          data={{
+                            schoolName: schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL',
+                            schoolNameHi: 'मदनी मेमोरियल पब्लिक स्कूल, नगोरा',
+                            schoolAddress,
+                            udiseCode,
+                            affiliation,
+                            schoolPhone,
+                            docLogo,
+                            examName: lookupResult.exam.name,
+                            examType: lookupResult.exam.examType,
+                            session:
+                              lookupResult.exam.academicYear ||
+                              settings.activeAcademicYear ||
+                              '2026-27',
+                            studentName: `${lookupResult.student.firstName} ${lookupResult.student.lastName}`.trim(),
+                            fatherName: lookupResult.student.fatherName || '—',
+                            motherName: lookupResult.student.motherName || '—',
+                            className: lookupResult.student.className,
+                            section: lookupResult.student.section,
+                            rollNo: lookupResult.student.rollNo || '—',
+                            admissionNo: lookupResult.student.admissionNo || '—',
+                            dob: lookupResult.student.dob,
+                            sssmId: lookupResult.student.sssmId,
+                            studentPhoto: lookupResult.student.photoUrl
+                              ? resolveMediaUri(lookupResult.student.photoUrl, mediaCache)
+                              : undefined,
+                            rows: lookupResult.marksheet.rows.map((r) => ({
+                              subject: r.subject,
+                              maxTotal: r.maxMarks,
+                              passThreshold: Math.ceil(
+                                r.maxMarks * ((lookupResult.exam.passingPercent || 33) / 100)
+                              ),
+                              maxTheory: r.maxTheory,
+                              maxPractical: r.maxPractical,
+                              theory: r.theory,
+                              practical: r.practical,
+                              obtained: r.obtainedMarks,
+                              isAbsent: r.isAbsent,
+                              grade: r.grade,
+                              passed: r.passed,
+                              percent: r.percent,
+                            })),
+                            totalMax: lookupResult.marksheet.totalMax,
+                            totalObtained: lookupResult.marksheet.totalObtained,
+                            percentage: lookupResult.marksheet.percentage,
+                            overallGrade: lookupResult.marksheet.overallGrade,
+                            divisionHi: lookupResult.marksheet.divisionHi,
+                            divisionEn: lookupResult.marksheet.divisionEn,
+                            overallStatus: lookupResult.marksheet.overallStatus,
+                            classRankLabel: lookupResult.classRank
+                              ? `#${lookupResult.classRank}${
+                                  lookupResult.classTotalAppeared
+                                    ? ` / ${lookupResult.classTotalAppeared}`
+                                    : ''
+                                }`
+                              : undefined,
+                            verificationCode: lookupResult.marksheet.verificationCode,
+                          }}
+                        />
                       </div>
                     </div>
                   </div>
