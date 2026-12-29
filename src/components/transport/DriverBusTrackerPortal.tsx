@@ -12,7 +12,9 @@ import {
   Phone,
   Play,
   Radio,
+  Repeat,
   ShieldCheck,
+  SkipForward,
   Square,
   Sun,
   Sunset,
@@ -96,6 +98,7 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
   const [broadcasterRole, setBroadcasterRole] = useState<BusBroadcasterRole>(urlParams.role);
 
   const routes = coreDirectory.transportRoutes || [];
+  const [showAllRoutes, setShowAllRoutes] = useState<boolean>(() => !urlParams.routeId);
   const [selectedRouteId, setSelectedRouteId] = useState<string>(
     () => urlParams.routeId || routes[0]?.id || ''
   );
@@ -106,10 +109,52 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
     }
   }, [routes, selectedRouteId, urlParams.routeId]);
 
-  const activeRoute = useMemo(
-    () => routes.find((r) => r.id === selectedRouteId) || routes[0] || null,
-    [routes, selectedRouteId]
+  const normalizeVehicleKey = (v?: string) => (v || '').replace(/[\s-]+/g, '').toUpperCase();
+  const normalizePhoneKey = (p?: string) => (p || '').replace(/\D/g, '').slice(-10);
+
+  // Anchor bus comes from the link's routeId (so driver only sees their own bus's rounds by default)
+  const anchorRoute = useMemo(
+    () =>
+      (urlParams.routeId ? routes.find((r) => r.id === urlParams.routeId) : null) ||
+      routes.find((r) => r.id === selectedRouteId) ||
+      routes[0] ||
+      null,
+    [routes, urlParams.routeId, selectedRouteId]
   );
+
+  const myBusRoutes = useMemo(() => {
+    if (!anchorRoute) return routes;
+    const vKey = normalizeVehicleKey(anchorRoute.vehicleNo);
+    const pKey = normalizePhoneKey(anchorRoute.driverPhone);
+    if (!vKey && !pKey) return [anchorRoute];
+    const matched = routes.filter((r) => {
+      if (vKey && normalizeVehicleKey(r.vehicleNo) === vKey) return true;
+      if (!vKey && pKey && normalizePhoneKey(r.driverPhone) === pKey) return true;
+      return false;
+    });
+    return matched.length > 0 ? matched : [anchorRoute];
+  }, [routes, anchorRoute]);
+
+  const visibleRoutes = showAllRoutes ? routes : myBusRoutes;
+
+  const activeRoute = useMemo(
+    () =>
+      visibleRoutes.find((r) => r.id === selectedRouteId) ||
+      routes.find((r) => r.id === selectedRouteId) ||
+      visibleRoutes[0] ||
+      null,
+    [visibleRoutes, routes, selectedRouteId]
+  );
+
+  const currentRoundIndex = useMemo(
+    () => (activeRoute ? myBusRoutes.findIndex((r) => r.id === activeRoute.id) : -1),
+    [myBusRoutes, activeRoute]
+  );
+
+  const nextRoundRoute = useMemo(() => {
+    if (myBusRoutes.length < 2 || currentRoundIndex < 0) return null;
+    return myBusRoutes[(currentRoundIndex + 1) % myBusRoutes.length];
+  }, [myBusRoutes, currentRoundIndex]);
 
   const [enteredPin, setEnteredPin] = useState(urlParams.pin);
   const [pinVerified, setPinVerified] = useState(false);
@@ -118,12 +163,13 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
   useEffect(() => {
     if (!activeRoute) return;
     const requiredPin = (activeRoute.driverPin || '').trim();
-    if (!requiredPin || (urlParams.pin && urlParams.pin === requiredPin)) {
+    const typedOrUrlPin = (enteredPin || urlParams.pin || '').trim();
+    if (!requiredPin || (typedOrUrlPin && typedOrUrlPin === requiredPin)) {
       setPinVerified(true);
     } else {
       setPinVerified(false);
     }
-  }, [activeRoute, urlParams.pin]);
+  }, [activeRoute, urlParams.pin, enteredPin]);
 
   const [trackingDoc, setTrackingDoc] = useState<BusLiveTrackingDoc>(() =>
     createEmptyTrackingDoc(schoolId)
@@ -407,6 +453,57 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
     );
   };
 
+  const handleSwitchToRound = async (targetRouteId: string, autoStartIfStopped = false) => {
+    const targetRoute = routes.find((r) => r.id === targetRouteId);
+    if (!targetRoute || (activeRoute && targetRoute.id === activeRoute.id)) return;
+
+    // 1. If currently broadcasting on previous round, mark old round inactive cleanly before handover
+    if (isBroadcasting && livePosition && activeRoute) {
+      await pushTelemetry(livePosition, false, true);
+    }
+
+    // 2. Reset per-round stop, alerts, and overspeed stats
+    setSelectedRouteId(targetRoute.id);
+    setCurrentStopIdx(0);
+    setAlertType('NONE');
+    setAlertMessage('');
+    speedStatsRef.current = { maxSpeedKmh: 0, overspeedCount: 0, lastOverspeedAtMs: 0 };
+    setMaxSpeedKmh(0);
+    setOverspeedCount(0);
+    setLastOverspeedAtMs(0);
+
+    latestStateRef.current = {
+      ...latestStateRef.current,
+      activeRoute: targetRoute,
+      currentStopIdx: 0,
+      alertType: 'NONE',
+      alertMessage: '',
+    };
+
+    const nextIdxInBus = myBusRoutes.findIndex((r) => r.id === targetRoute.id);
+    const roundBadge = nextIdxInBus >= 0 ? `राउंड ${nextIdxInBus + 1}` : 'नया रूट';
+
+    // 3. If already broadcasting, immediately hand over live GPS stream to the new round without stopping watchPosition
+    if (isBroadcasting) {
+      if (livePosition) {
+        await pushTelemetry(livePosition, true, true);
+      }
+      setGpsStatusMsg(
+        `✅ ${roundBadge} (${targetRoute.routeName}) लाइव शुरू हो गया! पिछला राउंड स्वतः बंद हो गया।`
+      );
+      return;
+    }
+
+    setGpsStatusMsg(`🔄 ${roundBadge} (${targetRoute.routeName}) चुना गया है।`);
+    if (autoStartIfStopped) {
+      const targetPin = (targetRoute.driverPin || '').trim();
+      const currentPin = (enteredPin || urlParams.pin || '').trim();
+      if (!targetPin || currentPin === targetPin) {
+        void handleStartTrip();
+      }
+    }
+  };
+
   const handleStopChange = (delta: number) => {
     if (!activeRoute) return;
     const maxIdx = Math.max(0, (activeRoute.stops || []).length - 1);
@@ -488,35 +585,101 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
           </div>
         ) : (
           <>
-            {/* Route Selector Card */}
+            {/* Route & Multi-Round Selector Card */}
             <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="text-xs font-extrabold text-slate-700">
-                  अपनी स्कूल बस / रूट चुनें (Select Bus Route):
-                </label>
-                {isBroadcasting && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
-                    <Radio className="w-3.5 h-3.5 animate-pulse" />
-                    LIVE BROADCASTING
+                <label className="text-xs font-extrabold text-slate-700 flex items-center gap-1.5">
+                  <Repeat className="w-3.5 h-3.5 text-[#0018A8]" />
+                  <span>
+                    {myBusRoutes.length > 1 && !showAllRoutes
+                      ? `इस बस के राउंड / रूट (${myBusRoutes.length} ट्रिप):`
+                      : 'अपनी स्कूल बस / रूट चुनें (Select Bus Route):'}
                   </span>
-                )}
+                </label>
+                <div className="flex items-center gap-1.5">
+                  {routes.length > myBusRoutes.length && (
+                    <button
+                      type="button"
+                      disabled={isBroadcasting}
+                      onClick={() => setShowAllRoutes((prev) => !prev)}
+                      className="px-2 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-bold disabled:opacity-50 cursor-pointer"
+                    >
+                      {showAllRoutes
+                        ? `सिर्फ मेरी बस (${myBusRoutes.length})`
+                        : `सभी रूट (${routes.length})`}
+                    </button>
+                  )}
+                  {isBroadcasting && (
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
+                      <Radio className="w-3.5 h-3.5 animate-pulse" />
+                      LIVE
+                    </span>
+                  )}
+                </div>
               </div>
-              <select
-                value={activeRoute?.id || ''}
-                disabled={isBroadcasting}
-                onChange={(e) => {
-                  setSelectedRouteId(e.target.value);
-                  setCurrentStopIdx(0);
-                }}
-                className="w-full h-11 px-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-sm font-bold text-[#0B1D51] disabled:opacity-60"
-              >
-                {routes.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    🚌 {r.routeName} {r.vehicleNo ? `(${r.vehicleNo})` : ''}{' '}
-                    {r.driverName ? `— ${r.driverName}` : ''}
-                  </option>
-                ))}
-              </select>
+
+              {/* 1-Tap Round Chips when this bus covers multiple routes (e.g., 2 or 3 rounds) */}
+              {myBusRoutes.length > 1 && !showAllRoutes ? (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {myBusRoutes.map((r, idx) => {
+                    const isCurrent = activeRoute?.id === r.id;
+                    return (
+                      <button
+                        key={r.id}
+                        type="button"
+                        onClick={() => void handleSwitchToRound(r.id, false)}
+                        className={`p-3 rounded-xl border-2 text-left transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                          isCurrent
+                            ? isBroadcasting
+                              ? 'bg-emerald-50 border-emerald-600 shadow-xs'
+                              : 'bg-blue-50 border-[#0B1D51] shadow-xs'
+                            : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[10.5px] font-black uppercase tracking-wide text-[#0018A8]">
+                            राउंड {idx + 1} / {myBusRoutes.length}
+                          </div>
+                          <div className="text-xs font-black text-slate-900 truncate">
+                            🚌 {r.routeName}
+                          </div>
+                          <div className="text-[10px] text-slate-500 truncate">
+                            {(r.stops || []).length} स्टॉप · {r.vehicleNo || 'Bus'}
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
+                            isCurrent
+                              ? isBroadcasting
+                                ? 'bg-emerald-600 text-white'
+                                : 'bg-[#0B1D51] text-white'
+                              : 'bg-white border border-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {isCurrent ? (isBroadcasting ? '● लाइव' : 'चयनित') : 'चुनें'}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <select
+                  value={activeRoute?.id || ''}
+                  disabled={isBroadcasting}
+                  onChange={(e) => {
+                    setSelectedRouteId(e.target.value);
+                    setCurrentStopIdx(0);
+                  }}
+                  className="w-full h-11 px-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-sm font-bold text-[#0B1D51] disabled:opacity-60"
+                >
+                  {visibleRoutes.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      🚌 {r.routeName} {r.vehicleNo ? `(${r.vehicleNo})` : ''}{' '}
+                      {r.driverName ? `— ${r.driverName}` : ''}
+                    </option>
+                  ))}
+                </select>
+              )}
 
               {/* Driver vs Conductor Backup Role Toggle */}
               <div className="grid grid-cols-2 gap-2">
@@ -662,7 +825,12 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
                       className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:brightness-105 text-white text-base font-black shadow-lg inline-flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <Play className="w-5 h-5 fill-white" />
-                      <span>🚌 लाइव GPS शुरू करें (Start Live Trip)</span>
+                      <span>
+                        🚌{' '}
+                        {myBusRoutes.length > 1 && currentRoundIndex >= 0
+                          ? `राउंड ${currentRoundIndex + 1} लाइव GPS शुरू करें`
+                          : 'लाइव GPS शुरू करें (Start Live Trip)'}
+                      </span>
                     </button>
                   ) : (
                     <button
@@ -672,6 +840,21 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
                     >
                       <Square className="w-5 h-5 fill-white" />
                       <span>⏹ ट्रिप समाप्त करें (Stop Live GPS)</span>
+                    </button>
+                  )}
+
+                  {/* 1-Click Next Round Switcher (for buses covering 2-3 routes) */}
+                  {nextRoundRoute && (
+                    <button
+                      type="button"
+                      onClick={() => void handleSwitchToRound(nextRoundRoute.id, true)}
+                      className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-[#0B1D51] to-[#0018A8] hover:brightness-110 text-white text-xs sm:text-sm font-black shadow-sm inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <SkipForward className="w-4 h-4 text-amber-300 shrink-0" />
+                      <span className="truncate">
+                        अगला राउंड शुरू करें: राउंड {((currentRoundIndex + 1) % myBusRoutes.length) + 1} —{' '}
+                        {nextRoundRoute.routeName}
+                      </span>
                     </button>
                   )}
 

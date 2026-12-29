@@ -671,6 +671,16 @@ export const AdminBusTrackingPanel: React.FC = () => {
                 const bus = trackingDoc.buses[r.id];
                 const live = isBusTelemetryLive(bus);
                 const isSelected = r.id === selectedRouteId;
+                const normVeh = (r.vehicleNo || '').replace(/[\s-]+/g, '').toUpperCase();
+                const sameBusRoutes = normVeh
+                  ? routes.filter(
+                      (x) => (x.vehicleNo || '').replace(/[\s-]+/g, '').toUpperCase() === normVeh
+                    )
+                  : [];
+                const roundIdx =
+                  sameBusRoutes.length > 1
+                    ? sameBusRoutes.findIndex((x) => x.id === r.id) + 1
+                    : 0;
                 const speedLimit = r.speedLimitKmh || DEFAULT_BUS_SPEED_LIMIT_KMH;
                 const isBusOverspeeding =
                   live &&
@@ -683,7 +693,8 @@ export const AdminBusTrackingPanel: React.FC = () => {
                   `🚌 *लाइव स्कूल बस GPS ट्रैकिंग लिंक (ड्राइवर)*\n` +
                   `🏫 *${schoolTitle}*\n\n` +
                   `रूट: *${r.routeName}*\n` +
-                  `वाहन क्र.: *${r.vehicleNo || '—'}*\n` +
+                  `वाहन क्र.: *${r.vehicleNo || '—'}*` +
+                  (sameBusRoutes.length > 1 ? ` (कुल ${sameBusRoutes.length} राउंड)\n` : '\n') +
                   `ड्राइवर: *${r.driverName || '—'}*\n` +
                   `🚦 निर्धारित गति सीमा: *${speedLimit} km/h*\n` +
                   (r.driverPin ? `🔑 सुरक्षा PIN: *${r.driverPin}*\n` : '') +
@@ -713,8 +724,13 @@ export const AdminBusTrackingPanel: React.FC = () => {
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-xs font-black text-[#0B1D51] truncate">
-                          🚌 {r.routeName}
+                        <div className="text-xs font-black text-[#0B1D51] flex flex-wrap items-center gap-1.5">
+                          <span className="truncate">🚌 {r.routeName}</span>
+                          {roundIdx > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-blue-100 text-[#0018A8] text-[9.5px] font-black shrink-0">
+                              राउंड {roundIdx}/{sameBusRoutes.length}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] font-mono text-slate-600">
                           {r.vehicleNo || 'No Vehicle No'} · {r.driverName || 'Driver'}
