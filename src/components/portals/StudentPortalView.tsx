@@ -89,6 +89,7 @@ import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 import { UserManualPdfModal } from '../manual/UserManualPdfModal';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { getTodayWeekdayName } from '../../lib/teacherAssignmentUtils';
+import { StudentBusTrackingTab } from '../transport/StudentBusTrackingTab';
 
 export const STUDENT_PORTAL_TABS = [
   {
@@ -126,6 +127,12 @@ export const STUDENT_PORTAL_TABS = [
     labelHi: '6. गृहकार्य, समय-सारणी व सूचनाएं',
     labelEn: '6. Homework, Timetable & Leave',
     icon: BookOpen,
+  },
+  {
+    id: 'student_bus_tracking',
+    labelHi: '7. लाइव बस ट्रैकिंग (Live Bus GPS)',
+    labelEn: '7. Live Bus GPS Tracking',
+    icon: Bus,
   },
 ] as const;
 
@@ -220,6 +227,18 @@ export const STUDENT_SUB_MENUS: Record<
       labelEn: '6.3 School Notices & Leave Application',
     },
   ],
+  student_bus_tracking: [
+    {
+      id: 'bus_live_map',
+      labelHi: '7.1 लाइव बस मैप व स्पीड (Live GPS Map)',
+      labelEn: '7.1 Live Bus GPS Map & Speed',
+    },
+    {
+      id: 'bus_route_stops',
+      labelHi: '7.2 बस स्टॉप प्रगति व ड्राइवर कॉल (Stops & Driver)',
+      labelEn: '7.2 Bus Stops Timeline & Driver Contact',
+    },
+  ],
 };
 
 export type StudentPortalTabId = (typeof STUDENT_PORTAL_TABS)[number]['id'];
@@ -261,7 +280,12 @@ export const StudentPortalView: React.FC = () => {
   const allowedStudentTabs = useMemo(() => {
     const configured = accessControl.permissions?.STUDENT;
     if (Array.isArray(configured) && configured.length > 0) {
-      const filtered = STUDENT_PORTAL_TABS.filter((tab) => configured.includes(tab.id));
+      const filtered = STUDENT_PORTAL_TABS.filter(
+        (tab) =>
+          configured.includes(tab.id) ||
+          // Ensure newly added Live Bus Tracking tab is available for existing saved permission configs
+          (tab.id === 'student_bus_tracking' && configured.includes('student_overview'))
+      );
       if (filtered.length > 0) return filtered;
     }
     return [...STUDENT_PORTAL_TABS];
@@ -2592,22 +2616,52 @@ export const StudentPortalView: React.FC = () => {
                           वाहन क्र.: <strong className="font-mono">{studentBusRoute.vehicleNo || '—'}</strong> · ड्राइवर:{' '}
                           <strong>{studentBusRoute.driverName || '—'}</strong>
                         </p>
-                        {studentBusRoute.driverPhone && (
-                          <a
-                            href={`tel:${studentBusRoute.driverPhone}`}
-                            className="inline-flex items-center gap-1 mt-1 px-2.5 py-1 rounded-md bg-teal-700 text-white text-[11px] font-bold"
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('student_bus_tracking');
+                              setExpandedMenuId('student_bus_tracking');
+                              setActiveSubMenuId('bus_live_map');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
                           >
-                            <Phone className="w-3 h-3" />
-                            <span>ड्राइवर कॉल: {studentBusRoute.driverPhone}</span>
-                          </a>
-                        )}
+                            <MapPin className="w-3 h-3" />
+                            <span>लाइव बस ट्रैक करें</span>
+                          </button>
+                          {studentBusRoute.driverPhone && (
+                            <a
+                              href={`tel:${studentBusRoute.driverPhone}`}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-teal-700 text-white text-[11px] font-bold"
+                            >
+                              <Phone className="w-3 h-3" />
+                              <span>ड्राइवर कॉल</span>
+                            </a>
+                          )}
+                        </div>
                       </div>
                     ) : (
-                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600">
-                        गाँव / कैटेगरी:{' '}
-                        <strong className="text-slate-900">
-                          {currentStudent.villageCategory || 'Nagora (स्वयं आगमन / लोकल)'}
-                        </strong>
+                      <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 text-xs text-slate-600 space-y-2">
+                        <div>
+                          गाँव / कैटेगरी:{' '}
+                          <strong className="text-slate-900">
+                            {currentStudent.villageCategory || 'Nagora (स्वयं आगमन / लोकल)'}
+                          </strong>
+                        </div>
+                        {coreDirectory.transportRoutes.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('student_bus_tracking');
+                              setExpandedMenuId('student_bus_tracking');
+                              setActiveSubMenuId('bus_live_map');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            <MapPin className="w-3 h-3" />
+                            <span>स्कूल बस लाइव लोकेशन देखें</span>
+                          </button>
+                        )}
                       </div>
                     )}
 
@@ -4144,6 +4198,19 @@ export const StudentPortalView: React.FC = () => {
                   </div>
                 </div>
               </div>
+            )}
+
+            {/* TAB 7: LIVE SCHOOL BUS GPS TRACKING */}
+            {activeTab === 'student_bus_tracking' && (
+              <StudentBusTrackingTab
+                lang={lang}
+                schoolName={coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}
+                schoolPhone={coreDirectory.settings.phone || coreDirectory.websiteConfig?.whatsappInquiryPhone}
+                routes={coreDirectory.transportRoutes}
+                assignedRoute={studentBusRoute}
+                studentName={`${currentStudent.firstName} ${currentStudent.lastName}`.trim()}
+                studentClass={`${currentStudent.className}-${currentStudent.section}`}
+              />
             )}
 
             {/* Self-Service Modal for Student Profile Edit / Password Change (Works from ANY Tab) */}

@@ -23,6 +23,7 @@ import { StudentPortalView } from './components/portals/StudentPortalView';
 import { TeacherPortalDashboard } from './components/portals/TeacherPortalDashboard';
 import { PublicAdmissionPortal } from './components/PublicAdmissionPortal';
 import { PublicResultPortal } from './components/PublicResultPortal';
+import { DriverBusTrackerPortal } from './components/transport/DriverBusTrackerPortal';
 import { OfflineIndicator } from './components/PWAControls';
 import { SchoolBellRunner } from './components/SchoolBellRunner';
 import { InstantSaveBanner } from './components/InstantSaveBanner';
@@ -152,6 +153,14 @@ function ErpWorkspace() {
 }
 
 export default function App() {
+  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    const onQuotaExceeded = () => setMapsQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuotaExceeded);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
+  }, []);
+
   const [isAdmissionPortal, setIsAdmissionPortal] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -174,9 +183,36 @@ export default function App() {
     }
   });
 
+  const [isBusDriverPortal, setIsBusDriverPortal] = useState(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      return params.get('portal') === 'bus_driver';
+    } catch {
+      return false;
+    }
+  });
+
+  const quotaBanner = mapsQuotaExceeded ? (
+    <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+      <span>
+        Google Maps Platform quota reached. If you are the app owner, visit{' '}
+        <a
+          href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="underline font-semibold text-amber-950 hover:text-amber-800"
+        >
+          maps developer site
+        </a>{' '}
+        for instructions to update your account.
+      </span>
+    </div>
+  ) : null;
+
   if (isAdmissionPortal) {
     return (
       <ErrorBoundary>
+        {quotaBanner}
         <PublicAdmissionPortal
           onBackToErp={() => {
             window.history.replaceState({}, '', window.location.pathname);
@@ -190,6 +226,7 @@ export default function App() {
   if (isResultPortal) {
     return (
       <ErrorBoundary>
+        {quotaBanner}
         <ErpProvider>
           <PublicResultPortal
             onBackToWebsite={() => {
@@ -203,8 +240,26 @@ export default function App() {
     );
   }
 
+  if (isBusDriverPortal) {
+    return (
+      <ErrorBoundary>
+        {quotaBanner}
+        <ErpProvider>
+          <DriverBusTrackerPortal
+            onBackToErp={() => {
+              window.history.replaceState({}, '', window.location.pathname);
+              setIsBusDriverPortal(false);
+            }}
+          />
+        </ErpProvider>
+        <OfflineIndicator />
+      </ErrorBoundary>
+    );
+  }
+
   return (
     <ErrorBoundary>
+      {quotaBanner}
       <ErpProvider>
         <AuthGate>
           <ErpWorkspace />

@@ -1,0 +1,869 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Bus,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  MapPin,
+  Navigation,
+  Phone,
+  Play,
+  Radio,
+  ShieldCheck,
+  Square,
+  Sun,
+  Sunset,
+} from 'lucide-react';
+import { useErp } from '../../context/ErpContext';
+import {
+  BusAlertType,
+  BusBroadcasterRole,
+  BusLiveTelemetry,
+  BusLiveTrackingDoc,
+  BusTripPhase,
+} from '../../types/erp';
+import {
+  createEmptyTrackingDoc,
+  DEFAULT_BUS_SPEED_LIMIT_KMH,
+  formatTimeAgoLabel,
+  publishBusTelemetryUpdate,
+  subscribeLiveBusTracking,
+} from '../../lib/busTrackingSync';
+import { SCHOOL_ID } from '../../lib/firebase';
+import { SchoolBusLiveMap } from './SchoolBusLiveMap';
+
+interface DriverBusTrackerPortalProps {
+  onBackToErp: () => void;
+}
+
+const ALERT_PRESETS: Array<{
+  type: BusAlertType;
+  labelHi: string;
+  messageHi: string;
+  tone: string;
+}> = [
+  {
+    type: 'NONE',
+    labelHi: '✓ समय पर चल रही है',
+    messageHi: '',
+    tone: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+  },
+  {
+    type: 'ARRIVING_SOON',
+    labelHi: '🔔 स्टॉप पर पहुँच रही है',
+    messageHi: 'बस अगले स्टॉप पर 5 मिनट में पहुँच रही है — कृपया छात्र को तैयार रखें।',
+    tone: 'bg-blue-50 text-blue-800 border-blue-300',
+  },
+  {
+    type: 'TRAFFIC_DELAY',
+    labelHi: '⚠️ ट्रैफिक / 10-15 मिनट देरी',
+    messageHi: 'ट्रैफिक के कारण बस लगभग 10-15 मिनट देरी से चल रही है।',
+    tone: 'bg-amber-50 text-amber-900 border-amber-300',
+  },
+  {
+    type: 'BREAKDOWN',
+    labelHi: '🔧 बस में तकनीकी खराबी',
+    messageHi: 'बस में तकनीकी खराबी आई है — स्कूल कार्यालय को सूचित कर दिया गया है।',
+    tone: 'bg-rose-50 text-rose-800 border-rose-300',
+  },
+];
+
+export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
+  onBackToErp,
+}) => {
+  const { coreDirectory, activeSchoolId, lang } = useErp();
+  const schoolId = activeSchoolId || SCHOOL_ID;
+
+  const urlParams = useMemo(() => {
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const roleRaw = (p.get('role') || '').trim().toLowerCase();
+      return {
+        routeId: (p.get('route') || '').trim(),
+        pin: (p.get('pin') || '').trim(),
+        role: (roleRaw === 'conductor' || roleRaw === 'helper'
+          ? 'CONDUCTOR'
+          : 'DRIVER') as BusBroadcasterRole,
+      };
+    } catch {
+      return { routeId: '', pin: '', role: 'DRIVER' as BusBroadcasterRole };
+    }
+  }, []);
+
+  const [broadcasterRole, setBroadcasterRole] = useState<BusBroadcasterRole>(urlParams.role);
+
+  const routes = coreDirectory.transportRoutes || [];
+  const [selectedRouteId, setSelectedRouteId] = useState<string>(
+    () => urlParams.routeId || routes[0]?.id || ''
+  );
+
+  useEffect(() => {
+    if (!selectedRouteId && routes.length > 0) {
+      setSelectedRouteId(urlParams.routeId || routes[0].id);
+    }
+  }, [routes, selectedRouteId, urlParams.routeId]);
+
+  const activeRoute = useMemo(
+    () => routes.find((r) => r.id === selectedRouteId) || routes[0] || null,
+    [routes, selectedRouteId]
+  );
+
+  const [enteredPin, setEnteredPin] = useState(urlParams.pin);
+  const [pinVerified, setPinVerified] = useState(false);
+  const [pinError, setPinError] = useState('');
+
+  useEffect(() => {
+    if (!activeRoute) return;
+    const requiredPin = (activeRoute.driverPin || '').trim();
+    if (!requiredPin || (urlParams.pin && urlParams.pin === requiredPin)) {
+      setPinVerified(true);
+    } else {
+      setPinVerified(false);
+    }
+  }, [activeRoute, urlParams.pin]);
+
+  const [trackingDoc, setTrackingDoc] = useState<BusLiveTrackingDoc>(() =>
+    createEmptyTrackingDoc(schoolId)
+  );
+  const [tripPhase, setTripPhase] = useState<BusTripPhase>(() =>
+    new Date().getHours() < 12 ? 'MORNING_PICKUP' : 'AFTERNOON_DROP'
+  );
+  const [currentStopIdx, setCurrentStopIdx] = useState<number>(0);
+  const [alertType, setAlertType] = useState<BusAlertType>('NONE');
+  const [alertMessage, setAlertMessage] = useState<string>('');
+  const [consentChecked, setConsentChecked] = useState<boolean>(true);
+  const [isBroadcasting, setIsBroadcasting] = useState<boolean>(false);
+  const [gpsStatusMsg, setGpsStatusMsg] = useState<string>('');
+  const [gpsError, setGpsError] = useState<string>('');
+  const [lastPublishedMs, setLastPublishedMs] = useState<number>(0);
+  const [livePosition, setLivePosition] = useState<{
+    lat: number;
+    lng: number;
+    speedKmh: number;
+    accuracyMeters?: number;
+    heading?: number;
+  } | null>(null);
+
+  const [maxSpeedKmh, setMaxSpeedKmh] = useState<number>(0);
+  const [overspeedCount, setOverspeedCount] = useState<number>(0);
+  const [lastOverspeedAtMs, setLastOverspeedAtMs] = useState<number>(0);
+
+  const watchIdRef = useRef<number | null>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+  const lastPublishAtRef = useRef<number>(0);
+  const lastBeepAtRef = useRef<number>(0);
+  const speedStatsRef = useRef({ maxSpeedKmh: 0, overspeedCount: 0, lastOverspeedAtMs: 0 });
+  const latestStateRef = useRef({
+    tripPhase,
+    currentStopIdx,
+    alertType,
+    alertMessage,
+    activeRoute,
+    broadcasterRole,
+  });
+
+  useEffect(() => {
+    latestStateRef.current = {
+      tripPhase,
+      currentStopIdx,
+      alertType,
+      alertMessage,
+      activeRoute,
+      broadcasterRole,
+    };
+  }, [tripPhase, currentStopIdx, alertType, alertMessage, activeRoute, broadcasterRole]);
+
+  const playOverspeedBeep = useCallback(() => {
+    const now = Date.now();
+    if (now - lastBeepAtRef.current < 10_000) return;
+    lastBeepAtRef.current = now;
+    try {
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      const ctx = new AudioCtx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.18, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.45);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.45);
+      window.setTimeout(() => void ctx.close().catch(() => {}), 600);
+    } catch {
+      // Ignore audio errors on restricted devices
+    }
+  }, []);
+
+  useEffect(() => {
+    return subscribeLiveBusTracking(schoolId, (nextDoc) => {
+      setTrackingDoc(nextDoc);
+    });
+  }, [schoolId]);
+
+  const pushTelemetry = useCallback(
+    async (
+      coords: {
+        lat: number;
+        lng: number;
+        speedKmh: number;
+        accuracyMeters?: number;
+        heading?: number;
+      },
+      isActive: boolean,
+      forceImmediate = false
+    ) => {
+      const route = latestStateRef.current.activeRoute;
+      if (!route) return;
+      const limit = Number(route.speedLimitKmh) > 0 ? Number(route.speedLimitKmh) : DEFAULT_BUS_SPEED_LIMIT_KMH;
+      const overspeedNow = isActive && coords.speedKmh > limit;
+      const nowMs = Date.now();
+      if (!forceImmediate && !overspeedNow && nowMs - lastPublishAtRef.current < 4500) {
+        return;
+      }
+      if (!forceImmediate && overspeedNow && nowMs - lastPublishAtRef.current < 2500) {
+        return;
+      }
+      lastPublishAtRef.current = nowMs;
+
+      if (isActive && coords.speedKmh > speedStatsRef.current.maxSpeedKmh) {
+        speedStatsRef.current.maxSpeedKmh = coords.speedKmh;
+        setMaxSpeedKmh(coords.speedKmh);
+      }
+      if (overspeedNow) {
+        if (nowMs - speedStatsRef.current.lastOverspeedAtMs >= 10_000) {
+          speedStatsRef.current.overspeedCount += 1;
+          setOverspeedCount(speedStatsRef.current.overspeedCount);
+        }
+        speedStatsRef.current.lastOverspeedAtMs = nowMs;
+        setLastOverspeedAtMs(nowMs);
+        playOverspeedBeep();
+      }
+
+      const role = latestStateRef.current.broadcasterRole;
+      const broadcasterName =
+        role === 'CONDUCTOR'
+          ? route.conductorName || 'कंडक्टर / हेल्पर'
+          : route.driverName || 'ड्राइवर';
+
+      const stops = route.stops || [];
+      const stopIdx = Math.max(0, Math.min(latestStateRef.current.currentStopIdx, Math.max(0, stops.length - 1)));
+      const effectiveAlertType: BusAlertType =
+        latestStateRef.current.alertType !== 'NONE'
+          ? latestStateRef.current.alertType
+          : overspeedNow
+          ? 'OVERSPEED'
+          : 'NONE';
+      const effectiveAlertMsg =
+        latestStateRef.current.alertType !== 'NONE'
+          ? latestStateRef.current.alertMessage || undefined
+          : overspeedNow
+          ? `ओवरस्पीड अलर्ट! बस ${coords.speedKmh} km/h की गति से चल रही है (निर्धारित सीमा: ${limit} km/h)`
+          : undefined;
+
+      const telemetry: BusLiveTelemetry = {
+        routeId: route.id,
+        routeName: route.routeName,
+        vehicleNo: route.vehicleNo,
+        driverName: route.driverName,
+        driverPhone: route.driverPhone,
+        conductorName: route.conductorName,
+        conductorPhone: route.conductorPhone,
+        broadcasterRole: role,
+        broadcasterName,
+        isActive,
+        lat: coords.lat,
+        lng: coords.lng,
+        speedKmh: coords.speedKmh,
+        speedLimitKmh: limit,
+        isOverspeeding: overspeedNow,
+        maxSpeedKmh: speedStatsRef.current.maxSpeedKmh,
+        overspeedCount: speedStatsRef.current.overspeedCount,
+        lastOverspeedAtMs: speedStatsRef.current.lastOverspeedAtMs || undefined,
+        heading: coords.heading,
+        accuracyMeters: coords.accuracyMeters,
+        tripPhase: latestStateRef.current.tripPhase,
+        currentStopIndex: stops.length > 0 ? stopIdx : undefined,
+        currentStopName: stops[stopIdx] || undefined,
+        nextStopName: stops[stopIdx + 1] || undefined,
+        alertType: effectiveAlertType,
+        alertMessage: effectiveAlertMsg,
+        startedAtMs: isActive ? nowMs : undefined,
+        updatedAtMs: nowMs,
+        isDemoMode: false,
+      };
+
+      const res = await publishBusTelemetryUpdate(schoolId, telemetry);
+      setTrackingDoc(res.doc);
+      setLastPublishedMs(nowMs);
+      setGpsStatusMsg(
+        isActive
+          ? res.supabaseOk || res.firestoreOk
+            ? 'लाइव GPS लोकेशन क्लाउड पर सिंक हो रही है'
+            : 'लोकेशन लोकल सिंक हुई (इंटरनेट जाँचें)'
+          : 'ट्रिप सुरक्षित रूप से समाप्त कर दी गई है।'
+      );
+    },
+    [schoolId, playOverspeedBeep]
+  );
+
+  const releaseWakeLock = useCallback(() => {
+    if (wakeLockRef.current) {
+      void wakeLockRef.current.release().catch(() => {});
+      wakeLockRef.current = null;
+    }
+  }, []);
+
+  const handleStopTrip = useCallback(async () => {
+    if (watchIdRef.current !== null && 'geolocation' in navigator) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    releaseWakeLock();
+    setIsBroadcasting(false);
+    if (livePosition) {
+      await pushTelemetry(livePosition, false, true);
+    }
+  }, [livePosition, pushTelemetry, releaseWakeLock]);
+
+  useEffect(() => {
+    return () => {
+      if (watchIdRef.current !== null && 'geolocation' in navigator) {
+        navigator.geolocation.clearWatch(watchIdRef.current);
+      }
+      releaseWakeLock();
+    };
+  }, [releaseWakeLock]);
+
+  const handleStartTrip = async () => {
+    setGpsError('');
+    if (!consentChecked) {
+      setGpsError('कृपया पहले लाइव GPS लोकेशन साझा करने की सहमति (Consent) पर टिक करें।');
+      return;
+    }
+    if (!activeRoute) {
+      setGpsError('कोई बस रूट नहीं मिला।');
+      return;
+    }
+    if (!('geolocation' in navigator)) {
+      setGpsError('इस मोबाइल/ब्राउज़र में GPS लोकेशन समर्थित नहीं है।');
+      return;
+    }
+
+    // Request screen wake lock if supported so screen stays awake during trip
+    try {
+      const navWithWake = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (navWithWake.wakeLock) {
+        wakeLockRef.current = await navWithWake.wakeLock.request('screen');
+      }
+    } catch {
+      // Optional enhancement
+    }
+
+    setIsBroadcasting(true);
+    setGpsStatusMsg('GPS सैटेलाइट से लोकेशन प्राप्त की जा रही है...');
+
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      (pos) => {
+        setGpsError('');
+        const speedKmh =
+          typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
+            ? Math.round(pos.coords.speed * 3.6)
+            : 0;
+        const nextCoords = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          speedKmh,
+          accuracyMeters: Math.round(pos.coords.accuracy || 0),
+          heading:
+            typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)
+              ? Math.round(pos.coords.heading)
+              : undefined,
+        };
+        setLivePosition(nextCoords);
+        void pushTelemetry(nextCoords, true, false);
+      },
+      (err) => {
+        setGpsError(
+          err.code === 1
+            ? 'GPS अनुमति अस्वीकृत है — कृपया मोबाइल ब्राउज़र में Location Allow करें।'
+            : 'GPS सिग्नल नहीं मिल रहा है — कृपया खुले आसमान में और GPS चालू रखकर प्रयास करें।'
+        );
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 3000,
+        timeout: 15000,
+      }
+    );
+  };
+
+  const handleStopChange = (delta: number) => {
+    if (!activeRoute) return;
+    const maxIdx = Math.max(0, (activeRoute.stops || []).length - 1);
+    const nextIdx = Math.max(0, Math.min(maxIdx, currentStopIdx + delta));
+    setCurrentStopIdx(nextIdx);
+    latestStateRef.current.currentStopIdx = nextIdx;
+    if (isBroadcasting && livePosition) {
+      void pushTelemetry(livePosition, true, true);
+    }
+  };
+
+  const handleAlertSelect = (preset: (typeof ALERT_PRESETS)[number]) => {
+    setAlertType(preset.type);
+    setAlertMessage(preset.messageHi);
+    latestStateRef.current.alertType = preset.type;
+    latestStateRef.current.alertMessage = preset.messageHi;
+    if (isBroadcasting && livePosition) {
+      void pushTelemetry(livePosition, true, true);
+    }
+  };
+
+  const handlePinSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeRoute) return;
+    if (enteredPin.trim() === (activeRoute.driverPin || '').trim()) {
+      setPinVerified(true);
+      setPinError('');
+    } else {
+      setPinError('गलत ड्राइवर PIN! कृपया स्कूल ऑफिस द्वारा दिया गया 4-अंकीय PIN दर्ज करें।');
+    }
+  };
+
+  const stops = activeRoute?.stops || [];
+  const routeSpeedLimit =
+    activeRoute && Number(activeRoute.speedLimitKmh) > 0
+      ? Number(activeRoute.speedLimitKmh)
+      : DEFAULT_BUS_SPEED_LIMIT_KMH;
+  const isCurrentlyOverspeeding =
+    isBroadcasting && Boolean(livePosition && livePosition.speedKmh > routeSpeedLimit);
+  const schoolName = coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora';
+
+  return (
+    <div className="min-h-screen bg-slate-100 text-slate-900 pb-10">
+      {/* Header */}
+      <header className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0F766E] text-white px-4 py-4 shadow-md sticky top-0 z-30">
+        <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 shadow">
+              <Bus className="w-6 h-6" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-black uppercase tracking-wider text-amber-300">
+                {broadcasterRole === 'CONDUCTOR'
+                  ? 'Conductor / Helper Backup GPS · कंडक्टर बैकअप ट्रैकर'
+                  : 'Driver Live GPS Mode · ड्राइवर बस ट्रैकर'}
+              </div>
+              <h1 className="text-sm sm:text-base font-black truncate">{schoolName}</h1>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onBackToErp}
+            className="px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>ERP</span>
+          </button>
+        </div>
+      </header>
+
+      <main className="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+        {routes.length === 0 ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
+            <Bus className="w-10 h-10 text-slate-400 mx-auto" />
+            <h2 className="text-base font-bold text-slate-900">कोई बस रूट सेट नहीं है</h2>
+            <p className="text-xs text-slate-600">
+              कृपया स्कूल एडमिन से Operations → बस रूट में बस रूट जोड़ने के लिए कहें।
+            </p>
+          </div>
+        ) : (
+          <>
+            {/* Route Selector Card */}
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-extrabold text-slate-700">
+                  अपनी स्कूल बस / रूट चुनें (Select Bus Route):
+                </label>
+                {isBroadcasting && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">
+                    <Radio className="w-3.5 h-3.5 animate-pulse" />
+                    LIVE BROADCASTING
+                  </span>
+                )}
+              </div>
+              <select
+                value={activeRoute?.id || ''}
+                disabled={isBroadcasting}
+                onChange={(e) => {
+                  setSelectedRouteId(e.target.value);
+                  setCurrentStopIdx(0);
+                }}
+                className="w-full h-11 px-3 rounded-xl border-2 border-slate-200 bg-slate-50 text-sm font-bold text-[#0B1D51] disabled:opacity-60"
+              >
+                {routes.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    🚌 {r.routeName} {r.vehicleNo ? `(${r.vehicleNo})` : ''}{' '}
+                    {r.driverName ? `— ${r.driverName}` : ''}
+                  </option>
+                ))}
+              </select>
+
+              {/* Driver vs Conductor Backup Role Toggle */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  disabled={isBroadcasting}
+                  onClick={() => setBroadcasterRole('DRIVER')}
+                  className={`py-2 px-3 rounded-xl text-xs font-extrabold border-2 cursor-pointer disabled:opacity-60 ${
+                    broadcasterRole === 'DRIVER'
+                      ? 'bg-[#0B1D51] text-white border-[#0B1D51]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  🚗 ड्राइवर मोड ({activeRoute?.driverName || 'Driver'})
+                </button>
+                <button
+                  type="button"
+                  disabled={isBroadcasting}
+                  onClick={() => setBroadcasterRole('CONDUCTOR')}
+                  className={`py-2 px-3 rounded-xl text-xs font-extrabold border-2 cursor-pointer disabled:opacity-60 ${
+                    broadcasterRole === 'CONDUCTOR'
+                      ? 'bg-teal-700 text-white border-teal-800'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  🧑‍✈️ कंडक्टर / हेल्पर बैकअप ({activeRoute?.conductorName || 'Helper'})
+                </button>
+              </div>
+
+              {activeRoute && (
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-100">
+                    <div className="text-[10px] font-bold text-blue-700">वाहन क्र. (Bus No.)</div>
+                    <div className="font-mono font-black text-blue-950 mt-0.5">
+                      {activeRoute.vehicleNo || '—'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-teal-50 border border-teal-100">
+                    <div className="text-[10px] font-bold text-teal-700">ड्राइवर / कंडक्टर</div>
+                    <div className="font-bold text-teal-950 mt-0.5 truncate">
+                      {broadcasterRole === 'CONDUCTOR'
+                        ? activeRoute.conductorName || activeRoute.driverName || '—'
+                        : activeRoute.driverName || '—'}
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-100">
+                    <div className="text-[10px] font-bold text-rose-700">गति सीमा (Limit)</div>
+                    <div className="font-mono font-black text-rose-900 mt-0.5">
+                      {routeSpeedLimit} km/h
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-100">
+                    <div className="text-[10px] font-bold text-amber-800">कुल स्टॉप (Stops)</div>
+                    <div className="font-mono font-black text-amber-950 mt-0.5">
+                      {stops.length} स्टॉप
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Optional 4-Digit Driver PIN Verification */}
+            {activeRoute && !pinVerified ? (
+              <form
+                onSubmit={handlePinSubmit}
+                className="bg-white rounded-2xl border-2 border-amber-300 p-5 shadow-xs space-y-3"
+              >
+                <div className="flex items-center gap-2 text-amber-900 font-black text-sm">
+                  <Lock className="w-4 h-4" />
+                  <span>ड्राइवर सुरक्षा PIN दर्ज करें (Driver PIN Required)</span>
+                </div>
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={enteredPin}
+                  onChange={(e) => setEnteredPin(e.target.value)}
+                  placeholder="4-अंकीय ड्राइवर PIN डालें..."
+                  className="w-full h-11 px-4 rounded-xl border border-slate-300 text-base font-mono font-bold tracking-widest"
+                />
+                {pinError && <p className="text-xs font-bold text-rose-700">{pinError}</p>}
+                <button
+                  type="submit"
+                  className="w-full py-3 rounded-xl bg-[#0B1D51] text-white font-black text-sm cursor-pointer"
+                >
+                  ✓ PIN सत्यापित करें (Unlock GPS Panel)
+                </button>
+              </form>
+            ) : (
+              <>
+                {/* Main Start / Stop Control Card */}
+                <div className="bg-white rounded-2xl border-2 border-emerald-200 p-4 sm:p-5 shadow-xs space-y-4">
+                  {/* Trip Phase Selector */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setTripPhase('MORNING_PICKUP')}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border-2 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                        tripPhase === 'MORNING_PICKUP'
+                          ? 'bg-amber-400 text-slate-950 border-amber-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      <Sun className="w-4 h-4" />
+                      <span>सुबह स्कूल पिकअप</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTripPhase('AFTERNOON_DROP')}
+                      className={`py-2.5 px-3 rounded-xl text-xs font-extrabold border-2 inline-flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                        tripPhase === 'AFTERNOON_DROP'
+                          ? 'bg-indigo-600 text-white border-indigo-800 shadow-xs'
+                          : 'bg-slate-50 text-slate-600 border-slate-200'
+                      }`}
+                    >
+                      <Sunset className="w-4 h-4" />
+                      <span>दोपहर घर ड्रॉप</span>
+                    </button>
+                  </div>
+
+                  {/* Explicit Revocable Location Consent (Google Maps End User Terms Compliance) */}
+                  <label className="flex items-start gap-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={consentChecked}
+                      disabled={isBroadcasting}
+                      onChange={(e) => setConsentChecked(e.target.checked)}
+                      className="mt-0.5 w-4 h-4 accent-emerald-600 shrink-0"
+                    />
+                    <span>
+                      <strong className="text-slate-900">लोकेशन सहमति (GPS Consent):</strong> मैं इस
+                      ट्रिप के दौरान अपनी बस की लाइव GPS लोकेशन स्कूल एडमिन और अभिभावकों के साथ साझा
+                      करने की अनुमति देता हूँ। मैं नीचे <strong>ट्रिप समाप्त करें</strong> दबाकर कभी
+                      भी लोकेशन बंद कर सकता हूँ।
+                    </span>
+                  </label>
+
+                  {/* Big Start / Stop GPS Button */}
+                  {!isBroadcasting ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleStartTrip()}
+                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:brightness-105 text-white text-base font-black shadow-lg inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Play className="w-5 h-5 fill-white" />
+                      <span>🚌 लाइव GPS शुरू करें (Start Live Trip)</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void handleStopTrip()}
+                      className="w-full py-4 rounded-2xl bg-gradient-to-r from-rose-600 to-red-700 hover:brightness-105 text-white text-base font-black shadow-lg inline-flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <Square className="w-5 h-5 fill-white" />
+                      <span>⏹ ट्रिप समाप्त करें (Stop Live GPS)</span>
+                    </button>
+                  )}
+
+                  {gpsError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-bold flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span>{gpsError}</span>
+                    </div>
+                  )}
+
+                  {gpsStatusMsg && !gpsError && (
+                    <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1.5">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                        {gpsStatusMsg}
+                      </span>
+                      {lastPublishedMs > 0 && (
+                        <span className="font-mono text-[11px] text-emerald-700 shrink-0">
+                          {formatTimeAgoLabel(lastPublishedMs, lang)}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Live Overspeed Red Warning Banner */}
+                  {isCurrentlyOverspeeding && livePosition && (
+                    <div className="p-3.5 rounded-xl bg-rose-600 text-white border-2 border-amber-300 shadow-md animate-pulse flex items-center gap-2.5">
+                      <AlertTriangle className="w-6 h-6 text-amber-300 shrink-0" />
+                      <div className="text-xs">
+                        <div className="text-sm font-black">
+                          🚨 ओवरस्पीड चेतावनी! गति धीमी करें ({livePosition.speedKmh} km/h)
+                        </div>
+                        <div className="text-rose-100">
+                          निर्धारित सुरक्षित सीमा {routeSpeedLimit} km/h है — स्कूल एडमिन को अलर्ट भेज दिया गया है।
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Live Speed & GPS Telemetry Strip */}
+                  {livePosition && (
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div
+                        className={`p-2.5 rounded-xl border ${
+                          isCurrentlyOverspeeding
+                            ? 'bg-rose-100 border-rose-400'
+                            : 'bg-emerald-50 border-emerald-200'
+                        }`}
+                      >
+                        <div
+                          className={`text-[10px] font-bold ${
+                            isCurrentlyOverspeeding ? 'text-rose-800' : 'text-emerald-700'
+                          }`}
+                        >
+                          स्पीड (सीमा {routeSpeedLimit})
+                        </div>
+                        <div
+                          className={`text-lg font-black font-mono ${
+                            isCurrentlyOverspeeding ? 'text-rose-800' : 'text-emerald-900'
+                          }`}
+                        >
+                          {livePosition.speedKmh} <span className="text-xs">km/h</span>
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
+                        <div className="text-[10px] font-bold text-blue-700">अधिकतम / अलर्ट</div>
+                        <div className="text-sm font-black font-mono text-blue-900 mt-0.5">
+                          {maxSpeedKmh} km/h · {overspeedCount}⚠️
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                        <div className="text-[10px] font-bold text-slate-600">GPS सटीकता</div>
+                        <div className="text-sm font-mono font-black text-slate-800 mt-0.5">
+                          ±{livePosition.accuracyMeters || 0}m
+                        </div>
+                        {lastOverspeedAtMs > 0 && (
+                          <div className="text-[9.5px] font-bold text-rose-600">
+                            अलर्ट: {formatTimeAgoLabel(lastOverspeedAtMs, lang)}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 1-Tap Route Stop Progression */}
+                {stops.length > 0 && (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h2 className="text-xs font-black text-[#0B1D51] flex items-center gap-1.5">
+                        <MapPin className="w-4 h-4 text-amber-600" />
+                        <span>वर्तमान स्टॉप अपडेट करें (Current Stop Progress)</span>
+                      </h2>
+                      <span className="text-[11px] font-mono font-bold text-slate-500">
+                        {currentStopIdx + 1} / {stops.length}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        disabled={currentStopIdx <= 0}
+                        onClick={() => handleStopChange(-1)}
+                        className="px-3 py-2.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                        <span>पिछला</span>
+                      </button>
+                      <div className="flex-1 text-center px-3 py-2 rounded-xl bg-amber-50 border border-amber-300">
+                        <div className="text-[10px] font-bold text-amber-800">अभी का स्टॉप</div>
+                        <div className="text-sm font-black text-slate-900 truncate">
+                          {stops[currentStopIdx]}
+                        </div>
+                        {stops[currentStopIdx + 1] && (
+                          <div className="text-[10.5px] text-slate-600 mt-0.5">
+                            अगला: <strong>{stops[currentStopIdx + 1]}</strong>
+                          </div>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        disabled={currentStopIdx >= stops.length - 1}
+                        onClick={() => handleStopChange(1)}
+                        className="px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer"
+                      >
+                        <span>अगला स्टॉप</span>
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 1-Tap Quick Driver Alerts to Parents & Admin */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
+                  <h2 className="text-xs font-black text-[#0B1D51] flex items-center gap-1.5">
+                    <Navigation className="w-4 h-4 text-rose-600" />
+                    <span>अभिभावकों व स्कूल को त्वरित अलर्ट भेजें (Quick Bus Alert)</span>
+                  </h2>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {ALERT_PRESETS.map((preset) => (
+                      <button
+                        key={preset.type}
+                        type="button"
+                        onClick={() => handleAlertSelect(preset)}
+                        className={`px-3 py-2.5 rounded-xl border text-xs font-extrabold text-left cursor-pointer transition-all ${
+                          alertType === preset.type
+                            ? `${preset.tone} ring-2 ring-[#0B1D51]`
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {preset.labelHi}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Live Mini Google Map Preview */}
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-black text-[#0B1D51]">
+                      🗺️ मेरी बस का लाइव मैप (Live Map Preview)
+                    </h2>
+                    {coreDirectory.settings.phone && (
+                      <a
+                        href={`tel:${coreDirectory.settings.phone}`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-[11px] font-bold"
+                      >
+                        <Phone className="w-3 h-3" />
+                        <span>स्कूल ऑफिस कॉल</span>
+                      </a>
+                    )}
+                  </div>
+                  <SchoolBusLiveMap
+                    lang="hi"
+                    routes={routes}
+                    buses={trackingDoc.buses}
+                    schoolLocation={trackingDoc.schoolLocation}
+                    selectedRouteId={activeRoute?.id || null}
+                    heightClass="h-[340px]"
+                  />
+                  <p className="text-[10.5px] text-slate-500 flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span>
+                      यह सेवा Google Maps Platform का उपयोग करती है और Google Maps End User Terms के
+                      अधीन है।
+                    </span>
+                  </p>
+                </div>
+              </>
+            )}
+          </>
+        )}
+      </main>
+    </div>
+  );
+};

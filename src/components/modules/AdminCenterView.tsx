@@ -52,6 +52,7 @@ const STUDENT_PANEL_PERMISSIONS = [
   { id: 'student_admit_card', labelHi: '4. परीक्षा प्रवेश पत्र (Admit Card)', labelEn: '4. Exam Admit Card' },
   { id: 'student_report_card', labelHi: '5. प्रगति पत्रक (Report Card)', labelEn: '5. Report Card / Result' },
   { id: 'student_homework', labelHi: '6. गृहकार्य, समय-सारणी व अवकाश', labelEn: '6. Homework, Timetable & Leave' },
+  { id: 'student_bus_tracking', labelHi: '7. लाइव बस ट्रैकिंग (Live Bus GPS)', labelEn: '7. Live Bus GPS Tracking' },
 ];
 
 export const AdminCenterView: React.FC = () => {

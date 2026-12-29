@@ -378,6 +378,7 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
       'student_admit_card',
       'student_report_card',
       'student_homework',
+      'student_bus_tracking',
     ],
     ACCOUNTANT: ['dashboard', 'students', 'finance', 'accounts', 'reports'],
     CLERK: ['dashboard', 'students', 'attendance', 'exams', 'operations', 'documents', 'mp_registers'],

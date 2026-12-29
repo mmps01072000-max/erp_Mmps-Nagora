@@ -37,6 +37,7 @@ import { getEmbedVideoUrl } from '../../lib/routeUtils';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { resolveLoggedInTeacher } from '../../lib/teacherAssignmentUtils';
+import { AdminBusTrackingPanel } from '../transport/AdminBusTrackingPanel';
 
 export const OperationsView: React.FC = () => {
   const {
@@ -150,6 +151,10 @@ export const OperationsView: React.FC = () => {
   const [vehicleNo, setVehicleNo] = useState('');
   const [driverName, setDriverName] = useState('');
   const [driverPhone, setDriverPhone] = useState('');
+  const [driverPin, setDriverPin] = useState('');
+  const [conductorName, setConductorName] = useState('');
+  const [conductorPhone, setConductorPhone] = useState('');
+  const [speedLimitKmh, setSpeedLimitKmh] = useState(50);
   const [stopsText, setStopsText] = useState('');
   const [routeFee, setRouteFee] = useState(700);
 
@@ -297,12 +302,23 @@ export const OperationsView: React.FC = () => {
     e.preventDefault();
     if (!routeName.trim()) return;
     const rId = editingRouteId || generateId('rte');
+    const existingRoute = coreDirectory.transportRoutes.find((x) => x.id === rId);
+    const parsedSpeedLimit = Number(speedLimitKmh);
+    const safeSpeedLimit =
+      Number.isFinite(parsedSpeedLimit) && parsedSpeedLimit >= 20 && parsedSpeedLimit <= 120
+        ? Math.round(parsedSpeedLimit)
+        : 50;
     const routeObj = {
+      ...existingRoute,
       id: rId,
       routeName: routeName.trim(),
       vehicleNo: vehicleNo.trim().toUpperCase(),
       driverName: driverName.trim(),
       driverPhone: driverPhone.trim(),
+      driverPin: driverPin.trim() || undefined,
+      conductorName: conductorName.trim() || undefined,
+      conductorPhone: conductorPhone.trim() || undefined,
+      speedLimitKmh: safeSpeedLimit,
       stops: stopsText.split(',').map((s) => s.trim()).filter(Boolean),
       monthlyFee: Number(routeFee),
     };
@@ -320,6 +336,10 @@ export const OperationsView: React.FC = () => {
     setVehicleNo('');
     setDriverName('');
     setDriverPhone('');
+    setDriverPin('');
+    setConductorName('');
+    setConductorPhone('');
+    setSpeedLimitKmh(50);
     setStopsText('');
   };
 
@@ -931,95 +951,151 @@ export const OperationsView: React.FC = () => {
         </div>
       )}
 
-      {/* SubTab 2: Transport Routes */}
+      {/* SubTab 2: Transport Routes & Live GPS Bus Tracking */}
       {subTab === 'transport' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form onSubmit={handleSaveRoute} className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Bus className="w-4 h-4 text-[#0F2744]" />
-                <span>{editingRouteId ? 'Edit Bus Route' : 'Add Bus Route'}</span>
-              </h2>
-              {editingRouteId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingRouteId(null);
-                    setRouteName('');
-                    setVehicleNo('');
-                    setDriverName('');
-                    setDriverPhone('');
-                    setStopsText('');
-                  }}
-                  className="text-xs text-slate-500 hover:underline cursor-pointer"
-                >
-                  Cancel Edit
-                </button>
-              )}
-            </div>
-            <input required value={routeName} onChange={(e) => setRouteName(e.target.value)} placeholder="Route Name (e.g. Badnawar - Nagora)" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
-            <div className="grid grid-cols-2 gap-2">
-              <input value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} placeholder="Vehicle No (MP-11...)" className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
-              <input type="number" value={routeFee} onChange={(e) => setRouteFee(Number(e.target.value))} placeholder="Monthly ₹" className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              <input value={driverName} onChange={(e) => setDriverName(e.target.value)} placeholder="Driver Name" className="h-9 px-3 text-xs border border-slate-200 rounded-lg" />
-              <input value={driverPhone} onChange={(e) => setDriverPhone(e.target.value)} placeholder="Driver Phone" className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
-            </div>
-            <input value={stopsText} onChange={(e) => setStopsText(e.target.value)} placeholder="Stops (comma separated)" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
-            <button type="submit" className="w-full py-2.5 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer">
-              {editingRouteId ? 'Update Bus Route' : 'Save Bus Route'}
-            </button>
-          </form>
+        <div className="space-y-6">
+          <AdminBusTrackingPanel />
 
-          <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
-            {coreDirectory.transportRoutes.length === 0 ? (
-              <div className="p-8 text-center text-sm text-slate-500">No bus routes configured yet.</div>
-            ) : (
-              coreDirectory.transportRoutes.map((r) => (
-                <div key={r.id} className="p-4 flex items-center justify-between text-xs">
-                  <div>
-                    <p className="text-sm font-bold text-slate-900">{r.routeName} · <span className="font-mono text-slate-600">{r.vehicleNo}</span></p>
-                    <p className="text-slate-600 mt-0.5">Driver: {r.driverName || '—'} ({r.driverPhone || '—'})</p>
-                    <p className="text-slate-500 mt-0.5">Stops: {(r.stops || []).join(' → ') || '—'}</p>
-                  </div>
-                  <div className="text-right flex items-center gap-3">
-                    <p className="font-mono font-bold text-slate-900">{formatCurrency(r.monthlyFee || 0)}/mo</p>
-                    <div className="inline-flex items-center gap-1">
-                      <button
-                        type="button"
-                        title="Edit Route"
-                        onClick={() => {
-                          setEditingRouteId(r.id);
-                          setRouteName(r.routeName);
-                          setVehicleNo(r.vehicleNo || '');
-                          setDriverName(r.driverName || '');
-                          setDriverPhone(r.driverPhone || '');
-                          setStopsText((r.stops || []).join(', '));
-                          setRouteFee(r.monthlyFee || 0);
-                        }}
-                        className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        title="Delete Route"
-                        onClick={() =>
-                          updateCoreDirectory((prev) => ({
-                            ...prev,
-                            transportRoutes: prev.transportRoutes.filter((x) => x.id !== r.id),
-                          }))
-                        }
-                        className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <form onSubmit={handleSaveRoute} className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                  <Bus className="w-4 h-4 text-[#0F2744]" />
+                  <span>{editingRouteId ? 'बस रूट संशोधित करें (Edit Bus Route)' : 'नया बस रूट जोड़ें (Add Bus Route)'}</span>
+                </h2>
+                {editingRouteId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingRouteId(null);
+                      setRouteName('');
+                      setVehicleNo('');
+                      setDriverName('');
+                      setDriverPhone('');
+                      setDriverPin('');
+                      setConductorName('');
+                      setConductorPhone('');
+                      setSpeedLimitKmh(50);
+                      setStopsText('');
+                    }}
+                    className="text-xs text-slate-500 hover:underline cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+              <input required value={routeName} onChange={(e) => setRouteName(e.target.value)} placeholder="रूट का नाम (e.g. Badnawar - Nagora)" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+              <div className="grid grid-cols-2 gap-2">
+                <input value={vehicleNo} onChange={(e) => setVehicleNo(e.target.value)} placeholder="वाहन क्र. (MP-11...)" className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
+                <input type="number" value={routeFee} onChange={(e) => setRouteFee(Number(e.target.value))} placeholder="मासिक ₹" className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input value={driverName} onChange={(e) => setDriverName(e.target.value)} placeholder="ड्राइवर का नाम" className="h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+                <input value={driverPhone} onChange={(e) => setDriverPhone(e.target.value)} placeholder="ड्राइवर मोबाइल" className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input value={conductorName} onChange={(e) => setConductorName(e.target.value)} placeholder="कंडक्टर / हेल्पर नाम (वैकल्पिक)" className="h-9 px-3 text-xs border border-indigo-200 bg-indigo-50/30 rounded-lg" />
+                <input value={conductorPhone} onChange={(e) => setConductorPhone(e.target.value)} placeholder="कंडक्टर मोबाइल (बैकअप GPS)" className="h-9 px-3 text-xs font-mono border border-indigo-200 bg-indigo-50/30 rounded-lg" />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <input value={driverPin} onChange={(e) => setDriverPin(e.target.value)} maxLength={8} placeholder="GPS सुरक्षा PIN (उदा. 1234)" className="h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
+                <div className="relative">
+                  <input
+                    type="number"
+                    min={20}
+                    max={120}
+                    value={speedLimitKmh}
+                    onChange={(e) => setSpeedLimitKmh(Number(e.target.value))}
+                    title="ओवरस्पीड अलर्ट सीमा (km/h)"
+                    placeholder="गति सीमा km/h"
+                    className="w-full h-9 px-3 pr-14 text-xs font-mono border border-rose-200 bg-rose-50/30 rounded-lg"
+                  />
+                  <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] font-extrabold text-rose-700 pointer-events-none">
+                    km/h सीमा
+                  </span>
+                </div>
+              </div>
+              <input value={stopsText} onChange={(e) => setStopsText(e.target.value)} placeholder="स्टॉप के नाम (कॉमा से अलग लिखें — e.g. बड़नगर, चौराहा, नगोरा)" className="w-full h-9 px-3 text-xs border border-slate-200 rounded-lg" />
+              <button type="submit" className="w-full py-2.5 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer">
+                {editingRouteId ? 'बस रूट अपडेट करें (Update Route)' : 'बस रूट सेव करें (Save Route)'}
+              </button>
+            </form>
+
+            <div className="lg:col-span-8 bg-white border border-slate-200 rounded-xl divide-y divide-slate-100">
+              {coreDirectory.transportRoutes.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">No bus routes configured yet.</div>
+              ) : (
+                coreDirectory.transportRoutes.map((r) => (
+                  <div key={r.id} className="p-4 flex items-center justify-between text-xs gap-3">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
+                        <span>
+                          {r.routeName} · <span className="font-mono text-slate-600">{r.vehicleNo || '—'}</span>
+                        </span>
+                        {r.driverPin && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-200 text-[10px] font-mono text-amber-900">
+                            PIN: {r.driverPin}
+                          </span>
+                        )}
+                        <span className="px-1.5 py-0.5 rounded bg-rose-50 border border-rose-200 text-[10px] font-mono font-bold text-rose-800">
+                          🚦 सीमा: {r.speedLimitKmh || 50} km/h
+                        </span>
+                      </p>
+                      <p className="text-slate-600 mt-0.5">
+                        ड्राइवर: <strong>{r.driverName || '—'}</strong> ({r.driverPhone || '—'})
+                        {r.conductorName || r.conductorPhone ? (
+                          <>
+                            {' · '}कंडक्टर: <strong>{r.conductorName || 'हेल्पर'}</strong> ({r.conductorPhone || '—'})
+                          </>
+                        ) : null}
+                        {' · '}GPS पिन स्टॉप: <strong className="font-mono">{(r.stopCoords || []).length}</strong>
+                      </p>
+                      <p className="text-slate-500 mt-0.5 truncate">
+                        स्टॉप: {(r.stops || []).join(' → ') || '—'}
+                      </p>
+                    </div>
+                    <div className="text-right flex items-center gap-3 shrink-0">
+                      <p className="font-mono font-bold text-slate-900">{formatCurrency(r.monthlyFee || 0)}/mo</p>
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          title="Edit Route"
+                          onClick={() => {
+                            setEditingRouteId(r.id);
+                            setRouteName(r.routeName);
+                            setVehicleNo(r.vehicleNo || '');
+                            setDriverName(r.driverName || '');
+                            setDriverPhone(r.driverPhone || '');
+                            setDriverPin(r.driverPin || '');
+                            setConductorName(r.conductorName || '');
+                            setConductorPhone(r.conductorPhone || '');
+                            setSpeedLimitKmh(r.speedLimitKmh || 50);
+                            setStopsText((r.stops || []).join(', '));
+                            setRouteFee(r.monthlyFee || 0);
+                          }}
+                          className="p-1.5 text-[#0018A8] hover:bg-blue-50 rounded cursor-pointer"
+                        >
+                          <Edit2 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          title="Delete Route"
+                          onClick={() =>
+                            updateCoreDirectory((prev) => ({
+                              ...prev,
+                              transportRoutes: prev.transportRoutes.filter((x) => x.id !== r.id),
+                            }))
+                          }
+                          className="p-1.5 text-red-600 hover:bg-red-50 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))
-            )}
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

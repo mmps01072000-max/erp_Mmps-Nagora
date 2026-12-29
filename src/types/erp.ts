@@ -211,15 +211,85 @@ export interface HomeworkItem {
   attachments?: HomeworkAttachment[];
 }
 
+export interface BusStopCoord {
+  name: string;
+  lat: number;
+  lng: number;
+  scheduledTime?: string;
+}
+
 export interface TransportRoute {
   id: string;
   routeName: string;
   vehicleNo?: string;
   driverName?: string;
   driverPhone?: string;
+  conductorName?: string;
+  conductorPhone?: string;
+  driverPin?: string;
+  /** Maximum safe speed limit in km/h (default 50 km/h) */
+  speedLimitKmh?: number;
   stops?: string[];
+  stopCoords?: BusStopCoord[];
   monthlyFee?: number;
   feeGroupId?: string;
+}
+
+export type BusTripPhase = 'MORNING_PICKUP' | 'AFTERNOON_DROP' | 'SPECIAL_TRIP';
+
+export type BusBroadcasterRole = 'DRIVER' | 'CONDUCTOR';
+
+export type BusAlertType =
+  | 'NONE'
+  | 'TRAFFIC_DELAY'
+  | 'BREAKDOWN'
+  | 'EMERGENCY'
+  | 'ARRIVING_SOON'
+  | 'OVERSPEED';
+
+export interface BusLiveTelemetry {
+  routeId: string;
+  routeName: string;
+  vehicleNo?: string;
+  driverName?: string;
+  driverPhone?: string;
+  conductorName?: string;
+  conductorPhone?: string;
+  broadcasterRole?: BusBroadcasterRole;
+  broadcasterName?: string;
+  isActive: boolean;
+  lat: number;
+  lng: number;
+  speedKmh: number;
+  speedLimitKmh?: number;
+  isOverspeeding?: boolean;
+  maxSpeedKmh?: number;
+  overspeedCount?: number;
+  lastOverspeedAtMs?: number;
+  heading?: number;
+  accuracyMeters?: number;
+  tripPhase: BusTripPhase;
+  currentStopIndex?: number;
+  currentStopName?: string;
+  nextStopName?: string;
+  alertType?: BusAlertType;
+  alertMessage?: string;
+  trail?: Array<{ lat: number; lng: number; ts: number }>;
+  startedAtMs?: number;
+  updatedAtMs: number;
+  isDemoMode?: boolean;
+}
+
+export interface BusLiveTrackingDoc {
+  schoolId: string;
+  schoolLocation?: {
+    lat: number;
+    lng: number;
+    label?: string;
+    updatedAtMs?: number;
+  };
+  buses: Record<string, BusLiveTelemetry>;
+  updatedAtMs: number;
 }
 
 export interface RouteFeeGroup {
