@@ -59,6 +59,7 @@ import {
 } from '../../lib/printUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { resolveErpMasterSettings } from '../../lib/erpMasterSettingsUtils';
 import { exportObjectsToStyledExcel } from '../../lib/styledExcelUtils';
 import {
   DEFAULT_PRINT_STUDIO_CONFIG,
@@ -402,21 +403,40 @@ export const DocumentsView: React.FC = () => {
     return Array.isArray(raw) ? (raw as IssuedDocumentLog[]) : [];
   }, [coreDirectory.customTemplateConfigs]);
 
+  const erpMasterSettings = useMemo(
+    () => resolveErpMasterSettings(coreDirectory.customTemplateConfigs?.erpMasterSettings),
+    [coreDirectory.customTemplateConfigs?.erpMasterSettings]
+  );
+
   const allowedDocumentSubTabs = useMemo<DocumentsSubTab[]>(() => {
+    const docTabs = erpMasterSettings.documents.tabs;
     const canPro =
-      isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_id_card') ||
-      isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_report_card') ||
-      isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_tc');
+      ((docTabs.proIdCard && isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_id_card')) ||
+        (docTabs.proReportCard && isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_report_card')) ||
+        (docTabs.proTc && isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', 'pro_tc')));
     const result: DocumentsSubTab[] = [];
     if (canPro) result.push('pro_designer');
-    const otherTabs: DocumentsSubTab[] = ['studio', 'bulk', 'templates', 'register', 'bulk_send'];
+    const tabToggleMap: Record<Exclude<DocumentsSubTab, 'pro_designer'>, boolean> = {
+      studio: docTabs.certificatesStudio,
+      bulk: docTabs.bulkGenerator,
+      templates: docTabs.customTemplates,
+      register: docTabs.issuedRegister,
+      bulk_send: docTabs.bulkWhatsAppSend,
+    };
+    const otherTabs: Exclude<DocumentsSubTab, 'pro_designer'>[] = [
+      'studio',
+      'bulk',
+      'templates',
+      'register',
+      'bulk_send',
+    ];
     for (const id of otherTabs) {
-      if (isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', id)) {
+      if (tabToggleMap[id] && isSubTabAllowedForRole(userRole, accessControl.permissions, 'documents', id)) {
         result.push(id);
       }
     }
-    return result;
-  }, [userRole, accessControl.permissions]);
+    return result.length > 0 ? result : ['studio'];
+  }, [userRole, accessControl.permissions, erpMasterSettings.documents.tabs]);
 
   // Top-level subtab
   const [activeSubTab, setActiveSubTab] = useState<DocumentsSubTab>(
@@ -460,8 +480,11 @@ export const DocumentsView: React.FC = () => {
     return () => window.removeEventListener('erp:select-subtab', handler);
   }, [userRole, accessControl.permissions]);
 
-  // Live design configuration (initialized from Cloud saved default)
+  // Live design configuration (initialized & synced from Cloud saved default / Master Settings)
   const [config, setConfig] = useState<PrintStudioConfig>(savedStudioConfig);
+  React.useEffect(() => {
+    setConfig(savedStudioConfig);
+  }, [savedStudioConfig]);
   const [presetSavedBanner, setPresetSavedBanner] = useState<string | null>(null);
 
   // Studio Template & Recipient state
@@ -3372,49 +3395,65 @@ export const DocumentsView: React.FC = () => {
             <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handlePrintStudioDocument(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-xs"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>
-                      {lang === 'hi' ? 'Direct Print & Log (सीधा प्रिंट)' : 'Direct Print & Log'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleSaveStudioPdf(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-xs"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>
-                      {lang === 'hi' ? 'Save to PDF (PDF डाउनलोड)' : 'Save to PDF'}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePrintStudioDocument(false)}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>Quick Print</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowFullModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
-                  >
-                    <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
-                    <span>
-                      {lang === 'hi'
-                        ? 'A4 Print Preview Modal (1/2/3/4 प्रति पेज)'
-                        : 'A4 Print Preview Modal (1/2/3/4 per A4)'}
-                    </span>
-                  </button>
+                  {erpMasterSettings.documents.buttons.showPrintButton && (
+                    <button
+                      type="button"
+                      onClick={() => handlePrintStudioDocument(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-xs"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>
+                        {(lang === 'hi'
+                          ? erpMasterSettings.documents.buttons.printLabelHi
+                          : erpMasterSettings.documents.buttons.printLabelEn
+                        )?.trim() ||
+                          (lang === 'hi' ? 'Direct Print & Log (सीधा प्रिंट)' : 'Direct Print & Log')}
+                      </span>
+                    </button>
+                  )}
+                  {erpMasterSettings.documents.buttons.showPdfDownloadButton && (
+                    <button
+                      type="button"
+                      onClick={() => handleSaveStudioPdf(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-xs"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>
+                        {(lang === 'hi'
+                          ? erpMasterSettings.documents.buttons.pdfLabelHi
+                          : erpMasterSettings.documents.buttons.pdfLabelEn
+                        )?.trim() || (lang === 'hi' ? 'Save to PDF (PDF डाउनलोड)' : 'Save to PDF')}
+                      </span>
+                    </button>
+                  )}
+                  {erpMasterSettings.documents.buttons.showPrintButton && (
+                    <button
+                      type="button"
+                      onClick={() => handlePrintStudioDocument(false)}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-800 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>Quick Print</span>
+                    </button>
+                  )}
+                  {erpMasterSettings.documents.buttons.showBulkPrintButton && (
+                    <button
+                      type="button"
+                      onClick={() => setShowFullModal(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
+                    >
+                      <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
+                      <span>
+                        {lang === 'hi'
+                          ? 'A4 Print Preview Modal (1/2/3/4 प्रति पेज)'
+                          : 'A4 Print Preview Modal (1/2/3/4 per A4)'}
+                      </span>
+                    </button>
+                  )}
                 </div>
 
-                {activeRecipientWhatsAppUrl && (
+                {erpMasterSettings.documents.buttons.showWhatsAppSendButton &&
+                  activeRecipientWhatsAppUrl && (
                   <a
                     href={activeRecipientWhatsAppUrl}
                     target="_blank"
@@ -3422,7 +3461,12 @@ export const DocumentsView: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap"
                   >
                     <MessageCircle className="w-3.5 h-3.5" />
-                    <span>WhatsApp Alert</span>
+                    <span>
+                      {(lang === 'hi'
+                        ? erpMasterSettings.documents.buttons.whatsappLabelHi
+                        : erpMasterSettings.documents.buttons.whatsappLabelEn
+                      )?.trim() || 'WhatsApp Alert'}
+                    </span>
                   </a>
                 )}
               </div>
@@ -4394,33 +4438,39 @@ export const DocumentsView: React.FC = () => {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => setShowBulkModal(true)}
-              disabled={bulkStudents.length === 0}
-              className="h-9 px-3.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs"
-            >
-              <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
-              <span>A4 Print Preview Modal (1/2/3/4 per A4)</span>
-            </button>
-            <button
-              type="button"
-              onClick={handlePrintBulkDocument}
-              disabled={bulkStudents.length === 0}
-              className="h-9 px-3.5 rounded-lg bg-[#D90429] hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              <span>Direct Print ({bulkStudents.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleSaveBulkPdf}
-              disabled={bulkStudents.length === 0}
-              className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              <span>Save to PDF ({bulkStudents.length})</span>
-            </button>
+            {erpMasterSettings.documents.buttons.showBulkPrintButton && (
+              <button
+                type="button"
+                onClick={() => setShowBulkModal(true)}
+                disabled={bulkStudents.length === 0}
+                className="h-9 px-3.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs"
+              >
+                <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
+                <span>A4 Print Preview Modal (1/2/3/4 per A4)</span>
+              </button>
+            )}
+            {erpMasterSettings.documents.buttons.showPrintButton && (
+              <button
+                type="button"
+                onClick={handlePrintBulkDocument}
+                disabled={bulkStudents.length === 0}
+                className="h-9 px-3.5 rounded-lg bg-[#D90429] hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Direct Print ({bulkStudents.length})</span>
+              </button>
+            )}
+            {erpMasterSettings.documents.buttons.showPdfDownloadButton && (
+              <button
+                type="button"
+                onClick={handleSaveBulkPdf}
+                disabled={bulkStudents.length === 0}
+                className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Save to PDF ({bulkStudents.length})</span>
+              </button>
+            )}
           </div>
 
           {/* Quick Class-Wise Old Dues Editor for Bulk Fee Demand Slips */}

@@ -40,11 +40,13 @@ import {
   Monitor,
   Smartphone,
   SlidersHorizontal,
+  Settings,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
 import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
 import { ERP_SYSTEM_THEMES, getMergedWebsiteConfig } from '../lib/websiteThemeUtils';
+import { resolveErpMasterSettings } from '../lib/erpMasterSettingsUtils';
 import { t } from '../lib/i18n';
 import { getBrowserRouteSegments, setBrowserRoute } from '../lib/routeUtils';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
@@ -200,6 +202,17 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'ad_copy_links', labelHi: '2. विज्ञापन टेक्स्ट, हैशटैग व लिंक', labelEn: '2. Ad Copy, Hashtags & Links' },
     { id: 'meta_leads', labelHi: '3. Meta Pixel, कैंपेन व लीड्स', labelEn: '3. Meta Pixel, Campaigns & Leads' },
     { id: 'meta_guide', labelHi: '4. FB/Insta Ad चलाने की गाइड', labelEn: '4. Step-by-Step Meta Ads Guide' },
+  ],
+  settings: [
+    { id: 'documents_master', labelHi: '1. डॉक्यूमेंट्स व प्रिंट स्टूडियो', labelEn: '1. Documents & Print Studio' },
+    { id: 'school_identity', labelHi: '2. विद्यालय प्रोफ़ाइल व सत्र', labelEn: '2. School Identity & Session' },
+    { id: 'erp_interface', labelHi: '3. ERP थीम, टैब व बटन', labelEn: '3. ERP Theme, Tabs & Buttons' },
+    { id: 'students_udise', labelHi: '4. छात्र, प्रवेश व UDISE+', labelEn: '4. Students, Admission & UDISE+' },
+    { id: 'finance_fees', labelHi: '5. फीस, रसीद व खाता बही', labelEn: '5. Fees, Receipts & Accounts' },
+    { id: 'attendance_bell', labelHi: '6. उपस्थिति, QR व स्कूल घंटी', labelEn: '6. Attendance, QR & School Bell' },
+    { id: 'exams_results', labelHi: '7. परीक्षा, ग्रेड व ऑनलाइन रिजल्ट', labelEn: '7. Exams, Grading & Result Portal' },
+    { id: 'portals_security', labelHi: '8. पोर्टल्स, रोल व सुरक्षा', labelEn: '8. Portals, Roles & Security' },
+    { id: 'website_cloud', labelHi: '9. वेबसाइट, WhatsApp व क्लाउड', labelEn: '9. Website, WhatsApp & Cloud' },
   ],
 };
 
@@ -368,6 +381,15 @@ const MODULE_VISUAL_THEMES: Record<
     badgeLabelEn: 'Multi-School SaaS Hub (Isolated School Databases)',
     badgeLabelHi: 'मल्टी-स्कूल प्रबंधन एवं अलग-अलग स्कूल डेटाबेस केंद्र',
   },
+  settings: {
+    bgCanvas: 'bg-gradient-to-br from-indigo-100/80 via-fuchsia-50/70 to-amber-100/70',
+    activeNavGradient: 'bg-gradient-to-r from-[#4F46E5] via-[#9333EA] to-[#D90429]',
+    iconBadgeBg: 'bg-fuchsia-500/25 text-fuchsia-200',
+    topBannerGradient: 'from-[#312E81] via-[#7C3AED] to-[#E11D48]',
+    accentBorder: 'border-indigo-200/90',
+    badgeLabelEn: 'Unified Master Settings & Document Customizer',
+    badgeLabelHi: 'संपूर्ण ERP मास्टर सेटिंग्स एवं डॉक्यूमेंट कस्टमाइज़र',
+  },
   admin: {
     bgCanvas: 'bg-gradient-to-br from-indigo-100/80 via-slate-100/75 to-rose-100/70',
     activeNavGradient: 'bg-gradient-to-r from-[#0B1D51] via-[#1D4ED8] to-[#D90429]',
@@ -529,6 +551,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     documents: 'studio',
     reports: 'ENROLLMENT_CATEGORY',
     website: 'hero_admission',
+    settings: 'documents_master',
   });
 
   useEffect(() => {
@@ -799,6 +822,10 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     user?.email ||
     'User';
 
+  const erpMasterSettings = resolveErpMasterSettings(
+    coreDirectory.customTemplateConfigs?.erpMasterSettings
+  );
+
   const allowedTabs = getAllowedTabsForRole(userRole, accessControl.permissions);
 
   const navItems: Array<{ id: ActiveTab; labelKey: string; icon: React.ComponentType<{ className?: string }> }> = [
@@ -818,6 +845,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     { id: 'udise_plus', labelKey: 'navUdisePlus', icon: Sparkles },
     { id: 'mp_registers', labelKey: 'navMpRegisters', icon: Landmark },
     { id: 'reports', labelKey: 'navReports', icon: FileSpreadsheet },
+    { id: 'settings', labelKey: 'navSettings', icon: Settings },
     ...(userRole === 'SUPER_ADMIN'
       ? [
           { id: 'schools' as ActiveTab, labelKey: 'navSchools', icon: Building2 },
@@ -850,8 +878,19 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     return access.hasAnyAssignment;
   })();
 
+  const hiddenSidebarSet = new Set<string>(erpMasterSettings.ui.hiddenSidebarModules || []);
+
   const visibleNav = navItems.filter((item) => {
     if (!allowedTabs.includes(item.id)) return false;
+    // Never allow hiding core safety modules (dashboard, settings, admin)
+    if (
+      item.id !== 'dashboard' &&
+      item.id !== 'settings' &&
+      item.id !== 'admin' &&
+      hiddenSidebarSet.has(item.id)
+    ) {
+      return false;
+    }
     if (item.id === 'attendance' && userRole === 'TEACHER' && !teacherCanTakeAttendance) {
       return false;
     }
@@ -983,7 +1022,12 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                       >
                         <Icon className="w-4 h-4 shrink-0" />
                       </span>
-                      <span className="truncate">{t(lang, item.labelKey)}</span>
+                      <span className="truncate">
+                        {(lang === 'hi'
+                          ? erpMasterSettings.ui.customModuleLabelsHi?.[item.id]
+                          : erpMasterSettings.ui.customModuleLabelsEn?.[item.id]
+                        )?.trim() || t(lang, item.labelKey)}
+                      </span>
                     </span>
 
                     {subItems && subItems.length > 0 && (
@@ -1263,30 +1307,32 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               </div>
 
               {/* Bilingual Language Toggle */}
-              <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setLang('en')}
-                  className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    lang === 'en'
-                      ? 'bg-[#0018A8] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  English
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLang('hi')}
-                  className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                    lang === 'hi'
-                      ? 'bg-[#D90429] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  हिन्दी
-                </button>
-              </div>
+              {erpMasterSettings.ui.showHeaderLanguageToggle && (
+                <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setLang('en')}
+                    className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      lang === 'en'
+                        ? 'bg-[#0018A8] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    English
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLang('hi')}
+                    className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                      lang === 'hi'
+                        ? 'bg-[#D90429] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    हिन्दी
+                  </button>
+                </div>
+              )}
 
               {/* Top Main Screen User Profile Badge: Photo + Name + Role + Login ID + Logout Button */}
               <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl px-2 py-1 shadow-2xs shrink-0 max-w-full">
@@ -1332,46 +1378,48 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           <div className="w-full flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-100 text-[11px]">
             <div className="flex items-center gap-1.5 flex-wrap">
               {/* Persistent 1-Tap Mobile View / Desktop View Switcher */}
-              <div
-                className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/90 p-0.5 shrink-0"
-                role="group"
-                aria-label={lang === 'hi' ? 'मोबाइल या डेस्कटॉप व्यू' : 'Mobile or Desktop View'}
-              >
-                <button
-                  type="button"
-                  onClick={() => handleChangeDisplayViewMode('mobile')}
-                  title={
-                    lang === 'hi'
-                      ? 'मोबाइल व्यू: बिना ज़ूम और बिना साइड स्क्रॉल के साफ मोबाइल स्क्रीन'
-                      : 'Mobile View: Clean touch layout with no pinch-zoom needed'
-                  }
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
-                    displayViewMode === 'mobile'
-                      ? 'bg-[#0B1D51] text-amber-300 shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+              {erpMasterSettings.ui.showHeaderViewModeToggle && (
+                <div
+                  className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/90 p-0.5 shrink-0"
+                  role="group"
+                  aria-label={lang === 'hi' ? 'मोबाइल या डेस्कटॉप व्यू' : 'Mobile or Desktop View'}
                 >
-                  <Smartphone className="w-3 h-3 shrink-0" />
-                  <span>{lang === 'hi' ? 'मोबाइल व्यू' : 'Mobile'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleChangeDisplayViewMode('desktop')}
-                  title={
-                    lang === 'hi'
-                      ? 'डेस्कटॉप व्यू: बड़ी टेबल व रजिस्टर के लिए पूरा डेस्कटॉप लेआउट'
-                      : 'Desktop View: Full wide desktop layout for registers & tables'
-                  }
-                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
-                    displayViewMode === 'desktop'
-                      ? 'bg-[#0018A8] text-white shadow-2xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Monitor className="w-3 h-3 shrink-0" />
-                  <span>{lang === 'hi' ? 'डेस्कटॉप व्यू' : 'Desktop'}</span>
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeDisplayViewMode('mobile')}
+                    title={
+                      lang === 'hi'
+                        ? 'मोबाइल व्यू: बिना ज़ूम और बिना साइड स्क्रॉल के साफ मोबाइल स्क्रीन'
+                        : 'Mobile View: Clean touch layout with no pinch-zoom needed'
+                    }
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      displayViewMode === 'mobile'
+                        ? 'bg-[#0B1D51] text-amber-300 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Smartphone className="w-3 h-3 shrink-0" />
+                    <span>{lang === 'hi' ? 'मोबाइल व्यू' : 'Mobile'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleChangeDisplayViewMode('desktop')}
+                    title={
+                      lang === 'hi'
+                        ? 'डेस्कटॉप व्यू: बड़ी टेबल व रजिस्टर के लिए पूरा डेस्कटॉप लेआउट'
+                        : 'Desktop View: Full wide desktop layout for registers & tables'
+                    }
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-extrabold transition-colors cursor-pointer whitespace-nowrap ${
+                      displayViewMode === 'desktop'
+                        ? 'bg-[#0018A8] text-white shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <Monitor className="w-3 h-3 shrink-0" />
+                    <span>{lang === 'hi' ? 'डेस्कटॉप व्यू' : 'Desktop'}</span>
+                  </button>
+                </div>
+              )}
 
               {/* Honest Live Cloud Sync Status & Sync Now Button */}
               <div className="flex items-center gap-1.5 font-semibold text-slate-700">
@@ -1440,7 +1488,8 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               } items-center gap-1.5 flex-wrap`}
             >
               {/* Storage Mode + 1-Click PC Backup / Restore (Super Admin & Admin) */}
-              {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
+              {erpMasterSettings.ui.showHeaderBackupButton &&
+                (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
                 <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-300 px-1.5 py-0.5 rounded-md">
                   <HardDrive className="w-3 h-3 text-emerald-700 shrink-0" />
                   <select
@@ -1540,39 +1589,54 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 </button>
               )}
 
-              {/* ERP System Theme Switcher */}
-              <div className="flex items-center gap-1 bg-gradient-to-r from-blue-50 via-rose-50 to-amber-50 border border-blue-200 px-2 py-0.5 rounded-md">
-                <Palette className="w-3 h-3 text-[#D90429] shrink-0" />
-                <select
-                  value={erpTheme}
-                  onChange={(e) => {
-                    const nextTheme = e.target.value as ErpSystemThemeId;
-                    setErpTheme(nextTheme);
-                    localStorage.setItem('mmps_erp_system_theme', nextTheme);
-                    if (userRole === 'SUPER_ADMIN' || allowedTabs.includes('website')) {
-                      updateCoreDirectory((prev) => ({
-                        ...prev,
-                        websiteConfig: {
-                          ...getMergedWebsiteConfig(
-                            prev.websiteConfig,
-                            prev.settings.activeAcademicYear || activeSession
-                          ),
-                          erpSystemTheme: nextTheme,
-                        },
-                      }));
-                    }
-                  }}
-                  aria-label="ERP System Appearance Theme"
-                  className="text-[10px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer max-w-[155px]"
+              {/* Quick 1-Click Unified Master Settings Shortcut */}
+              {allowedTabs.includes('settings') && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('settings')}
+                  title={lang === 'hi' ? 'संपूर्ण ERP मास्टर सेटिंग्स खोलें' : 'Open Unified Master Settings'}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-[#4F46E5] via-[#9333EA] to-[#E11D48] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs whitespace-nowrap"
                 >
-                  <option value="AUTO_MODULE">🎨 Auto Smart Theme</option>
-                  <option value="CLASSIC_OLD_LEDGER">📜 Classic Old Heritage</option>
-                  <option value="MODERN_ROYAL_BLUE">💎 Modern Royal Blue</option>
-                  <option value="EMERALD_FRESH">🌿 Emerald Green Academy</option>
-                  <option value="TRENDING_VIOLET_ROSE">✨ Trending Indigo Rose</option>
-                  <option value="EXECUTIVE_SLATE">🏛️ Executive Dark Gold</option>
-                </select>
-              </div>
+                  <Settings className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span>{lang === 'hi' ? '⚙️ सेटिंग्स' : '⚙️ Settings'}</span>
+                </button>
+              )}
+
+              {/* ERP System Theme Switcher */}
+              {erpMasterSettings.ui.showHeaderThemePicker && (
+                <div className="flex items-center gap-1 bg-gradient-to-r from-blue-50 via-rose-50 to-amber-50 border border-blue-200 px-2 py-0.5 rounded-md">
+                  <Palette className="w-3 h-3 text-[#D90429] shrink-0" />
+                  <select
+                    value={erpTheme}
+                    onChange={(e) => {
+                      const nextTheme = e.target.value as ErpSystemThemeId;
+                      setErpTheme(nextTheme);
+                      localStorage.setItem('mmps_erp_system_theme', nextTheme);
+                      if (userRole === 'SUPER_ADMIN' || allowedTabs.includes('website')) {
+                        updateCoreDirectory((prev) => ({
+                          ...prev,
+                          websiteConfig: {
+                            ...getMergedWebsiteConfig(
+                              prev.websiteConfig,
+                              prev.settings.activeAcademicYear || activeSession
+                            ),
+                            erpSystemTheme: nextTheme,
+                          },
+                        }));
+                      }
+                    }}
+                    aria-label="ERP System Appearance Theme"
+                    className="text-[10px] font-bold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer max-w-[155px]"
+                  >
+                    <option value="AUTO_MODULE">🎨 Auto Smart Theme</option>
+                    <option value="CLASSIC_OLD_LEDGER">📜 Classic Old Heritage</option>
+                    <option value="MODERN_ROYAL_BLUE">💎 Modern Royal Blue</option>
+                    <option value="EMERALD_FRESH">🌿 Emerald Green Academy</option>
+                    <option value="TRENDING_VIOLET_ROSE">✨ Trending Indigo Rose</option>
+                    <option value="EXECUTIVE_SLATE">🏛️ Executive Dark Gold</option>
+                  </select>
+                </div>
+              )}
             </div>
           </div>
         </header>

@@ -19,6 +19,7 @@ import { WebsiteSettingsView } from './components/modules/WebsiteSettingsView';
 import { SocialPromotionView } from './components/modules/SocialPromotionView';
 import { SmartAdvancedHubView } from './components/modules/SmartAdvancedHubView';
 import { SchoolsView } from './components/modules/SchoolsView';
+import { MasterSettingsView } from './components/modules/MasterSettingsView';
 import { AdminCenterView } from './components/modules/AdminCenterView';
 import { StudentPortalView } from './components/portals/StudentPortalView';
 import { TeacherPortalDashboard } from './components/portals/TeacherPortalDashboard';
@@ -86,6 +87,7 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
   'website',
   'promotion',
   'schools',
+  'settings',
   'admin',
 ];
 
@@ -147,6 +149,7 @@ function ErpWorkspace() {
         {activeTab === 'website' && allowedTabs.includes('website') && <WebsiteSettingsView />}
         {activeTab === 'promotion' && allowedTabs.includes('promotion') && <SocialPromotionView />}
         {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && <SchoolsView />}
+        {activeTab === 'settings' && allowedTabs.includes('settings') && <MasterSettingsView />}
         {activeTab === 'admin' && allowedTabs.includes('admin') && <AdminCenterView />}
       </Layout>
       <SchoolBellRunner />

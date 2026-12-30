@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { CheckCircle2, CloudOff, Loader2, RefreshCw } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
+import { resolveErpMasterSettings } from '../lib/erpMasterSettingsUtils';
 
 /**
  * Compact bottom-center instant confirmation bar for ALL 45 ERP sections.
@@ -8,10 +9,18 @@ import { useErp } from '../context/ErpContext';
  * so they never have to look up at the top header or guess whether their save completed.
  */
 export const InstantSaveBanner: React.FC = () => {
-  const { liveSaveNotice, pendingSyncCount, retryPendingCloudSync } = useErp();
+  const { liveSaveNotice, pendingSyncCount, retryPendingCloudSync, coreDirectory } = useErp();
   const [retrying, setRetrying] = useState(false);
+  const masterSettings = resolveErpMasterSettings(
+    coreDirectory.customTemplateConfigs?.erpMasterSettings
+  );
 
   if (liveSaveNotice.state === 'idle' && pendingSyncCount === 0) {
+    return null;
+  }
+
+  // Respect user toggle for save toast, while ALWAYS showing offline warning if unsynced edits exist
+  if (!masterSettings.ui.showInstantSaveBanner && pendingSyncCount === 0 && liveSaveNotice.state !== 'offline') {
     return null;
   }
 

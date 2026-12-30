@@ -45,6 +45,7 @@ import {
   Receipt,
   Search,
   Send,
+  Settings,
   ShieldCheck,
   Smartphone,
   Sparkles,
@@ -775,6 +776,17 @@ const AZ_FEATURES: AzFeatureItem[] = [
     subTab: 'family_fee',
     icon: Sparkles,
     ...PALETTES.amber,
+  },
+  {
+    id: 's-master-settings',
+    letter: 'S',
+    titleEn: 'Settings (Master ERP)',
+    titleHi: 'संपूर्ण ERP सेटिंग्स',
+    keywords: 'settings master config toggles tabs buttons themes columns rows banners headings signatures',
+    tab: 'settings',
+    subTab: 'documents_master',
+    icon: Settings,
+    ...PALETTES.purple,
   },
 
   // T

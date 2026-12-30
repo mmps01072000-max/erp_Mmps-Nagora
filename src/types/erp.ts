@@ -1206,7 +1206,45 @@ export interface PrintStudioConfig {
   leftSignLabel: string;
   centerSignLabel: string;
   rightSignLabel: string;
+  fourthSignLabel?: string;
+  signatureColumns?: 2 | 3 | 4;
+  sealSizePx?: number; // 48 to 130
+  signatureHeightPx?: number; // 28 to 80
+  stampCustomTopText?: string;
+  stampCustomBottomText?: string;
   footerTagline: string;
+  // Pro Document & Print Customizer Extensions (100% backward compatible)
+  schoolNameHi?: string;
+  topBlessingLine?: string;
+  showTopBlessingLine?: boolean;
+  showTopMetaRow?: boolean;
+  topMetaLeftText?: string;
+  topMetaCenterText?: string;
+  topMetaRightText?: string;
+  showRefDateRibbon?: boolean;
+  refNoLabel?: string;
+  sessionLabel?: string;
+  dateLabel?: string;
+  headerTitleScalePct?: number; // 75 to 150
+  titleBadgeStyle?: 'PILL' | 'RIBBON' | 'BOXED' | 'UNDERLINE' | 'GRADIENT_BANNER';
+  useCustomColors?: boolean;
+  customPrimaryColor?: string;
+  customSecondaryColor?: string;
+  customGoldColor?: string;
+  customPaperBg?: string;
+  headerGradientEnabled?: boolean;
+  headerGradientFrom?: string;
+  headerGradientTo?: string;
+  headerTextColor?: string;
+  borderThicknessPx?: number; // 1 to 8
+  watermarkAngleDeg?: number; // -60 to 60
+  marginTopPx?: number;
+  marginBottomPx?: number;
+  marginLeftPx?: number;
+  marginRightPx?: number;
+  qrSizePx?: number; // 38 to 88
+  qrPosition?: 'FOOTER_LEFT' | 'HEADER_RIGHT' | 'BOTH';
+  useUploadedBannerImage?: boolean;
 }
 
 export interface CustomDocumentTemplate {
@@ -1464,6 +1502,188 @@ export type ActiveTab =
   | 'website'
   | 'promotion'
   | 'schools'
+  | 'settings'
   | 'admin';
+
+export type ToggleColorTheme = 'VIBRANT_SPECTRUM' | 'ROYAL_INDIGO' | 'EMERALD_MINT' | 'SUNSET_GOLD';
+
+export interface ErpMasterSettings {
+  version: 1;
+  updatedAt?: string;
+
+  /** Visual & Interface Controls (live wired to Layout) */
+  ui: {
+    toggleStyle: ToggleColorTheme;
+    density: 'COMPACT' | 'COMFORTABLE' | 'SPACIOUS';
+    colorfulTabHeaders: boolean;
+    showHeaderThemePicker: boolean;
+    showHeaderLanguageToggle: boolean;
+    showHeaderViewModeToggle: boolean;
+    showHeaderBackupButton: boolean;
+    showInstantSaveBanner: boolean;
+    defaultLanguage: 'hi' | 'en';
+    hiddenSidebarModules: ActiveTab[];
+    customModuleLabelsEn: Partial<Record<ActiveTab, string>>;
+    customModuleLabelsHi: Partial<Record<ActiveTab, string>>;
+    primaryAccentHex: string;
+    fontScalePct: number;
+    dashboardWelcomeHi: string;
+    dashboardWelcomeEn: string;
+    headerTickerText: string;
+    showHeaderTicker: boolean;
+  };
+
+  /** Complete Document Controls: Tabs, Buttons, Banners, Headings, Columns/Rows & Signatures */
+  documents: {
+    // Document Studio Inner Tabs visibility
+    tabs: {
+      proIdCard: boolean;
+      proReportCard: boolean;
+      proTc: boolean;
+      certificatesStudio: boolean;
+      bulkGenerator: boolean;
+      bulkWhatsAppSend: boolean;
+      customTemplates: boolean;
+      issuedRegister: boolean;
+    };
+    // Document Action Buttons visibility & custom labels
+    buttons: {
+      showPrintButton: boolean;
+      showPdfDownloadButton: boolean;
+      showJpegExportButton: boolean;
+      showWhatsAppSendButton: boolean;
+      showBulkPrintButton: boolean;
+      showCopyVerifyLinkButton: boolean;
+      showSavePresetButton: boolean;
+      printLabelHi: string;
+      printLabelEn: string;
+      pdfLabelHi: string;
+      pdfLabelEn: string;
+      whatsappLabelHi: string;
+      whatsappLabelEn: string;
+    };
+    // Universal Banner & Heading Rules
+    banner: {
+      topBlessingLine: string;
+      showTopBlessingLine: boolean;
+      showUdiseInHeader: boolean;
+      showAffiliationInHeader: boolean;
+      showPhoneEmailInHeader: boolean;
+      bannerGradientFrom: string;
+      bannerGradientTo: string;
+      bannerTextColor: string;
+      docRefPrefix: string;
+      receiptPrefix: string;
+      tcBookPrefix: string;
+      autoApplyPrincipalSeal: boolean;
+      autoApplyPrincipalSignature: boolean;
+      customFooterNoteHi: string;
+      customFooterNoteEn: string;
+    };
+  };
+
+  /** Students, Admission & UDISE+ Rules */
+  students: {
+    autoGenerateAdmissionNo: boolean;
+    admissionNoPrefix: string;
+    nextAdmissionSerial: number;
+    defaultClass: string;
+    defaultSection: string;
+    rollNoFormat: 'NUMERIC_2DIGIT' | 'NUMERIC_SIMPLE' | 'CLASS_PREFIX';
+    admissionRulesHi: string;
+    admissionRulesEn: string;
+    udiseSchoolCategory: string;
+    udiseManagementType: string;
+    udiseMedium: string;
+    requireAadharOnAdmission: boolean;
+    requireSamagraOnAdmission: boolean;
+    requirePhotoOnAdmission: boolean;
+    requireMotherName: boolean;
+    autoMatchSiblingsByPhone: boolean;
+    protectClass678AdmNoOnUdisePull: boolean;
+    skipMaskedUdiseFields: boolean;
+    allowDuplicateRollWarning: boolean;
+  };
+
+  /** Finance, Fees & Receipt Rules */
+  finance: {
+    enableLateFeeFine: boolean;
+    lateFeePerDay: number;
+    lateFeeGraceDayOfMonth: number;
+    enableAutoSiblingDiscount: boolean;
+    siblingDiscountPercent: number;
+    allowPartialFeePayment: boolean;
+    defaultPaymentMode: 'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE';
+    autoOpenReceiptAfterCollection: boolean;
+    printDualReceiptCopy: boolean;
+    receiptCopiesPerA4: 1 | 2 | 3;
+    receiptTitleHi: string;
+    receiptTitleEn: string;
+    receiptFooterNoteHi: string;
+    receiptFooterNoteEn: string;
+    cashierSignLabel: string;
+    showPreviousDuesOnReceipt: boolean;
+    showTransportSeparatelyOnReceipt: boolean;
+    showUpiQrOnDemandBill: boolean;
+    schoolUpiId: string;
+    schoolUpiMerchantName: string;
+    bankName: string;
+    bankAccountNo: string;
+    bankIfsc: string;
+    bankHolderName: string;
+  };
+
+  /** Attendance & Smart Bell Controls */
+  attendance: {
+    schoolStartTime: string;
+    lateCutoffTime: string;
+    halfDayCutoffTime: string;
+    autoMarkSundayHoliday: boolean;
+    allowBackdatedEdit: boolean;
+    backdateLimitDays: number;
+    lowAttendanceAlertPercent: number;
+    qrScannerBeepSound: boolean;
+    autoWhatsAppAbsentAlert: boolean;
+    absentAlertTemplateHi: string;
+    absentAlertTemplateEn: string;
+  };
+
+  /** Exams, Grading & Marksheet Rules */
+  exams: {
+    defaultGradingSystem: 'MP_RSKMP' | 'CBSE_9PT';
+    passingPercentage: number;
+    autoCalculateClassRank: boolean;
+    showDivisionOnReportCard: boolean;
+    showSamagraIdOnReportCard: boolean;
+    showPenNumberOnReportCard: boolean;
+    showAttendanceDaysOnReportCard: boolean;
+    lockMarksAfterPublish: boolean;
+    gradeScale: Array<{ grade: string; minPct: number; maxPct: number; remark: string }>;
+    reportCardPromotionRuleHi: string;
+    reportCardPromotionRuleEn: string;
+    defaultCoScholasticAreas: string[];
+  };
+
+  /** Portals, Roles & Security */
+  security: {
+    defaultPortalPassword: string;
+    portalWelcomeNoteHi: string;
+    portalWelcomeNoteEn: string;
+    defaultShowSalaryInTeacherPortal: boolean;
+    lockPreviousSessionEdits: boolean;
+    requireConfirmBeforeDelete: boolean;
+    enableAuditTrailLog: boolean;
+    autoBackupReminderDays: number;
+  };
+
+  /** Editable WhatsApp Message Templates */
+  whatsappTemplates: {
+    feeReminderHi: string;
+    resultAlertHi: string;
+    admissionWelcomeHi: string;
+    holidayNoticeHi: string;
+  };
+}
+
 
 

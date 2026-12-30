@@ -18,6 +18,7 @@ export const ALL_ACTIVE_TABS: ActiveTab[] = [
   'mp_registers',
   'reports',
   'schools',
+  'settings',
   'admin',
 ];
 
@@ -41,6 +42,7 @@ const FALLBACK_ROLE_MODULES: Record<Exclude<UserRole, 'SUPER_ADMIN' | 'STUDENT'>
     'website',
     'promotion',
     'smart_hub',
+    'settings',
   ],
   TEACHER: ['dashboard', 'attendance', 'exams', 'academics', 'operations'],
   ACCOUNTANT: ['dashboard', 'finance', 'accounts', 'reports'],

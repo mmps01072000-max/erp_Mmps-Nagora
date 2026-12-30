@@ -40,8 +40,41 @@ export const DEFAULT_PRINT_STUDIO_CONFIG: PrintStudioConfig = {
   leftSignLabel: 'Class Teacher / Clerk',
   centerSignLabel: 'School Seal & Stamp',
   rightSignLabel: 'Principal / प्रधानाचार्य',
+  fourthSignLabel: 'Exam Controller / परीक्षा नियंत्रक',
+  signatureColumns: 3,
+  sealSizePx: 72,
+  signatureHeightPx: 48,
+  stampCustomTopText: 'MADANI MEMORIAL',
+  stampCustomBottomText: 'NAGORA (M.P.)',
   footerTagline:
     'This is an official computer-generated document issued by Madani Memorial Public School, Nagora (Dhar, M.P.).',
+  schoolNameHi: 'मदनी मेमोरियल पब्लिक स्कूल, नागोरा (बदनावर, धार - म.प्र.)',
+  topBlessingLine: '॥ विद्या ददाति विनयम् • Education With Values ॥',
+  showTopBlessingLine: false,
+  showTopMetaRow: true,
+  topMetaLeftText: '',
+  topMetaCenterText: '',
+  topMetaRightText: '',
+  showRefDateRibbon: true,
+  refNoLabel: 'Ref. No. / क्रमांक:',
+  sessionLabel: 'Session / सत्र:',
+  dateLabel: 'Date / दिनांक:',
+  headerTitleScalePct: 100,
+  titleBadgeStyle: 'PILL',
+  useCustomColors: false,
+  customPrimaryColor: '#0B1D51',
+  customSecondaryColor: '#D90429',
+  customGoldColor: '#B45309',
+  customPaperBg: '#FFFFFF',
+  headerGradientEnabled: false,
+  headerGradientFrom: '#0B1D51',
+  headerGradientTo: '#D90429',
+  headerTextColor: '#FFFFFF',
+  borderThicknessPx: 3.5,
+  watermarkAngleDeg: -32,
+  qrSizePx: 54,
+  qrPosition: 'FOOTER_LEFT',
+  useUploadedBannerImage: true,
 };
 
 export interface ThemePalette {
@@ -284,7 +317,16 @@ export const SchoolStampSvg: React.FC<{
   size?: number;
   sealSrc?: string;
   signatureSrc?: string;
-}> = ({ color = '#1E3A8A', size = 68, sealSrc, signatureSrc }) => {
+  topText?: string;
+  bottomText?: string;
+}> = ({
+  color = '#1E3A8A',
+  size = 68,
+  sealSrc,
+  signatureSrc,
+  topText = 'MADANI MEMORIAL',
+  bottomText = 'NAGORA (M.P.)',
+}) => {
   if (sealSrc || signatureSrc) {
     return (
       <div className="inline-flex items-end justify-center gap-2 select-none">
@@ -292,7 +334,8 @@ export const SchoolStampSvg: React.FC<{
           <img
             src={sealSrc}
             alt="Official Seal"
-            className="h-14 w-auto max-w-[110px] object-contain mix-blend-multiply"
+            style={{ height: `${Math.min(130, Math.max(36, size))}px` }}
+            className="w-auto max-w-[140px] object-contain mix-blend-multiply"
             referrerPolicy="no-referrer"
           />
         )}
@@ -323,11 +366,11 @@ export const SchoolStampSvg: React.FC<{
         y="30"
         textAnchor="middle"
         fill={color}
-        fontSize="7.5"
+        fontSize="7.2"
         fontWeight="900"
-        letterSpacing="0.8"
+        letterSpacing="0.6"
       >
-        MADANI MEMORIAL
+        {topText}
       </text>
       <text
         x="50"
@@ -357,7 +400,7 @@ export const SchoolStampSvg: React.FC<{
         fontSize="7"
         fontWeight="800"
       >
-        NAGORA (M.P.)
+        {bottomText}
       </text>
     </svg>
   );
@@ -381,8 +424,25 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
   compactMode = false,
 }) => {
   const scopeId = useId().replace(/:/g, '');
-  const palette = getDocumentThemePalette(config.colorTheme);
+  const basePalette = getDocumentThemePalette(config.colorTheme);
+  const palette: ThemePalette = config.useCustomColors
+    ? {
+        ...basePalette,
+        primary: config.customPrimaryColor || basePalette.primary,
+        secondary: config.customSecondaryColor || basePalette.secondary,
+        gold: config.customGoldColor || basePalette.gold,
+        borderOuter: config.customPrimaryColor || basePalette.borderOuter,
+        borderInner: config.customSecondaryColor || basePalette.borderInner,
+        badgeBg: config.customSecondaryColor || basePalette.badgeBg,
+        paperBg: config.customPaperBg || basePalette.paperBg,
+        paperTintGradient: config.customPaperBg || basePalette.paperTintGradient,
+      }
+    : basePalette;
   const schoolName = settings.schoolName || 'Madani Memorial Public School';
+  const schoolNameHi =
+    config.schoolNameHi !== undefined && config.schoolNameHi.trim().length > 0
+      ? config.schoolNameHi
+      : 'मदनी मेमोरियल पब्लिक स्कूल, नागोरा (बदनावर, धार - म.प्र.)';
   const schoolAddress =
     settings.address || 'Nagora, Tehsil Badnawar, Dist. Dhar (Madhya Pradesh) - 454001';
   const affiliation = settings.affiliationNo || 'MP Board Recognized';
@@ -411,12 +471,44 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
     560,
     Math.max(50, config.watermarkSizePx ?? (compactMode ? 220 : 320))
   );
+  const watermarkAngleDeg = Math.min(60, Math.max(-60, config.watermarkAngleDeg ?? -32));
   const fontSizePct = Math.min(150, Math.max(75, config.fontSizePct ?? 100));
   const contentZoomPct = Math.min(140, Math.max(65, config.contentZoomPct ?? 100));
   const lineHeightScale = Math.min(2.4, Math.max(1.15, config.lineHeightScale ?? 1.6));
+  const headerTitleScale = Math.min(150, Math.max(75, config.headerTitleScalePct ?? 100)) / 100;
+  const borderThickness = Math.min(8, Math.max(1, config.borderThicknessPx ?? 3.5));
+  const qrSizePx = compactMode
+    ? Math.min(54, Math.max(36, Math.round((config.qrSizePx ?? 54) * 0.82)))
+    : Math.min(88, Math.max(38, config.qrSizePx ?? 54));
+  const sealSizePx = Math.min(130, Math.max(44, config.sealSizePx ?? 72));
+  const signatureHeightPx = Math.min(80, Math.max(26, config.signatureHeightPx ?? 48));
+  const signatureCols: 2 | 3 | 4 = config.signatureColumns || 3;
   const pagePaddingPx = compactMode
     ? Math.max(12, Math.round((config.pagePaddingPx ?? 28) * 0.58))
     : Math.min(56, Math.max(10, config.pagePaddingPx ?? 28));
+  const padTop = config.marginTopPx ?? pagePaddingPx;
+  const padRight = config.marginRightPx ?? pagePaddingPx;
+  const padBottom = config.marginBottomPx ?? pagePaddingPx;
+  const padLeft = config.marginLeftPx ?? pagePaddingPx;
+  const headerIsGradient = Boolean(config.headerGradientEnabled);
+  const headerBgStyle = headerIsGradient
+    ? `linear-gradient(135deg, ${config.headerGradientFrom || palette.primary} 0%, ${
+        config.headerGradientTo || palette.secondary
+      } 100%)`
+    : palette.headerBannerBg;
+  const headerPrimaryTextColor = headerIsGradient
+    ? config.headerTextColor || '#FFFFFF'
+    : palette.primary;
+  const headerSecondaryTextColor = headerIsGradient
+    ? 'rgba(255,255,255,0.92)'
+    : palette.secondary;
+  const headerMutedTextColor = headerIsGradient
+    ? 'rgba(255,255,255,0.82)'
+    : '#475569';
+  const bannerImgSrc =
+    config.useUploadedBannerImage !== false && settings.logoPath
+      ? settings.logoPath
+      : DEFAULT_SCHOOL_CREST;
 
   const paperAspectClass =
     config.paperSize === 'A4_LANDSCAPE'
@@ -503,25 +595,34 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
     <div className={`min-w-0 flex-1 ${align === 'center' ? 'text-center' : 'text-left'}`}>
       <div
         className="text-[10px] sm:text-[11px] font-black uppercase tracking-widest"
-        style={{ color: palette.secondary }}
+        style={{ color: headerSecondaryTextColor }}
       >
         {affiliation} · UDISE: {uDise}
       </div>
       <div
-        className="text-lg sm:text-2xl font-black uppercase tracking-tight leading-tight mt-0.5"
-        style={{ color: palette.primary }}
+        className="font-black uppercase tracking-tight leading-tight mt-0.5"
+        style={{
+          color: headerPrimaryTextColor,
+          fontSize: `${Math.round(22 * headerTitleScale)}px`,
+        }}
       >
         {schoolName}
       </div>
       {config.docLang !== 'EN' && (
         <div
-          className="text-xs sm:text-sm font-extrabold leading-snug mt-0.5"
-          style={{ color: palette.secondary }}
+          className="font-extrabold leading-snug mt-0.5"
+          style={{
+            color: headerSecondaryTextColor,
+            fontSize: `${Math.round(13.5 * headerTitleScale)}px`,
+          }}
         >
-          मदनी मेमोरियल पब्लिक स्कूल, नागोरा (बदनावर, धार - म.प्र.)
+          {schoolNameHi}
         </div>
       )}
-      <div className="text-[10.5px] sm:text-xs font-bold text-slate-700 mt-0.5 leading-snug">
+      <div
+        className="text-[10.5px] sm:text-xs font-bold mt-0.5 leading-snug"
+        style={{ color: headerMutedTextColor }}
+      >
         {schoolAddress}
         {settings.phone ? ` · Ph: ${settings.phone}` : ''}
       </div>
@@ -534,7 +635,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
     return (
       <div
         className={`rounded-full p-1 border-2 shrink-0 flex items-center justify-center ${
-          useTransparentBlend ? 'bg-transparent' : 'bg-white shadow-xs'
+          useTransparentBlend && !headerIsGradient ? 'bg-transparent' : 'bg-white shadow-xs'
         }`}
         style={{
           borderColor: palette.gold,
@@ -549,7 +650,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
             height: `${computedLogoPx}px`,
           }}
           className={`rounded-full object-contain shrink-0 ${
-            useTransparentBlend ? 'mix-blend-multiply' : ''
+            useTransparentBlend && !headerIsGradient ? 'mix-blend-multiply' : ''
           }`}
           referrerPolicy="no-referrer"
         />
@@ -560,6 +661,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
   // Helper to render the Banner Image or Vector Title without clipping or stretching
   const renderBannerOrTitle = (align: 'center' | 'left' = 'center') => {
     if (
+      headerIsGradient ||
       config.headerLayout === 'ROYAL_BANNER_TEXT' ||
       logoBannerMode === 'CREST_AND_TEXT' ||
       logoBannerMode === 'DUAL_CREST_TEXT'
@@ -569,7 +671,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
     return (
       <div className="min-w-0 flex-1 flex flex-col items-center justify-center">
         <img
-          src={DEFAULT_SCHOOL_CREST}
+          src={bannerImgSrc}
           alt={schoolName}
           style={{
             height: `${computedBannerHeightPx}px`,
@@ -582,7 +684,10 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
           }`}
           referrerPolicy="no-referrer"
         />
-        <p className="text-[10.5px] sm:text-xs font-semibold text-slate-700 mt-1 text-center leading-tight">
+        <p
+          className="text-[10.5px] sm:text-xs font-semibold mt-1 text-center leading-tight"
+          style={{ color: headerMutedTextColor }}
+        >
           {schoolAddress}
           {settings.phone ? ` • Mob: ${settings.phone}` : ''}
           {settings.email ? ` • Email: ${settings.email}` : ''}
@@ -608,8 +713,8 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
           <div
             className="pointer-events-none absolute inset-2 z-10"
             style={{
-              border: `3.5px solid ${palette.borderOuter}`,
-              boxShadow: `inset 0 0 0 3px #FFFFFF, inset 0 0 0 5px ${palette.borderInner}`,
+              border: `${borderThickness}px solid ${palette.borderOuter}`,
+              boxShadow: `inset 0 0 0 3px #FFFFFF, inset 0 0 0 ${Math.max(4, Math.round(borderThickness + 1.5))}px ${palette.borderInner}`,
             }}
           />
           <CornerFlourish position="tl" color={palette.borderOuter} accent={palette.borderInner} />
@@ -740,8 +845,9 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       ? Math.min(config.watermarkOpacity * 1.15, 0.3)
                       : config.watermarkOpacity * 1.35,
                   color: palette.primary,
+                  transform: `rotate(${watermarkAngleDeg}deg)`,
                 }}
-                className="absolute -rotate-32 text-center font-black uppercase tracking-[0.22em] text-2xl sm:text-3xl whitespace-nowrap select-none"
+                className="absolute text-center font-black uppercase tracking-[0.22em] text-2xl sm:text-3xl whitespace-nowrap select-none"
               >
                 {config.watermarkText}
               </div>
@@ -774,7 +880,10 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
       <div
         className="relative z-20 flex flex-col justify-between h-full"
         style={{
-          padding: `${pagePaddingPx}px`,
+          paddingTop: `${padTop}px`,
+          paddingRight: `${padRight}px`,
+          paddingBottom: `${padBottom}px`,
+          paddingLeft: `${padLeft}px`,
           minHeight: compactMode ? 'auto' : 'inherit',
         }}
       >
@@ -783,17 +892,32 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
           <header
             className="pb-3 mb-3 rounded-xl px-3.5 pt-2.5"
             style={{
-              background: palette.headerBannerBg,
+              background: headerBgStyle,
               borderBottom: `2.5px solid ${palette.primary}`,
               boxShadow: `0 2px 0 0 ${palette.borderInner}`,
             }}
           >
+            {/* Optional Top Blessing / Motto Ribbon */}
+            {config.showTopBlessingLine && config.topBlessingLine && (
+              <div
+                className="text-center text-[10px] font-extrabold tracking-wide mb-1"
+                style={{ color: headerIsGradient ? '#FDE68A' : palette.gold }}
+              >
+                {config.topBlessingLine}
+              </div>
+            )}
+
             {/* Top Tiny Meta Row (Affiliation & UDISE) */}
-            <div className="flex flex-wrap items-center justify-between text-[10px] font-bold tracking-wide uppercase mb-1.5 text-slate-600">
-              <span>Recognized by M.P. Board ({affiliation})</span>
-              <span>Affiliation: {settings.affiliationNo || 'MPBSE'}</span>
-              <span>UDISE+: {uDise}</span>
-            </div>
+            {config.showTopMetaRow !== false && (
+              <div
+                className="flex flex-wrap items-center justify-between text-[10px] font-bold tracking-wide uppercase mb-1.5"
+                style={{ color: headerMutedTextColor }}
+              >
+                <span>{config.topMetaLeftText?.trim() || `Recognized by M.P. Board (${affiliation})`}</span>
+                <span>{config.topMetaCenterText?.trim() || `Affiliation: ${settings.affiliationNo || 'MPBSE'}`}</span>
+                <span>{config.topMetaRightText?.trim() || `UDISE+: ${uDise}`}</span>
+              </div>
+            )}
 
             {config.headerLayout === 'CENTERED' ||
             config.headerLayout === 'ROYAL_BANNER_TEXT' ? (
@@ -802,12 +926,24 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                   {renderCircularCrest()}
                   {renderBannerOrTitle('center')}
                   {logoBannerMode === 'DUAL_CREST_TEXT' && renderCircularCrest()}
+                  {config.showQrVerify &&
+                    (config.qrPosition === 'HEADER_RIGHT' || config.qrPosition === 'BOTH') && (
+                      <div className="shrink-0 p-1 border border-slate-300 bg-white rounded">
+                        <QRCodeSVG value={qrValue} size={qrSizePx} />
+                      </div>
+                    )}
                 </div>
               </div>
             ) : config.headerLayout === 'LEFT_LOGO' ? (
               <div className="flex items-center gap-3.5">
                 {renderCircularCrest()}
                 {renderBannerOrTitle('left')}
+                {config.showQrVerify &&
+                  (config.qrPosition === 'HEADER_RIGHT' || config.qrPosition === 'BOTH') && (
+                    <div className="shrink-0 p-1 border border-slate-300 bg-white rounded">
+                      <QRCodeSVG value={qrValue} size={qrSizePx} />
+                    </div>
+                  )}
               </div>
             ) : config.headerLayout === 'DUAL_EMBLEM' ? (
               <div className="flex items-center justify-between gap-3">
@@ -815,7 +951,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                 {renderBannerOrTitle('center')}
                 {config.showQrVerify && (
                   <div className="shrink-0 p-1 border border-slate-300 bg-white rounded">
-                    <QRCodeSVG value={qrValue} size={compactMode ? 44 : 56} />
+                    <QRCodeSVG value={qrValue} size={qrSizePx} />
                   </div>
                 )}
               </div>
@@ -826,7 +962,10 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                   {renderCircularCrest()}
                   {renderBannerOrTitle('left')}
                 </div>
-                <div className="text-right text-[10px] font-mono text-slate-600 shrink-0">
+                <div
+                  className="text-right text-[10px] font-mono shrink-0"
+                  style={{ color: headerMutedTextColor }}
+                >
                   <div>UDISE: {uDise}</div>
                   <div>Session: {settings.activeAcademicYear || '2026-27'}</div>
                 </div>
@@ -834,39 +973,95 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
             )}
 
             {/* Reference Number & Date Ribbon */}
-            <div
-              className="mt-2.5 pt-1.5 border-t border-dashed border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
-              style={{ color: palette.primary }}
-            >
-              <div>
-                <span className="font-semibold text-slate-500">Ref. No. / क्रमांक: </span>
-                <strong className="font-bold">{refNo}</strong>
+            {config.showRefDateRibbon !== false && (
+              <div
+                className="mt-2.5 pt-1.5 border-t border-dashed flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono"
+                style={{
+                  borderColor: headerIsGradient ? 'rgba(255,255,255,0.35)' : '#cbd5e1',
+                  color: headerPrimaryTextColor,
+                }}
+              >
+                <div>
+                  <span className="font-semibold" style={{ color: headerMutedTextColor }}>
+                    {config.refNoLabel || 'Ref. No. / क्रमांक:'}{' '}
+                  </span>
+                  <strong className="font-bold">{refNo}</strong>
+                </div>
+                <div>
+                  <span className="font-semibold" style={{ color: headerMutedTextColor }}>
+                    {config.sessionLabel || 'Session / सत्र:'}{' '}
+                  </span>
+                  <strong className="font-bold">{settings.activeAcademicYear || '2026-27'}</strong>
+                </div>
+                <div>
+                  <span className="font-semibold" style={{ color: headerMutedTextColor }}>
+                    {config.dateLabel || 'Date / दिनांक:'}{' '}
+                  </span>
+                  <strong className="font-bold">{formatDateDMY(issueDate)}</strong>
+                </div>
               </div>
-              <div>
-                <span className="font-semibold text-slate-500">Session / सत्र: </span>
-                <strong className="font-bold">{settings.activeAcademicYear || '2026-27'}</strong>
-              </div>
-              <div>
-                <span className="font-semibold text-slate-500">Date / दिनांक: </span>
-                <strong className="font-bold">{formatDateDMY(issueDate)}</strong>
-              </div>
-            </div>
+            )}
           </header>
 
           {/* DOCUMENT TITLE BANNER & OPTIONAL STUDENT PHOTO */}
           {docTitleEn && (
             <div className="my-3 flex items-center justify-between gap-4">
               <div className="flex-1 text-center">
-                <div
-                  className="inline-block px-5 py-1.5 rounded-full text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xs"
-                  style={{
-                    backgroundColor: palette.badgeBg,
-                    color: palette.badgeText,
-                    border: `1.5px solid ${palette.gold}`,
-                  }}
-                >
-                  {config.docLang === 'HI' && docTitleHi ? docTitleHi : docTitleEn}
-                </div>
+                {config.titleBadgeStyle === 'UNDERLINE' ? (
+                  <div
+                    className="inline-block pb-1 px-4 text-sm sm:text-base font-black uppercase tracking-wider"
+                    style={{
+                      color: palette.primary,
+                      borderBottom: `3px double ${palette.secondary}`,
+                    }}
+                  >
+                    {config.docLang === 'HI' && docTitleHi ? docTitleHi : docTitleEn}
+                  </div>
+                ) : config.titleBadgeStyle === 'BOXED' ? (
+                  <div
+                    className="inline-block px-5 py-1.5 text-xs sm:text-sm font-black uppercase tracking-wider"
+                    style={{
+                      color: palette.primary,
+                      backgroundColor: palette.accentBg,
+                      border: `2px solid ${palette.primary}`,
+                      boxShadow: `3px 3px 0 0 ${palette.gold}`,
+                    }}
+                  >
+                    {config.docLang === 'HI' && docTitleHi ? docTitleHi : docTitleEn}
+                  </div>
+                ) : config.titleBadgeStyle === 'GRADIENT_BANNER' ? (
+                  <div
+                    className="w-full py-1.5 px-4 rounded-lg text-xs sm:text-sm font-black uppercase tracking-widest text-white shadow-xs"
+                    style={{
+                      background: `linear-gradient(90deg, ${palette.primary} 0%, ${palette.secondary} 100%)`,
+                    }}
+                  >
+                    {config.docLang === 'HI' && docTitleHi ? docTitleHi : docTitleEn}
+                  </div>
+                ) : config.titleBadgeStyle === 'RIBBON' ? (
+                  <div
+                    className="inline-block px-7 py-1.5 text-xs sm:text-sm font-black uppercase tracking-wider shadow-xs"
+                    style={{
+                      backgroundColor: palette.primary,
+                      color: '#FFFFFF',
+                      borderLeft: `6px solid ${palette.gold}`,
+                      borderRight: `6px solid ${palette.gold}`,
+                    }}
+                  >
+                    {config.docLang === 'HI' && docTitleHi ? docTitleHi : docTitleEn}
+                  </div>
+                ) : (
+                  <div
+                    className="inline-block px-5 py-1.5 rounded-full text-xs sm:text-sm font-black uppercase tracking-wider shadow-2xs"
+                    style={{
+                      backgroundColor: palette.badgeBg,
+                      color: palette.badgeText,
+                      border: `1.5px solid ${palette.gold}`,
+                    }}
+                  >
+                    {config.docLang === 'HI' && docTitleHi ? docTitleHi : docTitleEn}
+                  </div>
+                )}
                 {config.docLang === 'BILINGUAL' && docTitleHi && (
                   <div
                     className="text-xs font-bold mt-1"
@@ -905,23 +1100,33 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
         </div>
 
         {/* ================================================================= */}
-        {/* 4. FOOTER: QR VERIFY, OFFICIAL SEAL & SIGNATURES                  */}
+        {/* 4. FOOTER: QR VERIFY, OFFICIAL SEAL & 2/3/4 SIGNATURES            */}
         {/* ================================================================= */}
         {!hideFooter && (
           <footer className="mt-6 pt-4 border-t border-slate-300">
-            <div className="grid grid-cols-3 items-end gap-4 text-center">
+            <div
+              className={`grid items-end gap-4 text-center ${
+                signatureCols === 2
+                  ? 'grid-cols-2'
+                  : signatureCols === 4
+                  ? 'grid-cols-4'
+                  : 'grid-cols-3'
+              }`}
+            >
               {/* Left Column: Class Teacher / Clerk or QR */}
               <div className="flex flex-col items-center">
-                {config.showQrVerify && config.headerLayout !== 'DUAL_EMBLEM' && (
-                  <div className="mb-2 flex flex-col items-center">
-                    <div className="p-1 bg-white border border-slate-300 rounded shadow-2xs">
-                      <QRCodeSVG value={qrValue} size={compactMode ? 46 : 56} />
+                {config.showQrVerify &&
+                  config.headerLayout !== 'DUAL_EMBLEM' &&
+                  config.qrPosition !== 'HEADER_RIGHT' && (
+                    <div className="mb-2 flex flex-col items-center">
+                      <div className="p-1 bg-white border border-slate-300 rounded shadow-2xs">
+                        <QRCodeSVG value={qrValue} size={qrSizePx} />
+                      </div>
+                      <span className="text-[8.5px] font-mono text-slate-500 mt-0.5">
+                        Scan to Verify • {refNo}
+                      </span>
                     </div>
-                    <span className="text-[8.5px] font-mono text-slate-500 mt-0.5">
-                      Scan to Verify • {refNo}
-                    </span>
-                  </div>
-                )}
+                  )}
                 {config.showSignatures && (
                   <div className="w-full pt-5">
                     <div className="w-32 mx-auto border-t border-slate-700 pt-1 text-[11px] font-bold text-slate-800">
@@ -931,30 +1136,60 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                 )}
               </div>
 
-              {/* Center Column: School Round Stamp / Seal */}
-              <div className="flex flex-col items-center justify-end">
-                {config.showSchoolStamp && settings.principalSealPath ? (
-                  <div className="flex flex-col items-center">
-                    <img
-                      src={settings.principalSealPath}
-                      alt="Official School Seal"
-                      className="h-16 sm:h-20 w-auto max-w-[140px] object-contain select-none mix-blend-multiply"
-                      referrerPolicy="no-referrer"
-                    />
-                    <span className="text-[9.5px] font-bold text-slate-600 mt-0.5">
-                      {config.centerSignLabel || 'Official Seal'}
-                    </span>
-                  </div>
-                ) : (
-                  <div className="h-16 sm:h-20 w-28 flex items-end justify-center">
-                    {config.showSignatures && (
-                      <span className="text-[9.5px] font-semibold text-slate-400 border-t border-dashed border-slate-300 pt-1 w-full text-center">
-                        {config.centerSignLabel || 'Official Seal'}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
+              {/* Optional 4th Column (Exam Controller / Checked By) when 4 columns selected */}
+              {signatureCols === 4 && (
+                <div className="flex flex-col items-center justify-end">
+                  {config.showSignatures && (
+                    <div className="w-full pt-5">
+                      <div className="w-32 mx-auto border-t border-slate-700 pt-1 text-[11px] font-bold text-slate-800">
+                        {config.fourthSignLabel || 'Exam Controller / Verified By'}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Center Column: School Round Stamp / Seal (shown in 3 or 4 col modes) */}
+              {signatureCols >= 3 && (
+                <div className="flex flex-col items-center justify-end">
+                  {config.showSchoolStamp ? (
+                    settings.principalSealPath ? (
+                      <div className="flex flex-col items-center">
+                        <img
+                          src={settings.principalSealPath}
+                          alt="Official School Seal"
+                          style={{ height: `${sealSizePx}px` }}
+                          className="w-auto max-w-[150px] object-contain select-none mix-blend-multiply"
+                          referrerPolicy="no-referrer"
+                        />
+                        <span className="text-[9.5px] font-bold text-slate-600 mt-0.5">
+                          {config.centerSignLabel || 'Official Seal'}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col items-center">
+                        <SchoolStampSvg
+                          color={palette.primary}
+                          size={sealSizePx}
+                          topText={config.stampCustomTopText || 'MADANI MEMORIAL'}
+                          bottomText={config.stampCustomBottomText || 'NAGORA (M.P.)'}
+                        />
+                        <span className="text-[9.5px] font-bold text-slate-600 mt-0.5">
+                          {config.centerSignLabel || 'Official Seal'}
+                        </span>
+                      </div>
+                    )
+                  ) : (
+                    <div className="h-16 w-28 flex items-end justify-center">
+                      {config.showSignatures && (
+                        <span className="text-[9.5px] font-semibold text-slate-400 border-t border-dashed border-slate-300 pt-1 w-full text-center">
+                          {config.centerSignLabel || 'Official Seal'}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Right Column: Principal Signature */}
               <div className="flex flex-col items-center justify-end">
@@ -964,11 +1199,12 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       <img
                         src={settings.principalSignaturePath}
                         alt="Principal Signature"
-                        className="h-11 sm:h-13 w-auto max-w-[140px] object-contain mb-0.5 select-none mix-blend-multiply"
+                        style={{ height: `${signatureHeightPx}px` }}
+                        className="w-auto max-w-[160px] object-contain mb-0.5 select-none mix-blend-multiply"
                         referrerPolicy="no-referrer"
                       />
                     ) : (
-                      <div className="h-11 sm:h-13" />
+                      <div style={{ height: `${signatureHeightPx}px` }} />
                     )}
                     <div
                       className="w-40 mx-auto border-t-2 pt-1 text-[11px] font-extrabold"
@@ -977,7 +1213,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                       {config.rightSignLabel || 'Principal / प्रधानाचार्य'}
                     </div>
                     <div className="text-[9.5px] text-slate-600 font-semibold">
-                      {schoolName}, Nagora
+                      {schoolName}
                     </div>
                   </div>
                 )}

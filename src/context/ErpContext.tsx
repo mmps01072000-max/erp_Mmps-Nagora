@@ -368,8 +368,8 @@ export const DEFAULT_ACCESS_CONTROL: AccessControlPayload = {
     { role: 'CLERK', label: 'Office Clerk', description: 'Admissions, ID cards, certificates & student records' },
   ],
   permissions: {
-    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'udise_plus', 'mp_registers', 'reports', 'schools', 'admin'],
-    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'udise_plus', 'mp_registers', 'reports', 'admin'],
+    SUPER_ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'udise_plus', 'mp_registers', 'reports', 'schools', 'settings', 'admin'],
+    ADMIN: ['dashboard', 'students', 'attendance', 'finance', 'accounts', 'exams', 'faculty', 'academics', 'operations', 'documents', 'udise_plus', 'mp_registers', 'reports', 'settings', 'admin'],
     TEACHER: ['dashboard', 'attendance', 'exams', 'academics', 'operations'],
     STUDENT: [
       'student_overview',

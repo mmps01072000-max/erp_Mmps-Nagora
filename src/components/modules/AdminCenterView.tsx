@@ -41,6 +41,7 @@ const ALL_MODULES = [
   'udise_plus',
   'mp_registers',
   'reports',
+  'settings',
   'admin',
 ];
 
