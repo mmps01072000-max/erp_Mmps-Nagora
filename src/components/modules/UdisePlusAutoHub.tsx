@@ -523,11 +523,11 @@ export const UdisePlusAutoHub: React.FC = () => {
     );
   };
 
-  // 1-Click Smart Auto-Fill Defaults for all students
+  // 1-Click Smart Auto-Fill Defaults for all students (single atomic bulk write)
   const handleSmartAutoFillDefaults = () => {
     if (activeStudents.length === 0) return;
     setIsAutoFilling(true);
-    let updatedCount = 0;
+    const patchById = new Map<string, Partial<Student>>();
 
     activeStudents.forEach((student) => {
       const updates: Partial<Student> = {};
@@ -570,10 +570,20 @@ export const UdisePlusAutoHub: React.FC = () => {
       }
 
       if (Object.keys(updates).length > 0) {
-        updateStudent(student.id, updates);
-        updatedCount += 1;
+        patchById.set(student.id, updates);
       }
     });
+
+    const updatedCount = patchById.size;
+    if (updatedCount > 0) {
+      updateStudentsData((prev) => ({
+        ...prev,
+        students: prev.students.map((st) => {
+          const patch = patchById.get(st.id);
+          return patch ? { ...st, ...patch } : st;
+        }),
+      }));
+    }
 
     setIsAutoFilling(false);
     appendLog(

@@ -1,5 +1,6 @@
 import { MediaDoc, SchoolSettings } from '../types/erp';
 import { EMBEDDED_BANNER_LOGO, EMBEDDED_DOCUMENT_CREST_LOGO } from './defaultLogos';
+import { getCachedInlineBlob, INLINE_BLOB_PREFIX } from './mediaBlobSharding';
 
 function getInlineLogo(): string | undefined {
   if (typeof window !== 'undefined') {
@@ -65,6 +66,10 @@ export function resolveMediaUri(
     uri === '/assets/aistudio/Madani_Memorial_School_Crest_2___1__d38f2fea.png'
   ) {
     return DEFAULT_DOCUMENT_CREST_LOGO;
+  }
+  if (uri.startsWith(INLINE_BLOB_PREFIX)) {
+    const blobId = uri.slice(INLINE_BLOB_PREFIX.length).trim();
+    return getCachedInlineBlob(blobId) || findByEntityKey(entityKey) || effectiveFallback;
   }
   if (uri.startsWith('cloud_media:')) {
     const mediaId = uri.slice('cloud_media:'.length).trim();

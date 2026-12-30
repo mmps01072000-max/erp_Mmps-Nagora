@@ -324,7 +324,7 @@ export async function writeModuleToFirestore(
     const browserOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
     const payloadBytes = getUtf8ByteLength(serializedJson);
     const allowFirestoreFailover =
-      browserOnline && !isFirestoreQuotaExhausted() && payloadBytes <= 550_000;
+      browserOnline && !isFirestoreQuotaExhausted() && payloadBytes <= 650_000;
 
     if (allowFirestoreFailover) {
       const fbRes = await writeModuleToFirestoreInternal(
@@ -345,7 +345,7 @@ export async function writeModuleToFirestore(
         chunkCount: fbRes.chunkCount,
         provider: 'supabase',
         isQuotaError: false,
-        isOfflineError: Boolean(supaRes.isOfflineError || fbRes.isOfflineError || true),
+        isOfflineError: Boolean(supaRes.isOfflineError || fbRes.isOfflineError || !browserOnline),
         errorMessage: supaRes.errorMessage || fbRes.errorMessage,
       };
     }
@@ -356,7 +356,7 @@ export async function writeModuleToFirestore(
       chunkCount: 1,
       provider: 'supabase',
       isQuotaError: false,
-      isOfflineError: true,
+      isOfflineError: Boolean(supaRes.isOfflineError || !browserOnline),
       errorMessage: supaRes.errorMessage || 'Network timeout while uploading to Cloud',
     };
   }

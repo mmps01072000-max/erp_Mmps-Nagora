@@ -904,6 +904,9 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const localWriteIdsRef = useRef<Set<string>>(new Set());
   const debounceTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const fastRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const consecutiveCloudFailuresRef = useRef<Record<string, number>>({});
+  const retryPendingCloudSyncRef = useRef<(() => Promise<void>) | null>(null);
   const lastPushedHashRef = useRef<Record<string, string>>({});
   const moduleTimestampsRef = useRef<Record<string, number>>({});
   const lastKnownCloudTsRef = useRef<Record<string, number>>(readPersistedCloudTsMap());
@@ -1797,15 +1800,17 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 job.payload,
                 lastKnownCloudCountsRef.current[hashKey]
               );
+              const remoteChangedSinceBaseline =
+                latestRemoteTs !== null && latestRemoteTs > knownRemoteTs;
+              // Skip redundant multi-MB downloads when Cloud timestamp has NOT moved ahead of our known baseline!
               const mustFetchAndMerge =
-                Boolean(latestRemoteTs && latestRemoteTs > knownRemoteTs) ||
-                job.forcePush ||
+                remoteChangedSinceBaseline ||
                 knownRemoteTs === 0 ||
                 shrinkDetected;
 
               if (mustFetchAndMerge) {
                 const freshCloud = await readModuleFromFirestore(job.schoolId, job.moduleId, true, 0);
-                if (job.forcePush || shrinkDetected) {
+                if (remoteChangedSinceBaseline || shrinkDetected) {
                   await syncModuleLedgersFromCloud(job.schoolId, job.moduleId);
                 }
                 if (freshCloud.exists && freshCloud.data && mergePayloadRef.current) {
@@ -1868,6 +1873,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (cloudRes.ok) {
               lastOk = true;
               quotaWritePausedRef.current = false;
+              consecutiveCloudFailuresRef.current[hashKey] = 0;
               const nextKnownCloudTs = Math.max(
                 lastKnownCloudTsRef.current[hashKey] || 0,
                 finalUpdatedAtMs
@@ -1892,6 +1898,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
               updatePendingCounter();
               if (dirtyLocalModulesRef.current.size === 0 && !hasQueuedFollowup) {
+                if (fastRetryTimerRef.current) {
+                  clearTimeout(fastRetryTimerRef.current);
+                  fastRetryTimerRef.current = null;
+                }
                 setSyncStatus('connected');
                 setSyncError(null);
                 const providerLabel =
@@ -1911,6 +1921,11 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               }
             } else {
               lastOk = false;
+              const failCount = (consecutiveCloudFailuresRef.current[hashKey] || 0) + 1;
+              consecutiveCloudFailuresRef.current[hashKey] = failCount;
+              const browserIsOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
+              const shortReason = (cloudRes.errorMessage || '').trim().slice(0, 90);
+
               // Cloud write FAILED — stay 100% HONEST, keep pendingCloudWrite=true in IndexedDB!
               // IMPORTANT: Only pause auto-retry for Firebase daily quota when NOT using Supabase primary!
               if (cloudRes.isQuotaError && !isSupabaseEnabled()) {
@@ -1918,17 +1933,38 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 setSyncError(
                   '⚠️ Firebase फ्री कोटा आज के लिए भर गया है। आपका नया डेटा अभी इस डिवाइस में सुरक्षित है (Cloud पर सेव बाकी है) — कृपया तुरंत "PC बैकअप" डाउनलोड करें और बाद में "अभी Cloud पर सेव करें" दबाएँ।'
                 );
-              } else if (cloudRes.isOfflineError) {
+                setSyncStatus('error');
+                markLiveSaveState('offline', job.moduleId);
+              } else if (browserIsOnline && failCount === 1 && !job.forcePush) {
+                // Silent fast auto-recovery on first transient network hiccup (3.5s) before alarming the user!
+                setSyncStatus('syncing');
+                markLiveSaveState('saving', job.moduleId);
+                if (fastRetryTimerRef.current) {
+                  clearTimeout(fastRetryTimerRef.current);
+                }
+                fastRetryTimerRef.current = setTimeout(() => {
+                  fastRetryTimerRef.current = null;
+                  if (
+                    dirtyLocalModulesRef.current.size > 0 &&
+                    !quotaWritePausedRef.current &&
+                    (typeof navigator === 'undefined' || navigator.onLine !== false)
+                  ) {
+                    void retryPendingCloudSyncRef.current?.();
+                  }
+                }, 3_500);
+              } else if (cloudRes.isOfflineError || !browserIsOnline) {
                 setSyncError(
-                  '⚠️ इंटरनेट धीमा या डिस्कनेक्ट होने से Cloud सेव पूरा नहीं हो पाया। आपका डेटा इस डिवाइस में सुरक्षित है — बेहतर नेटवर्क आते ही अपने-आप Cloud पर सेव हो जाएगा (या "Sync & Merge" दबाएँ)।'
+                  `⚠️ इंटरनेट धीमा या डिस्कनेक्ट होने से Cloud सेव पूरा नहीं हो पाया${shortReason ? ` (${shortReason})` : ''}। आपका डेटा इस डिवाइस में सुरक्षित है — बेहतर नेटवर्क आते ही अपने-आप Cloud पर सेव हो जाएगा (या "Sync & Merge" दबाएँ)।`
                 );
+                setSyncStatus('error');
+                markLiveSaveState('offline', job.moduleId);
               } else {
                 setSyncError(
-                  `⚠️ Cloud पर सेव करने में अस्थायी त्रुटि आई (${cloudRes.errorMessage || 'Network timeout'})। आपका डेटा इस डिवाइस में सुरक्षित है — कृपया "Sync & Merge with Cloud Now" दबाएँ।`
+                  `⚠️ Cloud पर सेव करने में अस्थायी त्रुटि आई (${shortReason || 'Server busy'})। आपका डेटा इस डिवाइस में सुरक्षित है — कृपया "Sync & Merge with Cloud Now" दबाएँ।`
                 );
+                setSyncStatus('error');
+                markLiveSaveState('offline', job.moduleId);
               }
-              setSyncStatus('error');
-              markLiveSaveState('offline', job.moduleId);
               updatePendingCounter();
               // Stop draining queue while offline so we don't spam failed retries; retryPendingCloudSync will resume automatically
               break;
@@ -2312,6 +2348,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               break;
             }
           }
+          if (dirtyLocalModulesRef.current.size === 0) {
+            setSyncError(null);
+            setSyncStatus('connected');
+          }
         }
         return;
       }
@@ -2321,27 +2361,41 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const hashKey = `${item.schoolId}__${item.moduleId}`;
         if (inFlightModuleKeysRef.current.has(hashKey)) continue;
 
-        // Only merge against Cloud if another device actually wrote a strictly newer revision since our baseline;
-        // otherwise push the user's exact local snapshot so deletions (e.g. timetable/staff edits) are NEVER resurrected!
+        // Ultra-fast 40-byte timestamp check first: ONLY download & merge if another device
+        // actually wrote a strictly newer revision since our baseline (eliminates 10 MB double-downloads on retry!)
         let payloadToPush = item.data as Record<string, unknown>;
         const knownBaseTs = lastKnownCloudTsRef.current[hashKey] || 0;
-        let cloudUpdatedAtMs = 0;
+        let cloudUpdatedAtMs = knownBaseTs;
 
-        const [cloudCheck] = await Promise.all([
-          readModuleFromFirestore(item.schoolId, item.moduleId, true, 0, true),
-          syncModuleLedgersFromCloud(item.schoolId, item.moduleId),
-        ]);
-        if (cloudCheck.exists && cloudCheck.data) {
-          cloudUpdatedAtMs = cloudCheck.updatedAtMs || 0;
-          if (knownBaseTs === 0 || cloudUpdatedAtMs > knownBaseTs) {
-            payloadToPush = mergeCloudAndLocalPayload(
-              item.moduleId,
-              cloudCheck.data,
-              payloadToPush,
-              cloudUpdatedAtMs,
-              item.updatedAtMs,
-              true
-            );
+        const remoteTsProbe = isSupabaseEnabled()
+          ? await readModuleTimestampFromSupabase(item.schoolId, item.moduleId)
+          : null;
+        const needsCloudMerge =
+          knownBaseTs === 0 ||
+          remoteTsProbe === null ||
+          remoteTsProbe > knownBaseTs;
+
+        if (needsCloudMerge) {
+          const [cloudCheck] = await Promise.all([
+            readModuleFromFirestore(item.schoolId, item.moduleId, true, 0, true),
+            syncModuleLedgersFromCloud(item.schoolId, item.moduleId),
+          ]);
+          if (cloudCheck.exists && cloudCheck.data) {
+            cloudUpdatedAtMs = cloudCheck.updatedAtMs || 0;
+            if (knownBaseTs === 0 || cloudUpdatedAtMs > knownBaseTs) {
+              payloadToPush = mergeCloudAndLocalPayload(
+                item.moduleId,
+                cloudCheck.data,
+                payloadToPush,
+                cloudUpdatedAtMs,
+                item.updatedAtMs,
+                true
+              );
+              lastKnownCloudTsRef.current[hashKey] = Math.max(
+                lastKnownCloudTsRef.current[hashKey] || 0,
+                cloudUpdatedAtMs
+              );
+            }
           }
         }
         const nextTs = Math.max(Date.now(), item.updatedAtMs, cloudUpdatedAtMs + 1);
@@ -2361,6 +2415,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       isRetryingSyncRef.current = false;
     }
   }, [mergeCloudAndLocalPayload, pushModuleUpdate, syncModuleLedgersFromCloud, updatePendingCounter]);
+  retryPendingCloudSyncRef.current = retryPendingCloudSync;
 
   // Authoritative Cloud-First Startup & Sync Loader with Strict Monotonic Timestamp Protection
   // GUARANTEES: Older Express JSON or static index.html snapshots can NEVER overwrite newer Cloud or Local edits!
@@ -3332,12 +3387,16 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (shouldQueueCloud) {
         markLiveSaveState('saving', moduleId);
       }
-      // ZERO-DELAY IMMEDIATE CLOUD WRITE FOR ALL 5 ERP MODULES!
-      // pushModuleUpdate already serializes per-module writes via inFlightModuleKeysRef + queuedModulePayloadsRef,
-      // and skipInitialLocalBackup=true avoids duplicating the saveLocalModuleBackup call we just ran above.
-      void trackCloudWrite(
-        pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs, false, false, true)
-      );
+      // Smart 350ms micro-coalesce: local IndexedDB is ALREADY saved at 0ms above;
+      // coalescing rapid bursts (e.g. multi-field / bulk loops) into ONE clean Cloud upload
+      // prevents overlapping Supabase requests while still feeling instant!
+      // (Tab close/hide and waitForCloudSave flush immediately at 0ms.)
+      debounceTimersRef.current[hashKey] = setTimeout(() => {
+        delete debounceTimersRef.current[hashKey];
+        void trackCloudWrite(
+          pushModuleUpdate(moduleId, nextData, targetSchoolId, nextTs, false, false, true)
+        );
+      }, 350);
     },
     [markLiveSaveState, pushModuleUpdate, trackCloudWrite, updatePendingCounter]
   );
@@ -3431,6 +3490,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       window.removeEventListener('online', handleOnlineOrFocus);
       window.removeEventListener('focus', handleOnlineOrFocus);
       clearInterval(retryInterval);
+      if (fastRetryTimerRef.current) {
+        clearTimeout(fastRetryTimerRef.current);
+        fastRetryTimerRef.current = null;
+      }
     };
   }, [pushModuleUpdate, retryPendingCloudSync, trackCloudWrite]);
 
@@ -3585,6 +3648,29 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
+    // 1.5) Immediately flush any micro-debounced writes for targetModules so callers never wait extra 350ms
+    for (const mod of targetModules) {
+      const hashKey = `${targetSchoolId}__${mod}`;
+      if (debounceTimersRef.current[hashKey]) {
+        clearTimeout(debounceTimersRef.current[hashKey]);
+        delete debounceTimersRef.current[hashKey];
+        const pendingItem = pendingPayloadsRef.current[hashKey];
+        if (pendingItem && !inFlightModuleKeysRef.current.has(hashKey)) {
+          void trackCloudWrite(
+            pushModuleUpdate(
+              pendingItem.moduleId,
+              pendingItem.data as Record<string, unknown>,
+              pendingItem.schoolId,
+              pendingItem.updatedAtMs,
+              false,
+              false,
+              true
+            )
+          );
+        }
+      }
+    }
+
     // 2) Await the authoritative primary module Cloud commit (including attendance monthly shards).
     // Secondary universal ledger sync completes silently in the background without blocking UI confirmation.
     let allConfirmed = true;
@@ -3611,7 +3697,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
     return allConfirmed;
-  }, []);
+  }, [pushModuleUpdate, trackCloudWrite]);
 
   const updateCoreDirectory = useCallback(
     (updater: (prev: CoreDirectoryPayload) => CoreDirectoryPayload) => {
