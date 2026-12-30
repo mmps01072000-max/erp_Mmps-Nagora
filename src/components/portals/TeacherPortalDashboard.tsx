@@ -4,6 +4,7 @@ import {
   BookOpen,
   Briefcase,
   Building2,
+  Bus,
   Calendar,
   CalendarCheck,
   Camera,
@@ -58,6 +59,8 @@ import {
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { dispatchModuleSubTab, MODULE_SUB_MENUS, SubTabSelectEventDetail } from '../Layout';
+import { SCHOOL_ID } from '../../lib/firebase';
+import { isBusTelemetryLive, subscribeLiveBusTracking } from '../../lib/busTrackingSync';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS } from '../../lib/academicAutoGenerators';
 import { formatMonthLabel, getMonthDayColumns } from '../../lib/attendanceRegisterUtils';
@@ -123,6 +126,7 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     userRole,
     lang,
     activeSession,
+    activeSchoolId,
     coreDirectory,
     studentsData,
     financeData,
@@ -1058,10 +1062,10 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     },
     {
       id: 'operations',
-      titleHi: 'सूचना पटल एवं अवकाश आवेदन',
-      titleEn: 'Notices & Leave Requests',
-      descHi: 'विद्यालय सूचनाएं पढ़ें और अवकाश स्वीकृत करें',
-      descEn: 'View school notices, library & leave applications',
+      titleHi: 'सूचना पटल, लाइव बस GPS एवं अवकाश',
+      titleEn: 'Notices, Live Bus GPS & Leaves',
+      descHi: 'लाइव स्कूल बस मैप देखें, सूचनाएं पढ़ें और अवकाश स्वीकृत करें',
+      descEn: 'Track live school buses on Google Maps, view notices & leaves',
       icon: Megaphone,
       gradient: 'from-amber-600 to-orange-700',
     },
@@ -1108,6 +1112,20 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       setTimeout(() => dispatchModuleSubTab(modId, subId), 40);
     }
   };
+
+  const canTrackLiveBuses =
+    allowedModules.includes('operations') &&
+    isSubTabAllowedForRole(userRole, accessControl.permissions, 'operations', 'transport');
+  const [liveActiveBusCount, setLiveActiveBusCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!canTrackLiveBuses) return;
+    return subscribeLiveBusTracking(activeSchoolId || SCHOOL_ID, (doc) => {
+      setLiveActiveBusCount(
+        Object.values(doc.buses || {}).filter((b) => isBusTelemetryLive(b)).length
+      );
+    });
+  }, [activeSchoolId, canTrackLiveBuses]);
 
   const openClassAttendance = (className: string, section?: string) => {
     onNavigate('attendance');
@@ -3043,6 +3061,48 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             <strong className="font-mono text-[#0018A8]">{activeDashboardSub}</strong>
           </span>
         </div>
+
+        {canTrackLiveBuses && (
+          <div className="bg-gradient-to-r from-[#0B1D51] via-[#0F766E] to-emerald-700 text-white rounded-2xl p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
+                <Bus className="w-6 h-6" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="text-sm font-black">
+                    {lang === 'hi'
+                      ? '🚌 लाइव स्कूल बस GPS ट्रैकिंग (Staff Live Bus Map)'
+                      : '🚌 Live School Bus GPS Tracking (Staff Map)'}
+                  </h3>
+                  {liveActiveBusCount > 0 ? (
+                    <span className="px-2 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black animate-pulse">
+                      LIVE · {liveActiveBusCount} {lang === 'hi' ? 'बस चालू' : 'Active'}
+                    </span>
+                  ) : (
+                    <span className="px-2 py-0.5 rounded-full bg-white/15 text-blue-100 text-[10px] font-bold">
+                      {(coreDirectory.transportRoutes || []).length}{' '}
+                      {lang === 'hi' ? 'रूट उपलब्ध' : 'Routes'}
+                    </span>
+                  )}
+                </div>
+                <p className="text-[11px] text-blue-100 mt-0.5">
+                  {lang === 'hi'
+                    ? 'Google Maps पर सभी स्कूल बसों की लाइव लोकेशन, गति और स्टॉप स्टेटस 1 क्लिक में देखें।'
+                    : 'View real-time location, speed & stop progress of all school buses on Google Maps.'}
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => openModuleSubMenu('operations', 'transport')}
+              className="px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow cursor-pointer shrink-0"
+            >
+              <Bus className="w-4 h-4" />
+              <span>{lang === 'hi' ? '🗺️ लाइव बस मैप खोलें' : '🗺️ Open Live Bus Map'}</span>
+            </button>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {permittedCards.map((card) => {

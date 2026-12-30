@@ -2,10 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   ArrowLeft,
+  BookmarkCheck,
   Bus,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Download,
   Lock,
   MapPin,
   Navigation,
@@ -14,12 +16,15 @@ import {
   Radio,
   Repeat,
   ShieldCheck,
+  Signal,
   SkipForward,
+  Smartphone,
   Square,
   Sun,
   Sunset,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { usePWAInstall } from '../../hooks/usePWAInstall';
 import {
   BusAlertType,
   BusBroadcasterRole,
@@ -28,10 +33,15 @@ import {
   BusTripPhase,
 } from '../../types/erp';
 import {
+  computeBearingDegrees,
   createEmptyTrackingDoc,
   DEFAULT_BUS_SPEED_LIMIT_KMH,
+  findNearestBusStopIndex,
   formatTimeAgoLabel,
+  haversineDistanceKm,
+  loadDriverDeviceProfile,
   publishBusTelemetryUpdate,
+  saveDriverDeviceProfile,
   subscribeLiveBusTracking,
 } from '../../lib/busTrackingSync';
 import { SCHOOL_ID } from '../../lib/firebase';
@@ -77,25 +87,41 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
   onBackToErp,
 }) => {
   const { coreDirectory, activeSchoolId, lang } = useErp();
+  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const schoolId = activeSchoolId || SCHOOL_ID;
+
+  const savedDeviceProfile = useMemo(() => loadDriverDeviceProfile(), []);
 
   const urlParams = useMemo(() => {
     try {
       const p = new URLSearchParams(window.location.search);
       const roleRaw = (p.get('role') || '').trim().toLowerCase();
+      const routeFromUrl = (p.get('route') || '').trim();
+      const pinFromUrl = (p.get('pin') || '').trim();
+      const hasUrlRole = roleRaw === 'conductor' || roleRaw === 'helper' || roleRaw === 'driver';
       return {
-        routeId: (p.get('route') || '').trim(),
-        pin: (p.get('pin') || '').trim(),
-        role: (roleRaw === 'conductor' || roleRaw === 'helper'
-          ? 'CONDUCTOR'
-          : 'DRIVER') as BusBroadcasterRole,
+        routeId: routeFromUrl || savedDeviceProfile?.routeId || '',
+        pin: pinFromUrl || savedDeviceProfile?.pin || '',
+        role: (hasUrlRole
+          ? roleRaw === 'conductor' || roleRaw === 'helper'
+            ? 'CONDUCTOR'
+            : 'DRIVER'
+          : savedDeviceProfile?.role || 'DRIVER') as BusBroadcasterRole,
       };
     } catch {
-      return { routeId: '', pin: '', role: 'DRIVER' as BusBroadcasterRole };
+      return {
+        routeId: savedDeviceProfile?.routeId || '',
+        pin: savedDeviceProfile?.pin || '',
+        role: (savedDeviceProfile?.role || 'DRIVER') as BusBroadcasterRole,
+      };
     }
-  }, []);
+  }, [savedDeviceProfile]);
 
   const [broadcasterRole, setBroadcasterRole] = useState<BusBroadcasterRole>(urlParams.role);
+  const [deviceLockedAsDriver, setDeviceLockedAsDriver] = useState<boolean>(() =>
+    Boolean(savedDeviceProfile?.autoOpenOnLaunch)
+  );
+  const [installHintOpen, setInstallHintOpen] = useState<boolean>(false);
 
   const routes = coreDirectory.transportRoutes || [];
   const [showAllRoutes, setShowAllRoutes] = useState<boolean>(() => !urlParams.routeId);
@@ -196,11 +222,55 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
   const [maxSpeedKmh, setMaxSpeedKmh] = useState<number>(0);
   const [overspeedCount, setOverspeedCount] = useState<number>(0);
   const [lastOverspeedAtMs, setLastOverspeedAtMs] = useState<number>(0);
+  const [mapFocusNonce, setMapFocusNonce] = useState<number>(0);
+
+  // Sync saved driver device profile whenever device-lock is active
+  useEffect(() => {
+    if (!deviceLockedAsDriver) return;
+    if (!activeRoute) return;
+    saveDriverDeviceProfile({
+      routeId: activeRoute.id,
+      pin: (enteredPin || urlParams.pin || '').trim(),
+      role: broadcasterRole,
+      autoOpenOnLaunch: true,
+      savedAtMs: Date.now(),
+    });
+  }, [deviceLockedAsDriver, activeRoute, enteredPin, urlParams.pin, broadcasterRole]);
+
+  const handleToggleDeviceLock = () => {
+    const next = !deviceLockedAsDriver;
+    setDeviceLockedAsDriver(next);
+    if (next && activeRoute) {
+      saveDriverDeviceProfile({
+        routeId: activeRoute.id,
+        pin: (enteredPin || urlParams.pin || '').trim(),
+        role: broadcasterRole,
+        autoOpenOnLaunch: true,
+        savedAtMs: Date.now(),
+      });
+    } else {
+      saveDriverDeviceProfile({
+        routeId: activeRoute?.id || selectedRouteId || '',
+        pin: (enteredPin || urlParams.pin || '').trim(),
+        role: broadcasterRole,
+        autoOpenOnLaunch: false,
+        savedAtMs: Date.now(),
+      });
+    }
+  };
 
   const watchIdRef = useRef<number | null>(null);
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const lastPublishAtRef = useRef<number>(0);
   const lastBeepAtRef = useRef<number>(0);
+  const lastGoodFixRef = useRef<{
+    lat: number;
+    lng: number;
+    ts: number;
+    accuracy: number;
+    speedKmh: number;
+    heading?: number;
+  } | null>(null);
   const speedStatsRef = useRef({ maxSpeedKmh: 0, overspeedCount: 0, lastOverspeedAtMs: 0 });
   const latestStateRef = useRef({
     tripPhase,
@@ -388,6 +458,54 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
     };
   }, [releaseWakeLock]);
 
+  const requestScreenWakeLock = useCallback(async () => {
+    try {
+      const navWithWake = navigator as Navigator & {
+        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+      };
+      if (navWithWake.wakeLock) {
+        wakeLockRef.current = await navWithWake.wakeLock.request('screen');
+      }
+    } catch {
+      // Optional enhancement
+    }
+  }, []);
+
+  // Re-acquire screen wake lock when driver returns to app + 12s live heartbeat keepalive
+  useEffect(() => {
+    if (!isBroadcasting) return;
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void requestScreenWakeLock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const heartbeatId = window.setInterval(() => {
+      const lastFix = lastGoodFixRef.current;
+      if (!lastFix) return;
+      if (Date.now() - lastPublishAtRef.current >= 11_000) {
+        void pushTelemetry(
+          {
+            lat: lastFix.lat,
+            lng: lastFix.lng,
+            speedKmh: Date.now() - lastFix.ts > 15_000 ? 0 : lastFix.speedKmh,
+            accuracyMeters: lastFix.accuracy,
+            heading: lastFix.heading,
+          },
+          true,
+          true
+        );
+      }
+    }, 12_000);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(heartbeatId);
+    };
+  }, [isBroadcasting, pushTelemetry, requestScreenWakeLock]);
+
   const handleStartTrip = async () => {
     setGpsError('');
     if (!consentChecked) {
@@ -403,52 +521,115 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
       return;
     }
 
-    // Request screen wake lock if supported so screen stays awake during trip
-    try {
-      const navWithWake = navigator as Navigator & {
-        wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
-      };
-      if (navWithWake.wakeLock) {
-        wakeLockRef.current = await navWithWake.wakeLock.request('screen');
-      }
-    } catch {
-      // Optional enhancement
-    }
-
+    await requestScreenWakeLock();
+    lastGoodFixRef.current = null;
     setIsBroadcasting(true);
-    setGpsStatusMsg('GPS सैटेलाइट से लोकेशन प्राप्त की जा रही है...');
+    setGpsStatusMsg('🛰️ हाई-एक्यूरेसी GPS सैटेलाइट लॉक हो रहा है...');
 
     watchIdRef.current = navigator.geolocation.watchPosition(
       (pos) => {
         setGpsError('');
-        const speedKmh =
+        const nowTs = Date.now();
+        const lat = pos.coords.latitude;
+        const lng = pos.coords.longitude;
+        const acc = Math.round(pos.coords.accuracy || 0);
+        const prev = lastGoodFixRef.current;
+
+        // 1. Reject noisy cell-tower spikes once we already have a crisp satellite fix
+        if (prev && prev.accuracy <= 65 && nowTs - prev.ts < 35_000 && acc > 120) {
+          setGpsStatusMsg(
+            `🛰️ सैटेलाइट GPS लॉक का इंतज़ार (अस्थायी टावर सिग्नल ±${acc}m अनदेखा किया गया)...`
+          );
+          return;
+        }
+
+        // 2. Reject impossible GPS teleport jumps (> 145 km/h over < 6s with coarse accuracy)
+        let distMeters = 0;
+        let dtSec = 0;
+        if (prev) {
+          distMeters = haversineDistanceKm(prev, { lat, lng }) * 1000;
+          dtSec = Math.max(0.5, (nowTs - prev.ts) / 1000);
+          const impliedKmh = (distMeters / 1000) / (dtSec / 3600);
+          if (dtSec < 6 && impliedKmh > 145 && acc > 45) {
+            return;
+          }
+        }
+
+        // 3. Compute reliable speed (prefers hardware Doppler speed; falls back to distance/time; zeros stationary jitter)
+        const rawSpeedMs =
           typeof pos.coords.speed === 'number' && Number.isFinite(pos.coords.speed) && pos.coords.speed >= 0
-            ? Math.round(pos.coords.speed * 3.6)
-            : 0;
+            ? pos.coords.speed
+            : null;
+
+        let computedSpeedKmh = 0;
+        if (rawSpeedMs !== null && rawSpeedMs >= 0.8) {
+          computedSpeedKmh = Math.min(120, Math.round(rawSpeedMs * 3.6));
+        } else if (prev && dtSec >= 1) {
+          if (distMeters < 8) {
+            computedSpeedKmh = 0;
+          } else {
+            const derivedKmh = Math.min(120, Math.round((distMeters / 1000) / (dtSec / 3600)));
+            computedSpeedKmh = Math.round(derivedKmh * 0.7 + prev.speedKmh * 0.3);
+          }
+        }
+
+        // 4. Compute compass heading from sensor or consecutive satellite coordinates
+        let computedHeading: number | undefined =
+          typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading) && computedSpeedKmh >= 4
+            ? Math.round(pos.coords.heading)
+            : prev?.heading;
+        if (prev && distMeters >= 8) {
+          computedHeading = computeBearingDegrees(prev, { lat, lng });
+        }
+
+        // 5. Auto-detect nearest bus stop if stop coordinates are pinned by Admin
+        const currentRoute = latestStateRef.current.activeRoute;
+        if (currentRoute && currentRoute.stopCoords && (currentRoute.stops || []).length > 0) {
+          const nearIdx = findNearestBusStopIndex(
+            { lat, lng },
+            currentRoute.stops || [],
+            currentRoute.stopCoords,
+            220
+          );
+          if (nearIdx !== null && nearIdx !== latestStateRef.current.currentStopIdx) {
+            latestStateRef.current.currentStopIdx = nearIdx;
+            setCurrentStopIdx(nearIdx);
+          }
+        }
+
+        lastGoodFixRef.current = {
+          lat,
+          lng,
+          ts: nowTs,
+          accuracy: acc,
+          speedKmh: computedSpeedKmh,
+          heading: computedHeading,
+        };
+
         const nextCoords = {
-          lat: pos.coords.latitude,
-          lng: pos.coords.longitude,
-          speedKmh,
-          accuracyMeters: Math.round(pos.coords.accuracy || 0),
-          heading:
-            typeof pos.coords.heading === 'number' && Number.isFinite(pos.coords.heading)
-              ? Math.round(pos.coords.heading)
-              : undefined,
+          lat,
+          lng,
+          speedKmh: computedSpeedKmh,
+          accuracyMeters: acc,
+          heading: computedHeading,
         };
         setLivePosition(nextCoords);
-        void pushTelemetry(nextCoords, true, false);
+        if (!prev) {
+          setMapFocusNonce((n) => n + 1);
+        }
+        void pushTelemetry(nextCoords, true, !prev);
       },
       (err) => {
         setGpsError(
           err.code === 1
             ? 'GPS अनुमति अस्वीकृत है — कृपया मोबाइल ब्राउज़र में Location Allow करें।'
-            : 'GPS सिग्नल नहीं मिल रहा है — कृपया खुले आसमान में और GPS चालू रखकर प्रयास करें।'
+            : 'GPS सिग्नल नहीं मिल रहा है — कृपया मोबाइल का High-Accuracy GPS चालू रखें और खुले आसमान में प्रयास करें।'
         );
       },
       {
         enableHighAccuracy: true,
-        maximumAge: 3000,
-        timeout: 15000,
+        maximumAge: 0,
+        timeout: 20000,
       }
     );
   };
@@ -575,6 +756,94 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
       </header>
 
       <main className="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+        {/* Installable Driver Mobile App (PWA) & Auto-Launch Device Lock Card */}
+        <div className="bg-gradient-to-br from-[#0B1D51] via-[#132C7A] to-[#0F766E] text-white rounded-2xl p-4 shadow-md space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0 shadow-xs">
+                <Smartphone className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-xs sm:text-sm font-black leading-snug">
+                  📲 ड्राइवर मोबाइल ऐप (Install Driver GPS App)
+                </div>
+                <p className="text-[11px] text-blue-100 leading-snug">
+                  एक बार इंस्टॉल करें — रोज़ाना होम स्क्रीन आइकन से सीधे बस GPS चालू करें (Admin, Staff व Parents सभी लाइव देखेंगे)
+                </p>
+              </div>
+            </div>
+
+            {isInstalled ? (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-400/20 border border-emerald-300/60 text-emerald-100 text-[11px] font-black shrink-0">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-300" />
+                ऐप इंस्टॉल है (Installed)
+              </span>
+            ) : isInstallable ? (
+              <button
+                type="button"
+                onClick={() => void install()}
+                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black inline-flex items-center gap-1.5 shadow cursor-pointer shrink-0"
+              >
+                <Download className="w-4 h-4" />
+                <span>ड्राइवर ऐप इंस्टॉल करें</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setInstallHintOpen((v) => !v)}
+                className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                <Download className="w-3.5 h-3.5 text-amber-300" />
+                <span>इंस्टॉल कैसे करें?</span>
+              </button>
+            )}
+          </div>
+
+          {!isInstalled && (!isInstallable || installHintOpen) && (
+            <div className="p-2.5 rounded-xl bg-white/10 border border-white/15 text-[11px] text-blue-50 space-y-1 leading-relaxed">
+              {isIOS ? (
+                <div>
+                  🍎 <strong>iPhone Safari:</strong> नीचे <strong>Share (↑)</strong> बटन दबाएँ →{' '}
+                  <strong>"Add to Home Screen"</strong> चुनें।
+                </div>
+              ) : (
+                <div>
+                  🤖 <strong>Android Chrome:</strong> यदि लिंक WhatsApp के अंदर खुला है तो पहले ऊपर दाएँ{' '}
+                  <strong>⋮ → Open in Chrome</strong> करें, फिर Chrome में <strong>⋮ → Install App / Add to Home Screen</strong> दबाएँ।
+                </div>
+              )}
+            </div>
+          )}
+
+          {routes.length > 0 && (
+            <button
+              type="button"
+              onClick={handleToggleDeviceLock}
+              className={`w-full px-3 py-2 rounded-xl border text-left text-[11.5px] font-extrabold flex items-center justify-between gap-2 cursor-pointer transition-all ${
+                deviceLockedAsDriver
+                  ? 'bg-emerald-500/25 border-emerald-300/70 text-emerald-50'
+                  : 'bg-white/10 border-white/20 text-blue-100 hover:bg-white/15'
+              }`}
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <BookmarkCheck className="w-4 h-4 shrink-0 text-amber-300" />
+                <span className="truncate">
+                  {deviceLockedAsDriver
+                    ? '✓ यह मोबाइल ड्राइवर GPS ऐप के लिए सेव है (ऐप खोलते ही यही बस खुलेगी)'
+                    : 'इस मोबाइल को ड्राइवर GPS ऐप के रूप में याद रखें (Auto-Open Driver Mode)'}
+                </span>
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-md text-[10px] font-black shrink-0 ${
+                  deviceLockedAsDriver ? 'bg-emerald-400 text-slate-950' : 'bg-white/20 text-white'
+                }`}
+              >
+                {deviceLockedAsDriver ? 'ON' : 'OFF'}
+              </span>
+            </button>
+          )}
+        </div>
+
         {routes.length === 0 ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center space-y-2">
             <Bus className="w-10 h-10 text-slate-400 mx-auto" />
@@ -894,47 +1163,70 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
                     </div>
                   )}
 
-                  {/* Live Speed & GPS Telemetry Strip */}
+                  {/* Live Speed & GPS Satellite Accuracy Strip */}
                   {livePosition && (
-                    <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="space-y-2">
                       <div
-                        className={`p-2.5 rounded-xl border ${
-                          isCurrentlyOverspeeding
-                            ? 'bg-rose-100 border-rose-400'
-                            : 'bg-emerald-50 border-emerald-200'
+                        className={`px-3 py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                          (livePosition.accuracyMeters || 999) <= 25
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                            : (livePosition.accuracyMeters || 999) <= 80
+                            ? 'bg-amber-50 border-amber-200 text-amber-900'
+                            : 'bg-rose-50 border-rose-200 text-rose-800'
                         }`}
                       >
-                        <div
-                          className={`text-[10px] font-bold ${
-                            isCurrentlyOverspeeding ? 'text-rose-800' : 'text-emerald-700'
-                          }`}
-                        >
-                          स्पीड (सीमा {routeSpeedLimit})
-                        </div>
-                        <div
-                          className={`text-lg font-black font-mono ${
-                            isCurrentlyOverspeeding ? 'text-rose-800' : 'text-emerald-900'
-                          }`}
-                        >
-                          {livePosition.speedKmh} <span className="text-xs">km/h</span>
-                        </div>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
-                        <div className="text-[10px] font-bold text-blue-700">अधिकतम / अलर्ट</div>
-                        <div className="text-sm font-black font-mono text-blue-900 mt-0.5">
-                          {maxSpeedKmh} km/h · {overspeedCount}⚠️
-                        </div>
-                      </div>
-                      <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
-                        <div className="text-[10px] font-bold text-slate-600">GPS सटीकता</div>
-                        <div className="text-sm font-mono font-black text-slate-800 mt-0.5">
+                        <span className="inline-flex items-center gap-1.5">
+                          <Signal className="w-3.5 h-3.5 shrink-0" />
+                          {(livePosition.accuracyMeters || 999) <= 25
+                            ? '🟢 सटीक सैटेलाइट GPS लॉक (High Accuracy)'
+                            : (livePosition.accuracyMeters || 999) <= 80
+                            ? '🟡 मध्यम GPS सिग्नल — खुले स्थान पर और सटीक होगा'
+                            : '🟠 कमज़ोर मोबाइल टावर सिग्नल — हाई-एक्यूरेसी GPS चालू रखें'}
+                        </span>
+                        <span className="font-mono font-black shrink-0">
                           ±{livePosition.accuracyMeters || 0}m
-                        </div>
-                        {lastOverspeedAtMs > 0 && (
-                          <div className="text-[9.5px] font-bold text-rose-600">
-                            अलर्ट: {formatTimeAgoLabel(lastOverspeedAtMs, lang)}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div
+                          className={`p-2.5 rounded-xl border ${
+                            isCurrentlyOverspeeding
+                              ? 'bg-rose-100 border-rose-400'
+                              : 'bg-emerald-50 border-emerald-200'
+                          }`}
+                        >
+                          <div
+                            className={`text-[10px] font-bold ${
+                              isCurrentlyOverspeeding ? 'text-rose-800' : 'text-emerald-700'
+                            }`}
+                          >
+                            स्पीड (सीमा {routeSpeedLimit})
                           </div>
-                        )}
+                          <div
+                            className={`text-lg font-black font-mono ${
+                              isCurrentlyOverspeeding ? 'text-rose-800' : 'text-emerald-900'
+                            }`}
+                          >
+                            {livePosition.speedKmh} <span className="text-xs">km/h</span>
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200">
+                          <div className="text-[10px] font-bold text-blue-700">अधिकतम / अलर्ट</div>
+                          <div className="text-sm font-black font-mono text-blue-900 mt-0.5">
+                            {maxSpeedKmh} km/h · {overspeedCount}⚠️
+                          </div>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200">
+                          <div className="text-[10px] font-bold text-slate-600">GPS सटीकता</div>
+                          <div className="text-sm font-mono font-black text-slate-800 mt-0.5">
+                            ±{livePosition.accuracyMeters || 0}m
+                          </div>
+                          {lastOverspeedAtMs > 0 && (
+                            <div className="text-[9.5px] font-bold text-rose-600">
+                              अलर्ट: {formatTimeAgoLabel(lastOverspeedAtMs, lang)}
+                            </div>
+                          )}
+                        </div>
                       </div>
                     </div>
                   )}
@@ -1032,6 +1324,7 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
                     buses={trackingDoc.buses}
                     schoolLocation={trackingDoc.schoolLocation}
                     selectedRouteId={activeRoute?.id || null}
+                    focusNonce={mapFocusNonce}
                     heightClass="h-[340px]"
                   />
                   <p className="text-[10.5px] text-slate-500 flex items-center gap-1">

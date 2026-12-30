@@ -626,6 +626,16 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   <BookOpen className="w-3.5 h-3.5 shrink-0" />
                   <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    window.location.href = '/?portal=bus_driver';
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer whitespace-nowrap shadow-xs"
+                >
+                  <Bus className="w-3.5 h-3.5 shrink-0" />
+                  <span>{lang === 'hi' ? 'बस ड्राइवर ऐप' : 'Bus Driver App'}</span>
+                </button>
                 <PWAInstallButton lang={lang} />
                 <div className="inline-flex items-center gap-0.5 p-0.5 bg-white/15 border border-white/20 rounded-lg">
                   <button
@@ -1874,6 +1884,16 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </span>
             </button>
             <PWAInstallButton lang={lang} />
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = '/?portal=bus_driver';
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-xs whitespace-nowrap"
+            >
+              <Bus className="w-4 h-4 text-amber-300 shrink-0" />
+              <span>{lang === 'hi' ? '🚌 बस ड्राइवर ऐप' : '🚌 Bus Driver App'}</span>
+            </button>
             <button
               type="button"
               onClick={() => setManualModalOpen(true)}

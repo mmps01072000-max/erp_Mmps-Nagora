@@ -34,6 +34,13 @@ import {
 const GOOGLE_MAPS_API_KEY = String(import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
 const DEFAULT_INDIA_CENTER = { lat: 22.9734, lng: 78.6569 };
 
+export interface DraftPinLocation {
+  lat: number;
+  lng: number;
+  label?: string;
+  accuracyMeters?: number;
+}
+
 export interface SchoolBusLiveMapProps {
   lang?: 'hi' | 'en';
   routes: TransportRoute[];
@@ -46,6 +53,8 @@ export interface SchoolBusLiveMapProps {
   /** Admin pin-drop mode: 'NONE' | 'SCHOOL' | 'STOP' */
   pinMode?: 'NONE' | 'SCHOOL' | 'STOP';
   pinModeHint?: string;
+  draftPin?: DraftPinLocation | null;
+  focusNonce?: number;
   onMapPickLocation?: (coords: { lat: number; lng: number; label?: string }) => void;
   showSearchBar?: boolean;
 }
@@ -60,6 +69,8 @@ interface InnerMapContentProps {
   viewerLocation?: { lat: number; lng: number } | null;
   pinMode: 'NONE' | 'SCHOOL' | 'STOP';
   pinModeHint?: string;
+  draftPin?: DraftPinLocation | null;
+  focusNonce?: number;
   onMapPickLocation?: (coords: { lat: number; lng: number; label?: string }) => void;
   showSearchBar: boolean;
 }
@@ -114,29 +125,75 @@ const BusTrailPolyline: React.FC<{
   return null;
 };
 
+const GpsAccuracyCircle: React.FC<{
+  lat: number;
+  lng: number;
+  radiusMeters: number;
+  color: string;
+}> = ({ lat, lng, radiusMeters, color }) => {
+  const map = useMap();
+  const mapsLib = useMapsLibrary('maps');
+  const circleRef = useRef<google.maps.Circle | null>(null);
+
+  useEffect(() => {
+    if (!map || !mapsLib) return;
+    if (circleRef.current) {
+      circleRef.current.setMap(null);
+      circleRef.current = null;
+    }
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(radiusMeters) || radiusMeters <= 0) {
+      return;
+    }
+    const clampedRadius = Math.max(12, Math.min(radiusMeters, 1200));
+    circleRef.current = new mapsLib.Circle({
+      center: { lat, lng },
+      radius: clampedRadius,
+      strokeColor: color,
+      strokeOpacity: 0.55,
+      strokeWeight: 1.5,
+      fillColor: color,
+      fillOpacity: 0.14,
+      clickable: false,
+      map,
+    });
+    return () => {
+      if (circleRef.current) {
+        circleRef.current.setMap(null);
+        circleRef.current = null;
+      }
+    };
+  }, [map, mapsLib, lat, lng, radiusMeters, color]);
+
+  return null;
+};
+
 const CameraController: React.FC<{
   focusPointKey: string;
   focusZoom: number;
   followEnabled: boolean;
-}> = ({ focusPointKey, focusZoom, followEnabled }) => {
+  focusNonce?: number;
+}> = ({ focusPointKey, focusZoom, followEnabled, focusNonce = 0 }) => {
   const map = useMap();
   const lastAppliedKeyRef = useRef<string>('');
+  const lastNonceRef = useRef<number>(focusNonce);
 
   useEffect(() => {
     if (!map || !focusPointKey) return;
-    if (!followEnabled && lastAppliedKeyRef.current) return;
-    if (lastAppliedKeyRef.current === focusPointKey) return;
+    const forceFocus = focusNonce !== lastNonceRef.current;
+    if (!forceFocus && !followEnabled && lastAppliedKeyRef.current) return;
+    if (!forceFocus && lastAppliedKeyRef.current === focusPointKey) return;
     const [latS, lngS] = focusPointKey.split(',');
     const lat = Number(latS);
     const lng = Number(lngS);
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
     lastAppliedKeyRef.current = focusPointKey;
+    lastNonceRef.current = focusNonce;
     map.panTo({ lat, lng });
     const currentZoom = map.getZoom() || 5;
-    if (currentZoom < 12) {
+    if (forceFocus || currentZoom < Math.min(13, focusZoom)) {
       map.setZoom(focusZoom);
     }
-  }, [map, focusPointKey, focusZoom, followEnabled]);
+  }, [map, focusPointKey, focusZoom, followEnabled, focusNonce]);
 
   return null;
 };
@@ -240,7 +297,7 @@ const PlacesSearchControl: React.FC<{
               onClick={() => {
                 if (map) {
                   map.panTo({ lat: item.lat, lng: item.lng });
-                  map.setZoom(15);
+                  map.setZoom(17);
                 }
                 onPickPlace({ lat: item.lat, lng: item.lng, label: item.name });
                 setResults([]);
@@ -270,6 +327,8 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
   viewerLocation,
   pinMode,
   pinModeHint,
+  draftPin,
+  focusNonce = 0,
   onMapPickLocation,
   showSearchBar,
 }) => {
@@ -277,6 +336,14 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
   const [mapTypeId, setMapTypeId] = useState<'roadmap' | 'hybrid'>('roadmap');
   const [followBus, setFollowBus] = useState(true);
   const [infoBusRouteId, setInfoBusRouteId] = useState<string | null>(null);
+  const [manualFocusNonce, setManualFocusNonce] = useState(0);
+
+  // Auto-switch to Satellite Hybrid view when Admin enters School/Stop pinning mode so building roof & roads are crystal clear
+  useEffect(() => {
+    if (pinMode !== 'NONE') {
+      setMapTypeId('hybrid');
+    }
+  }, [pinMode]);
 
   const busList = useMemo(() => Object.values(buses), [buses]);
   const selectedBus = selectedRouteId ? buses[selectedRouteId] || null : null;
@@ -287,23 +354,29 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
 
   // Determine the best focal point for camera
   const focusTarget = useMemo(() => {
+    if (draftPin && Number.isFinite(draftPin.lat) && Number.isFinite(draftPin.lng)) {
+      return { lat: draftPin.lat, lng: draftPin.lng, zoom: 18 };
+    }
+    if (pinMode === 'SCHOOL' && schoolLocation) {
+      return { lat: schoolLocation.lat, lng: schoolLocation.lng, zoom: 18 };
+    }
     if (selectedBus && Number.isFinite(selectedBus.lat) && Number.isFinite(selectedBus.lng)) {
-      return { lat: selectedBus.lat, lng: selectedBus.lng, zoom: 15 };
+      return { lat: selectedBus.lat, lng: selectedBus.lng, zoom: 16 };
     }
     const firstLive = busList.find((b) => isBusTelemetryLive(b));
     if (firstLive) {
-      return { lat: firstLive.lat, lng: firstLive.lng, zoom: 14 };
+      return { lat: firstLive.lat, lng: firstLive.lng, zoom: 15 };
     }
     if (schoolLocation) {
-      return { lat: schoolLocation.lat, lng: schoolLocation.lng, zoom: 14 };
+      return { lat: schoolLocation.lat, lng: schoolLocation.lng, zoom: 16 };
     }
     if (viewerLocation) {
-      return { lat: viewerLocation.lat, lng: viewerLocation.lng, zoom: 14 };
+      return { lat: viewerLocation.lat, lng: viewerLocation.lng, zoom: 15 };
     }
     return { ...DEFAULT_INDIA_CENTER, zoom: 5 };
-  }, [selectedBus, busList, schoolLocation, viewerLocation]);
+  }, [draftPin, pinMode, selectedBus, busList, schoolLocation, viewerLocation]);
 
-  const focusPointKey = `${focusTarget.lat.toFixed(5)},${focusTarget.lng.toFixed(5)}`;
+  const focusPointKey = `${focusTarget.lat.toFixed(6)},${focusTarget.lng.toFixed(6)}`;
 
   const handleMapClick = (ev: MapMouseEvent) => {
     setInfoBusRouteId(null);
@@ -375,6 +448,17 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
+            onClick={() => {
+              setFollowBus(true);
+              setManualFocusNonce((n) => n + 1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-blue-200 bg-blue-50 hover:bg-blue-100 text-blue-900 inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Crosshair className="w-3.5 h-3.5 text-blue-700" />
+            <span>{lang === 'hi' ? 'केंद्र में लाएँ' : 'Re-Center'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setFollowBus((prev) => !prev)}
             className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer transition-colors ${
               followBus
@@ -388,9 +472,13 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
           <button
             type="button"
             onClick={() => setMapTypeId((prev) => (prev === 'roadmap' ? 'hybrid' : 'roadmap'))}
-            className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center gap-1 cursor-pointer"
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border inline-flex items-center gap-1 cursor-pointer ${
+              mapTypeId === 'hybrid'
+                ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
+                : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+            }`}
           >
-            <Satellite className="w-3.5 h-3.5 text-blue-700" />
+            <Satellite className="w-3.5 h-3.5" />
             <span>
               {mapTypeId === 'roadmap'
                 ? lang === 'hi'
@@ -410,8 +498,8 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
           <span>
             {pinModeHint ||
               (lang === 'hi'
-                ? 'मैप पर किसी भी स्थान पर क्लिक करें या ऊपर नाम खोजें — लोकेशन तुरंत सेव हो जाएगी।'
-                : 'Click anywhere on the map or search above to pin the exact GPS coordinates.')}
+                ? 'सैटेलाइट मैप पर इमारत की छत पर क्लिक करें या पिन को खींचकर (Drag) बिल्कुल सटीक स्थान पर रखें।'
+                : 'Click on the satellite map or drag the pin to the exact rooftop/gate coordinates.')}
           </span>
         </div>
       )}
@@ -435,6 +523,7 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
             focusPointKey={focusPointKey}
             focusZoom={focusTarget.zoom}
             followEnabled={followBus}
+            focusNonce={focusNonce + manualFocusNonce}
           />
 
           {/* Live Bus Route Trail Polyline */}
@@ -445,10 +534,77 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
             />
           )}
 
+          {/* Live Bus GPS Accuracy Circle */}
+          {selectedBus &&
+            isBusTelemetryLive(selectedBus) &&
+            typeof selectedBus.accuracyMeters === 'number' &&
+            selectedBus.accuracyMeters > 0 && (
+              <GpsAccuracyCircle
+                lat={selectedBus.lat}
+                lng={selectedBus.lng}
+                radiusMeters={selectedBus.accuracyMeters}
+                color={selectedBus.accuracyMeters <= 35 ? '#059669' : '#D97706'}
+              />
+            )}
+
+          {/* Draft Pin Accuracy Ring (when Admin samples GPS or drags pin) */}
+          {draftPin && typeof draftPin.accuracyMeters === 'number' && draftPin.accuracyMeters > 0 && (
+            <GpsAccuracyCircle
+              lat={draftPin.lat}
+              lng={draftPin.lng}
+              radiusMeters={draftPin.accuracyMeters}
+              color="#2563EB"
+            />
+          )}
+
+          {/* Draggable Draft Pin for Pinpoint School / Bus Stop Setup */}
+          {draftPin && (
+            <AdvancedMarker
+              position={{ lat: draftPin.lat, lng: draftPin.lng }}
+              draggable={true}
+              zIndex={90}
+              title={
+                lang === 'hi'
+                  ? 'इस पिन को खींचकर सही स्थान पर रखें'
+                  : 'Drag this pin to exact location'
+              }
+              onDragEnd={(ev) => {
+                const pos = ev.latLng;
+                if (pos && onMapPickLocation) {
+                  onMapPickLocation({
+                    lat: pos.lat(),
+                    lng: pos.lng(),
+                    label: draftPin.label,
+                  });
+                }
+              }}
+            >
+              <div className="flex flex-col items-center -translate-y-2 cursor-grab active:cursor-grabbing select-none">
+                <div className="px-2.5 py-1 rounded-lg bg-rose-600 text-white text-[10.5px] font-black shadow-lg border-2 border-amber-300 whitespace-nowrap mb-1 animate-bounce">
+                  🎯 {draftPin.label || (pinMode === 'STOP' ? 'बस स्टॉप पिन (खींचें)' : 'स्कूल पिन (खींचकर सही जगह रखें)')}
+                </div>
+                <div className="w-9 h-9 rounded-full bg-rose-600 text-white border-2 border-white flex items-center justify-center shadow-xl ring-4 ring-rose-500/40">
+                  <MapPin className="w-5 h-5" />
+                </div>
+              </div>
+            </AdvancedMarker>
+          )}
+
           {/* School Campus Marker */}
           {schoolLocation && (
             <AdvancedMarker
               position={{ lat: schoolLocation.lat, lng: schoolLocation.lng }}
+              draggable={pinMode === 'SCHOOL'}
+              onDragEnd={(ev) => {
+                const pos = ev.latLng;
+                if (pinMode === 'SCHOOL' && pos && onMapPickLocation) {
+                  onMapPickLocation({
+                    lat: pos.lat(),
+                    lng: pos.lng(),
+                    label: schoolLocation.label,
+                  });
+                }
+              }}
               title={schoolLocation.label || 'School Campus'}
             >
               <div className="flex flex-col items-center -translate-y-1">
@@ -618,6 +774,23 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
                       मिनट)
                     </div>
                   )}
+                  {typeof infoBus.accuracyMeters === 'number' && infoBus.accuracyMeters > 0 && (
+                    <div className="text-[10.5px] font-mono text-slate-600">
+                      GPS सटीकता:{' '}
+                      <strong
+                        className={
+                          infoBus.accuracyMeters <= 35
+                            ? 'text-emerald-700'
+                            : infoBus.accuracyMeters <= 90
+                            ? 'text-amber-700'
+                            : 'text-rose-700'
+                        }
+                      >
+                        ±{infoBus.accuracyMeters}m
+                      </strong>{' '}
+                      ({infoBus.lat.toFixed(5)}, {infoBus.lng.toFixed(5)})
+                    </div>
+                  )}
                   <div className="text-[10px] text-slate-500">
                     अपडेट: {formatTimeAgoLabel(infoBus.updatedAtMs, lang)}
                   </div>
@@ -667,6 +840,8 @@ export const SchoolBusLiveMap: React.FC<SchoolBusLiveMapProps> = ({
   heightClass = 'h-[430px] sm:h-[490px]',
   pinMode = 'NONE',
   pinModeHint,
+  draftPin = null,
+  focusNonce = 0,
   onMapPickLocation,
   showSearchBar = false,
 }) => {
@@ -708,6 +883,8 @@ export const SchoolBusLiveMap: React.FC<SchoolBusLiveMapProps> = ({
           viewerLocation={viewerLocation}
           pinMode={pinMode}
           pinModeHint={pinModeHint}
+          draftPin={draftPin}
+          focusNonce={focusNonce}
           onMapPickLocation={onMapPickLocation}
           showSearchBar={showSearchBar}
         />

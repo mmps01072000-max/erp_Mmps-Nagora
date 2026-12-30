@@ -428,3 +428,248 @@ export function buildDriverTrackingUrl(
   if (role === 'CONDUCTOR') params.set('role', 'conductor');
   return `${base}/?${params.toString()}`;
 }
+
+/**
+ * Computes compass bearing (0..359 deg) from point A to point B.
+ */
+export function computeBearingDegrees(
+  from: { lat: number; lng: number },
+  to: { lat: number; lng: number }
+): number {
+  const toRad = (deg: number) => (deg * Math.PI) / 180;
+  const toDeg = (rad: number) => (rad * 180) / Math.PI;
+  const lat1 = toRad(from.lat);
+  const lat2 = toRad(to.lat);
+  const dLng = toRad(to.lng - from.lng);
+  const y = Math.sin(dLng) * Math.cos(lat2);
+  const x =
+    Math.cos(lat1) * Math.sin(lat2) -
+    Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
+  return (Math.round(toDeg(Math.atan2(y, x))) + 360) % 360;
+}
+
+/**
+ * Finds the closest configured bus stop within maxRadiusMeters (default 220m).
+ */
+export function findNearestBusStopIndex(
+  pos: { lat: number; lng: number },
+  stops: string[],
+  stopCoords?: Array<{ name: string; lat: number; lng: number }>,
+  maxRadiusMeters = 220
+): number | null {
+  if (!stopCoords || stopCoords.length === 0) return null;
+  let bestStopName: string | null = null;
+  let bestDistMeters = Infinity;
+  for (const sc of stopCoords) {
+    if (!Number.isFinite(sc.lat) || !Number.isFinite(sc.lng)) continue;
+    const distMeters = haversineDistanceKm(pos, { lat: sc.lat, lng: sc.lng }) * 1000;
+    if (distMeters <= maxRadiusMeters && distMeters < bestDistMeters) {
+      bestDistMeters = distMeters;
+      bestStopName = sc.name;
+    }
+  }
+  if (!bestStopName) return null;
+  const norm = bestStopName.trim().toLowerCase();
+  const idx = stops.findIndex((s) => s.trim().toLowerCase() === norm);
+  return idx >= 0 ? idx : null;
+}
+
+function isValidLatLng(lat: number, lng: number): boolean {
+  return (
+    Number.isFinite(lat) &&
+    Number.isFinite(lng) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    lng >= -180 &&
+    lng <= 180 &&
+    !(lat === 0 && lng === 0)
+  );
+}
+
+/**
+ * Parses decimal coordinates ("23.0225, 75.2189"), DMS ("23°01'21\"N 75°13'08\"E"),
+ * or Google Maps URLs (@lat,lng, ?q=lat,lng, !3dlat!4dlng) into precise {lat, lng}.
+ */
+export function parseCoordinatesOrGoogleMapsUrl(
+  rawInput: string
+): { lat: number; lng: number } | null {
+  const text = (rawInput || '').trim();
+  if (!text) return null;
+
+  // 1. Google Maps !3dLAT!4dLNG exact pin coordinates (most accurate in Maps share URLs)
+  const bangMatch = text.match(/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/);
+  if (bangMatch) {
+    const lat = Number(bangMatch[1]);
+    const lng = Number(bangMatch[2]);
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  // 2. Query params: ?q=lat,lng or query=lat,lng or ll=lat,lng or destination=lat,lng
+  const qMatch = text.match(/[?&](?:q|query|ll|center|destination)=(-?\d{1,2}\.\d+)(?:%2C|,)\s*(-?\d{1,3}\.\d+)/i);
+  if (qMatch) {
+    const lat = Number(qMatch[1]);
+    const lng = Number(qMatch[2]);
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  // 3. Google Maps @lat,lng,zoom URL
+  const atMatch = text.match(/@(-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/);
+  if (atMatch) {
+    const lat = Number(atMatch[1]);
+    const lng = Number(atMatch[2]);
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  // 4. DMS format: 23°01'21.0"N 75°13'08.2"E
+  const dmsRegex = /(\d{1,3})°\s*(\d{1,2})['′]\s*(\d{1,2}(?:\.\d+)?)["″]?\s*([NS])[\s,]+(\d{1,3})°\s*(\d{1,2})['′]\s*(\d{1,2}(?:\.\d+)?)["″]?\s*([EW])/i;
+  const dmsMatch = text.match(dmsRegex);
+  if (dmsMatch) {
+    let lat = Number(dmsMatch[1]) + Number(dmsMatch[2]) / 60 + Number(dmsMatch[3]) / 3600;
+    let lng = Number(dmsMatch[5]) + Number(dmsMatch[6]) / 60 + Number(dmsMatch[7]) / 3600;
+    if (dmsMatch[4].toUpperCase() === 'S') lat = -lat;
+    if (dmsMatch[8].toUpperCase() === 'W') lng = -lng;
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  // 5. Plain decimal pair: "23.02251, 75.21894" or "23.02251 75.21894"
+  const plainMatch = text.match(/(-?\d{1,2}\.\d{3,})[\s,;/]+(-?\d{1,3}\.\d{3,})/);
+  if (plainMatch) {
+    const lat = Number(plainMatch[1]);
+    const lng = Number(plainMatch[2]);
+    if (isValidLatLng(lat, lng)) return { lat, lng };
+  }
+
+  return null;
+}
+
+export interface HighAccuracyGpsSample {
+  lat: number;
+  lng: number;
+  accuracyMeters: number;
+  isCoarseNetworkFix: boolean;
+}
+
+/**
+ * Samples high-accuracy GPS via watchPosition for up to maxWaitMs (default 7500ms)
+ * and resolves early as soon as a tight satellite fix (<= targetAccuracyMeters) arrives.
+ */
+export function acquireHighAccuracyGps(options?: {
+  targetAccuracyMeters?: number;
+  maxWaitMs?: number;
+  onProgress?: (sample: HighAccuracyGpsSample) => void;
+}): Promise<HighAccuracyGpsSample> {
+  const targetAccuracy = options?.targetAccuracyMeters ?? 25;
+  const maxWaitMs = options?.maxWaitMs ?? 7500;
+
+  return new Promise((resolve, reject) => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      reject(new Error('GPS_UNSUPPORTED'));
+      return;
+    }
+
+    let best: HighAccuracyGpsSample | null = null;
+    let settled = false;
+    let watchId: number | null = null;
+
+    const cleanup = () => {
+      if (watchId !== null) {
+        navigator.geolocation.clearWatch(watchId);
+        watchId = null;
+      }
+      window.clearTimeout(timer);
+    };
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      if (best) resolve(best);
+      else reject(new Error('GPS_TIMEOUT'));
+    };
+
+    const timer = window.setTimeout(finish, maxWaitMs);
+
+    watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const acc = Math.round(pos.coords.accuracy || 9999);
+        const sample: HighAccuracyGpsSample = {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracyMeters: acc,
+          isCoarseNetworkFix: acc > 150,
+        };
+        if (!best || sample.accuracyMeters < best.accuracyMeters) {
+          best = sample;
+        }
+        options?.onProgress?.(best);
+        if (best.accuracyMeters <= targetAccuracy) {
+          finish();
+        }
+      },
+      (err) => {
+        if (best) {
+          finish();
+          return;
+        }
+        if (!settled) {
+          settled = true;
+          cleanup();
+          reject(err);
+        }
+      },
+      {
+        enableHighAccuracy: true,
+        maximumAge: 0,
+        timeout: Math.max(maxWaitMs + 2000, 10000),
+      }
+    );
+  });
+}
+
+// ============================================================================
+// DRIVER PWA DEVICE PROFILE (Auto-launches installed PWA straight into Driver GPS)
+// ============================================================================
+const DRIVER_DEVICE_PROFILE_KEY = 'mmps_driver_device_profile_v1';
+
+export interface DriverDeviceProfile {
+  routeId: string;
+  pin?: string;
+  role: 'DRIVER' | 'CONDUCTOR';
+  autoOpenOnLaunch: boolean;
+  savedAtMs: number;
+}
+
+export function loadDriverDeviceProfile(): DriverDeviceProfile | null {
+  try {
+    const raw = localStorage.getItem(DRIVER_DEVICE_PROFILE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<DriverDeviceProfile>;
+    if (!parsed || typeof parsed !== 'object' || !parsed.routeId) return null;
+    return {
+      routeId: String(parsed.routeId),
+      pin: parsed.pin ? String(parsed.pin) : '',
+      role: parsed.role === 'CONDUCTOR' ? 'CONDUCTOR' : 'DRIVER',
+      autoOpenOnLaunch: Boolean(parsed.autoOpenOnLaunch),
+      savedAtMs: Number(parsed.savedAtMs) || Date.now(),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveDriverDeviceProfile(profile: DriverDeviceProfile): void {
+  try {
+    localStorage.setItem(DRIVER_DEVICE_PROFILE_KEY, JSON.stringify(profile));
+  } catch {
+    // Ignore storage quota issues
+  }
+}
+
+export function clearDriverDeviceProfile(): void {
+  try {
+    localStorage.removeItem(DRIVER_DEVICE_PROFILE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+

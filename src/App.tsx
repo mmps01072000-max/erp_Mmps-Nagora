@@ -32,6 +32,7 @@ import { InstantSaveBanner } from './components/InstantSaveBanner';
 import { ActiveTab } from './types/erp';
 import { getBrowserRouteSegments } from './lib/routeUtils';
 import { getAllowedTabsForRole } from './lib/permissionsUtils';
+import { loadDriverDeviceProfile, saveDriverDeviceProfile } from './lib/busTrackingSync';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
   constructor(props: { children: ReactNode }) {
@@ -192,7 +193,16 @@ export default function App() {
   const [isBusDriverPortal, setIsBusDriverPortal] = useState(() => {
     try {
       const params = new URLSearchParams(window.location.search);
-      return params.get('portal') === 'bus_driver';
+      if (params.get('portal') === 'bus_driver') return true;
+      const hasOtherPortal =
+        Boolean(params.get('portal')) ||
+        params.get('result') === '1' ||
+        window.location.hash.toLowerCase() === '#result';
+      if (!hasOtherPortal) {
+        const saved = loadDriverDeviceProfile();
+        if (saved?.autoOpenOnLaunch) return true;
+      }
+      return false;
     } catch {
       return false;
     }
@@ -253,6 +263,10 @@ export default function App() {
         <ErpProvider>
           <DriverBusTrackerPortal
             onBackToErp={() => {
+              const saved = loadDriverDeviceProfile();
+              if (saved?.autoOpenOnLaunch) {
+                saveDriverDeviceProfile({ ...saved, autoOpenOnLaunch: false });
+              }
               window.history.replaceState({}, '', window.location.pathname);
               setIsBusDriverPortal(false);
             }}

@@ -41,8 +41,11 @@ import {
   Smartphone,
   SlidersHorizontal,
   Settings,
+  Bus,
 } from 'lucide-react';
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
+import { SCHOOL_ID } from '../lib/firebase';
+import { isBusTelemetryLive, subscribeLiveBusTracking } from '../lib/busTrackingSync';
 import { ActiveTab, ErpSystemThemeId } from '../types/erp';
 import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
 import { ERP_SYSTEM_THEMES, getMergedWebsiteConfig } from '../lib/websiteThemeUtils';
@@ -154,7 +157,7 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
   ],
   operations: [
     { id: 'notices', labelHi: '1. द्विभाषी सूचना पटल (Notices)', labelEn: '1. Bilingual Notice Board' },
-    { id: 'transport', labelHi: '2. बस रूट एवं वाहन (Transport)', labelEn: '2. Bus Routes & Vehicles' },
+    { id: 'transport', labelHi: '2. 🚌 लाइव बस GPS एवं रूट (Live Bus Tracking)', labelEn: '2. 🚌 Live Bus GPS & Routes' },
     { id: 'library', labelHi: '3. पुस्तकालय प्रबंधन (Library)', labelEn: '3. Library Books & Issue' },
     { id: 'leaves', labelHi: '4. अवकाश आवेदन (Leave Requests)', labelEn: '4. Leave Applications' },
     { id: 'visitors', labelHi: '5. आगंतुक एवं गेट पास (Visitor & Gate Pass)', labelEn: '5. Visitor & Student Gate Pass' },
@@ -827,6 +830,18 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   );
 
   const allowedTabs = getAllowedTabsForRole(userRole, accessControl.permissions);
+  const canAccessLiveBusGps =
+    allowedTabs.includes('operations') &&
+    isSubTabAllowedForRole(userRole, accessControl.permissions, 'operations', 'transport');
+  const [liveActiveBusCount, setLiveActiveBusCount] = useState<number>(0);
+
+  useEffect(() => {
+    if (!canAccessLiveBusGps) return;
+    return subscribeLiveBusTracking(activeSchoolId || SCHOOL_ID, (doc) => {
+      const count = Object.values(doc.buses || {}).filter((b) => isBusTelemetryLive(b)).length;
+      setLiveActiveBusCount(count);
+    });
+  }, [activeSchoolId, canAccessLiveBusGps]);
 
   const navItems: Array<{ id: ActiveTab; labelKey: string; icon: React.ComponentType<{ className?: string }> }> = [
     { id: 'dashboard', labelKey: 'navDashboard', icon: LayoutDashboard },
@@ -1557,6 +1572,31 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   {lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}
                 </span>
               </button>
+
+              {canAccessLiveBusGps && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('operations');
+                    dispatchModuleSubTab('operations', 'transport');
+                    setTimeout(() => dispatchModuleSubTab('operations', 'transport'), 50);
+                  }}
+                  title={
+                    lang === 'hi'
+                      ? 'सभी स्कूल बसों की लाइव Google Maps GPS लोकेशन और ड्राइवर लिंक खोलें'
+                      : 'Open Live School Bus GPS Map & Driver Tracking Center'
+                  }
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-emerald-600 via-teal-600 to-[#0B1D51] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs whitespace-nowrap"
+                >
+                  <Bus className="w-3 h-3 text-amber-300 shrink-0" />
+                  <span>{lang === 'hi' ? '🚌 लाइव बस GPS' : '🚌 Live Bus GPS'}</span>
+                  {liveActiveBusCount > 0 && (
+                    <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black animate-pulse">
+                      LIVE {liveActiveBusCount}
+                    </span>
+                  )}
+                </button>
+              )}
 
               {allowedTabs.includes('academics') &&
                 isSubTabAllowedForRole(userRole, accessControl.permissions, 'academics', 'bell') && (

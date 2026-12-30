@@ -51,6 +51,21 @@ export default defineConfig(() => {
               purpose: 'maskable',
             },
           ],
+          shortcuts: [
+            {
+              name: 'Bus Driver Live GPS',
+              short_name: 'Driver GPS',
+              description: 'Open MMPS School Bus Driver Live GPS Tracker',
+              url: '/?portal=bus_driver',
+              icons: [
+                {
+                  src: '/pwa-192x192.png',
+                  sizes: '192x192',
+                  type: 'image/png',
+                },
+              ],
+            },
+          ],
         },
         workbox: {
           cleanupOutdatedCaches: true,

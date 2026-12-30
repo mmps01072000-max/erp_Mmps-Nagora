@@ -26,18 +26,24 @@ import {
   TransportRoute,
 } from '../../types/erp';
 import {
+  acquireHighAccuracyGps,
   buildDriverTrackingUrl,
   createEmptyTrackingDoc,
   DEFAULT_BUS_SPEED_LIMIT_KMH,
   formatTimeAgoLabel,
   isBusTelemetryLive,
+  parseCoordinatesOrGoogleMapsUrl,
   publishBusTelemetryUpdate,
   saveSchoolCampusLocation,
   subscribeLiveBusTracking,
 } from '../../lib/busTrackingSync';
 import { SCHOOL_ID } from '../../lib/firebase';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
-import { BusNavigationBadge, SchoolBusLiveMap } from './SchoolBusLiveMap';
+import {
+  BusNavigationBadge,
+  DraftPinLocation,
+  SchoolBusLiveMap,
+} from './SchoolBusLiveMap';
 
 export const AdminBusTrackingPanel: React.FC = () => {
   const {
@@ -57,6 +63,10 @@ export const AdminBusTrackingPanel: React.FC = () => {
   const [selectedRouteId, setSelectedRouteId] = useState<string>(routes[0]?.id || '');
   const [pinMode, setPinMode] = useState<'NONE' | 'SCHOOL' | 'STOP'>('NONE');
   const [pinStopName, setPinStopName] = useState<string>('');
+  const [draftPin, setDraftPin] = useState<DraftPinLocation | null>(null);
+  const [focusNonce, setFocusNonce] = useState<number>(0);
+  const [manualCoordInput, setManualCoordInput] = useState<string>('');
+  const [gpsSampling, setGpsSampling] = useState<boolean>(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
   const [copiedRouteId, setCopiedRouteId] = useState<string | null>(null);
   const [demoRouteId, setDemoRouteId] = useState<string | null>(null);
@@ -116,52 +126,89 @@ export const AdminBusTrackingPanel: React.FC = () => {
     [routes]
   );
 
-  const handleUseMyGpsForSchool = () => {
+  const handleUseMyGpsForSchool = async () => {
     if (!('geolocation' in navigator)) {
-      setStatusNotice('इस ब्राउज़र में GPS उपलब्ध नहीं है — कृपया मैप पर क्लिक या नाम खोजकर स्कूल पिन करें।');
+      setStatusNotice(
+        'इस ब्राउज़र में GPS उपलब्ध नहीं है — कृपया Google Maps लिंक / Lat, Lng पेस्ट करें या सैटेलाइट मैप पर स्कूल पिन करें।'
+      );
       return;
     }
-    setStatusNotice('आपकी वर्तमान GPS लोकेशन प्राप्त की जा रही है...');
-    navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const label = coreDirectory.settings.schoolName || 'School Campus';
-        const updated = await saveSchoolCampusLocation(
-          schoolId,
-          pos.coords.latitude,
-          pos.coords.longitude,
-          label
-        );
-        setTrackingDoc(updated);
-        setPinMode('NONE');
+    setGpsSampling(true);
+    setPinMode('SCHOOL');
+    setStatusNotice('📡 हाई-एक्यूरेसी GPS सैटेलाइट लॉक लिया जा रहा है (5-8 सेकंड)...');
+    try {
+      const sample = await acquireHighAccuracyGps({
+        targetAccuracyMeters: 25,
+        maxWaitMs: 7500,
+        onProgress: (best) => {
+          setDraftPin({
+            lat: best.lat,
+            lng: best.lng,
+            label: coreDirectory.settings.schoolName || 'School Campus',
+            accuracyMeters: best.accuracyMeters,
+          });
+          setFocusNonce((n) => n + 1);
+        },
+      });
+      setDraftPin({
+        lat: sample.lat,
+        lng: sample.lng,
+        label: coreDirectory.settings.schoolName || 'School Campus',
+        accuracyMeters: sample.accuracyMeters,
+      });
+      setManualCoordInput(`${sample.lat.toFixed(6)}, ${sample.lng.toFixed(6)}`);
+      setFocusNonce((n) => n + 1);
+
+      if (sample.isCoarseNetworkFix) {
         setStatusNotice(
-          `✅ स्कूल कैम्पस की वास्तविक GPS लोकेशन सेव हो गई (${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)})!`
+          `⚠️ आपके डिवाइस (कंप्यूटर/वाई-फाई) की GPS सटीकता ±${sample.accuracyMeters}m (कमज़ोर) है! कृपया सेव करने से पहले लाल पिन को सैटेलाइट मैप पर स्कूल की छत पर खींचें (Drag करें) या मोबाइल Google Maps से Lat, Lng पेस्ट करें।`
         );
-      },
-      () => {
+      } else {
         setStatusNotice(
-          'GPS अनुमति नहीं मिली — कृपया ऊपर Google Search में स्कूल का नाम खोजें या मैप पर क्लिक करके पिन करें।'
+          `✅ सटीक सैटेलाइट GPS लॉक मिल गया (±${sample.accuracyMeters}m)! सैटेलाइट मैप पर लाल पिन जाँचें और नीचे "✅ स्कूल लोकेशन सेव करें" दबाएँ।`
         );
-      },
-      { enableHighAccuracy: true, timeout: 12000 }
+      }
+    } catch {
+      setStatusNotice(
+        'GPS अनुमति नहीं मिली या समय समाप्त — कृपया नीचे Google Maps लिंक / Lat, Lng पेस्ट करें या सैटेलाइट मैप पर स्कूल क्लिक करें।'
+      );
+    } finally {
+      setGpsSampling(false);
+    }
+  };
+
+  const handleApplyManualCoords = (e: React.FormEvent) => {
+    e.preventDefault();
+    const parsed = parseCoordinatesOrGoogleMapsUrl(manualCoordInput);
+    if (!parsed) {
+      setStatusNotice(
+        '⚠️ मान्य कोऑर्डिनेट या Google Maps लिंक नहीं मिला। उदाहरण: 23.02251, 75.21894 या पूरा Google Maps लिंक पेस्ट करें।'
+      );
+      return;
+    }
+    const targetMode = pinMode === 'STOP' ? 'STOP' : 'SCHOOL';
+    setPinMode(targetMode);
+    setDraftPin({
+      lat: parsed.lat,
+      lng: parsed.lng,
+      label:
+        targetMode === 'STOP'
+          ? pinStopName || 'Bus Stop'
+          : coreDirectory.settings.schoolName || 'School Campus',
+      accuracyMeters: 10,
+    });
+    setFocusNonce((n) => n + 1);
+    setStatusNotice(
+      `🎯 पिन मैप पर सेट हो गया (${parsed.lat.toFixed(6)}, ${parsed.lng.toFixed(6)})! सैटेलाइट व्यू में देखकर ज़रूरत हो तो थोड़ा खींचें, फिर "✅ पक्की सेव करें" दबाएँ।`
     );
   };
 
-  const handleMapPickLocation = async (coords: {
-    lat: number;
-    lng: number;
-    label?: string;
-  }) => {
-    if (pinMode === 'SCHOOL') {
-      const label = coords.label || coreDirectory.settings.schoolName || 'School Campus';
-      const updated = await saveSchoolCampusLocation(schoolId, coords.lat, coords.lng, label);
-      setTrackingDoc(updated);
-      setPinMode('NONE');
-      setStatusNotice(`✅ स्कूल कैम्पस लोकेशन सेव हो गई: ${label}`);
-      return;
-    }
-
+  const handleConfirmSaveDraftPin = async () => {
+    if (!draftPin) return;
     if (pinMode === 'STOP' && selectedRoute) {
-      const stopLabel = (pinStopName || coords.label || '').trim() || `Stop ${(selectedRoute.stopCoords?.length || 0) + 1}`;
+      const stopLabel =
+        (pinStopName || draftPin.label || '').trim() ||
+        `Stop ${(selectedRoute.stopCoords?.length || 0) + 1}`;
       updateCoreDirectory((prev) => ({
         ...prev,
         transportRoutes: prev.transportRoutes.map((r) => {
@@ -170,32 +217,64 @@ export const AdminBusTrackingPanel: React.FC = () => {
           const idx = existingCoords.findIndex(
             (sc) => sc.name.trim().toLowerCase() === stopLabel.toLowerCase()
           );
-          const nextEntry: BusStopCoord = { name: stopLabel, lat: coords.lat, lng: coords.lng };
+          const nextEntry: BusStopCoord = {
+            name: stopLabel,
+            lat: draftPin.lat,
+            lng: draftPin.lng,
+          };
           if (idx >= 0) existingCoords[idx] = nextEntry;
           else existingCoords.push(nextEntry);
-          const nextStops = r.stops && r.stops.some((s) => s.toLowerCase() === stopLabel.toLowerCase())
-            ? r.stops
-            : [...(r.stops || []), stopLabel];
+          const nextStops =
+            r.stops && r.stops.some((s) => s.toLowerCase() === stopLabel.toLowerCase())
+              ? r.stops
+              : [...(r.stops || []), stopLabel];
           return { ...r, stops: nextStops, stopCoords: existingCoords };
         }),
       }));
       setPinMode('NONE');
+      setDraftPin(null);
       setPinStopName('');
-      setStatusNotice(`✅ बस स्टॉप "${stopLabel}" का GPS पिन सेव हो गया!`);
+      setStatusNotice(
+        `✅ बस स्टॉप "${stopLabel}" की सटीक लोकेशन सेव हो गई (${draftPin.lat.toFixed(6)}, ${draftPin.lng.toFixed(6)})!`
+      );
       return;
     }
 
-    // If Admin used Places Search bar without activating a pin mode, offer quick pin or center school if unset
-    if (!trackingDoc.schoolLocation) {
-      const updated = await saveSchoolCampusLocation(
-        schoolId,
-        coords.lat,
-        coords.lng,
-        coords.label || coreDirectory.settings.schoolName || 'School Campus'
-      );
-      setTrackingDoc(updated);
-      setStatusNotice(`✅ स्कूल लोकेशन पिन हो गई: ${coords.label || 'Selected Location'}`);
+    const label = coreDirectory.settings.schoolName || draftPin.label || 'School Campus';
+    const updated = await saveSchoolCampusLocation(schoolId, draftPin.lat, draftPin.lng, label);
+    setTrackingDoc(updated);
+    setPinMode('NONE');
+    setDraftPin(null);
+    setFocusNonce((n) => n + 1);
+    setStatusNotice(
+      `✅ विद्यालय कैम्पस की सटीक लोकेशन पक्की सेव हो गई (${draftPin.lat.toFixed(6)}, ${draftPin.lng.toFixed(6)})!`
+    );
+  };
+
+  const handleMapPickLocation = async (coords: {
+    lat: number;
+    lng: number;
+    label?: string;
+  }) => {
+    const effectiveMode = pinMode === 'STOP' ? 'STOP' : 'SCHOOL';
+    if (pinMode === 'NONE') {
+      setPinMode('SCHOOL');
     }
+    setDraftPin({
+      lat: coords.lat,
+      lng: coords.lng,
+      label:
+        effectiveMode === 'STOP'
+          ? pinStopName || coords.label || 'Bus Stop'
+          : coords.label || coreDirectory.settings.schoolName || 'School Campus',
+    });
+    setManualCoordInput(`${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}`);
+    setFocusNonce((n) => n + 1);
+    setStatusNotice(
+      effectiveMode === 'STOP'
+        ? `📍 स्टॉप पिन (${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}) — सही जगह पर खींचकर नीचे "✅ सेव करें" दबाएँ।`
+        : `🏫 स्कूल पिन (${coords.lat.toFixed(6)}, ${coords.lng.toFixed(6)}) — सैटेलाइट में स्कूल की छत पर खींचकर नीचे "✅ स्कूल लोकेशन सेव करें" दबाएँ।`
+    );
   };
 
   const stopDemoSimulation = async (route: TransportRoute) => {
@@ -541,15 +620,34 @@ export const AdminBusTrackingPanel: React.FC = () => {
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              onClick={handleUseMyGpsForSchool}
-              className="px-3 py-1.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              disabled={gpsSampling}
+              onClick={() => void handleUseMyGpsForSchool()}
+              className="px-3 py-1.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
-              <LocateFixed className="w-3.5 h-3.5 text-amber-300" />
-              <span>मेरी GPS से स्कूल सेट करें</span>
+              <LocateFixed className={`w-3.5 h-3.5 text-amber-300 ${gpsSampling ? 'animate-spin' : ''}`} />
+              <span>{gpsSampling ? 'सैटेलाइट GPS ले रहे हैं...' : 'मेरी GPS से स्कूल लें'}</span>
             </button>
             <button
               type="button"
-              onClick={() => setPinMode((m) => (m === 'SCHOOL' ? 'NONE' : 'SCHOOL'))}
+              onClick={() => {
+                if (pinMode === 'SCHOOL') {
+                  setPinMode('NONE');
+                  setDraftPin(null);
+                } else {
+                  setPinMode('SCHOOL');
+                  if (trackingDoc.schoolLocation) {
+                    setDraftPin({
+                      lat: trackingDoc.schoolLocation.lat,
+                      lng: trackingDoc.schoolLocation.lng,
+                      label: trackingDoc.schoolLocation.label,
+                    });
+                    setManualCoordInput(
+                      `${trackingDoc.schoolLocation.lat.toFixed(6)}, ${trackingDoc.schoolLocation.lng.toFixed(6)}`
+                    );
+                    setFocusNonce((n) => n + 1);
+                  }
+                }
+              }}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold border inline-flex items-center gap-1.5 cursor-pointer ${
                 pinMode === 'SCHOOL'
                   ? 'bg-blue-600 text-white border-blue-700'
@@ -557,7 +655,7 @@ export const AdminBusTrackingPanel: React.FC = () => {
               }`}
             >
               <School className="w-3.5 h-3.5" />
-              <span>{pinMode === 'SCHOOL' ? 'मैप पर स्कूल क्लिक करें...' : 'मैप से स्कूल पिन करें'}</span>
+              <span>{pinMode === 'SCHOOL' ? 'पिन मोड बंद करें' : '🛰️ सैटेलाइट से स्कूल पिन करें'}</span>
             </button>
             {selectedRoute && (
               <button
@@ -565,6 +663,7 @@ export const AdminBusTrackingPanel: React.FC = () => {
                 onClick={() => {
                   if (pinMode === 'STOP') {
                     setPinMode('NONE');
+                    setDraftPin(null);
                   } else {
                     const unmapped = (selectedRoute.stops || []).find(
                       (st) =>
@@ -573,6 +672,7 @@ export const AdminBusTrackingPanel: React.FC = () => {
                         )
                     );
                     setPinStopName(unmapped || selectedRoute.stops?.[0] || '');
+                    setDraftPin(null);
                     setPinMode('STOP');
                   }
                 }}
@@ -588,6 +688,106 @@ export const AdminBusTrackingPanel: React.FC = () => {
             )}
           </div>
         </div>
+
+        {/* Exact School Coordinate & Google Maps Link Bar (100% Pinpoint Accuracy even on PC) */}
+        <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-extrabold text-[#0B1D51]">
+                🏫 वर्तमान सेव स्कूल लोकेशन:
+              </span>
+              {trackingDoc.schoolLocation ? (
+                <>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-mono text-[11px] font-bold">
+                    {trackingDoc.schoolLocation.lat.toFixed(6)}, {trackingDoc.schoolLocation.lng.toFixed(6)}
+                  </span>
+                  <a
+                    href={`https://www.google.com/maps?q=${trackingDoc.schoolLocation.lat},${trackingDoc.schoolLocation.lng}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-700 hover:underline"
+                  >
+                    <ExternalLink className="w-3 h-3" />
+                    <span>Google Maps में जाँचें</span>
+                  </a>
+                </>
+              ) : (
+                <span className="text-amber-700 font-bold">
+                  अभी सेट नहीं है — नीचे Lat, Lng पेस्ट करें या सैटेलाइट पर स्कूल पिन करें
+                </span>
+              )}
+            </div>
+          </div>
+
+          <form onSubmit={handleApplyManualCoords} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <input
+              type="text"
+              value={manualCoordInput}
+              onChange={(e) => setManualCoordInput(e.target.value)}
+              placeholder="सटीक लोकेशन हेतु Google Maps लिंक या Lat, Lng पेस्ट करें (उदा. 23.02251, 75.21894)"
+              className="flex-1 h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            />
+            <button
+              type="submit"
+              className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0"
+            >
+              <MapPin className="w-3.5 h-3.5" />
+              <span>मैप पर पिन दिखाएँ</span>
+            </button>
+          </form>
+        </div>
+
+        {/* Live Draft Pin Confirmation Bar (Drag pin on Satellite Map → 1-Click Confirm Save) */}
+        {draftPin && (
+          <div className="p-3 rounded-xl bg-gradient-to-r from-rose-50 via-amber-50 to-emerald-50 border-2 border-emerald-500 flex flex-wrap items-center justify-between gap-2.5 text-xs shadow-xs">
+            <div className="space-y-0.5">
+              <div className="font-black text-[#0B1D51] flex flex-wrap items-center gap-1.5">
+                <span>
+                  🎯 {pinMode === 'STOP' ? `स्टॉप पिन तैयार (${pinStopName || 'Bus Stop'})` : 'स्कूल कैम्पस पिन तैयार'}
+                </span>
+                <span className="px-2 py-0.5 rounded bg-white border border-slate-300 font-mono text-[11px]">
+                  {draftPin.lat.toFixed(6)}, {draftPin.lng.toFixed(6)}
+                </span>
+                {typeof draftPin.accuracyMeters === 'number' && draftPin.accuracyMeters > 0 && (
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10.5px] font-mono font-black ${
+                      draftPin.accuracyMeters <= 35
+                        ? 'bg-emerald-100 text-emerald-900'
+                        : draftPin.accuracyMeters <= 150
+                        ? 'bg-amber-100 text-amber-900'
+                        : 'bg-rose-100 text-rose-800'
+                    }`}
+                  >
+                    ±{draftPin.accuracyMeters}m
+                  </span>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-700 font-semibold">
+                सैटेलाइट मैप पर लाल पिन को उंगली/माउस से खींचकर (Drag) बिल्कुल स्कूल गेट या छत पर रखें, फिर सेव करें दबाएँ।
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleConfirmSaveDraftPin()}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-sm inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Check className="w-4 h-4" />
+                <span>{pinMode === 'STOP' ? 'स्टॉप लोकेशन सेव करें' : 'स्कूल लोकेशन सेव करें'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftPin(null);
+                  setPinMode('NONE');
+                }}
+                className="px-3 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-bold cursor-pointer"
+              >
+                रद्द करें
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Optional Stop Picker when Pinning a Stop */}
         {pinMode === 'STOP' && selectedRoute && (
@@ -625,7 +825,7 @@ export const AdminBusTrackingPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => setStatusNotice(null)}
-              className="text-emerald-700 hover:underline text-[11px] cursor-pointer"
+              className="text-emerald-700 hover:underline text-[11px] cursor-pointer shrink-0"
             >
               बंद करें
             </button>
@@ -641,18 +841,23 @@ export const AdminBusTrackingPanel: React.FC = () => {
               buses={trackingDoc.buses}
               schoolLocation={trackingDoc.schoolLocation}
               selectedRouteId={selectedRouteId}
-              onSelectRoute={(id) => setSelectedRouteId(id)}
+              onSelectRoute={(id) => {
+                setSelectedRouteId(id);
+                setFocusNonce((n) => n + 1);
+              }}
               pinMode={pinMode}
+              draftPin={draftPin}
+              focusNonce={focusNonce}
               pinModeHint={
                 pinMode === 'SCHOOL'
-                  ? 'Google Maps पर अपने विद्यालय के स्थान पर क्लिक करें या ऊपर नाम खोजें — स्कूल कैम्पस पिन सेव हो जाएगा।'
+                  ? 'सैटेलाइट मैप पर विद्यालय की इमारत पर क्लिक करें या लाल पिन को खींचकर (Drag) बिल्कुल सटीक स्थान पर रखें, फिर "स्कूल लोकेशन सेव करें" दबाएँ।'
                   : pinMode === 'STOP'
-                  ? `स्टॉप "${pinStopName || 'Bus Stop'}" के लिए मैप पर क्लिक करें या ऊपर खोजें।`
+                  ? `स्टॉप "${pinStopName || 'Bus Stop'}" के लिए सैटेलाइट मैप पर क्लिक/ड्रैग करें, फिर सेव करें दबाएँ।`
                   : undefined
               }
               onMapPickLocation={(coords) => void handleMapPickLocation(coords)}
               showSearchBar={true}
-              heightClass="h-[440px] sm:h-[500px]"
+              heightClass="h-[460px] sm:h-[520px]"
             />
           </div>
 
