@@ -38,6 +38,7 @@ const ALL_MODULES = [
   'academics',
   'operations',
   'documents',
+  'udise_plus',
   'mp_registers',
   'reports',
   'admin',

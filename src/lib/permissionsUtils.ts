@@ -14,6 +14,7 @@ export const ALL_ACTIVE_TABS: ActiveTab[] = [
   'academics',
   'operations',
   'documents',
+  'udise_plus',
   'mp_registers',
   'reports',
   'schools',
@@ -34,6 +35,7 @@ const FALLBACK_ROLE_MODULES: Record<Exclude<UserRole, 'SUPER_ADMIN' | 'STUDENT'>
     'academics',
     'operations',
     'documents',
+    'udise_plus',
     'mp_registers',
     'reports',
     'website',
@@ -42,7 +44,7 @@ const FALLBACK_ROLE_MODULES: Record<Exclude<UserRole, 'SUPER_ADMIN' | 'STUDENT'>
   ],
   TEACHER: ['dashboard', 'attendance', 'exams', 'academics', 'operations'],
   ACCOUNTANT: ['dashboard', 'finance', 'accounts', 'reports'],
-  CLERK: ['dashboard', 'students', 'attendance', 'documents', 'mp_registers'],
+  CLERK: ['dashboard', 'students', 'attendance', 'documents', 'udise_plus', 'mp_registers'],
 };
 
 /**

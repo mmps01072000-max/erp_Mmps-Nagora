@@ -12,10 +12,12 @@ import {
   Printer,
   Search,
   ShieldCheck,
+  Sparkles,
   UserCheck,
   Users,
   Wallet,
 } from 'lucide-react';
+import { UdisePlusAutoHub } from './UdisePlusAutoHub';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { Student } from '../../types/erp';
@@ -38,6 +40,7 @@ export type MpRegisterId =
   | 'student_attendance_reg'
   | 'staff_service_reg'
   | 'cashbook_audit_reg'
+  | 'udise_auto_hub'
   | 'udise_enrollment_prapatra'
   | 'rte_reimbursement_prapatra'
   | 'result_goswara_prapatra'
@@ -118,7 +121,17 @@ const MP_REGISTERS_CATALOG: RegisterMeta[] = [
     orientation: 'LANDSCAPE',
     icon: IndianRupee,
   },
-  // B. 6 Official M.P. Govt Inspection & Portal Prapatra
+  // B. Official M.P. Govt Inspection, UDISE+ Auto-Fill & Portal Prapatra
+  {
+    id: 'udise_auto_hub',
+    group: 'PRAPATRA',
+    code: 'UDISE+ AUTO',
+    titleHi: 'UDISE+ ऑटो-फिल, ऑडिट व बल्क Excel हब',
+    titleEn: 'UDISE+ Auto-Fill, Audit & Bulk Excel Hub',
+    deptHi: 'UDISE+ पोर्टल (sdms.udiseplus.gov.in) — 3-शीट बल्क अपलोड, PEN/APAAR ऑडिट व टीचर प्रोफाइल',
+    orientation: 'LANDSCAPE',
+    icon: Sparkles,
+  },
   {
     id: 'udise_enrollment_prapatra',
     group: 'PRAPATRA',
@@ -628,6 +641,7 @@ export const MpGovtRegistersView: React.FC = () => {
     student_attendance_reg: monthlyStudentAttendance.length,
     staff_service_reg: coreDirectory.teachers.length,
     cashbook_audit_reg: cashBookEntries.length,
+    udise_auto_hub: activeStudents.length,
     udise_enrollment_prapatra: udiseMatrix.grand.total,
     rte_reimbursement_prapatra: rteStudents.length,
     result_goswara_prapatra: resultGoswaraRows.length,
@@ -827,43 +841,45 @@ export const MpGovtRegistersView: React.FC = () => {
             <Landmark className="w-5 h-5 text-amber-400 shrink-0" />
             <span>
               {lang === 'hi'
-                ? 'म.प्र. शासन आधिकारिक स्कूल रजिस्टर एवं प्रपत्र केंद्र (12-in-1)'
-                : 'M.P. Govt. Official School Registers & Inspection Prapatra Hub (12-in-1)'}
+                ? 'म.प्र. शासन आधिकारिक स्कूल रजिस्टर, प्रपत्र व UDISE+ ऑटो-फिल केंद्र (13-in-1)'
+                : 'M.P. Govt. Official School Registers, Prapatra & UDISE+ Auto-Fill Hub (13-in-1)'}
             </span>
           </h1>
           <p className="text-xs text-slate-300 mt-0.5">
             {lang === 'hi'
-              ? 'लोक शिक्षण संचालनालय (DPI), राज्य शिक्षा केंद्र (RSKMP), शिक्षा पोर्टल, RTE एवं U-DISE+ के सभी 12 अनिवार्य रजिस्टर व प्रपत्र — 1 क्लिक में लाइव डेटा से तैयार, प्रिंट, PDF व Excel निर्यात करें।'
-              : 'All 12 mandatory MP School Education Dept., RSKMP, Shiksha Portal, RTE & U-DISE+ statutory registers & forms — auto-populated from live ERP data in 1 click.'}
+              ? 'लोक शिक्षण संचालनालय (DPI), राज्य शिक्षा केंद्र (RSKMP), शिक्षा पोर्टल, RTE एवं UDISE+ ऑटो-फिल बल्क Excel — 1 क्लिक में लाइव डेटा से तैयार, प्रिंट, PDF व Excel निर्यात करें।'
+              : 'All mandatory MP School Education Dept., RSKMP, Shiksha Portal, RTE & UDISE+ Auto-Fill Bulk Excel — auto-populated from live ERP data in 1 click.'}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap"
-          >
-            <Printer className="w-4 h-4" />
-            <span>{lang === 'hi' ? '1-क्लिक प्रिंट करें' : '1-Click Print'}</span>
-          </button>
-          <button
-            type="button"
-            disabled={exporting}
-            onClick={handlePdf}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <Download className="w-4 h-4" />
-            <span>{exporting ? 'PDF...' : 'Download PDF'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
-          >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>{lang === 'hi' ? 'Excel / CSV डाउनलोड' : 'Export Excel/CSV'}</span>
-          </button>
-        </div>
+        {selectedId !== 'udise_auto_hub' && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+            >
+              <Printer className="w-4 h-4" />
+              <span>{lang === 'hi' ? '1-क्लिक प्रिंट करें' : '1-Click Print'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={handlePdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <Download className="w-4 h-4" />
+              <span>{exporting ? 'PDF...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>{lang === 'hi' ? 'Excel / CSV डाउनलोड' : 'Export Excel/CSV'}</span>
+            </button>
+          </div>
+        )}
       </div>
 
       {/* 12-Item Selector Catalog (Split cleanly into 6 Statutory Registers + 6 Govt Prapatra) */}
@@ -933,6 +949,11 @@ export const MpGovtRegistersView: React.FC = () => {
         })}
       </div>
 
+      {/* Dedicated UDISE+ Auto-Fill, Audit & Bulk Excel Hub OR Classic Printable Statutory Registers */}
+      {selectedId === 'udise_auto_hub' ? (
+        <UdisePlusAutoHub />
+      ) : (
+        <>
       {/* Filters, Inline Statutory Meta & Full-Transparent Center Watermark Controls */}
       <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -1864,6 +1885,8 @@ export const MpGovtRegistersView: React.FC = () => {
           </div>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };

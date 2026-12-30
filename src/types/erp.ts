@@ -112,6 +112,12 @@ export interface Teacher {
   loginUsername?: string;
   loginPassword?: string;
   payoutDetails?: TeacherPayoutDetails;
+  /** UDISE+ Teacher Module optional fields */
+  udiseTeacherCode?: string;
+  gender?: string;
+  socialCategory?: string;
+  natureOfAppointment?: 'Regular' | 'Contract' | 'Guest';
+  professionalQualification?: string;
 }
 
 export type PayoutVerificationStatus =
@@ -494,6 +500,21 @@ export interface Student {
   tcNo?: string;
   tcIssueDate?: string;
   tcReason?: string;
+  /** UDISE+ SDMS Student Profile (GP / EP / FP) optional fields */
+  penNumber?: string;
+  apaarId?: string;
+  religion?: string;
+  minorityGroup?: string;
+  motherTongue?: string;
+  mediumOfInstruction?: string;
+  isBpl?: boolean;
+  isCwsn?: boolean;
+  cwsnType?: string;
+  isRteStudent?: boolean;
+  previousYearStatus?: 'PROMOTED' | 'NEW_ADMISSION' | 'REPEATER' | 'NOT_STUDIED';
+  previousYearAttendanceDays?: number;
+  previousYearPercent?: number;
+  udiseVerified?: boolean;
 }
 
 export type AdmissionRequestStatus =
@@ -1437,6 +1458,7 @@ export type ActiveTab =
   | 'academics'
   | 'operations'
   | 'documents'
+  | 'udise_plus'
   | 'mp_registers'
   | 'reports'
   | 'website'

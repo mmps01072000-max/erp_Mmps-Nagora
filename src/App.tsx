@@ -12,6 +12,7 @@ import { FacultyView } from './components/modules/FacultyView';
 import { AcademicsView } from './components/modules/AcademicsView';
 import { OperationsView } from './components/modules/OperationsView';
 import { DocumentsView } from './components/modules/DocumentsView';
+import { UdisePlusAutoHub } from './components/modules/UdisePlusAutoHub';
 import { MpGovtRegistersView } from './components/modules/MpGovtRegistersView';
 import { ReportsView } from './components/modules/ReportsView';
 import { WebsiteSettingsView } from './components/modules/WebsiteSettingsView';
@@ -79,6 +80,7 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
   'academics',
   'operations',
   'documents',
+  'udise_plus',
   'mp_registers',
   'reports',
   'website',
@@ -138,6 +140,7 @@ function ErpWorkspace() {
         {activeTab === 'academics' && allowedTabs.includes('academics') && <AcademicsView />}
         {activeTab === 'operations' && allowedTabs.includes('operations') && <OperationsView />}
         {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
+        {activeTab === 'udise_plus' && allowedTabs.includes('udise_plus') && <UdisePlusAutoHub />}
         {activeTab === 'mp_registers' && allowedTabs.includes('mp_registers') && <MpGovtRegistersView />}
         {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
         {activeTab === 'smart_hub' && allowedTabs.includes('smart_hub') && <SmartAdvancedHubView />}
