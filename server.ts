@@ -469,7 +469,14 @@ ${jsContent}
 
   if (!isProd) {
     const vite = await createViteServer({
-      server: { middlewareMode: true, hmr: false },
+      server: {
+        middlewareMode: true,
+        hmr: false,
+        watch:
+          process.env.DISABLE_HMR === 'true'
+            ? null
+            : { ignored: ['**/dist/**', '**/data/**', '**/public/assets/aistudio/**'] },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
