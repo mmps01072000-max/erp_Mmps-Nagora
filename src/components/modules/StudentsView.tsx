@@ -131,6 +131,8 @@ const emptyStudentForm = (
   sssmId: '',
   familyId: '',
   aadharNo: '',
+  penNumber: '',
+  apaarId: '',
   caste: '',
   busRouteId: 'Nagora',
   villageCategory: 'Nagora',
@@ -1529,6 +1531,8 @@ export const StudentsView: React.FC = () => {
         'SSSM ID': s.sssmId,
         'Family ID': s.familyId,
         'Aadhar No': s.aadharNo,
+        'UDISE PEN (11 Digit)': s.penNumber || '',
+        'APAAR ID (12 Digit)': s.apaarId || '',
         Caste: s.caste,
         'Bank Account': s.bankAccountNo,
         'IFSC Code': s.ifscCode,
@@ -1573,6 +1577,8 @@ export const StudentsView: React.FC = () => {
         'SSSM ID': '123456789',
         'Family ID': '12345678',
         'Aadhar No': '123456789012',
+        'UDISE PEN (11 Digit)': '22012345678',
+        'APAAR ID (12 Digit)': '123456789012',
         Caste: 'OBC',
         Address: 'Nagora, Badnawar',
       },
@@ -1594,6 +1600,8 @@ export const StudentsView: React.FC = () => {
         'SSSM ID': '987654321',
         'Family ID': '87654321',
         'Aadhar No': '987654321012',
+        'UDISE PEN (11 Digit)': '22087654321',
+        'APAAR ID (12 Digit)': '987654321098',
         Caste: 'General',
         Address: 'Palwada, Badnawar',
       },
@@ -1647,7 +1655,70 @@ export const StudentsView: React.FC = () => {
       const buffer = await file.arrayBuffer();
       const wb = XLSX.read(buffer, { type: 'array' });
       const sheet = wb.Sheets[wb.SheetNames[0]];
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+
+      // Auto-detect real header row (handles official UDISE+ SDMS Excel files & styled templates with title banner rows!)
+      const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: '' });
+      let headerRowIdx = 0;
+      let bestScore = -1;
+      const headerHints = ['student name', 'first name', 'name', 'admission', 'father', 'mother', 'pen', 'national code', 'student code', 'aadhar', 'aadhaar', 'class'];
+      for (let ri = 0; ri < Math.min(matrix.length, 15); ri += 1) {
+        const arr = Array.isArray(matrix[ri]) ? matrix[ri] : [];
+        let score = 0;
+        for (const c of arr) {
+          const normC = String(c ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+          if (!normC) continue;
+          if (headerHints.some((h) => normC === h || (h.length > 3 && normC.includes(h)))) score += 1;
+        }
+        if (score > bestScore && score >= 2) {
+          bestScore = score;
+          headerRowIdx = ri;
+        }
+      }
+
+      const rawHeaders = (Array.isArray(matrix[headerRowIdx]) ? matrix[headerRowIdx] : []).map(
+        (h, i) => String(h ?? '').replace(/\s+/g, ' ').trim() || `col_${i}`
+      );
+      const rows: Array<Record<string, unknown>> = [];
+      for (let ri = headerRowIdx + 1; ri < matrix.length; ri += 1) {
+        const arr = Array.isArray(matrix[ri]) ? matrix[ri] : [];
+        const obj: Record<string, unknown> = {};
+        let hasAny = false;
+        for (let ci = 0; ci < rawHeaders.length; ci += 1) {
+          const val = arr[ci];
+          if (val !== undefined && val !== null && String(val).trim() !== '') hasAny = true;
+          obj[rawHeaders[ci]] = val ?? '';
+        }
+        if (hasAny) rows.push(obj);
+      }
+
+      const cleanCellVal = (v: unknown): string => {
+        if (v === undefined || v === null) return '';
+        if (typeof v === 'number') {
+          if (!Number.isFinite(v)) return '';
+          return Number.isInteger(v) ? Math.trunc(v).toString() : String(v);
+        }
+        const s = String(v).trim();
+        if (!s) return '';
+        if (/^\d+(?:\.\d+)?e\+\d+$/i.test(s)) {
+          const n = Number(s);
+          if (Number.isFinite(n)) return Math.round(n).toString();
+        }
+        return s.replace(/\.0+$/, '');
+      };
+
+      const schoolUdiseDigits = String(coreDirectory.settings.uDiseCode || '').replace(/\D/g, '').slice(0, 11);
+
+      const extractDigitId = (raw: string, exactLen: number, excludeCode = ''): string => {
+        if (!raw || /[*xX]{3,}/.test(raw)) return '';
+        const collapsed = raw.replace(/(\d)[\s-]+(?=\d)/g, '$1');
+        const re = new RegExp(`(?:^|[^\\d])(\\d{${exactLen}})(?=[^\\d]|$)`, 'g');
+        let m: RegExpExecArray | null = re.exec(collapsed);
+        while (m) {
+          if (!excludeCode || m[1] !== excludeCode) return m[1];
+          m = re.exec(collapsed);
+        }
+        return '';
+      };
 
       const importedStudents: Student[] = [];
       const importedPrevDues: Record<string, number> = {};
@@ -1665,8 +1736,30 @@ export const StudentsView: React.FC = () => {
         const getVal = (...keys: string[]): string => {
           for (const k of keys) {
             const v = r[k.toLowerCase()];
-            if (v !== undefined && v !== null && String(v).trim() !== '') {
-              return String(v).trim();
+            const cleaned = cleanCellVal(v);
+            if (cleaned) return cleaned;
+          }
+          return '';
+        };
+
+        const getValFuzzy = (candidates: string[], excludes: string[] = []): string => {
+          for (const cand of candidates) {
+            const exact = r[cand.toLowerCase()];
+            const exactClean = cleanCellVal(exact);
+            if (exactClean) return exactClean;
+          }
+          for (const cand of candidates) {
+            const c = cand.toLowerCase();
+            for (const [k, v] of Object.entries(r)) {
+              if (excludes.some((ex) => k.includes(ex))) continue;
+              const matches =
+                c.length <= 4 && !c.includes(' ')
+                  ? new RegExp(`(?:^|[^a-z0-9])${c}(?:[^a-z0-9]|$)`).test(k)
+                  : k.includes(c);
+              if (matches) {
+                const cleaned = cleanCellVal(v);
+                if (cleaned && cleaned !== '-' && cleaned.toLowerCase() !== 'na') return cleaned;
+              }
             }
           }
           return '';
@@ -1800,6 +1893,52 @@ export const StudentsView: React.FC = () => {
           'समग्र सदस्य आईडी'
         ).replace(/\.0$/, '');
 
+        const rawPenField = getValFuzzy(
+          [
+            'udise pen (11 digit)',
+            'student pen',
+            'student pen no',
+            'pen number',
+            'pen no',
+            'pen no.',
+            'udise pen',
+            'permanent education number',
+            'permanent education no',
+            'student national code',
+            'national code',
+            'nat code',
+            'student code',
+            'पेन नंबर',
+            'pen',
+          ],
+          ['pending', 'open', 'stipend', 'expenditure', 'school udise', 'udise code', 'block code', 'district code', 'pin code']
+        );
+        let rawPen = extractDigitId(rawPenField, 11, schoolUdiseDigits);
+        if (!rawPen) {
+          for (const [k, v] of Object.entries(r)) {
+            if (/school|udise|aadhar|aadhaar|apaar|mobile|phone|account|bank|samagra|sssm|dob|date|admission|roll/i.test(k)) {
+              continue;
+            }
+            const found = extractDigitId(cleanCellVal(v), 11, schoolUdiseDigits);
+            if (found) {
+              rawPen = found;
+              break;
+            }
+          }
+        }
+
+        const rawApaarField = getValFuzzy([
+          'apaar id (12 digit)',
+          'apaar id',
+          'apaar no',
+          'apaar no.',
+          'apaar number',
+          'apaar',
+          'abc id',
+          'अपार आईडी',
+        ]);
+        const rawApaar = extractDigitId(rawApaarField, 12);
+
         importedStudents.push({
           id,
           admissionNo:
@@ -1824,6 +1963,9 @@ export const StudentsView: React.FC = () => {
           sssmId: rawSssm,
           familyId: getVal('family id', 'familyid', 'samagra family id', 'परिवार आईडी').replace(/\.0$/, ''),
           aadharNo: rawAadhar,
+          penNumber: rawPen || undefined,
+          apaarId: rawApaar || undefined,
+          udiseVerified: Boolean(rawPen),
           caste: getVal('caste', 'category caste', 'social category', 'जाति', 'वर्ग'),
           busRouteId: cat,
           villageCategory: cat,
@@ -1928,6 +2070,15 @@ export const StudentsView: React.FC = () => {
                     : ex.aadharNo,
                 sssmId: imp.sssmId || ex.sssmId,
                 familyId: imp.familyId || ex.familyId,
+                penNumber:
+                  imp.penNumber && !imp.penNumber.includes('*')
+                    ? imp.penNumber
+                    : ex.penNumber,
+                apaarId:
+                  imp.apaarId && !imp.apaarId.includes('*')
+                    ? imp.apaarId
+                    : ex.apaarId,
+                udiseVerified: ex.udiseVerified || Boolean(imp.penNumber),
                 fatherName: imp.fatherName || ex.fatherName,
                 motherName: imp.motherName || ex.motherName,
                 dob: imp.dob || ex.dob,
@@ -1961,9 +2112,11 @@ export const StudentsView: React.FC = () => {
             studentDiscounts: nextDiscounts,
           };
         });
+        const importedPenCount = importedStudents.filter((st) => Boolean(st.penNumber)).length;
+        const importedApaarCount = importedStudents.filter((st) => Boolean(st.apaarId)).length;
         setShowImportWizardModal(false);
         setFeedbackBanner(
-          `सफलतापूर्वक ${updatedCount} मौजूदा छात्रों के मोबाइल नंबर, आधार नंबर व रजिस्ट्रेशन/स्कॉलर नंबर अपडेट किए गए और ${newAddedCount} नए छात्र जोड़े गए (बिना फोटो या फीस रिकॉर्ड खोए)!`
+          `सफलतापूर्वक ${updatedCount} मौजूदा छात्र अपडेट और ${newAddedCount} नए छात्र जोड़े गए (${importedPenCount} PEN नंबर, ${importedApaarCount} APAAR ID प्राप्त हुए — बिना फोटो या फीस रिकॉर्ड खोए)!`
         );
       } else {
         setFeedbackBanner(
@@ -5705,6 +5858,70 @@ export const StudentsView: React.FC = () => {
                     >
                       {form.aadharNo.length}/12 अंक{' '}
                       {isValidAadhaar12(form.aadharNo) ? '✓' : '(पूरे 12 अंक भरें)'}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    UDISE+ PEN Number (11 अंक)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={11}
+                    placeholder="11-digit Student PEN"
+                    value={form.penNumber || ''}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        penNumber: e.target.value.replace(/\D/g, '').slice(0, 11),
+                      })
+                    }
+                    className={`w-full h-9 px-3 text-sm font-mono border rounded-lg ${
+                      form.penNumber && form.penNumber.length !== 11
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
+                  />
+                  {form.penNumber && (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        form.penNumber.length === 11 ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {form.penNumber.length}/11 अंक {form.penNumber.length === 11 ? '✓' : '(पूरे 11 अंक)'}
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-600 mb-1">
+                    APAAR ID (12 अंक)
+                  </label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={12}
+                    placeholder="12-digit APAAR ID"
+                    value={form.apaarId || ''}
+                    onChange={(e) =>
+                      setForm({
+                        ...form,
+                        apaarId: e.target.value.replace(/\D/g, '').slice(0, 12),
+                      })
+                    }
+                    className={`w-full h-9 px-3 text-sm font-mono border rounded-lg ${
+                      form.apaarId && form.apaarId.length !== 12
+                        ? 'border-rose-500 bg-rose-50'
+                        : 'border-slate-200'
+                    }`}
+                  />
+                  {form.apaarId && (
+                    <span
+                      className={`text-[10px] font-bold ${
+                        form.apaarId.length === 12 ? 'text-emerald-700' : 'text-rose-600'
+                      }`}
+                    >
+                      {form.apaarId.length}/12 अंक {form.apaarId.length === 12 ? '✓' : '(पूरे 12 अंक)'}
                     </span>
                   )}
                 </div>

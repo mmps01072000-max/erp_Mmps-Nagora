@@ -14,7 +14,7 @@ import {
   normalizeUdiseSocialCategory,
 } from './udiseExportUtils';
 
-export const UDISE_EXTENSION_VERSION = '1.3.0';
+export const UDISE_EXTENSION_VERSION = '1.4.0';
 export const UDISE_PORTAL_URL = 'https://sdms.udiseplus.gov.in/';
 
 export interface UdiseExtStudentPayload {
@@ -625,72 +625,272 @@ function getContentJs(): string {
     return String(str || '').replace(/\\D/g, '');
   }
 
-  function pullRecordsFromPortal() {
+  function hasWord(hay, word) {
+    return new RegExp('(?:^|\\\\s)' + word + '(?:\\\\s|$)').test(hay);
+  }
+
+  function isPenHeader(h) {
+    if (!h) return false;
+    if (
+      h.indexOf('pending') !== -1 ||
+      h.indexOf('open') !== -1 ||
+      h.indexOf('stipend') !== -1 ||
+      h.indexOf('school udise') !== -1 ||
+      h.indexOf('udise code') !== -1 ||
+      h.indexOf('block code') !== -1 ||
+      h.indexOf('district code') !== -1
+    ) {
+      return false;
+    }
+    return (
+      hasWord(h, 'pen') ||
+      h.indexOf('student pen') !== -1 ||
+      h.indexOf('pen no') !== -1 ||
+      h.indexOf('pen number') !== -1 ||
+      h.indexOf('permanent education') !== -1 ||
+      h.indexOf('national code') !== -1 ||
+      h.indexOf('nat code') !== -1 ||
+      h.indexOf('student code') !== -1
+    );
+  }
+
+  function isNameHeader(h) {
+    if (!h) return false;
+    if (
+      h.indexOf('father') !== -1 ||
+      h.indexOf('mother') !== -1 ||
+      h.indexOf('guardian') !== -1 ||
+      h.indexOf('school') !== -1 ||
+      h.indexOf('block') !== -1 ||
+      h.indexOf('district') !== -1
+    ) {
+      return false;
+    }
+    return h.indexOf('student name') !== -1 || h.indexOf('student detail') !== -1 || h === 'name' || hasWord(h, 'name');
+  }
+
+  function extractExactCode(raw, exactLen, excludeMap) {
+    var s = String(raw || '').trim();
+    if (!s) return '';
+    if (/[*xX]{3,}/.test(s)) return '';
+    var collapsed = s.replace(/(\\d)[\\s-]+(?=\\d)/g, '$1');
+    var re = new RegExp('(?:^|[^\\\\d])(\\\\d{' + exactLen + '})(?=[^\\\\d]|$)', 'g');
+    var m;
+    while ((m = re.exec(collapsed)) !== null) {
+      var cand = m[1];
+      if (!excludeMap || !excludeMap[cand]) {
+        return cand;
+      }
+    }
+    return '';
+  }
+
+  function getCellLines(el) {
+    var raw = (typeof el.innerText === 'string' && el.innerText.trim())
+      ? el.innerText
+      : (el.textContent || '');
+    return raw
+      .split(/[\\r\\n]+/)
+      .map(function (line) { return line.replace(/\\s+/g, ' ').trim(); })
+      .filter(Boolean);
+  }
+
+  function detectPageSchoolUdiseCodes(extraSchoolCode) {
+    var map = {};
+    var extra = extractDigits(extraSchoolCode || '');
+    if (extra.length === 11) map[extra] = true;
+    try {
+      var bodyText = (document.body && (document.body.innerText || document.body.textContent)) || '';
+      var re = /udise\\s*(?:code)?\\s*[:#-]?\\s*(\\d{11})/gi;
+      var m;
+      while ((m = re.exec(bodyText)) !== null) {
+        map[m[1]] = true;
+      }
+    } catch (_e) {}
+    return map;
+  }
+
+  function cleanStudentNameFromStackedCell(rawLines, pen, adm) {
+    if (!rawLines || rawLines.length === 0) return '';
+    for (var i = 0; i < rawLines.length; i += 1) {
+      var ln = rawLines[i];
+      if (!ln) continue;
+      if (pen && ln.indexOf(pen) !== -1 && ln.replace(pen, '').replace(/[^a-zA-Z]/g, '').length < 3) continue;
+      if (/^(pen|national code|student code|apaar|dob|gender|father|mother|adm|admission|class|section|s\\.?no)/i.test(ln)) continue;
+      if (/^\\d+$/.test(ln)) continue;
+      var cleaned = ln
+        .replace(/\\b(?:pen|national code|student code)\\s*[:#-]?\\s*\\d{11}\\b/gi, '')
+        .replace(/\\b\\d{11,12}\\b/g, '')
+        .replace(/\\s+/g, ' ')
+        .trim();
+      if (cleaned && cleaned !== adm && /[a-zA-Z]/.test(cleaned)) {
+        return cleaned;
+      }
+    }
+    return rawLines[0] || '';
+  }
+
+  function pullRecordsFromPortal(schoolUdiseCode) {
     var records = [];
     var seen = {};
+    var maskedPenHits = 0;
+    var excludeSchoolCodes = detectPageSchoolUdiseCodes(schoolUdiseCode);
 
-    // 1. Scan HTML tables (e.g. UDISE+ SDMS Student List with PEN, Name, DOB, Father/Mother, APAAR)
-    var tables = Array.from(document.querySelectorAll('table'));
-    tables.forEach(function (tbl) {
-      var headers = Array.from(tbl.querySelectorAll('thead th, tr:first-child th')).map(function (th) {
-        return norm(th.textContent || '');
+    // Detect page-level class/section context (e.g. "Class: VI - Section: A" banner above table)
+    var pageClassHint = '';
+    try {
+      var pageTopText = ((document.body && document.body.innerText) || '').slice(0, 2500);
+      var clsBanner = pageTopText.match(/\\b(?:class|grade)\\s*[:\\-]?\\s*(balvatika\\s*[1-3i]+|nursery|lkg|ukg|pp[1-3]|xii|xi|ix|viii|vii|vi|iv|v|iii|ii|i|1[0-2]|[1-9])\\b/i);
+      if (clsBanner) pageClassHint = clsBanner[1].trim();
+    } catch (_e) {}
+
+    function processRowCells(headers, cellElements) {
+      if (!cellElements || cellElements.length < 2) return;
+      var cellLinesArr = cellElements.map(getCellLines);
+      var cells = cellLinesArr.map(function (lines) { return lines.join(' | '); });
+      var rowJoined = cellLinesArr.map(function (lines) { return lines.join(' '); }).join(' | ');
+
+      var idxName = headers.findIndex(isNameHeader);
+      var idxPen = headers.findIndex(isPenHeader);
+      var idxApaar = headers.findIndex(function (h) { return h.indexOf('apaar') !== -1 || h.indexOf('abc id') !== -1; });
+      var idxAdm = headers.findIndex(function (h) {
+        return (h.indexOf('admission') !== -1 || h.indexOf('adm no') !== -1 || h.indexOf('scholar') !== -1) && h.indexOf('date') === -1;
       });
-      if (headers.length < 2) return;
-
-      var idxName = headers.findIndex(function (h) { return h.indexOf('student name') !== -1 || h === 'name' || h.indexOf('name') !== -1; });
-      var idxPen = headers.findIndex(function (h) { return h.indexOf('pen') !== -1 || h.indexOf('national code') !== -1; });
-      var idxApaar = headers.findIndex(function (h) { return h.indexOf('apaar') !== -1; });
-      var idxAdm = headers.findIndex(function (h) { return h.indexOf('admission') !== -1 || h.indexOf('adm no') !== -1; });
       var idxFather = headers.findIndex(function (h) { return h.indexOf('father') !== -1; });
       var idxMother = headers.findIndex(function (h) { return h.indexOf('mother') !== -1; });
-      var idxDob = headers.findIndex(function (h) { return h.indexOf('dob') !== -1 || h.indexOf('birth') !== -1; });
-      var idxGender = headers.findIndex(function (h) { return h.indexOf('gender') !== -1 || h.indexOf('sex') !== -1; });
-      var idxAadhar = headers.findIndex(function (h) { return h.indexOf('aadhaar') !== -1 || h.indexOf('aadhar') !== -1; });
+      var idxDob = headers.findIndex(function (h) { return hasWord(h, 'dob') || h.indexOf('birth') !== -1; });
+      var idxGender = headers.findIndex(function (h) { return h.indexOf('gender') !== -1 || hasWord(h, 'sex'); });
+      var idxAadhar = headers.findIndex(function (h) { return (h.indexOf('aadhaar') !== -1 || h.indexOf('aadhar') !== -1) && h.indexOf('name') === -1; });
       var idxCat = headers.findIndex(function (h) { return h.indexOf('category') !== -1 || h.indexOf('caste') !== -1; });
-      var idxClass = headers.findIndex(function (h) { return h.indexOf('class') !== -1 || h.indexOf('grade') !== -1; });
+      var idxClass = headers.findIndex(function (h) { return (h.indexOf('class') !== -1 || h.indexOf('grade') !== -1) && h.indexOf('roll') === -1; });
+
+      var adm = idxAdm >= 0 ? (cells[idxAdm] || '').split('|')[0].trim() : '';
+      if (!adm) {
+        var admInline = rowJoined.match(/(?:admission\\s*(?:no\\.?|number)?|adm\\.?\\s*no\\.?)\\s*[:#-]?\\s*([a-zA-Z0-9\\/-]{1,20})/i);
+        if (admInline) adm = admInline[1].trim();
+      }
+
+      var pen = '';
+      if (idxPen >= 0) {
+        if (/[*xX]{3,}/.test(cells[idxPen] || '')) maskedPenHits += 1;
+        pen = extractExactCode(cells[idxPen], 11, excludeSchoolCodes);
+      }
+      // Check labeled PEN anywhere in the row (e.g. stacked inside Student Details cell: "PEN: 22012345678")
+      if (!pen) {
+        var penLabelMatch = rowJoined.match(/(?:permanent\\s+education\\s+no\\.?|student\\s*pen|national\\s*code|student\\s*code|\\bpen\\b)\\s*[:#-]?\\s*([\\d\\s-]{11,15})/i);
+        if (penLabelMatch) {
+          pen = extractExactCode(penLabelMatch[1], 11, excludeSchoolCodes);
+        }
+      }
+      // Fallback: scan every non-Aadhaar/non-APAAR/non-Mobile cell for an 11-digit Student PEN
+      if (!pen) {
+        for (var cIdx = 0; cIdx < cells.length; cIdx += 1) {
+          var hdr = headers[cIdx] || '';
+          if (
+            hdr.indexOf('aadhaar') !== -1 ||
+            hdr.indexOf('aadhar') !== -1 ||
+            hdr.indexOf('apaar') !== -1 ||
+            hdr.indexOf('mobile') !== -1 ||
+            hdr.indexOf('phone') !== -1 ||
+            hdr.indexOf('account') !== -1 ||
+            hdr.indexOf('udise') !== -1 ||
+            hdr.indexOf('school') !== -1
+          ) {
+            continue;
+          }
+          var candPen = extractExactCode(cells[cIdx], 11, excludeSchoolCodes);
+          if (candPen) {
+            pen = candPen;
+            break;
+          }
+        }
+      }
+
+      var apaar = idxApaar >= 0 ? extractExactCode(cells[idxApaar], 12) : '';
+      if (!apaar) {
+        var apaarInline = rowJoined.match(/(?:apaar(?:\\s*id|\\s*no\\.?)?)\\s*[:#-]?\\s*([\\d\\s-]{12,16})/i);
+        if (apaarInline) apaar = extractExactCode(apaarInline[1], 12);
+      }
+
+      var aadhar = idxAadhar >= 0 ? extractExactCode(cells[idxAadhar], 12) : '';
+      var name = idxName >= 0 ? cleanStudentNameFromStackedCell(cellLinesArr[idxName], pen, adm) : '';
+
+      // Extract father / mother / dob even if stacked inside a details cell
+      var father = idxFather >= 0 ? (cells[idxFather] || '').split('|')[0].trim() : '';
+      if (!father) {
+        var fMatch = rowJoined.match(/(?:father(?:'s)?\\s*name|f\\.?\\s*name|s\\/o|d\\/o)\\s*[:\\-]?\\s*([a-zA-Z .]{2,40})/i);
+        if (fMatch) father = fMatch[1].trim();
+      }
+      var mother = idxMother >= 0 ? (cells[idxMother] || '').split('|')[0].trim() : '';
+      if (!mother) {
+        var mMatch = rowJoined.match(/(?:mother(?:'s)?\\s*name|m\\.?\\s*name)\\s*[:\\-]?\\s*([a-zA-Z .]{2,40})/i);
+        if (mMatch) mother = mMatch[1].trim();
+      }
+      var dob = idxDob >= 0 ? (cells[idxDob] || '').split('|')[0].trim() : '';
+      if (!dob) {
+        var dMatch = rowJoined.match(/\\b(\\d{2}[\\/-]\\d{2}[\\/-]\\d{4}|\\d{4}[\\/-]\\d{2}[\\/-]\\d{2})\\b/);
+        if (dMatch) dob = dMatch[1];
+      }
+
+      if (!name && !pen) return;
+      var key = (pen || '') + '|' + (adm || '') + '|' + norm(name);
+      if (seen[key]) return;
+      seen[key] = true;
+
+      records.push({
+        name: name,
+        penNumber: pen.length === 11 ? pen : undefined,
+        apaarId: apaar.length === 12 ? apaar : undefined,
+        aadharNo: aadhar.length === 12 ? aadhar : undefined,
+        admissionNo: adm || undefined,
+        fatherName: father || undefined,
+        motherName: mother || undefined,
+        dob: dob || undefined,
+        gender: idxGender >= 0 ? ((cells[idxGender] || '').split('|')[0].trim() || undefined) : undefined,
+        caste: idxCat >= 0 ? ((cells[idxCat] || '').split('|')[0].trim() || undefined) : undefined,
+        className: (idxClass >= 0 ? (cells[idxClass] || '').split('|')[0].trim() : '') || pageClassHint || undefined,
+        udiseVerified: pen.length === 11,
+        source: 'CHROME_EXTENSION',
+      });
+    }
+
+    // 1. Scan standard HTML <table> elements
+    var tables = Array.from(document.querySelectorAll('table'));
+    tables.forEach(function (tbl) {
+      var headerNodes = Array.from(tbl.querySelectorAll('thead th'));
+      if (headerNodes.length < 2) {
+        headerNodes = Array.from(tbl.querySelectorAll('tr:first-child th, tr:first-child td'));
+      }
+      var headers = headerNodes.map(function (th) { return norm(th.innerText || th.textContent || ''); });
+      if (headers.length < 2) return;
 
       var bodyRows = Array.from(tbl.querySelectorAll('tbody tr'));
+      if (bodyRows.length === 0) {
+        bodyRows = Array.from(tbl.querySelectorAll('tr')).slice(1);
+      }
       bodyRows.forEach(function (tr) {
-        var cells = Array.from(tr.querySelectorAll('td')).map(function (td) {
-          return (td.textContent || '').replace(/\\s+/g, ' ').trim();
-        });
-        if (cells.length < 2) return;
-
-        var rowText = cells.join(' ');
-        var name = idxName >= 0 ? (cells[idxName] || '') : '';
-        var pen = idxPen >= 0 ? extractDigits(cells[idxPen]) : '';
-        if (pen.length !== 11) {
-          var penMatch = rowText.match(/\\b(\\d{11})\\b/);
-          if (penMatch) pen = penMatch[1];
-        }
-        var apaar = idxApaar >= 0 ? extractDigits(cells[idxApaar]) : '';
-        var aadhar = idxAadhar >= 0 ? extractDigits(cells[idxAadhar]) : '';
-        var adm = idxAdm >= 0 ? (cells[idxAdm] || '') : '';
-
-        if (!name && pen.length !== 11) return;
-        var key = (pen || '') + '|' + (adm || '') + '|' + norm(name);
-        if (seen[key]) return;
-        seen[key] = true;
-
-        records.push({
-          name: name,
-          penNumber: pen.length === 11 ? pen : undefined,
-          apaarId: apaar.length === 12 ? apaar : undefined,
-          aadharNo: aadhar.length === 12 ? aadhar : undefined,
-          admissionNo: adm || undefined,
-          fatherName: idxFather >= 0 ? (cells[idxFather] || undefined) : undefined,
-          motherName: idxMother >= 0 ? (cells[idxMother] || undefined) : undefined,
-          dob: idxDob >= 0 ? (cells[idxDob] || undefined) : undefined,
-          gender: idxGender >= 0 ? (cells[idxGender] || undefined) : undefined,
-          caste: idxCat >= 0 ? (cells[idxCat] || undefined) : undefined,
-          className: idxClass >= 0 ? (cells[idxClass] || undefined) : undefined,
-          udiseVerified: pen.length === 11,
-          source: 'CHROME_EXTENSION',
-        });
+        var tds = Array.from(tr.querySelectorAll('td'));
+        if (tds.length >= 2) processRowCells(headers, tds);
       });
     });
 
-    // 2. Also scan open single-student profile form fields if no table rows were found
+    // 2. Scan Angular Material / ARIA tables ([role="table"], mat-table)
+    if (records.length === 0) {
+      var matTables = Array.from(document.querySelectorAll('mat-table, [role="table"]'));
+      matTables.forEach(function (mt) {
+        var hdrs = Array.from(mt.querySelectorAll('mat-header-cell, [role="columnheader"]')).map(function (el) {
+          return norm(el.innerText || el.textContent || '');
+        });
+        if (hdrs.length < 2) return;
+        var rows = Array.from(mt.querySelectorAll('mat-row, [role="row"]'));
+        rows.forEach(function (r) {
+          var cells = Array.from(r.querySelectorAll('mat-cell, [role="cell"]'));
+          if (cells.length >= 2) processRowCells(hdrs, cells);
+        });
+      });
+    }
+
+    // 3. Scan open single-student profile (BOTH inputs AND read-only header/badge text for PEN & APAAR!)
     if (records.length === 0) {
       var single = { name: '', source: 'CHROME_EXTENSION' };
       var fields = Array.from(document.querySelectorAll('input, select, textarea'));
@@ -700,36 +900,72 @@ function getContentJs(): string {
           : String(el.value || '').trim();
         if (!val) return;
         var lbl = getFieldLabelText(el);
-        if (lbl.indexOf('student name') !== -1 && !single.name) single.name = val;
-        else if (lbl.indexOf('pen') !== -1 && extractDigits(val).length === 11) single.penNumber = extractDigits(val);
-        else if (lbl.indexOf('apaar') !== -1 && extractDigits(val).length === 12) single.apaarId = extractDigits(val);
-        else if ((lbl.indexOf('aadhaar') !== -1 || lbl.indexOf('aadhar') !== -1) && extractDigits(val).length === 12) single.aadharNo = extractDigits(val);
-        else if (lbl.indexOf('admission') !== -1 && lbl.indexOf('date') === -1 && !single.admissionNo) single.admissionNo = val;
+        if ((lbl.indexOf('student name') !== -1 || lbl.indexOf('name as per') !== -1) && !single.name) single.name = val;
+        else if (isPenHeader(lbl)) {
+          var p = extractExactCode(val, 11, excludeSchoolCodes);
+          if (p) single.penNumber = p;
+        } else if (lbl.indexOf('apaar') !== -1) {
+          var ap = extractExactCode(val, 12);
+          if (ap) single.apaarId = ap;
+        } else if ((lbl.indexOf('aadhaar') !== -1 || lbl.indexOf('aadhar') !== -1) && lbl.indexOf('name') === -1) {
+          var aa = extractExactCode(val, 12);
+          if (aa) single.aadharNo = aa;
+        } else if (lbl.indexOf('admission') !== -1 && lbl.indexOf('date') === -1 && !single.admissionNo) single.admissionNo = val;
         else if (lbl.indexOf('father') !== -1 && !single.fatherName) single.fatherName = val;
         else if (lbl.indexOf('mother') !== -1 && !single.motherName) single.motherName = val;
-        else if ((lbl.indexOf('date of birth') !== -1 || lbl.indexOf('dob') !== -1) && !single.dob) single.dob = val;
+        else if ((lbl.indexOf('date of birth') !== -1 || hasWord(lbl, 'dob')) && !single.dob) single.dob = val;
         else if (lbl.indexOf('gender') !== -1 && !single.gender) single.gender = val;
         else if (lbl.indexOf('category') !== -1 && !single.caste) single.caste = val;
-        else if (lbl.indexOf('mobile') !== -1 && extractDigits(val).length === 10) single.guardianPhone = extractDigits(val);
+        else if (lbl.indexOf('mobile') !== -1) {
+          var mob = extractExactCode(val, 10);
+          if (mob) single.guardianPhone = mob;
+        }
       });
+
+      // Also read PEN & APAAR shown as read-only header text / badges on the GP/EP/FP profile banner
+      var pageTxt = (document.body && (document.body.innerText || document.body.textContent)) || '';
+      if (!single.penNumber) {
+        var hdrPen = pageTxt.match(/(?:permanent\\s+education\\s+(?:number|no\\.?)|student\\s*pen|national\\s*code|student\\s*code|\\bpen\\b)\\s*[:#-]?\\s*([\\d\\s-]{11,15})/i);
+        if (hdrPen) {
+          var p2 = extractExactCode(hdrPen[1], 11, excludeSchoolCodes);
+          if (p2) single.penNumber = p2;
+        }
+      }
+      if (!single.apaarId) {
+        var hdrApaar = pageTxt.match(/(?:apaar(?:\\s*id|\\s*no\\.?)?)\\s*[:#-]?\\s*([\\d\\s-]{12,16})/i);
+        if (hdrApaar) {
+          var ap2 = extractExactCode(hdrApaar[1], 12);
+          if (ap2) single.apaarId = ap2;
+        }
+      }
       if (single.name || single.penNumber) {
-        single.udiseVerified = true;
+        single.className = pageClassHint || undefined;
+        single.udiseVerified = Boolean(single.penNumber);
         records.push(single);
       }
     }
 
+    var penCount = records.filter(function (r) { return Boolean(r.penNumber); }).length;
+    var apaarCount = records.filter(function (r) { return Boolean(r.apaarId); }).length;
+
     if (records.length > 0) {
-      showToast(
-        'MMPS ERP: Captured ' + records.length + ' student record(s) with PEN/Profile from UDISE+! Switch to MMPS ERP -> UDISE+ -> "UDISE+ -> ERP Pull" to save.',
-        false
-      );
+      var msg =
+        'MMPS ERP: Captured ' + records.length + ' student(s) (' + penCount + ' PEN, ' + apaarCount + ' APAAR)!';
+      if (penCount === 0 && maskedPenHits > 0) {
+        msg += ' Note: PEN appears masked (***) on this UDISE+ screen — open "List of All Students" or download Excel from UDISE+ School Dashboard.';
+      } else if (penCount === 0) {
+        msg += ' Note: No 11-digit PEN visible on this screen — open "List of All Students" (where National Code / PEN column is shown).';
+      } else {
+        msg += ' Switch to MMPS ERP -> UDISE+ -> "UDISE+ -> ERP Pull" to save.';
+      }
+      showToast(msg, penCount === 0);
     } else {
       showToast(
-        'No student table or open profile found on this UDISE+ screen. Open Class Student List or a Student Profile first.',
+        'No student table or open profile found on this UDISE+ screen. Open "List of All Students" or a Student Profile first.',
         true
       );
     }
-    return records;
+    return { records: records, penCount: penCount, apaarCount: apaarCount, maskedPenHits: maskedPenHits };
   }
 
   chrome.runtime.onMessage.addListener(function (msg, _sender, sendResponse) {
@@ -737,8 +973,14 @@ function getContentJs(): string {
       var count = fillRecord(msg.mode || 'student', msg.profile || 'ALL', msg.record || {});
       sendResponse({ ok: true, filledCount: count });
     } else if (msg && msg.type === 'MMPS_PULL_FROM_PORTAL') {
-      var pulled = pullRecordsFromPortal();
-      sendResponse({ ok: true, records: pulled });
+      var pulled = pullRecordsFromPortal(msg.schoolUdiseCode || '');
+      sendResponse({
+        ok: true,
+        records: pulled.records,
+        penCount: pulled.penCount,
+        apaarCount: pulled.apaarCount,
+        maskedPenHits: pulled.maskedPenHits,
+      });
     }
     return true;
   });
@@ -1103,34 +1345,52 @@ function getPopupJs(): string {
           setStatus('Open sdms.udiseplus.gov.in Student List or Profile tab first!', true);
           return;
         }
-        chrome.tabs.sendMessage(tab.id, { type: 'MMPS_PULL_FROM_PORTAL' }, function (resp) {
-          if (chrome.runtime.lastError) {
-            setStatus('Refresh the UDISE+ page once after updating extension, then retry.', true);
-            return;
-          }
-          var incoming = (resp && Array.isArray(resp.records)) ? resp.records : [];
-          if (incoming.length === 0) {
-            setStatus('No student list/profile detected on this page. Open a class student list first.', true);
-            return;
-          }
-          chrome.storage.local.get(['mmps_udise_pulled_records'], function (existingRes) {
-            var prev = (existingRes && Array.isArray(existingRes.mmps_udise_pulled_records))
-              ? existingRes.mmps_udise_pulled_records
-              : [];
-            var map = {};
-            prev.concat(incoming).forEach(function (r) {
-              var k = (r.penNumber || '') + '|' + (r.admissionNo || '') + '|' + (r.name || '').toLowerCase();
-              map[k] = r;
+        chrome.tabs.sendMessage(
+          tab.id,
+          {
+            type: 'MMPS_PULL_FROM_PORTAL',
+            schoolUdiseCode: (payload && payload.udiseCode) ? payload.udiseCode : '',
+          },
+          function (resp) {
+            if (chrome.runtime.lastError) {
+              setStatus('Refresh the UDISE+ page once after updating extension to v${UDISE_EXTENSION_VERSION}, then retry.', true);
+              return;
+            }
+            var incoming = (resp && Array.isArray(resp.records)) ? resp.records : [];
+            if (incoming.length === 0) {
+              setStatus('No student list/profile detected on this page. Open "List of All Students" first.', true);
+              return;
+            }
+            var penCnt = typeof resp.penCount === 'number'
+              ? resp.penCount
+              : incoming.filter(function (r) { return Boolean(r.penNumber); }).length;
+            var apaarCnt = typeof resp.apaarCount === 'number'
+              ? resp.apaarCount
+              : incoming.filter(function (r) { return Boolean(r.apaarId); }).length;
+
+            chrome.storage.local.get(['mmps_udise_pulled_records'], function (existingRes) {
+              var prev = (existingRes && Array.isArray(existingRes.mmps_udise_pulled_records))
+                ? existingRes.mmps_udise_pulled_records
+                : [];
+              var map = {};
+              prev.concat(incoming).forEach(function (r) {
+                var k = (r.penNumber || '') + '|' + (r.admissionNo || '') + '|' + (r.name || '').toLowerCase();
+                var old = map[k];
+                map[k] = old ? Object.assign({}, old, r, { penNumber: r.penNumber || old.penNumber, apaarId: r.apaarId || old.apaarId }) : r;
+              });
+              var merged = Object.keys(map).map(function (k) { return map[k]; });
+              chrome.storage.local.set({ mmps_udise_pulled_records: merged }, function () {
+                var note = penCnt === 0
+                  ? ' (0 PEN visible on this screen — open "List of All Students" where National Code/PEN shows!)'
+                  : ' (' + penCnt + ' PEN, ' + apaarCnt + ' APAAR). Open MMPS ERP -> UDISE+ -> "UDISE+ -> ERP Pull"!';
+                setStatus(
+                  'Captured ' + incoming.length + ' student(s) (Total queued: ' + merged.length + ')' + note,
+                  penCnt === 0
+                );
+              });
             });
-            var merged = Object.keys(map).map(function (k) { return map[k]; });
-            chrome.storage.local.set({ mmps_udise_pulled_records: merged }, function () {
-              setStatus(
-                'Captured ' + incoming.length + ' student(s) (Total queued: ' + merged.length + '). Now open MMPS ERP -> UDISE+ -> "UDISE+ -> ERP Pull" and click Pull from Extension!',
-                false
-              );
-            });
-          });
-        });
+          }
+        );
       });
     });
   }

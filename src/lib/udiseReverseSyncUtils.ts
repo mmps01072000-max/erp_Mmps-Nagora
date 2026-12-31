@@ -171,6 +171,81 @@ function parseBoolYesNo(raw?: unknown): boolean | undefined {
   return undefined;
 }
 
+function cellToCleanString(val: unknown): string {
+  if (val === undefined || val === null) return '';
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return '';
+    // Preserve exact integer representation for 9-12 digit IDs (PEN, APAAR, Aadhaar, Mobile)
+    return Number.isInteger(val) ? Math.trunc(val).toString() : String(val);
+  }
+  const s = String(val).trim();
+  if (!s) return '';
+  // Handle Excel scientific notation strings like "2.2012345678E+10"
+  if (/^\d+(?:\.\d+)?e\+\d+$/i.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return Math.round(n).toString();
+  }
+  // Strip trailing ".0" from numeric strings like "22012345678.0"
+  if (/^\d+\.0+$/.test(s)) {
+    return s.replace(/\.0+$/, '');
+  }
+  return s;
+}
+
+function headerMatchesCandidate(kNorm: string, cNorm: string): boolean {
+  if (!kNorm || !cNorm) return false;
+  if (kNorm === cNorm) return true;
+  // For short tokens (<= 4 chars like "pen", "dob", "uid", "rte", "sec"), enforce whole-word match
+  // so "pen" NEVER falsely matches "pending", "open", "stipend", "expenditure", etc.!
+  if (cNorm.length <= 4 && !cNorm.includes(' ')) {
+    const re = new RegExp(`(?:^|\\s)${cNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:\\s|$)`);
+    return re.test(kNorm);
+  }
+  return kNorm.includes(cNorm);
+}
+
+function extractExactDigitCode(
+  raw: unknown,
+  exactLen: number,
+  excludeCodes: Set<string> = new Set()
+): string {
+  const cleaned = cellToCleanString(raw);
+  if (!cleaned) return '';
+  // Reject masked values like "22*******34" or "********1234"
+  if (/[*xX]{3,}/.test(cleaned)) return '';
+
+  // 1. Direct exact digit match after collapsing spaces/hyphens inside the value (e.g., "2204 5678 912")
+  const compact = cleaned.replace(/[\s-]+/g, '');
+  if (/^\d+$/.test(compact) && compact.length === exactLen && !excludeCodes.has(compact)) {
+    return compact;
+  }
+
+  // 2. Find standalone N-digit sequence even when adjacent to letters (e.g. "PEN:22045678912(Verified)")
+  const re = new RegExp(`(?:^|[^\\d])(\\d{${exactLen}})(?=[^\\d]|$)`, 'g');
+  let m: RegExpExecArray | null = re.exec(cleaned);
+  while (m) {
+    const candidate = m[1];
+    if (!excludeCodes.has(candidate)) {
+      return candidate;
+    }
+    m = re.exec(cleaned);
+  }
+
+  // 3. Try spaced digit grouping (e.g. "PEN: 2204 5678 912")
+  const collapsedAlphaSplit = cleaned.replace(/(\d)[\s-]+(?=\d)/g, '$1');
+  const re2 = new RegExp(`(?:^|[^\\d])(\\d{${exactLen}})(?=[^\\d]|$)`, 'g');
+  let m2: RegExpExecArray | null = re2.exec(collapsedAlphaSplit);
+  while (m2) {
+    const candidate = m2[1];
+    if (!excludeCodes.has(candidate)) {
+      return candidate;
+    }
+    m2 = re2.exec(collapsedAlphaSplit);
+  }
+
+  return '';
+}
+
 function pickColumn(
   row: Record<string, unknown>,
   candidates: string[],
@@ -182,22 +257,23 @@ function pickColumn(
     const cNorm = normText(cand);
     for (const [k, val] of entries) {
       const kNorm = normText(k);
+      if (excludeSubstrings.some((ex) => kNorm.includes(ex))) continue;
       if (kNorm === cNorm) {
-        const s = String(val ?? '').trim();
+        const s = cellToCleanString(val);
         if (s && s !== '-' && s.toLowerCase() !== 'na' && s.toLowerCase() !== 'null') {
           return s;
         }
       }
     }
   }
-  // Second pass: substring match with exclusions
+  // Second pass: word-boundary / substring match with exclusions
   for (const cand of candidates) {
     const cNorm = normText(cand);
     for (const [k, val] of entries) {
       const kNorm = normText(k);
       if (excludeSubstrings.some((ex) => kNorm.includes(ex))) continue;
-      if (kNorm.includes(cNorm)) {
-        const s = String(val ?? '').trim();
+      if (headerMatchesCandidate(kNorm, cNorm)) {
+        const s = cellToCleanString(val);
         if (s && s !== '-' && s.toLowerCase() !== 'na' && s.toLowerCase() !== 'null') {
           return s;
         }
@@ -218,8 +294,8 @@ function pickRawColumn(
     for (const [k, val] of entries) {
       const kNorm = normText(k);
       if (excludeSubstrings.some((ex) => kNorm.includes(ex))) continue;
-      if (kNorm === cNorm || kNorm.includes(cNorm)) {
-        if (val !== undefined && val !== null && String(val).trim() !== '') {
+      if (headerMatchesCandidate(kNorm, cNorm)) {
+        if (val !== undefined && val !== null && cellToCleanString(val) !== '') {
           return val;
         }
       }
@@ -232,9 +308,12 @@ function pickRawColumn(
  * Auto-detect the real header row in official UDISE+ SDMS Excel files
  * (which often have 1–5 banner/title rows before the real table header!).
  */
-function sheetToRowsSmart(ws: XLSX.WorkSheet): Array<Record<string, unknown>> {
+function sheetToRowsSmart(ws: XLSX.WorkSheet): {
+  headers: string[];
+  rows: Array<Record<string, unknown>>;
+} {
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(ws, { header: 1, defval: '' });
-  if (matrix.length === 0) return [];
+  if (matrix.length === 0) return { headers: [], rows: [] };
 
   let headerRowIdx = 0;
   let bestScore = -1;
@@ -242,6 +321,9 @@ function sheetToRowsSmart(ws: XLSX.WorkSheet): Array<Record<string, unknown>> {
   const headerKeywords = [
     'student name',
     'name of student',
+    'student code',
+    'national code',
+    'permanent education',
     'father',
     'mother',
     'pen',
@@ -262,7 +344,7 @@ function sheetToRowsSmart(ws: XLSX.WorkSheet): Array<Record<string, unknown>> {
     let score = 0;
     for (const cell of rowNormCells) {
       if (!cell) continue;
-      if (headerKeywords.some((kw) => cell.includes(kw))) score += 1;
+      if (headerKeywords.some((kw) => headerMatchesCandidate(cell, kw))) score += 1;
     }
     if (score > bestScore && score >= 2) {
       bestScore = score;
@@ -271,7 +353,7 @@ function sheetToRowsSmart(ws: XLSX.WorkSheet): Array<Record<string, unknown>> {
   }
 
   const rawHeaders = (Array.isArray(matrix[headerRowIdx]) ? matrix[headerRowIdx] : []).map((h, i) => {
-    const txt = String(h ?? '').trim();
+    const txt = String(h ?? '').replace(/\s+/g, ' ').trim();
     return txt || `col_${i}`;
   });
 
@@ -282,29 +364,111 @@ function sheetToRowsSmart(ws: XLSX.WorkSheet): Array<Record<string, unknown>> {
     let hasAny = false;
     for (let c = 0; c < rawHeaders.length; c += 1) {
       const val = rowArr[c];
-      if (val !== undefined && val !== null && String(val).trim() !== '') {
+      if (val !== undefined && val !== null && cellToCleanString(val) !== '') {
         hasAny = true;
       }
       obj[rawHeaders[c]] = val ?? '';
     }
     if (hasAny) out.push(obj);
   }
-  return out;
+  return { headers: rawHeaders.filter((h) => !h.startsWith('col_')), rows: out };
 }
+
+export interface UdiseSpreadsheetParseReport {
+  records: UdisePulledRecord[];
+  detectedHeaders: string[];
+  penCount: number;
+  apaarCount: number;
+  maskedPenCount: number;
+}
+
+const PEN_HEADER_CANDIDATES = [
+  'student pen',
+  'student pen no',
+  'student pen number',
+  'pen number',
+  'pen no',
+  'pen id',
+  'udise pen',
+  'permanent education number',
+  'permanent education no',
+  'student national code',
+  'national student code',
+  'national code',
+  'nat code',
+  'student code',
+  'udise student code',
+  'student id pen',
+  'pen',
+];
+
+const PEN_HEADER_EXCLUSIONS = [
+  'pending',
+  'open',
+  'stipend',
+  'expenditure',
+  'expense',
+  'independent',
+  'school udise',
+  'udise code',
+  'block code',
+  'district code',
+  'state code',
+  'ifsc',
+  'pin code',
+  'pincode',
+];
+
+const FALLBACK_PEN_SKIP_HEADERS = [
+  'school',
+  'udise',
+  'aadhaar',
+  'aadhar',
+  'uid',
+  'apaar',
+  'abc',
+  'mobile',
+  'phone',
+  'contact',
+  'whatsapp',
+  'account',
+  'bank',
+  'ifsc',
+  'samagra',
+  'sssm',
+  'family',
+  'pin',
+  'dob',
+  'birth',
+  'date',
+  'admission',
+  'roll',
+];
 
 /**
  * Parse an Excel (.xlsx / .xls) or CSV file downloaded from sdms.udiseplus.gov.in
- * into normalized UdisePulledRecord items (merging GP/EP/FP sheets automatically if multi-sheet!).
+ * into normalized UdisePulledRecord items + diagnostic report (merging GP/EP/FP sheets automatically!).
  */
-export async function parseUdisePortalSpreadsheet(file: File): Promise<UdisePulledRecord[]> {
+export async function parseUdisePortalSpreadsheetWithReport(
+  file: File,
+  options?: { schoolUdiseCode?: string }
+): Promise<UdiseSpreadsheetParseReport> {
   const buf = await file.arrayBuffer();
   const wb = XLSX.read(buf, { type: 'array' });
   const mergedMap = new Map<string, UdisePulledRecord>();
+  const detectedHeadersSet = new Set<string>();
+  const excludeCodes = new Set<string>();
+  const cleanSchoolUdise = sanitizeDigits(options?.schoolUdiseCode, 11);
+  if (cleanSchoolUdise.length === 11) {
+    excludeCodes.add(cleanSchoolUdise);
+  }
+  let maskedPenCount = 0;
 
   for (const sheetName of wb.SheetNames) {
     const ws = wb.Sheets[sheetName];
     if (!ws) continue;
-    const rows = sheetToRowsSmart(ws);
+    const { headers, rows } = sheetToRowsSmart(ws);
+    headers.forEach((h) => detectedHeadersSet.add(h));
 
     for (const row of rows) {
       const name = pickColumn(
@@ -312,16 +476,15 @@ export async function parseUdisePortalSpreadsheet(file: File): Promise<UdisePull
         ['student name', 'name of student', 'student_name', 'name as per aadhaar', 'name'],
         ['father', 'mother', 'guardian', 'school', 'block', 'district', 'state']
       );
-      const penRaw = pickColumn(row, [
-        'student pen',
-        'pen number',
-        'pen no',
-        'permanent education number',
-        'national code',
-        'student national code',
-        'pen',
+      const penRaw = pickColumn(row, PEN_HEADER_CANDIDATES, PEN_HEADER_EXCLUSIONS);
+      const apaarRaw = pickColumn(row, [
+        'apaar id',
+        'apaar no',
+        'apaar number',
+        'apaar',
+        'abc id',
+        'automated permanent academic',
       ]);
-      const apaarRaw = pickColumn(row, ['apaar id', 'apaar no', 'apaar', 'abc id']);
       const admNo = pickColumn(
         row,
         [
@@ -337,13 +500,40 @@ export async function parseUdisePortalSpreadsheet(file: File): Promise<UdisePull
       );
       const admDateRaw = pickRawColumn(row, ['admission date', 'date of admission', 'adm date']);
       const rollNo = pickColumn(row, ['roll no', 'roll number', 'class roll no']);
-      const aadharRaw = pickColumn(row, ['aadhaar number', 'aadhar number', 'aadhaar no', 'aadhar no', 'aadhaar', 'aadhar', 'uid'], ['name']);
+      const aadharRaw = pickColumn(
+        row,
+        ['aadhaar number', 'aadhar number', 'aadhaar no', 'aadhar no', 'aadhaar', 'aadhar', 'uid'],
+        ['name', 'status', 'verify']
+      );
       const sssmRaw = pickColumn(row, ['samagra id', 'samagra', 'sssm id', 'sssm', 'state student id']);
 
-      const penDigits = sanitizeDigits(penRaw, 11);
-      const apaarDigits = sanitizeDigits(apaarRaw, 12);
-      const aadharDigits = sanitizeDigits(aadharRaw, 12);
-      const sssmDigits = sanitizeDigits(sssmRaw, 9);
+      // Detect school UDISE code column on the row itself so fallback scanner never confuses it with PEN
+      const rowExclude = new Set(excludeCodes);
+      const rowSchoolCode = pickColumn(row, ['school udise', 'udise code', 'school code']);
+      const rowSchoolDigits = extractExactDigitCode(rowSchoolCode, 11);
+      if (rowSchoolDigits) rowExclude.add(rowSchoolDigits);
+
+      if (penRaw && /[*xX]{3,}/.test(penRaw)) {
+        maskedPenCount += 1;
+      }
+
+      let penDigits = extractExactDigitCode(penRaw, 11, rowExclude);
+      // Fallback: if PEN column had a merged/unexpected header, scan safe cells for a standalone 11-digit Student PEN
+      if (!penDigits) {
+        for (const [k, v] of Object.entries(row)) {
+          const kNorm = normText(k);
+          if (FALLBACK_PEN_SKIP_HEADERS.some((skip) => kNorm.includes(skip))) continue;
+          const found = extractExactDigitCode(v, 11, rowExclude);
+          if (found) {
+            penDigits = found;
+            break;
+          }
+        }
+      }
+
+      const apaarDigits = extractExactDigitCode(apaarRaw, 12);
+      const aadharDigits = extractExactDigitCode(aadharRaw, 12);
+      const sssmDigits = extractExactDigitCode(sssmRaw, 9);
 
       if (!name && penDigits.length !== 11 && !admNo) continue;
 
@@ -353,10 +543,21 @@ export async function parseUdisePortalSpreadsheet(file: File): Promise<UdisePull
       const fatherName = pickColumn(row, ['father name', "father's name", 'father']);
       const motherName = pickColumn(row, ['mother name', "mother's name", 'mother']);
       const caste = normalizeCaste(pickColumn(row, ['social category', 'category', 'caste']));
-      const className = pickColumn(row, ['present class', 'current class', 'class', 'grade'], ['previous', 'roll', 'room']);
+      const className = pickColumn(
+        row,
+        ['present class', 'current class', 'class', 'grade'],
+        ['previous', 'roll', 'room']
+      );
       const section = pickColumn(row, ['section', 'sec']);
-      const mobileRaw = pickColumn(row, ['mobile number', 'mobile no', 'guardian mobile', 'phone', 'contact', 'mobile']);
-      const guardianPhone = sanitizeDigits(mobileRaw, 10);
+      const mobileRaw = pickColumn(row, [
+        'mobile number',
+        'mobile no',
+        'guardian mobile',
+        'phone',
+        'contact',
+        'mobile',
+      ]);
+      const guardianPhone = extractExactDigitCode(mobileRaw, 10);
       const religion = pickColumn(row, ['religion']);
       const minorityGroup = pickColumn(row, ['minority group', 'minority']);
       const motherTongue = pickColumn(row, ['mother tongue']);
@@ -408,7 +609,22 @@ export async function parseUdisePortalSpreadsheet(file: File): Promise<UdisePull
     }
   }
 
-  return Array.from(mergedMap.values());
+  const records = Array.from(mergedMap.values());
+  return {
+    records,
+    detectedHeaders: Array.from(detectedHeadersSet),
+    penCount: records.filter((r) => Boolean(r.penNumber)).length,
+    apaarCount: records.filter((r) => Boolean(r.apaarId)).length,
+    maskedPenCount,
+  };
+}
+
+export async function parseUdisePortalSpreadsheet(
+  file: File,
+  options?: { schoolUdiseCode?: string }
+): Promise<UdisePulledRecord[]> {
+  const report = await parseUdisePortalSpreadsheetWithReport(file, options);
+  return report.records;
 }
 
 /**

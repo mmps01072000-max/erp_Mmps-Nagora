@@ -58,7 +58,7 @@ import {
 } from '../../lib/udiseChromeExtensionBuilder';
 import {
   matchPulledRecordsToErp,
-  parseUdisePortalSpreadsheet,
+  parseUdisePortalSpreadsheetWithReport,
   UdisePulledRecord,
 } from '../../lib/udiseReverseSyncUtils';
 
@@ -196,6 +196,14 @@ export const UdisePlusAutoHub: React.FC = () => {
 
   // 2-Way Reverse Sync (UDISE+ -> ERP Pull) State
   const [pulledRecords, setPulledRecords] = useState<UdisePulledRecord[]>([]);
+  const [pullDiagnostics, setPullDiagnostics] = useState<{
+    source: 'EXCEL' | 'EXTENSION';
+    totalRows: number;
+    penFound: number;
+    apaarFound: number;
+    maskedPenCount: number;
+    detectedHeaders: string[];
+  } | null>(null);
   const [overwriteExisting, setOverwriteExisting] = useState<boolean>(false);
   const [markVerifiedOnMatch, setMarkVerifiedOnMatch] = useState<boolean>(true);
   const [matchByNameParentFirst, setMatchByNameParentFirst] = useState<boolean>(true);
@@ -224,12 +232,26 @@ export const UdisePlusAutoHub: React.FC = () => {
       }
       if (ev.data.type === 'MMPS_UDISE_PULLED_DATA') {
         const recs = Array.isArray(ev.data.records) ? (ev.data.records as UdisePulledRecord[]) : [];
+        const penFound = recs.filter((r) => /^\d{11}$/.test(String(r.penNumber || '').trim())).length;
+        const apaarFound = recs.filter((r) => /^\d{12}$/.test(String(r.apaarId || '').trim())).length;
         setPulledRecords(recs);
+        setPullDiagnostics(
+          recs.length > 0
+            ? {
+                source: 'EXTENSION',
+                totalRows: recs.length,
+                penFound,
+                apaarFound,
+                maskedPenCount: 0,
+                detectedHeaders: [],
+              }
+            : null
+        );
         if (recs.length > 0) {
           showToast(
             lang === 'hi'
-              ? `UDISE+ पोर्टल से ${recs.length} छात्रों का डेटा (PEN/प्रोफाइल) प्राप्त हुआ! नीचे जाँचकर Apply करें।`
-              : `Pulled ${recs.length} student record(s) from UDISE+ Extension! Review and Apply below.`
+              ? `UDISE+ Extension से ${recs.length} छात्र प्राप्त हुए (${penFound} PEN • ${apaarFound} APAAR)! नीचे जाँचकर Apply करें।`
+              : `Pulled ${recs.length} student(s) from Extension (${penFound} PEN • ${apaarFound} APAAR)! Review and Apply below.`
           );
         } else {
           showToast(
@@ -857,18 +879,28 @@ export const UdisePlusAutoHub: React.FC = () => {
     if (!file) return;
     setIsParsingPullFile(true);
     try {
-      const parsed = await parseUdisePortalSpreadsheet(file);
-      setPulledRecords(parsed);
+      const report = await parseUdisePortalSpreadsheetWithReport(file, {
+        schoolUdiseCode: coreDirectory.settings.uDiseCode,
+      });
+      setPulledRecords(report.records);
+      setPullDiagnostics({
+        source: 'EXCEL',
+        totalRows: report.records.length,
+        penFound: report.penCount,
+        apaarFound: report.apaarCount,
+        maskedPenCount: report.maskedPenCount,
+        detectedHeaders: report.detectedHeaders,
+      });
       setPullClassFilter('ALL');
       appendLog(
         lang === 'hi' ? 'UDISE+ Excel फ़ाइल पढ़ी गई' : 'Parsed UDISE+ Portal Spreadsheet',
-        `${file.name} (${parsed.length} rows)`,
-        'info'
+        `${file.name} (${report.records.length} rows, ${report.penCount} PEN, ${report.apaarCount} APAAR)`,
+        report.penCount > 0 ? 'success' : 'warning'
       );
       showToast(
         lang === 'hi'
-          ? `${file.name} से ${parsed.length} छात्रों का UDISE+ डेटा लोड हो गया — नाम/पिता/माता से मिलान प्रीव्यू देखें!`
-          : `Loaded ${parsed.length} student rows from ${file.name} — preview Name/Father/Mother matches below!`
+          ? `${file.name} से ${report.records.length} छात्र लोड हुए (${report.penCount} PEN • ${report.apaarCount} APAAR) — नीचे प्रीव्यू देखें!`
+          : `Loaded ${report.records.length} rows from ${file.name} (${report.penCount} PEN • ${report.apaarCount} APAAR) — preview below!`
       );
     } catch {
       showToast(
@@ -905,6 +937,7 @@ export const UdisePlusAutoHub: React.FC = () => {
     if (pullClassFilter === 'ALL') {
       clearPulledDataInUdiseExtension();
       setPulledRecords([]);
+      setPullDiagnostics(null);
     }
     appendLog(
       lang === 'hi' ? 'UDISE+ → ERP 2-Way सिंक पूर्ण' : 'Applied UDISE+ → ERP 2-Way Pull',
@@ -1669,8 +1702,18 @@ export const UdisePlusAutoHub: React.FC = () => {
                     <Puzzle className="w-3.5 h-3.5" />
                     <span>{lang === 'hi' ? 'तरीका 1: लाइव Chrome Extension से' : 'Method 1: Live via Chrome Extension'}</span>
                   </span>
-                  <span className={`text-[11px] font-bold ${extDetected ? 'text-emerald-600' : 'text-amber-600'}`}>
-                    {extDetected ? `v${extVersion} Connected` : 'Extension v1.3.0'}
+                  <span
+                    className={`text-[11px] font-bold ${
+                      extDetected && extVersion === UDISE_EXTENSION_VERSION
+                        ? 'text-emerald-600'
+                        : 'text-amber-600'
+                    }`}
+                  >
+                    {extDetected
+                      ? extVersion === UDISE_EXTENSION_VERSION
+                        ? `v${extVersion} Connected`
+                        : `v${extVersion} (Update to v${UDISE_EXTENSION_VERSION})`
+                      : `Extension v${UDISE_EXTENSION_VERSION}`}
                   </span>
                 </div>
                 <h3 className="text-sm font-black text-slate-900">
@@ -1681,8 +1724,8 @@ export const UdisePlusAutoHub: React.FC = () => {
                 <ol className="text-xs text-slate-600 space-y-1 list-decimal pl-4">
                   <li>
                     {lang === 'hi'
-                      ? 'UDISE+ पोर्टल पर किसी भी कक्षा की Student List या Student Profile खोलें।'
-                      : 'Open any Class Student List or Student Profile on sdms.udiseplus.gov.in.'}
+                      ? 'UDISE+ पोर्टल पर School Dashboard → List of All Students या कक्षा की Student List खोलें।'
+                      : 'Open School Dashboard → List of All Students (or any Class List) on sdms.udiseplus.gov.in.'}
                   </li>
                   <li>
                     {lang === 'hi'
@@ -1691,8 +1734,8 @@ export const UdisePlusAutoHub: React.FC = () => {
                   </li>
                   <li>
                     {lang === 'hi'
-                      ? 'अब यहाँ आकर नीचे वाला बटन दबाएँ — सभी कैप्चर छात्र तुरंत मैच हो जाएँगे!'
-                      : 'Return here and click the button below to load and match every captured student!'}
+                      ? 'अब यहाँ आकर नीचे वाला बटन दबाएँ — सभी कैप्चर छात्र व 11-अंकीय PEN तुरंत मैच हो जाएँगे!'
+                      : 'Return here and click the button below to load and match every captured student & 11-digit PEN!'}
                   </li>
                 </ol>
               </div>
@@ -1705,14 +1748,18 @@ export const UdisePlusAutoHub: React.FC = () => {
                   <ArrowDownToLine className="w-4 h-4" />
                   <span>{lang === 'hi' ? 'Extension से कैप्चर डेटा लोड करें' : 'Pull Captured Data from Extension'}</span>
                 </button>
-                {!extDetected && (
+                {(!extDetected || extVersion !== UDISE_EXTENSION_VERSION) && (
                   <button
                     type="button"
                     onClick={() => setActiveTab('extension')}
-                    className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold cursor-pointer"
+                    className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-xs font-extrabold cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>{lang === 'hi' ? 'v1.3.0 डाउनलोड करें' : 'Get v1.3.0'}</span>
+                    <span>
+                      {lang === 'hi'
+                        ? `v${UDISE_EXTENSION_VERSION} ${extDetected ? 'अपडेट करें' : 'डाउनलोड करें'}`
+                        : `${extDetected ? 'Update to' : 'Get'} v${UDISE_EXTENSION_VERSION}`}
+                    </span>
                   </button>
                 )}
               </div>
@@ -1889,13 +1936,45 @@ export const UdisePlusAutoHub: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setPulledRecords([])}
+                      onClick={() => {
+                        setPulledRecords([]);
+                        setPullDiagnostics(null);
+                      }}
                       className="px-2.5 py-2 rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 text-xs font-bold cursor-pointer"
                     >
                       {lang === 'hi' ? 'साफ़ करें' : 'Clear'}
                     </button>
                   </div>
                 </div>
+
+                {pullDiagnostics && pullDiagnostics.totalRows > 0 && pullDiagnostics.penFound === 0 && (
+                  <div className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-950 space-y-1">
+                    <div className="font-black flex items-center gap-1.5 text-amber-900">
+                      <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                      <span>
+                        {pullDiagnostics.maskedPenCount > 0
+                          ? lang === 'hi'
+                            ? `इस फ़ाइल में ${pullDiagnostics.maskedPenCount} छात्रों का PEN नंबर "****" के रूप में मास्क्ड है — असली 11-अंकीय PEN नहीं मिला।`
+                            : `${pullDiagnostics.maskedPenCount} rows have masked "****" PEN numbers — unmasked 11-digit PEN not found.`
+                          : lang === 'hi'
+                          ? `इस ${pullDiagnostics.source === 'EXCEL' ? 'Excel फ़ाइल' : 'UDISE+ स्क्रीन'} में 11-अंकीय Student PEN (National Code) नहीं मिला।`
+                          : `No 11-digit Student PEN (National Code) was found in this ${pullDiagnostics.source === 'EXCEL' ? 'spreadsheet' : 'UDISE+ page'}.`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-amber-900/90 leading-relaxed">
+                      {lang === 'hi'
+                        ? `सही तरीका: UDISE+ SDMS पोर्टल पर "School Dashboard → List of All Students" खोलकर वहाँ से पूरा Excel डाउनलोड करें, या नया Extension v${UDISE_EXTENSION_VERSION} इंस्टॉल करके उसी पेज पर "⬇ Pull PEN & Data" दबाएँ (जहाँ 11-अंकीय Student PEN / National Code साफ दिखता है)।`
+                        : `How to get PEN: Open "School Dashboard → List of All Students" on sdms.udiseplus.gov.in and download that Excel, or use Extension v${UDISE_EXTENSION_VERSION} on that screen where the 11-digit Student PEN / National Code is visible.`}
+                    </p>
+                    {pullDiagnostics.detectedHeaders.length > 0 && (
+                      <div className="text-[10.5px] font-mono text-amber-800/90 pt-0.5">
+                        {lang === 'hi' ? 'फ़ाइल में मिले कॉलम: ' : 'Detected columns: '}
+                        {pullDiagnostics.detectedHeaders.slice(0, 14).join(' • ')}
+                        {pullDiagnostics.detectedHeaders.length > 14 ? ' ...' : ''}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="overflow-x-auto max-h-[460px]">
