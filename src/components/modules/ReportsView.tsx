@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   ExcelThemeId,
   StyledExcelSheet,
@@ -1328,42 +1329,27 @@ export const ReportsView: React.FC = () => {
       {/* 8 REPORT MODULE SELECTOR CARDS                                    */}
       {/* ================================================================= */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 no-print">
-        {reportTabs.map((tab) => {
+        {reportTabs.map((tab, idx) => {
           const Icon = tab.icon;
           const isSelected = activeReport === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveReport(tab.id)}
-              className={`p-3.5 rounded-xl border-2 text-left transition-all cursor-pointer flex items-start gap-3 ${
-                isSelected
-                  ? `bg-gradient-to-r ${tab.badgeColor} text-white border-amber-300 shadow-md scale-[1.01]`
-                  : 'bg-white/95 hover:bg-white text-slate-800 border-slate-200 hover:border-blue-300 shadow-2xs'
-              }`}
+              onClick={() => {
+                playRoyalTabSound();
+                setActiveReport(tab.id);
+              }}
+              className={`p-3.5 rounded-2xl text-left transition-all cursor-pointer flex items-start gap-3 ${getRoyalGlossyTabClass(idx, isSelected)}`}
             >
-              <div
-                className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                  isSelected
-                    ? 'bg-white/20 text-amber-200'
-                    : 'bg-blue-50 text-[#0018A8]'
-                }`}
-              >
+              <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                 <Icon className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <p
-                  className={`text-xs font-extrabold leading-snug ${
-                    isSelected ? 'text-white' : 'text-[#0B1D51]'
-                  }`}
-                >
+                <p className="text-xs font-extrabold leading-snug">
                   {lang === 'hi' ? tab.titleHi : tab.titleEn}
                 </p>
-                <p
-                  className={`text-[11px] mt-0.5 line-clamp-2 ${
-                    isSelected ? 'text-blue-100' : 'text-slate-500'
-                  }`}
-                >
+                <p className="text-[11px] mt-0.5 line-clamp-2 opacity-90">
                   {tab.subtitleHi}
                 </p>
               </div>

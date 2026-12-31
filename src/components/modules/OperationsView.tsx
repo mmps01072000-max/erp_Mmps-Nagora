@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   compressImageToDataUri,
   DEFAULT_SCHOOL_CREST,
@@ -524,28 +525,27 @@ export const OperationsView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/95 border border-orange-200 rounded-xl shadow-xs">
+        <div className="flex flex-wrap items-center gap-2 p-2 bg-[#fffdf8] border-2 border-[#dfc79c] rounded-2xl shadow-xs">
           {(
             [
-              ['notices', '1. सूचना व आदेश (Notices)', 'bg-orange-50 text-orange-800 border-orange-200 hover:bg-orange-100'],
-              ['transport', '2. बस रूट (Transport)', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
-              ['library', '3. पुस्तकालय (Library)', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
-              ['leaves', '4. अवकाश (Leaves)', 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
-              ['visitors', '5. आगंतुक व गेट पास (Gate Pass)', 'bg-blue-50 text-blue-900 border-blue-200 hover:bg-blue-100'],
-              ['inventory', '6. स्टॉक व फर्नीचर (Inventory)', 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100'],
+              ['notices', '1. सूचना व आदेश (Notices)'],
+              ['transport', '2. बस रूट (Transport)'],
+              ['library', '3. पुस्तकालय (Library)'],
+              ['leaves', '4. अवकाश (Leaves)'],
+              ['visitors', '5. आगंतुक व गेट पास (Gate Pass)'],
+              ['inventory', '6. स्टॉक व फर्नीचर (Inventory)'],
             ] as const
           )
             .filter(([id]) => allowedOpsSubTabs.includes(id))
-            .map(([id, label, tone]) => (
+            .map(([id, label], idx) => (
             <button
               key={id}
               type="button"
-              onClick={() => setSubTab(id)}
-              className={`px-3 py-2 text-xs font-extrabold rounded-lg cursor-pointer whitespace-nowrap border transition-all ${
-                subTab === id
-                  ? 'bg-gradient-to-r from-[#D90429] via-[#9B111E] to-[#0B1D51] text-white border-transparent shadow-sm'
-                  : tone
-              }`}
+              onClick={() => {
+                playRoyalTabSound();
+                setSubTab(id);
+              }}
+              className={`px-3.5 py-2 text-xs rounded-full cursor-pointer whitespace-nowrap transition-all ${getRoyalGlossyTabClass(idx, subTab === id)}`}
             >
               {label}
             </button>

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import { Exam, ExamAttendanceRecord, ExamScheduleItem, Student } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
@@ -1352,31 +1353,30 @@ export const ExamsView: React.FC = () => {
           </div>
         </div>
 
-        {/* 7 Colorful Sub-Tab Navigation Buttons */}
-        <div className="flex flex-wrap items-center gap-1.5 pt-2.5 border-t border-rose-200/60">
+        {/* Royal Multi-Color Glossy 3D Sub-Tab Navigation Buttons */}
+        <div className="flex flex-wrap items-center gap-2 pt-2.5 border-t border-[#e7d4b3]">
           {(
             [
-              ['exams', '1. Exams & Terms (परीक्षाएं)', Award, 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
-              ['datesheet', '2. Date Sheet (समय-सारणी)', Calendar, 'bg-blue-50 text-[#0018A8] border-blue-200 hover:bg-blue-100'],
-              ['attendance', '3. Exam Attendance (परीक्षा उपस्थिति)', ClipboardCheck, 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
-              ['seating', '4. Seating & Duty (बैठक/ड्यूटी)', Grid, 'bg-violet-50 text-violet-800 border-violet-200 hover:bg-violet-100'],
-              ['marks', '5. Marks Entry (अंक प्रविष्टि)', FileText, 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
-              ['results', '6. Broadsheet, Admit & Report Cards', Trophy, 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'],
-              ['tc', '7. Transfer Certificate (TC)', Users, 'bg-teal-50 text-teal-900 border-teal-200 hover:bg-teal-100'],
-              ['online_portal', '8. Online Result Link (फीस गेट)', Globe, 'bg-sky-50 text-sky-900 border-sky-300 hover:bg-sky-100'],
+              ['exams', '1. Exams & Terms (परीक्षाएं)', Award],
+              ['datesheet', '2. Date Sheet (समय-सारणी)', Calendar],
+              ['attendance', '3. Exam Attendance (परीक्षा उपस्थिति)', ClipboardCheck],
+              ['seating', '4. Seating & Duty (बैठक/ड्यूटी)', Grid],
+              ['marks', '5. Marks Entry (अंक प्रविष्टि)', FileText],
+              ['results', '6. Broadsheet, Admit & Report Cards', Trophy],
+              ['tc', '7. Transfer Certificate (TC)', Users],
+              ['online_portal', '8. Online Result Link (फीस गेट)', Globe],
             ] as const
           )
             .filter(([id]) => allowedExamSubTabs.includes(id))
-            .map(([id, label, Icon, inactiveColor]) => (
+            .map(([id, label, Icon], idx) => (
             <button
               key={id}
               type="button"
-              onClick={() => setSubTab(id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-extrabold rounded-xl border cursor-pointer transition-all whitespace-nowrap ${
-                subTab === id
-                  ? 'bg-gradient-to-r from-[#D90429] via-[#9333EA] to-[#0018A8] text-white border-transparent shadow-md'
-                  : inactiveColor
-              }`}
+              onClick={() => {
+                playRoyalTabSound();
+                setSubTab(id);
+              }}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2 text-xs rounded-full cursor-pointer transition-all whitespace-nowrap ${getRoyalGlossyTabClass(idx, subTab === id)}`}
             >
               <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{label}</span>

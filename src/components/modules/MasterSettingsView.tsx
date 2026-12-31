@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   ActiveTab,
   DEFAULT_PORTAL_PERMISSIONS,
@@ -592,28 +593,23 @@ export const MasterSettingsView: React.FC = () => {
 
       {/* COMPACT SPLIT-PANE WORKSPACE: Left Sticky Colorful Category Rail + Right Immediate Workspace */}
       <div className="flex flex-col lg:flex-row gap-3 items-start">
-        {/* LEFT STICKY RAIL (Compact Horizontal Strip on Mobile, Vertical Sticky Sidebar on Desktop) */}
-        <aside className="w-full lg:w-56 shrink-0 lg:sticky lg:top-16 bg-white border border-slate-200 rounded-xl p-1.5 shadow-2xs">
-          <div className="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible pb-1 lg:pb-0">
-            {filteredTabs.map((cat) => {
+        {/* LEFT STICKY RAIL: Multi-Color Website-Style 3D Glossy Category Tabs */}
+        <aside className="w-full lg:w-60 shrink-0 lg:sticky lg:top-16 bg-[#fffdf8] border-2 border-[#dfc79c] rounded-2xl p-2 shadow-sm">
+          <div className="flex lg:flex-col gap-1.5 overflow-x-auto lg:overflow-x-visible pb-1 lg:pb-0">
+            {filteredTabs.map((cat, idx) => {
               const Icon = cat.icon;
               const isActive = activeTab === cat.id;
               return (
                 <button
                   key={cat.id}
                   type="button"
-                  onClick={() => setActiveTab(cat.id)}
-                  className={`flex items-center gap-2 px-2.5 py-2 rounded-lg text-left text-xs font-bold transition-all cursor-pointer shrink-0 lg:w-full ${
-                    isActive
-                      ? cat.activeClass
-                      : 'text-slate-700 hover:bg-slate-100'
-                  }`}
+                  onClick={() => {
+                    playRoyalTabSound();
+                    setActiveTab(cat.id);
+                  }}
+                  className={`flex items-center gap-2 px-3 py-2 rounded-full text-left text-xs transition-all cursor-pointer shrink-0 lg:w-full ${getRoyalGlossyTabClass(idx, isActive)}`}
                 >
-                  <span
-                    className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
-                      isActive ? 'bg-white/20 text-white' : cat.iconBg
-                    }`}
-                  >
+                  <span className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center shrink-0">
                     <Icon className="w-3.5 h-3.5" />
                   </span>
                   <span className="truncate">{lang === 'hi' ? cat.labelHi : cat.labelEn}</span>

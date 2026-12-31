@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   AdmissionRequest,
   SocialAdCampaign,
@@ -802,19 +803,18 @@ export const SocialPromotionView: React.FC = () => {
           ] as const
         )
           .filter((tab) => allowedPromoSubTabs.includes(tab.id))
-          .map((tab) => {
+          .map((tab, idx) => {
           const Icon = tab.icon;
           const active = subTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setSubTab(tab.id)}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                active
-                  ? 'bg-[#0B1D51] text-white'
-                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
-              }`}
+              onClick={() => {
+                playRoyalTabSound();
+                setSubTab(tab.id);
+              }}
+              className={`flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm transition-all whitespace-nowrap shrink-0 cursor-pointer ${getRoyalGlossyTabClass(idx, active)}`}
             >
               <Icon className="w-4 h-4 shrink-0" />
               <span>{lang === 'hi' ? tab.hi : tab.en}</span>

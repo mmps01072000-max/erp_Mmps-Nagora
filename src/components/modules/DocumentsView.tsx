@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   CustomDocumentTemplate,
   DocumentBorderStyle,
@@ -2710,21 +2711,20 @@ export const DocumentsView: React.FC = () => {
           },
         ]
           .filter((tab) => allowedDocumentSubTabs.includes(tab.id))
-          .map((tab) => {
+          .map((tab, idx) => {
           const Icon = tab.icon;
           const active = activeSubTab === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
-              onClick={() => setActiveSubTab(tab.id)}
-              className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap border ${
-                active
-                  ? 'bg-gradient-to-r from-[#0B1D51] via-[#312E81] to-[#D90429] text-white border-transparent shadow-md scale-[1.01]'
-                  : tab.tone
-              }`}
+              onClick={() => {
+                playRoyalTabSound();
+                setActiveSubTab(tab.id);
+              }}
+              className={`inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs transition-all cursor-pointer whitespace-nowrap ${getRoyalGlossyTabClass(idx, active)}`}
             >
-              <Icon className="w-3.5 h-3.5" />
+              <Icon className="w-3.5 h-3.5 shrink-0" />
               <span>{lang === 'hi' ? tab.labelHi : tab.labelEn}</span>
             </button>
           );

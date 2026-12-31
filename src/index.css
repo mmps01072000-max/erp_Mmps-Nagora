@@ -312,23 +312,73 @@
     0 2px 5px -2px rgba(15, 23, 42, 0.25);
 }
 
-/* Warm Royal Heritage Accent Framing for Inner Module Workspaces */
+/* Warm Royal Heritage Accent Framing for ALL Inner Module Sub-Menu Workspaces */
 .mmps-royal-module-workspace {
   --royal-gold-border: #e4cfa6;
 }
 
-.mmps-royal-module-workspace > .mmps-module-inner-stage > div > .bg-white,
-.mmps-royal-module-workspace > .mmps-module-inner-stage > section.bg-white {
-  border-color: rgba(214, 184, 132, 0.72);
-  box-shadow: 0 4px 16px -6px rgba(94, 20, 16, 0.1);
+/* Give every inner white card & panel the signature Cashbook warm parchment-gold frame */
+.mmps-royal-module-workspace .mmps-module-inner-stage .bg-white:not(.mmps-print-sheet):not(.mmps-a4-page-sheet):not(.mmps-no-royal-card) {
+  border-color: rgba(214, 184, 132, 0.78);
 }
 
-/* Never apply 3D button styling inside printable documents */
+.mmps-royal-module-workspace > .mmps-module-inner-stage > div > .bg-white,
+.mmps-royal-module-workspace > .mmps-module-inner-stage > section.bg-white,
+.mmps-royal-module-workspace .mmps-module-inner-stage [class*="rounded-2xl"][class*="bg-white"] {
+  box-shadow: 0 5px 18px -6px rgba(94, 20, 16, 0.12);
+}
+
+/* Royal Heritage Table Header Styling across all Sub-Menu data registers (never inside printable documents) */
+.mmps-royal-module-workspace table:not(.mmps-print-sheet table):not(.mmps-a4-page-sheet table) thead th {
+  background: linear-gradient(180deg, #fff8e6 0%, #f5e6c5 100%);
+  color: #5e1410;
+  border-bottom: 2px solid #dfc596;
+}
+
+/* Elevate inner pastel/tinted sub-tab buttons across all modules with tactile 3D glossy bevel */
+.mmps-royal-module-workspace
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="-50"][class*="border-"] {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 2.5px 0 rgba(120, 53, 15, 0.16),
+    0 4px 10px -4px rgba(30, 41, 59, 0.16);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease;
+}
+
+.mmps-royal-module-workspace
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="-50"][class*="border-"]:hover {
+  transform: translateY(-1.5px);
+  filter: brightness(1.02);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 4px 0 rgba(120, 53, 15, 0.2),
+    0 7px 14px -4px rgba(30, 41, 59, 0.2);
+}
+
+.mmps-royal-module-workspace
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="-50"][class*="border-"]:active {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 1px 0 rgba(120, 53, 15, 0.18);
+}
+
+/* Never apply 3D button or table header styling inside printable documents */
 .mmps-print-sheet button,
 .mmps-a4-page-sheet button,
 #mmps-global-print-stage button {
   box-shadow: none !important;
   transform: none !important;
+}
+
+.mmps-print-sheet table thead th,
+.mmps-a4-page-sheet table thead th,
+#mmps-global-print-stage table thead th {
+  background: initial;
+  color: inherit;
+  border-bottom-color: inherit;
 }
 
 @keyframes mmps-coin-drift {

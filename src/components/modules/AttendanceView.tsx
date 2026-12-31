@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import { AttendanceStatus, HolidayCategory, SchoolHoliday } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
@@ -1229,25 +1230,24 @@ export const AttendanceView: React.FC = () => {
         <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/95 border border-emerald-200 rounded-xl shadow-xs">
           {(
             [
-              ['register', '1. Class Register (दैनिक)', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
-              ['qr', '2. QR Check-in', 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'],
-              ['teachers', '3. Staff Attendance', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
-              ['monthly', '4. Monthly Report (मासिक)', 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'],
-              ['holidays', '5. Holidays (अवकाश कैलेंडर)', 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
-              ['auto_generator', '⚡ 6. Auto 75%–90% Attendance', 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'],
+              ['register', '1. Class Register (दैनिक)'],
+              ['qr', '2. QR Check-in'],
+              ['teachers', '3. Staff Attendance'],
+              ['monthly', '4. Monthly Report (मासिक)'],
+              ['holidays', '5. Holidays (अवकाश कैलेंडर)'],
+              ['auto_generator', '⚡ 6. Auto 75%–90% Attendance'],
             ] as const
           )
             .filter(([id]) => allowedAttendanceSubTabs.includes(id))
-            .map(([id, label, tone]) => (
+            .map(([id, label], idx) => (
             <button
               key={id}
               type="button"
-              onClick={() => setSubTab(id)}
-              className={`px-3 py-2 text-xs font-extrabold rounded-lg transition-all cursor-pointer whitespace-nowrap border ${
-                subTab === id
-                  ? 'bg-gradient-to-r from-[#064E3B] via-[#047857] to-[#0018A8] text-white border-transparent shadow-sm'
-                  : tone
-              }`}
+              onClick={() => {
+                playRoyalTabSound();
+                setSubTab(id);
+              }}
+              className={`px-3.5 py-2 text-xs rounded-full transition-all cursor-pointer whitespace-nowrap ${getRoyalGlossyTabClass(idx, subTab === id)}`}
             >
               {label}
             </button>

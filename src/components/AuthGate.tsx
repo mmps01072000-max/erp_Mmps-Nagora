@@ -54,6 +54,7 @@ import {
   trackMetaLeadEvent,
 } from '../lib/metaPixelUtils';
 import { PublicWebsiteShowcase } from './PublicWebsiteShowcase';
+import { LiveCalendarWatch } from './LiveCalendarWatch';
 import { websiteSoundEngine } from '../lib/websiteSoundEngine';
 
 const DEFAULT_PUBLIC_NOTICES: Notice[] = [
@@ -538,25 +539,28 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   if (authLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-2xl p-8 text-center shadow-sm">
-          <div className="w-64 mx-auto mb-5 p-2 bg-white rounded-xl border border-slate-100">
-            <img
-              src={schoolLogo}
-              alt="Madani Memorial Public School"
-              className="w-full h-16 object-contain"
-              referrerPolicy="no-referrer"
-            />
+      <div className="min-h-screen mmps-cashbook-canvas flex items-center justify-center p-6">
+        <div className="w-full max-w-md bg-white/95 border-2 border-[#d6c29d] rounded-2xl overflow-hidden text-center shadow-xl">
+          <div className="h-2 bg-gradient-to-r from-[#5e1410] via-[#f5c46b] to-[#b54513]" />
+          <div className="p-8">
+            <div className="w-64 mx-auto mb-5 p-2.5 bg-[#fffdf8] rounded-xl border-2 border-[#e7d4ae] shadow-xs">
+              <img
+                src={schoolLogo}
+                alt="Madani Memorial Public School"
+                className="w-full h-16 object-contain"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <div className="w-11 h-11 mx-auto mb-3 rounded-full bg-gradient-to-br from-[#8c1d18] to-[#c95615] border-2 border-[#f5c46b] flex items-center justify-center shadow-md">
+              <RefreshCw className="w-5 h-5 text-amber-200 animate-spin" />
+            </div>
+            <h2 className="text-base font-extrabold text-[#7a1e14] font-royal-en">
+              Madani Memorial Public School
+            </h2>
+            <p className="text-xs text-[#6d4c3d] mt-1 font-medium">
+              Connecting to school website &amp; ERP portal...
+            </p>
           </div>
-          <div className="w-10 h-10 mx-auto mb-3 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center">
-            <RefreshCw className="w-5 h-5 text-[#0018A8] animate-spin" />
-          </div>
-          <h2 className="text-base font-bold text-slate-900">
-            Madani Memorial Public School
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Connecting to school website &amp; ERP portal...
-          </p>
         </div>
       </div>
     );
@@ -1729,607 +1733,803 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     }
 
     // =========================================================================
-    // SCREEN B: STRICT ID & PASSWORD LOGIN SCREEN (No Public Student/Teacher Dropdowns)
+    // SCREEN B: ROYAL HERITAGE STRICT ID & PASSWORD LOGIN SCREEN
     // =========================================================================
+    const loginWebConfig = getMergedWebsiteConfig(
+      coreDirectory.websiteConfig,
+      s.activeAcademicYear || '2026-27'
+    );
+    const loginSchoolNameHi =
+      currentSchoolTenant?.schoolName ||
+      loginWebConfig.headerTitleHi ||
+      'मदनी मेमोरियल पब्लिक स्कूल';
+    const loginSchoolNameEn =
+      currentSchoolTenant?.schoolName ||
+      loginWebConfig.headerTitleEn ||
+      'Madani Memorial Public School';
+
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col justify-between p-4 md:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-2 max-w-5xl w-full mx-auto">
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigateWebsiteSection('')}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
-            >
-              <ArrowLeft className="w-4 h-4 text-amber-300" />
-              <span>
-                {lang === 'hi'
-                  ? '← मुख्य स्कूल वेबसाइट पर वापस जाएं'
-                  : '← Back to School Website'}
-              </span>
-            </button>
-            <PWAInstallButton lang={lang} />
-            <button
-              type="button"
-              onClick={() => {
-                window.location.href = '/?portal=bus_driver';
-              }}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer shadow-xs whitespace-nowrap"
-            >
-              <Bus className="w-4 h-4 text-amber-300 shrink-0" />
-              <span>{lang === 'hi' ? '🚌 बस ड्राइवर ऐप' : '🚌 Bus Driver App'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setManualModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shadow-xs whitespace-nowrap"
-            >
-              <BookOpen className="w-4 h-4 shrink-0" />
-              <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}</span>
-            </button>
-          </div>
+      <div className="min-h-screen mmps-cashbook-canvas mmps-royal-erp-shell flex flex-col justify-between p-3 sm:p-5 relative overflow-hidden">
+        {/* Subtle decorative royal golden sparkles matching Cashbook & ERP */}
+        <span
+          aria-hidden="true"
+          className="pointer-events-none select-none hidden sm:block absolute top-28 left-8 text-amber-400/50 text-lg"
+        >
+          ✦
+        </span>
+        <span
+          aria-hidden="true"
+          className="pointer-events-none select-none hidden sm:block absolute bottom-20 right-10 text-amber-500/40 text-xl"
+        >
+          ✦
+        </span>
 
-          <div className="inline-flex items-center gap-1 p-1 bg-white border border-slate-200 rounded-lg shadow-2xs">
-            <button
-              type="button"
-              onClick={() => setLang('en')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                lang === 'en' ? 'bg-[#0018A8] text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              English
-            </button>
-            <button
-              type="button"
-              onClick={() => setLang('hi')}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                lang === 'hi' ? 'bg-[#D90429] text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              हिन्दी
-            </button>
-          </div>
-        </div>
+        {/* 1. ROYAL HERITAGE TOP HEADER BAR (Matches Cashbook & Website) */}
+        <header className="relative z-10 w-full max-w-5xl mx-auto mmps-cashbook-header rounded-2xl px-3.5 py-2.5 sm:px-5 sm:py-3 border-2 border-[#f5c46b]/60 shadow-lg text-white">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  websiteSoundEngine.playClick('nav');
+                  navigateWebsiteSection('');
+                }}
+                className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-extrabold text-[#4a1806] bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] border border-[#fff2bf] cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 text-[#7a1e14]" />
+                <span>
+                  {lang === 'hi' ? 'मुख्य वेबसाइट' : 'School Website'}
+                </span>
+              </button>
 
-        <div className="w-full max-w-5xl mx-auto bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm my-3">
-          {/* Top Brand Ribbon in School Red & Royal Blue */}
-          <div className="h-2 bg-gradient-to-r from-[#D90429] via-[#7B0D69] to-[#0018A8]" />
-
-          <div className="grid grid-cols-1 md:grid-cols-12">
-            <div className="md:col-span-6 bg-gradient-to-br from-[#0B1D51] via-[#102A71] to-[#1D3B8B] text-white p-8 md:p-10 flex flex-col justify-between">
-              <div>
-                <div className="bg-white rounded-xl p-4 mb-6 shadow-md border border-white/20">
+              <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-amber-200/30">
+                <div className="w-7 h-7 rounded-full bg-white/95 border border-[#f5c46b] p-0.5 flex items-center justify-center shadow-xs shrink-0">
                   <img
-                    src={schoolLogo}
-                    alt="Madani Memorial Public School — Nagora, Badnawar, Dhar (M.P.)"
-                    className="w-full h-24 object-contain"
-                    referrerPolicy="no-referrer"
+                    src={DEFAULT_SCHOOL_CREST}
+                    alt="School Crest"
+                    className="w-full h-full object-contain"
                   />
                 </div>
-
-                <h1 className="text-2xl font-extrabold tracking-tight leading-snug text-balance">
-                  {currentSchoolTenant?.schoolName ||
-                    (lang === 'hi' ? 'मदनी मेमोरियल पब्लिक स्कूल' : 'Madani Memorial Public School')}
-                </h1>
-                <p className="text-sm text-blue-100 mt-1.5 font-medium">
-                  {currentSchoolTenant?.address
-                    ? `${currentSchoolTenant.address}${currentSchoolTenant.district ? `, ${currentSchoolTenant.district}` : ''}`
-                    : lang === 'hi'
-                    ? 'नगोरा, बदनावर, जिला धार (म.प्र.)'
-                    : 'Nagora, Badnawar, Dist. Dhar (Madhya Pradesh)'}
-                </p>
-
-                <div className="mt-6 space-y-2.5 text-xs text-blue-100">
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-[#FF4D6D] shrink-0" />
-                    <span>
-                      {lang === 'hi'
-                        ? 'सुरक्षित व्यक्तिगत लॉगिन — केवल अपनी विशिष्ट ID एवं पासवर्ड से प्रवेश'
-                        : 'Secure Personal Login — Access strictly with your assigned ID & Password'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-[#FF4D6D] shrink-0" />
-                    <span>
-                      {lang === 'hi'
-                        ? 'छात्र उपस्थिति, फीस रसीद, प्रवेश पत्र एवं प्रगति पत्रक'
-                        : 'Attendance, Fee Receipts, Admit Cards & Report Cards'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-[#FF4D6D] shrink-0" />
-                    <span>
-                      {lang === 'hi'
-                        ? '24×7 लाइव क्लाउड सिंक (https://mmpsnagora.in)'
-                        : '24×7 Live Cloud Sync on https://mmpsnagora.in'}
-                    </span>
-                  </div>
+                <div className="leading-tight">
+                  <p className="text-[11px] font-black tracking-wide text-amber-200 uppercase">
+                    {lang === 'hi' ? 'सुरक्षित ईआरपी लॉगिन पोर्टल' : 'SECURE ERP LOGIN PORTAL'}
+                  </p>
+                  <p className="text-[10px] font-semibold text-amber-100/85">
+                    {lang === 'hi'
+                      ? `सत्र: ${s.activeAcademicYear || '2026-27'}`
+                      : `Session: ${s.activeAcademicYear || '2026-27'}`}
+                  </p>
                 </div>
-              </div>
-
-              <div className="pt-6 border-t border-white/15 mt-8 text-xs text-blue-200 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => navigateWebsiteSection('')}
-                  className="font-extrabold text-amber-300 hover:underline cursor-pointer"
-                >
-                  {lang === 'hi' ? '← स्कूल वेबसाइट होमपेज खोलें' : '← Visit School Website Homepage'}
-                </button>
-                <span className="font-mono text-[11px] text-rose-300">{activeSchoolId}</span>
               </div>
             </div>
 
-            <div className="md:col-span-6 p-6 md:p-10 flex flex-col justify-center bg-white">
-              <div className="mb-3">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#D90429] mb-1">
-                  {t(lang, 'desktopErp')}
-                </p>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-[#0B1D51]">
-                  {lang === 'hi'
-                    ? 'एडमिन, शिक्षक एवं छात्र पोर्टल लॉगिन'
-                    : 'Admin, Teacher & Student Portal Login'}
-                </h2>
-              </div>
-
-              {/* Multi-School Selector Dropdown on Login Card (if multiple schools registered) */}
-              {schoolsRegistry.length > 1 && (
-                <div className="mb-3 p-2.5 rounded-xl bg-amber-50/90 border border-amber-300">
-                  <label className="flex items-center justify-between text-[11px] font-extrabold text-[#0B1D51] mb-1">
-                    <span className="inline-flex items-center gap-1.5">
-                      <Building2 className="w-3.5 h-3.5 text-[#D90429]" />
-                      <span>
-                        {lang === 'hi'
-                          ? '🏫 अपना विद्यालय चुनें (Select School):'
-                          : '🏫 Select Your School:'}
-                      </span>
-                    </span>
-                  </label>
-                  <select
-                    value={activeSchoolId}
-                    onChange={(e) => {
-                      const nextId = e.target.value;
-                      switchActiveSchool(nextId);
-                      const foundSchool = schoolsRegistry.find((sch) => sch.id === nextId);
-                      if (foundSchool && portalLoginMode === 'ADMIN') {
-                        setLoginId(foundSchool.adminLoginId);
-                        setPinCode('');
-                      }
-                    }}
-                    className="w-full h-9 px-2.5 text-xs font-extrabold bg-white border border-amber-300 rounded-lg text-slate-900 focus:outline-none focus:border-[#0018A8] cursor-pointer"
-                  >
-                    {schoolsRegistry.map((sch, idx) => (
-                      <option key={sch.id} value={sch.id}>
-                        #{idx + 1} {sch.schoolName} ({sch.code})
-                      </option>
-                    ))}
-                  </select>
+            <div className="flex flex-wrap items-center gap-2">
+              {loginWebConfig.showErpClock !== false && (
+                <div className="hidden md:block">
+                  <LiveCalendarWatch
+                    styleId={loginWebConfig.erpClockStyle || 'ROYAL_ANALOG'}
+                    lang={lang}
+                    use24Hour={Boolean(loginWebConfig.clockUse24Hour)}
+                    showSeconds={loginWebConfig.clockShowSeconds !== false}
+                    compact
+                    allowQuickCycle
+                  />
                 </div>
               )}
 
-              {/* 3-Tab Portal Selector: Student | Teacher | Admin */}
-              <div className="grid grid-cols-3 gap-1.5 p-1.5 bg-slate-100 border border-slate-200 rounded-xl mb-4">
+              <PWAInstallButton lang={lang} />
+
+              <button
+                type="button"
+                onClick={() => {
+                  websiteSoundEngine.playClick('nav');
+                  window.location.href = '/?portal=bus_driver';
+                }}
+                className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold text-white bg-gradient-to-b from-[#22c55e] via-[#15803d] to-[#14532d] border border-[#86efac]/70 cursor-pointer whitespace-nowrap"
+              >
+                <Bus className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                <span>{lang === 'hi' ? 'बस ड्राइवर ऐप' : 'Bus Driver App'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  websiteSoundEngine.playClick('nav');
+                  setManualModalOpen(true);
+                }}
+                className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold text-white bg-gradient-to-b from-[#2563eb] via-[#1d4ed8] to-[#1e3a8a] border border-[#93c5fd]/70 cursor-pointer whitespace-nowrap"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-amber-200 shrink-0" />
+                <span>{lang === 'hi' ? 'यूज़र मैनुअल' : 'User Manuals'}</span>
+              </button>
+
+              {/* Royal HI | EN Pill Toggle matching Cashbook Header */}
+              <div className="inline-flex items-center p-0.5 rounded-full bg-[#3f0c09]/80 border border-[#f5c46b]/60 shadow-inner">
                 <button
                   type="button"
                   onClick={() => {
-                    setPortalLoginMode('STUDENT');
-                    setLoginId('');
-                    setPinCode('');
-                    setLocalLoginError(null);
-                    setShowPinReset(false);
-                    setShowTeacherOtpReset(false);
-                    setBrowserRoute('/login/student');
+                    websiteSoundEngine.playClick('nav');
+                    setLang('hi');
                   }}
-                  className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
-                    portalLoginMode === 'STUDENT'
-                      ? 'bg-[#D90429] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                  className={`mmps-no-3d px-2.5 py-1 text-[11px] font-black rounded-full transition-all cursor-pointer whitespace-nowrap ${
+                    lang === 'hi'
+                      ? 'bg-gradient-to-b from-[#ffe28a] to-[#e09d1f] text-[#4a1806] shadow-xs'
+                      : 'text-amber-100/80 hover:text-white'
                   }`}
                 >
-                  {lang === 'hi' ? '🎓 छात्र पोर्टल' : '🎓 Student'}
+                  HI
                 </button>
                 <button
                   type="button"
                   onClick={() => {
-                    setPortalLoginMode('TEACHER');
-                    setLoginId('');
-                    setPinCode('');
-                    setLocalLoginError(null);
-                    setShowPinReset(false);
-                    setShowTeacherOtpReset(false);
-                    setBrowserRoute('/login/teacher');
+                    websiteSoundEngine.playClick('nav');
+                    setLang('en');
                   }}
-                  className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
-                    portalLoginMode === 'TEACHER'
-                      ? 'bg-[#0018A8] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
+                  className={`mmps-no-3d px-2.5 py-1 text-[11px] font-black rounded-full transition-all cursor-pointer whitespace-nowrap ${
+                    lang === 'en'
+                      ? 'bg-gradient-to-b from-[#ffe28a] to-[#e09d1f] text-[#4a1806] shadow-xs'
+                      : 'text-amber-100/80 hover:text-white'
                   }`}
                 >
-                  {lang === 'hi' ? '👨‍🏫 शिक्षक' : '👨‍🏫 Teacher'}
+                  EN
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPortalLoginMode('ADMIN');
-                    setLoginId('');
-                    setPinCode('');
-                    setLocalLoginError(null);
-                    setShowPinReset(false);
-                    setShowTeacherOtpReset(false);
-                    setBrowserRoute('/login/admin');
-                  }}
-                  className={`py-2 px-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer ${
-                    portalLoginMode === 'ADMIN'
-                      ? 'bg-[#0B1D51] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {lang === 'hi' ? '👑 एडमिन' : '👑 Admin'}
-                </button>
-              </div>
-
-              {(authError || localLoginError) && (
-                <div className="mb-3 p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 font-semibold">
-                  {localLoginError || authError}
-                </div>
-              )}
-
-              {resetNotice && (
-                <div className="mb-3 p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 font-semibold">
-                  {resetNotice}
-                </div>
-              )}
-
-              {/* Strict ID & Password Form (No Class/Student/Teacher Public Dropdowns) */}
-              <form onSubmit={handleDirectLogin} className="space-y-4">
-                <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-[#0B1D51] font-semibold">
-                  {portalLoginMode === 'STUDENT'
-                    ? lang === 'hi'
-                      ? '🔒 विद्यार्थी पोर्टल लॉगिन: कृपया अपना रजिस्टर्ड 10 अंकों का मोबाइल नंबर और पासवर्ड (डिफ़ॉल्ट: Mmps@123) दर्ज करें।'
-                      : '🔒 Student Portal Login: Please enter your Registered 10-digit Mobile Number and Password (Default: Mmps@123).'
-                    : portalLoginMode === 'TEACHER'
-                    ? lang === 'hi'
-                      ? '🔒 शिक्षक पोर्टल लॉगिन: कृपया अपना रजिस्टर्ड 10 अंकों का मोबाइल नंबर और पासवर्ड (डिफ़ॉल्ट: Mmps@123) दर्ज करें।'
-                      : '🔒 Teacher Portal Login: Please enter your Registered 10-digit Mobile Number and Password (Default: Mmps@123).'
-                    : lang === 'hi'
-                    ? '🔒 कृपया अधिकृत सुपर एडमिन लॉगिन आईडी / ईमेल और सुरक्षा पिन दर्ज करें।'
-                    : '🔒 Please enter the authorized Super Admin Login ID / Email and Security PIN.'}
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    {portalLoginMode === 'STUDENT'
-                      ? lang === 'hi'
-                        ? 'रजिस्टर्ड मोबाइल नंबर (Registered Mobile Number) *'
-                        : 'Registered Mobile Number (10 Digits) *'
-                      : portalLoginMode === 'TEACHER'
-                      ? lang === 'hi'
-                        ? 'रजिस्टर्ड मोबाइल नंबर (Registered Mobile Number) *'
-                        : 'Registered Mobile Number (10 Digits) *'
-                      : lang === 'hi'
-                      ? 'सुपर एडमिन ईमेल / आईडी (Admin Email / ID) *'
-                      : 'Super Admin Email / Login ID *'}
-                  </label>
-                  <div className="relative">
-                    <UserCheck className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      required
-                      type="text"
-                      autoComplete="username"
-                      value={loginId}
-                      onChange={(e) => setLoginId(e.target.value)}
-                      placeholder={
-                        portalLoginMode === 'STUDENT'
-                          ? lang === 'hi'
-                            ? '10 अंकों का रजिस्टर्ड मोबाइल नंबर डालें'
-                            : 'Enter 10-digit Registered Mobile Number'
-                          : portalLoginMode === 'TEACHER'
-                          ? lang === 'hi'
-                            ? '10 अंकों का रजिस्टर्ड मोबाइल नंबर डालें'
-                            : 'Enter 10-digit Registered Mobile Number'
-                          : lang === 'hi'
-                          ? 'एडमिन ईमेल / लॉगिन आईडी डालें'
-                          : 'Enter Admin Email / Login ID'
-                      }
-                      className="w-full h-10 pl-10 pr-3.5 text-sm font-medium border border-slate-300 rounded-xl focus:outline-none focus:border-[#0018A8]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block text-xs font-bold text-slate-700">
-                      {lang === 'hi'
-                        ? 'पासवर्ड / सुरक्षा पिन (Password / Access PIN) *'
-                        : 'Password / Access PIN *'}
-                    </label>
-                    {portalLoginMode === 'ADMIN' && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowPinReset((prev) => !prev);
-                          setResetNotice(null);
-                        }}
-                        className="text-[11px] font-bold text-[#D90429] hover:underline cursor-pointer"
-                      >
-                        {showPinReset
-                          ? lang === 'hi'
-                            ? 'बंद करें (Close)'
-                            : 'Close Reset'
-                          : lang === 'hi'
-                          ? 'पिन / पासवर्ड रीसेट करें? (Reset PIN)'
-                          : 'Forgot / Reset PIN?'}
-                      </button>
-                    )}
-                    {portalLoginMode === 'TEACHER' && allowTeacherSelfPwdReset && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowTeacherOtpReset((prev) => !prev);
-                          setTchResetMobile(sanitizeMobile10(loginId));
-                          setTchResetOtpCode(null);
-                          setTchResetOtpInput('');
-                          setTchResetNewPwd('');
-                          setTchResetConfirmPwd('');
-                          setTchResetErr(null);
-                          setResetNotice(null);
-                        }}
-                        className="text-[11px] font-bold text-[#0018A8] hover:underline cursor-pointer"
-                      >
-                        {showTeacherOtpReset
-                          ? lang === 'hi'
-                            ? 'बंद करें (Close)'
-                            : 'Close Reset'
-                          : lang === 'hi'
-                          ? 'पासवर्ड भूल गए? मोबाइल कोड से बदलें'
-                          : 'Forgot Password? Reset via Mobile Code'}
-                      </button>
-                    )}
-                  </div>
-                  <div className="relative">
-                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      required
-                      type="password"
-                      autoComplete="current-password"
-                      value={pinCode}
-                      onChange={(e) => setPinCode(e.target.value)}
-                      placeholder={
-                        portalLoginMode === 'STUDENT'
-                          ? lang === 'hi'
-                            ? 'पासवर्ड डालें (डिफ़ॉल्ट: Mmps@123)'
-                            : 'Enter Password (Default: Mmps@123)'
-                          : portalLoginMode === 'TEACHER'
-                          ? lang === 'hi'
-                            ? 'पासवर्ड डालें (डिफ़ॉल्ट: Mmps@123)'
-                            : 'Enter Password (Default: Mmps@123)'
-                          : lang === 'hi'
-                          ? 'अपना एडमिन पिन / पासवर्ड डालें'
-                          : 'Enter your Admin PIN / Password'
-                      }
-                      className="w-full h-10 pl-10 pr-3.5 text-sm font-mono border border-slate-300 rounded-xl focus:outline-none focus:border-[#0018A8]"
-                    />
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full h-11 rounded-xl bg-gradient-to-r from-[#D90429] to-[#0018A8] hover:opacity-95 text-white text-sm font-bold transition-opacity cursor-pointer shadow-sm"
-                >
-                  {submitting
-                    ? 'Signing In...'
-                    : portalLoginMode === 'STUDENT'
-                    ? lang === 'hi'
-                      ? '🎓 छात्र पोर्टल में लॉगिन करें (Student Login)'
-                      : '🎓 Login to Student Portal'
-                    : portalLoginMode === 'TEACHER'
-                    ? lang === 'hi'
-                      ? '👨‍🏫 शिक्षक पोर्टल में लॉगिन करें (Teacher Login)'
-                      : '👨‍🏫 Login to Teacher Portal'
-                    : lang === 'hi'
-                    ? '👑 एडमिन ईआरपी में लॉगिन करें (Admin Login)'
-                    : '👑 Login to Admin ERP'}
-                </button>
-              </form>
-
-              {showPinReset && portalLoginMode === 'ADMIN' && (
-                <form
-                  onSubmit={handlePinResetSubmit}
-                  className="mt-4 p-4 rounded-xl bg-slate-50 border border-blue-200 space-y-3"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-[#0B1D51]">
-                      {lang === 'hi' ? 'सुपर एडमिन पिन रीसेट (Reset Super Admin PIN)' : 'Reset Super Admin PIN'}
-                    </span>
-                    <span className="text-[10px] font-mono text-[#0018A8] bg-blue-100 px-2 py-0.5 rounded">
-                      SUPER ADMIN
-                    </span>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      {lang === 'hi' ? 'सुपर एडमिन ईमेल पुष्टि करें' : 'Confirm Super Admin Email'}
-                    </label>
-                    <input
-                      required
-                      type="email"
-                      value={resetEmailVerify}
-                      onChange={(e) => setResetEmailVerify(e.target.value)}
-                      placeholder={SUPER_ADMIN_EMAIL}
-                      className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                      {lang === 'hi' ? 'नया पिन / पासवर्ड सेट करें (4+ अंक)' : 'New Access PIN / Password (4+ chars)'}
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      value={newResetPin}
-                      onChange={(e) => setNewResetPin(e.target.value)}
-                      placeholder={lang === 'hi' ? 'नया पिन दर्ज करें' : 'Enter new PIN'}
-                      className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="w-full h-9 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
-                  >
-                    {lang === 'hi' ? 'नया पिन सेव करें (Save New PIN)' : 'Save New Super Admin PIN'}
-                  </button>
-                </form>
-              )}
-
-              {showTeacherOtpReset && portalLoginMode === 'TEACHER' && allowTeacherSelfPwdReset && (
-                <form
-                  onSubmit={handleTeacherOtpResetSubmit}
-                  className="mt-4 p-4 rounded-xl bg-blue-50/70 border border-blue-200 space-y-3 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-extrabold text-[#0B1D51]">
-                      📱 शिक्षक पासवर्ड रीसेट (मोबाइल वेरिफिकेशन कोड)
-                    </span>
-                    <span className="text-[10px] font-mono text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded font-bold">
-                      6-DIGIT OTP
-                    </span>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      1. रजिस्टर्ड 10 अंकों का मोबाइल नंबर *
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="tel"
-                        inputMode="numeric"
-                        maxLength={10}
-                        value={tchResetMobile}
-                        onChange={(e) => setTchResetMobile(sanitizeMobile10(e.target.value))}
-                        placeholder="10-digit Registered Mobile"
-                        className="flex-1 h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                      />
-                      <button
-                        type="button"
-                        disabled={tchResetCooldown > 0}
-                        onClick={handleSendTeacherLoginOtp}
-                        className="px-3 h-9 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer shrink-0"
-                      >
-                        {tchResetCooldown > 0
-                          ? `पुनः (${tchResetCooldown}s)`
-                          : tchResetOtpCode
-                          ? 'नया कोड'
-                          : 'कोड भेजें'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {tchResetOtpCode && (
-                    <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-300 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <span className="font-bold text-emerald-900">
-                          ✅ {tchResetTeacherName} — वेरिफिकेशन कोड:
-                        </span>
-                        <span className="px-2.5 py-0.5 rounded-lg bg-white border-2 border-emerald-600 font-mono text-sm font-black tracking-widest text-emerald-800">
-                          {tchResetOtpCode}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-emerald-800">
-                        <span>5 मिनट तक मान्य</span>
-                        <a
-                          href={buildWhatsAppUrl(
-                            tchResetMobile,
-                            `Madani Memorial Public School ERP\nशिक्षक पासवर्ड वेरिफिकेशन कोड (OTP): ${tchResetOtpCode}\nशिक्षक: ${tchResetTeacherName}\nयह कोड 5 मिनट तक मान्य है।`
-                          )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
-                        >
-                          <Send className="w-3 h-3" />
-                          <span>WhatsApp पर भेजें</span>
-                        </a>
-                      </div>
-                    </div>
-                  )}
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                      2. 6 अंकों का वेरिफिकेशन कोड डालें *
-                    </label>
-                    <input
-                      required
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      value={tchResetOtpInput}
-                      onChange={(e) =>
-                        setTchResetOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))
-                      }
-                      placeholder="6-digit Code"
-                      className="w-full h-9 px-3 text-xs font-mono tracking-widest border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        3. नया पासवर्ड (6+ अक्षर) *
-                      </label>
-                      <input
-                        required
-                        type="password"
-                        value={tchResetNewPwd}
-                        onChange={(e) => setTchResetNewPwd(e.target.value)}
-                        placeholder="New Password"
-                        className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
-                        कन्फर्म पासवर्ड *
-                      </label>
-                      <input
-                        required
-                        type="password"
-                        value={tchResetConfirmPwd}
-                        onChange={(e) => setTchResetConfirmPwd(e.target.value)}
-                        placeholder="Confirm Password"
-                        className="w-full h-9 px-3 text-xs font-mono border border-slate-300 rounded-lg bg-white"
-                      />
-                    </div>
-                  </div>
-
-                  {tchResetErr && (
-                    <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
-                      ⚠️ {tchResetErr}
-                    </div>
-                  )}
-
-                  <button
-                    type="submit"
-                    className="w-full h-9 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer"
-                  >
-                    🔑 वेरिफाई कर नया पासवर्ड सेव करें
-                  </button>
-                </form>
-              )}
-
-              <div className="mt-6 pt-5 border-t border-slate-200 text-xs text-slate-500 flex items-center justify-between gap-4">
-                <button
-                  type="button"
-                  onClick={() => setGuestScreen('WEBSITE')}
-                  className="font-bold text-[#0018A8] hover:underline cursor-pointer"
-                >
-                  {lang === 'hi' ? '← मुख्य वेबसाइट पर लौटें' : '← Return to School Website'}
-                </button>
-                <span className="font-mono text-[#D90429] font-semibold">SECURE ID LOGIN</span>
               </div>
             </div>
           </div>
-        </div>
+        </header>
 
-        <p className="text-center text-xs text-slate-500 font-medium">
-          <span className="text-[#D90429] font-bold">MADANI MEMORIAL</span>{' '}
-          <span className="text-[#0018A8] font-bold">PUBLIC SCHOOL</span> · Nagora, Badnawar, Dhar (M.P.)
-        </p>
+        {/* 2. MAIN ROYAL HERITAGE LOGIN CARD */}
+        <main className="relative z-10 w-full max-w-5xl mx-auto my-4">
+          <div className="bg-white/95 border-2 border-[#d6c29d] rounded-2xl overflow-hidden shadow-xl">
+            {/* Royal Gold & Crimson Top Accent Ribbon */}
+            <div className="h-2 bg-gradient-to-r from-[#5e1410] via-[#f5c46b] to-[#b54513]" />
+
+            <div className="grid grid-cols-1 md:grid-cols-12">
+              {/* LEFT PANEL: ROYAL MAROON-SAFFRON HERITAGE SCHOOL SHOWCASE */}
+              <div className="md:col-span-5 mmps-cashbook-header relative overflow-hidden text-white p-6 sm:p-8 flex flex-col justify-between border-b-2 md:border-b-0 md:border-r-2 border-[#d6c29d]">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 mmps-royal-lattice opacity-60"
+                />
+
+                <div className="relative z-10">
+                  {/* Framed School Logo Plaque with Golden Double Ring */}
+                  <div className="bg-white/95 rounded-2xl p-3.5 mb-5 shadow-lg border-2 border-[#f5c46b] ring-2 ring-[#f5c46b]/30">
+                    <img
+                      src={schoolLogo}
+                      alt="Madani Memorial Public School — Nagora, Badnawar, Dhar (M.P.)"
+                      className="w-full h-22 object-contain"
+                      referrerPolicy="no-referrer"
+                    />
+                  </div>
+
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#3f0c09]/70 border border-[#f5c46b]/60 text-[11px] font-bold text-amber-200 mb-3">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                    <span>
+                      {lang === 'hi'
+                        ? `आधिकारिक विद्यालय ईआरपी • सत्र ${s.activeAcademicYear || '2026-27'}`
+                        : `Official School ERP • Session ${s.activeAcademicYear || '2026-27'}`}
+                    </span>
+                  </div>
+
+                  <h1
+                    className={`text-xl sm:text-2xl font-extrabold tracking-tight leading-snug text-amber-50 drop-shadow-xs ${
+                      lang === 'hi' ? 'font-royal-hi' : 'font-royal-en'
+                    }`}
+                  >
+                    {lang === 'hi' ? loginSchoolNameHi : loginSchoolNameEn}
+                  </h1>
+                  <p className="text-xs sm:text-sm text-amber-100/90 mt-1.5 font-medium flex items-start gap-1.5">
+                    <MapPin className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                    <span>
+                      {currentSchoolTenant?.address
+                        ? `${currentSchoolTenant.address}${currentSchoolTenant.district ? `, ${currentSchoolTenant.district}` : ''}`
+                        : lang === 'hi'
+                        ? 'नगोरा, बदनावर, जिला धार (म.प्र.)'
+                        : 'Nagora, Badnawar, Dist. Dhar (Madhya Pradesh)'}
+                    </span>
+                  </p>
+
+                  {/* 3 Mini Stitched Royal Feature Cards (Cashbook DNA) */}
+                  <div className="grid grid-cols-3 gap-2 mt-5">
+                    <div className="mmps-stitched-kpi rounded-xl px-2 py-2.5 text-center bg-gradient-to-br from-[#0e7490] to-[#155e75] shadow-md">
+                      <ShieldCheck className="w-4 h-4 text-amber-200 mx-auto mb-1" />
+                      <p className="text-[10px] font-extrabold text-white leading-tight">
+                        {lang === 'hi' ? '100% सुरक्षित' : '100% Secure'}
+                      </p>
+                    </div>
+                    <div className="mmps-stitched-kpi rounded-xl px-2 py-2.5 text-center bg-gradient-to-br from-[#15803d] to-[#166534] shadow-md">
+                      <Award className="w-4 h-4 text-amber-200 mx-auto mb-1" />
+                      <p className="text-[10px] font-extrabold text-white leading-tight">
+                        {lang === 'hi' ? 'ऑनलाइन रिपोर्ट' : 'Live Reports'}
+                      </p>
+                    </div>
+                    <div className="mmps-stitched-kpi rounded-xl px-2 py-2.5 text-center bg-gradient-to-br from-[#d97706] to-[#b45309] shadow-md">
+                      <Clock className="w-4 h-4 text-amber-100 mx-auto mb-1" />
+                      <p className="text-[10px] font-extrabold text-white leading-tight">
+                        {lang === 'hi' ? '24×7 क्लाउड' : '24×7 Cloud'}
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Key Portal Highlights */}
+                  <div className="mt-5 space-y-2.5 text-xs text-amber-50/95 bg-[#3f0c09]/45 rounded-xl p-3.5 border border-[#f5c46b]/35">
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <span>
+                        {lang === 'hi'
+                          ? 'सुरक्षित व्यक्तिगत लॉगिन — केवल अपनी विशिष्ट ID एवं पासवर्ड से प्रवेश'
+                          : 'Secure Personal Login — Access strictly with your assigned ID & Password'}
+                      </span>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <span>
+                        {lang === 'hi'
+                          ? 'छात्र उपस्थिति, फीस रसीद, प्रवेश पत्र एवं प्रगति पत्रक'
+                          : 'Attendance, Fee Receipts, Admit Cards & Report Cards'}
+                      </span>
+                    </div>
+                    <div className="flex items-start gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
+                      <span>
+                        {lang === 'hi'
+                          ? '24×7 लाइव क्लाउड सिंक (https://mmpsnagora.in)'
+                          : '24×7 Live Cloud Sync on https://mmpsnagora.in'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Left Footer Return 3D Button & School Code */}
+                <div className="relative z-10 pt-5 border-t border-[#f5c46b]/35 mt-6 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      websiteSoundEngine.playClick('nav');
+                      navigateWebsiteSection('');
+                    }}
+                    className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-[11px] font-extrabold text-[#4a1806] bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] border border-[#fff2bf] cursor-pointer"
+                  >
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                    <span>
+                      {lang === 'hi' ? 'वेबसाइट होमपेज खोलें' : 'Visit Website Home'}
+                    </span>
+                  </button>
+                  <span className="font-mono text-[10px] font-bold px-2.5 py-1 rounded-full bg-[#3f0c09]/70 border border-[#f5c46b]/50 text-amber-200">
+                    {activeSchoolId}
+                  </span>
+                </div>
+              </div>
+
+              {/* RIGHT PANEL: ROYAL HERITAGE LOGIN FORM + WEBSITE 3D GLOSSY BUTTONS */}
+              <div className="md:col-span-7 p-5 sm:p-8 flex flex-col justify-center bg-gradient-to-b from-[#fffdf8] via-white to-[#fdf9ef]">
+                <div className="mb-4">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-[#c95615] text-sm leading-none">◆</span>
+                    <p className="text-[11px] font-black uppercase tracking-wider text-[#b54513]">
+                      {t(lang, 'desktopErp')}
+                    </p>
+                  </div>
+                  <h2
+                    className={`text-xl sm:text-2xl font-extrabold text-[#7a1e14] leading-tight ${
+                      lang === 'hi' ? 'font-royal-hi' : 'font-royal-en'
+                    }`}
+                  >
+                    {lang === 'hi'
+                      ? 'एडमिन, शिक्षक एवं छात्र पोर्टल लॉगिन'
+                      : 'Admin, Teacher & Student Portal Login'}
+                  </h2>
+                </div>
+
+                {/* Multi-School Selector Dropdown on Login Card (if multiple schools registered) */}
+                {schoolsRegistry.length > 1 && (
+                  <div className="mb-4 p-3 rounded-xl bg-[#fff8e6] border-2 border-[#e5c175]">
+                    <label className="flex items-center justify-between text-[11px] font-extrabold text-[#7a1e14] mb-1.5">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Building2 className="w-3.5 h-3.5 text-[#c95615]" />
+                        <span>
+                          {lang === 'hi'
+                            ? '🏫 अपना विद्यालय चुनें (Select School):'
+                            : '🏫 Select Your School:'}
+                        </span>
+                      </span>
+                    </label>
+                    <select
+                      value={activeSchoolId}
+                      onChange={(e) => {
+                        const nextId = e.target.value;
+                        switchActiveSchool(nextId);
+                        const foundSchool = schoolsRegistry.find((sch) => sch.id === nextId);
+                        if (foundSchool && portalLoginMode === 'ADMIN') {
+                          setLoginId(foundSchool.adminLoginId);
+                          setPinCode('');
+                        }
+                      }}
+                      className="w-full h-9 px-3 text-xs font-extrabold bg-white border-2 border-[#dfbe79] rounded-xl text-[#4a1806] focus:outline-none focus:border-[#9b2615] cursor-pointer"
+                    >
+                      {schoolsRegistry.map((sch, idx) => (
+                        <option key={sch.id} value={sch.id}>
+                          #{idx + 1} {sch.schoolName} ({sch.code})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                {/* 3-TAB WEBSITE-STYLE 3D GLOSSY PORTAL SELECTOR: Student | Teacher | Admin */}
+                <div className="grid grid-cols-3 gap-2 p-2 bg-[#f8efe0] border-2 border-[#e2cfa9] rounded-2xl mb-4 shadow-inner">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      websiteSoundEngine.playClick('nav');
+                      setPortalLoginMode('STUDENT');
+                      setLoginId('');
+                      setPinCode('');
+                      setLocalLoginError(null);
+                      setShowPinReset(false);
+                      setShowTeacherOtpReset(false);
+                      setBrowserRoute('/login/student');
+                    }}
+                    className={`mmps-no-3d py-2.5 px-2 rounded-full text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                      portalLoginMode === 'STUDENT'
+                        ? 'mmps-btn-3d-sm bg-gradient-to-b from-[#ef4444] via-[#dc2626] to-[#991b1b] text-white border border-[#fca5a5]/80 ring-2 ring-amber-300/80'
+                        : 'bg-white/90 text-[#6d3b1e] border border-[#e3cba0] hover:bg-[#fff7e6]'
+                    }`}
+                  >
+                    <span>{lang === 'hi' ? '🎓 छात्र पोर्टल' : '🎓 Student'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      websiteSoundEngine.playClick('nav');
+                      setPortalLoginMode('TEACHER');
+                      setLoginId('');
+                      setPinCode('');
+                      setLocalLoginError(null);
+                      setShowPinReset(false);
+                      setShowTeacherOtpReset(false);
+                      setBrowserRoute('/login/teacher');
+                    }}
+                    className={`mmps-no-3d py-2.5 px-2 rounded-full text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                      portalLoginMode === 'TEACHER'
+                        ? 'mmps-btn-3d-sm bg-gradient-to-b from-[#3b82f6] via-[#1d4ed8] to-[#1e3a8a] text-white border border-[#93c5fd]/80 ring-2 ring-amber-300/80'
+                        : 'bg-white/90 text-[#6d3b1e] border border-[#e3cba0] hover:bg-[#fff7e6]'
+                    }`}
+                  >
+                    <span>{lang === 'hi' ? '👨‍🏫 शिक्षक' : '👨‍🏫 Teacher'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      websiteSoundEngine.playClick('nav');
+                      setPortalLoginMode('ADMIN');
+                      setLoginId('');
+                      setPinCode('');
+                      setLocalLoginError(null);
+                      setShowPinReset(false);
+                      setShowTeacherOtpReset(false);
+                      setBrowserRoute('/login/admin');
+                    }}
+                    className={`mmps-no-3d py-2.5 px-2 rounded-full text-xs font-extrabold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                      portalLoginMode === 'ADMIN'
+                        ? 'mmps-btn-3d-sm bg-gradient-to-b from-[#b54513] via-[#8c1d18] to-[#5e1410] text-amber-100 border border-[#f5c46b]/85 ring-2 ring-amber-300/80'
+                        : 'bg-white/90 text-[#6d3b1e] border border-[#e3cba0] hover:bg-[#fff7e6]'
+                    }`}
+                  >
+                    <span>{lang === 'hi' ? '👑 एडमिन' : '👑 Admin'}</span>
+                  </button>
+                </div>
+
+                {(authError || localLoginError) && (
+                  <div className="mb-3 p-3 rounded-xl bg-red-50 border-2 border-red-300 text-xs text-red-800 font-bold shadow-2xs">
+                    ⚠️ {localLoginError || authError}
+                  </div>
+                )}
+
+                {resetNotice && (
+                  <div className="mb-3 p-3 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-xs text-emerald-800 font-bold shadow-2xs">
+                    ✅ {resetNotice}
+                  </div>
+                )}
+
+                {/* Strict ID & Password Form (No Class/Student/Teacher Public Dropdowns) */}
+                <form onSubmit={handleDirectLogin} className="space-y-4">
+                  <div
+                    className={`p-3 rounded-xl border-2 text-xs font-semibold flex items-start gap-2 ${
+                      portalLoginMode === 'STUDENT'
+                        ? 'bg-rose-50/80 border-rose-200 text-rose-950'
+                        : portalLoginMode === 'TEACHER'
+                        ? 'bg-blue-50/80 border-blue-200 text-blue-950'
+                        : 'bg-[#fff7e5] border-[#e6c37a] text-[#5e1410]'
+                    }`}
+                  >
+                    <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#b54513]" />
+                    <span>
+                      {portalLoginMode === 'STUDENT'
+                        ? lang === 'hi'
+                          ? 'विद्यार्थी पोर्टल लॉगिन: कृपया अपना रजिस्टर्ड 10 अंकों का मोबाइल नंबर और पासवर्ड (डिफ़ॉल्ट: Mmps@123) दर्ज करें।'
+                          : 'Student Portal Login: Please enter your Registered 10-digit Mobile Number and Password (Default: Mmps@123).'
+                        : portalLoginMode === 'TEACHER'
+                        ? lang === 'hi'
+                          ? 'शिक्षक पोर्टल लॉगिन: कृपया अपना रजिस्टर्ड 10 अंकों का मोबाइल नंबर और पासवर्ड (डिफ़ॉल्ट: Mmps@123) दर्ज करें।'
+                          : 'Teacher Portal Login: Please enter your Registered 10-digit Mobile Number and Password (Default: Mmps@123).'
+                        : lang === 'hi'
+                        ? 'कृपया अधिकृत सुपर एडमिन लॉगिन आईडी / ईमेल और सुरक्षा पिन दर्ज करें।'
+                        : 'Please enter the authorized Super Admin Login ID / Email and Security PIN.'}
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-extrabold text-[#5e1410] mb-1.5">
+                      {portalLoginMode === 'STUDENT'
+                        ? lang === 'hi'
+                          ? 'रजिस्टर्ड मोबाइल नंबर (Registered Mobile Number) *'
+                          : 'Registered Mobile Number (10 Digits) *'
+                        : portalLoginMode === 'TEACHER'
+                        ? lang === 'hi'
+                          ? 'रजिस्टर्ड मोबाइल नंबर (Registered Mobile Number) *'
+                          : 'Registered Mobile Number (10 Digits) *'
+                        : lang === 'hi'
+                        ? 'सुपर एडमिन ईमेल / आईडी (Admin Email / ID) *'
+                        : 'Super Admin Email / Login ID *'}
+                    </label>
+                    <div className="relative">
+                      <UserCheck className="w-4 h-4 text-[#b54513] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        required
+                        type="text"
+                        autoComplete="username"
+                        value={loginId}
+                        onChange={(e) => setLoginId(e.target.value)}
+                        placeholder={
+                          portalLoginMode === 'STUDENT'
+                            ? lang === 'hi'
+                              ? '10 अंकों का रजिस्टर्ड मोबाइल नंबर डालें'
+                              : 'Enter 10-digit Registered Mobile Number'
+                            : portalLoginMode === 'TEACHER'
+                            ? lang === 'hi'
+                              ? '10 अंकों का रजिस्टर्ड मोबाइल नंबर डालें'
+                              : 'Enter 10-digit Registered Mobile Number'
+                            : lang === 'hi'
+                            ? 'एडमिन ईमेल / लॉगिन आईडी डालें'
+                            : 'Enter Admin Email / Login ID'
+                        }
+                        className="w-full h-11 pl-10 pr-3.5 text-sm font-semibold text-slate-900 bg-white border-2 border-[#e2cfa9] rounded-xl focus:outline-none focus:border-[#9b2615] focus:ring-2 focus:ring-amber-200/70 transition-all shadow-2xs"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5 gap-2">
+                      <label className="block text-xs font-extrabold text-[#5e1410]">
+                        {lang === 'hi'
+                          ? 'पासवर्ड / सुरक्षा पिन (Password / Access PIN) *'
+                          : 'Password / Access PIN *'}
+                      </label>
+                      {portalLoginMode === 'ADMIN' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            websiteSoundEngine.playClick('nav');
+                            setShowPinReset((prev) => !prev);
+                            setResetNotice(null);
+                          }}
+                          className="mmps-no-3d text-[11px] font-extrabold text-[#b54513] hover:text-[#7a1e14] hover:underline cursor-pointer"
+                        >
+                          {showPinReset
+                            ? lang === 'hi'
+                              ? 'बंद करें (Close)'
+                              : 'Close Reset'
+                            : lang === 'hi'
+                            ? 'पिन / पासवर्ड रीसेट करें? (Reset PIN)'
+                            : 'Forgot / Reset PIN?'}
+                        </button>
+                      )}
+                      {portalLoginMode === 'TEACHER' && allowTeacherSelfPwdReset && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            websiteSoundEngine.playClick('nav');
+                            setShowTeacherOtpReset((prev) => !prev);
+                            setTchResetMobile(sanitizeMobile10(loginId));
+                            setTchResetOtpCode(null);
+                            setTchResetOtpInput('');
+                            setTchResetNewPwd('');
+                            setTchResetConfirmPwd('');
+                            setTchResetErr(null);
+                            setResetNotice(null);
+                          }}
+                          className="mmps-no-3d text-[11px] font-extrabold text-[#1d4ed8] hover:underline cursor-pointer"
+                        >
+                          {showTeacherOtpReset
+                            ? lang === 'hi'
+                              ? 'बंद करें (Close)'
+                              : 'Close Reset'
+                            : lang === 'hi'
+                            ? 'पासवर्ड भूल गए? मोबाइल कोड से बदलें'
+                            : 'Forgot Password? Reset via Mobile Code'}
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <KeyRound className="w-4 h-4 text-[#b54513] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        required
+                        type="password"
+                        autoComplete="current-password"
+                        value={pinCode}
+                        onChange={(e) => setPinCode(e.target.value)}
+                        placeholder={
+                          portalLoginMode === 'STUDENT'
+                            ? lang === 'hi'
+                              ? 'पासवर्ड डालें (डिफ़ॉल्ट: Mmps@123)'
+                              : 'Enter Password (Default: Mmps@123)'
+                            : portalLoginMode === 'TEACHER'
+                            ? lang === 'hi'
+                              ? 'पासवर्ड डालें (डिफ़ॉल्ट: Mmps@123)'
+                              : 'Enter Password (Default: Mmps@123)'
+                            : lang === 'hi'
+                            ? 'अपना एडमिन पिन / पासवर्ड डालें'
+                            : 'Enter your Admin PIN / Password'
+                        }
+                        className="w-full h-11 pl-10 pr-3.5 text-sm font-mono font-semibold text-slate-900 bg-white border-2 border-[#e2cfa9] rounded-xl focus:outline-none focus:border-[#9b2615] focus:ring-2 focus:ring-amber-200/70 transition-all shadow-2xs"
+                      />
+                    </div>
+                  </div>
+
+                  {/* HERO WEBSITE-STYLE 3D GLOSSY SUBMIT BUTTON */}
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    onClick={() => websiteSoundEngine.playClick('primary')}
+                    className={`mmps-btn-3d mmps-no-3d w-full h-12 rounded-full text-sm font-extrabold tracking-wide cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2 ${
+                      portalLoginMode === 'STUDENT'
+                        ? 'bg-gradient-to-b from-[#ef4444] via-[#dc2626] to-[#991b1b] text-white border border-[#fca5a5]/85'
+                        : portalLoginMode === 'TEACHER'
+                        ? 'bg-gradient-to-b from-[#3b82f6] via-[#1d4ed8] to-[#1e3a8a] text-white border border-[#93c5fd]/85'
+                        : 'bg-gradient-to-b from-[#c95615] via-[#9b2615] to-[#5e1410] text-amber-50 border border-[#f5c46b]/85'
+                    }`}
+                  >
+                    <span>
+                      {submitting
+                        ? lang === 'hi'
+                          ? 'लॉगिन हो रहा है...'
+                          : 'Signing In...'
+                        : portalLoginMode === 'STUDENT'
+                        ? lang === 'hi'
+                          ? '🎓 छात्र पोर्टल में लॉगिन करें (Student Login)'
+                          : '🎓 Login to Student Portal'
+                        : portalLoginMode === 'TEACHER'
+                        ? lang === 'hi'
+                          ? '👨‍🏫 शिक्षक पोर्टल में लॉगिन करें (Teacher Login)'
+                          : '👨‍🏫 Login to Teacher Portal'
+                        : lang === 'hi'
+                        ? '👑 एडमिन ईआरपी में लॉगिन करें (Admin Login)'
+                        : '👑 Login to Admin ERP'}
+                    </span>
+                  </button>
+                </form>
+
+                {showPinReset && portalLoginMode === 'ADMIN' && (
+                  <form
+                    onSubmit={handlePinResetSubmit}
+                    className="mt-4 p-4 rounded-2xl bg-[#fff8e6] border-2 border-[#e5c175] space-y-3 shadow-xs"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-extrabold text-[#7a1e14]">
+                        {lang === 'hi'
+                          ? 'सुपर एडमिन पिन रीसेट (Reset Super Admin PIN)'
+                          : 'Reset Super Admin PIN'}
+                      </span>
+                      <span className="text-[10px] font-mono font-black text-[#7a1e14] bg-amber-200/80 border border-amber-400 px-2 py-0.5 rounded-full">
+                        SUPER ADMIN
+                      </span>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5e1410] mb-1">
+                        {lang === 'hi' ? 'सुपर एडमिन ईमेल पुष्टि करें' : 'Confirm Super Admin Email'}
+                      </label>
+                      <input
+                        required
+                        type="email"
+                        value={resetEmailVerify}
+                        onChange={(e) => setResetEmailVerify(e.target.value)}
+                        placeholder={SUPER_ADMIN_EMAIL}
+                        className="w-full h-9 px-3 text-xs font-mono border-2 border-[#e2cfa9] rounded-xl bg-white focus:outline-none focus:border-[#9b2615]"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-bold text-[#5e1410] mb-1">
+                        {lang === 'hi'
+                          ? 'नया पिन / पासवर्ड सेट करें (4+ अंक)'
+                          : 'New Access PIN / Password (4+ chars)'}
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        value={newResetPin}
+                        onChange={(e) => setNewResetPin(e.target.value)}
+                        placeholder={lang === 'hi' ? 'नया पिन दर्ज करें' : 'Enter new PIN'}
+                        className="w-full h-9 px-3 text-xs font-mono border-2 border-[#e2cfa9] rounded-xl bg-white focus:outline-none focus:border-[#9b2615]"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      onClick={() => websiteSoundEngine.playClick('primary')}
+                      className="mmps-btn-3d-sm mmps-no-3d w-full h-10 rounded-full bg-gradient-to-b from-[#c95615] via-[#9b2615] to-[#5e1410] text-amber-50 border border-[#f5c46b]/80 text-xs font-extrabold cursor-pointer"
+                    >
+                      {lang === 'hi' ? 'नया पिन सेव करें (Save New PIN)' : 'Save New Super Admin PIN'}
+                    </button>
+                  </form>
+                )}
+
+                {showTeacherOtpReset && portalLoginMode === 'TEACHER' && allowTeacherSelfPwdReset && (
+                  <form
+                    onSubmit={handleTeacherOtpResetSubmit}
+                    className="mt-4 p-4 rounded-2xl bg-[#f3f8ff] border-2 border-[#93c5fd] space-y-3 text-xs shadow-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-extrabold text-[#1e3a8a]">
+                        📱 शिक्षक पासवर्ड रीसेट (मोबाइल वेरिफिकेशन कोड)
+                      </span>
+                      <span className="text-[10px] font-mono text-emerald-900 bg-emerald-100 border border-emerald-300 px-2 py-0.5 rounded-full font-black">
+                        6-DIGIT OTP
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        1. रजिस्टर्ड 10 अंकों का मोबाइल नंबर *
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="tel"
+                          inputMode="numeric"
+                          maxLength={10}
+                          value={tchResetMobile}
+                          onChange={(e) => setTchResetMobile(sanitizeMobile10(e.target.value))}
+                          placeholder="10-digit Registered Mobile"
+                          className="flex-1 h-9 px-3 text-xs font-mono border-2 border-blue-200 rounded-xl bg-white focus:outline-none focus:border-blue-600"
+                        />
+                        <button
+                          type="button"
+                          disabled={tchResetCooldown > 0}
+                          onClick={() => {
+                            websiteSoundEngine.playClick('primary');
+                            handleSendTeacherLoginOtp();
+                          }}
+                          className="mmps-btn-3d-sm mmps-no-3d px-3.5 h-9 rounded-full bg-gradient-to-b from-[#22c55e] via-[#15803d] to-[#14532d] border border-[#86efac]/70 disabled:opacity-50 text-white text-xs font-extrabold cursor-pointer shrink-0"
+                        >
+                          {tchResetCooldown > 0
+                            ? `पुनः (${tchResetCooldown}s)`
+                            : tchResetOtpCode
+                            ? 'नया कोड'
+                            : 'कोड भेजें'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {tchResetOtpCode && (
+                      <div className="p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <span className="font-bold text-emerald-900">
+                            ✅ {tchResetTeacherName} — वेरिफिकेशन कोड:
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-lg bg-white border-2 border-emerald-600 font-mono text-sm font-black tracking-widest text-emerald-800">
+                            {tchResetOtpCode}
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-emerald-800">
+                          <span>5 मिनट तक मान्य</span>
+                          <a
+                            href={buildWhatsAppUrl(
+                              tchResetMobile,
+                              `Madani Memorial Public School ERP\nशिक्षक पासवर्ड वेरिफिकेशन कोड (OTP): ${tchResetOtpCode}\nशिक्षक: ${tchResetTeacherName}\nयह कोड 5 मिनट तक मान्य है।`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white font-bold"
+                          >
+                            <Send className="w-3 h-3" />
+                            <span>WhatsApp पर भेजें</span>
+                          </a>
+                        </div>
+                      </div>
+                    )}
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                        2. 6 अंकों का वेरिफिकेशन कोड डालें *
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        value={tchResetOtpInput}
+                        onChange={(e) =>
+                          setTchResetOtpInput(e.target.value.replace(/\D/g, '').slice(0, 6))
+                        }
+                        placeholder="6-digit Code"
+                        className="w-full h-9 px-3 text-xs font-mono tracking-widest border-2 border-blue-200 rounded-xl bg-white focus:outline-none focus:border-blue-600"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          3. नया पासवर्ड (6+ अक्षर) *
+                        </label>
+                        <input
+                          required
+                          type="password"
+                          value={tchResetNewPwd}
+                          onChange={(e) => setTchResetNewPwd(e.target.value)}
+                          placeholder="New Password"
+                          className="w-full h-9 px-3 text-xs font-mono border-2 border-blue-200 rounded-xl bg-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                          कन्फर्म पासवर्ड *
+                        </label>
+                        <input
+                          required
+                          type="password"
+                          value={tchResetConfirmPwd}
+                          onChange={(e) => setTchResetConfirmPwd(e.target.value)}
+                          placeholder="Confirm Password"
+                          className="w-full h-9 px-3 text-xs font-mono border-2 border-blue-200 rounded-xl bg-white focus:outline-none focus:border-blue-600"
+                        />
+                      </div>
+                    </div>
+
+                    {tchResetErr && (
+                      <div className="p-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-800 font-bold">
+                        ⚠️ {tchResetErr}
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      onClick={() => websiteSoundEngine.playClick('primary')}
+                      className="mmps-btn-3d-sm mmps-no-3d w-full h-10 rounded-full bg-gradient-to-b from-[#3b82f6] via-[#1d4ed8] to-[#1e3a8a] border border-[#93c5fd]/80 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      🔑 वेरिफाई कर नया पासवर्ड सेव करें
+                    </button>
+                  </form>
+                )}
+
+                <div className="mt-6 pt-4 border-t border-[#e8d9bb] text-xs flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      websiteSoundEngine.playClick('nav');
+                      setGuestScreen('WEBSITE');
+                    }}
+                    className="mmps-no-3d font-extrabold text-[#9b2615] hover:text-[#5e1410] hover:underline cursor-pointer"
+                  >
+                    {lang === 'hi' ? '← मुख्य वेबसाइट पर लौटें' : '← Return to School Website'}
+                  </button>
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#fff3d6] border border-[#e5c175] font-mono text-[10px] text-[#7a1e14] font-black">
+                    <ShieldCheck className="w-3 h-3 text-[#b54513]" />
+                    SECURE ID LOGIN
+                  </span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        {/* 3. ROYAL HERITAGE FOOTER LINE */}
+        <footer className="relative z-10 text-center py-1">
+          <p className="inline-flex flex-wrap items-center justify-center gap-1.5 px-4 py-1.5 rounded-full bg-white/85 border border-[#dfc99e] text-xs text-[#6d4c3d] font-semibold shadow-2xs">
+            <span className="text-[#9b2615] font-black">MADANI MEMORIAL</span>
+            <span className="text-[#b54513] font-black">PUBLIC SCHOOL</span>
+            <span>· Nagora, Badnawar, Dhar (M.P.)</span>
+          </p>
+        </footer>
 
         <UserManualPdfModal
           isOpen={manualModalOpen}
@@ -2342,29 +2542,35 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
   if (unauthorizedAccount) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-        <div className="w-full max-w-lg bg-white border border-red-200 rounded-2xl p-8 shadow-sm">
-          <div className="flex items-start gap-4">
-            <div className="w-11 h-11 rounded-lg bg-red-50 border border-red-200 flex items-center justify-center shrink-0">
-              <ShieldAlert className="w-5 h-5 text-[#D90429]" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <h2 className="text-lg font-bold text-slate-900">{t(lang, 'unauthorizedTitle')}</h2>
-              <p className="text-sm text-slate-600 mt-2 leading-relaxed">
-                {t(lang, 'unauthorizedBody')}
-              </p>
-              <div className="mt-4 p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                Signed in as: <span className="font-mono font-medium text-slate-900">{user.email}</span>
+      <div className="min-h-screen mmps-cashbook-canvas flex items-center justify-center p-6">
+        <div className="w-full max-w-lg bg-white/95 border-2 border-[#d6c29d] rounded-2xl overflow-hidden shadow-xl">
+          <div className="h-2 bg-gradient-to-r from-[#5e1410] via-[#f5c46b] to-[#b54513]" />
+          <div className="p-8">
+            <div className="flex items-start gap-4">
+              <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-[#dc2626] to-[#991b1b] border-2 border-[#fca5a5] flex items-center justify-center shrink-0 shadow-md">
+                <ShieldAlert className="w-5 h-5 text-amber-100" />
               </div>
-              <div className="mt-6 flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={signOut}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-semibold cursor-pointer whitespace-nowrap"
-                >
-                  <LogOut className="w-3.5 h-3.5" />
-                  <span>{t(lang, 'signOut')}</span>
-                </button>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-lg font-extrabold text-[#7a1e14]">{t(lang, 'unauthorizedTitle')}</h2>
+                <p className="text-sm text-[#5c4033] mt-2 leading-relaxed">
+                  {t(lang, 'unauthorizedBody')}
+                </p>
+                <div className="mt-4 p-3 rounded-xl bg-[#fff8e6] border border-[#e5c175] text-xs text-[#5e1410]">
+                  Signed in as: <span className="font-mono font-bold text-[#7a1e14]">{user.email}</span>
+                </div>
+                <div className="mt-6 flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      websiteSoundEngine.playClick('nav');
+                      signOut();
+                    }}
+                    className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-2 px-5 py-2 rounded-full bg-gradient-to-b from-[#ef4444] via-[#dc2626] to-[#991b1b] border border-[#fca5a5]/80 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    <span>{t(lang, 'signOut')}</span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>

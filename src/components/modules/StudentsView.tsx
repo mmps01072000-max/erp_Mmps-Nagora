@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   AdmissionRequest,
   AdmissionRequestStatus,
@@ -2402,33 +2403,32 @@ export const StudentsView: React.FC = () => {
         </div>
       </div>
 
-      {/* Colorful Navigation Sub-Tabs */}
-      <div className="bg-white/95 backdrop-blur-sm border-2 border-blue-200/80 rounded-2xl p-2 flex flex-wrap items-center gap-1.5 shadow-sm">
+      {/* Royal Multi-Color Glossy 3D Navigation Sub-Tabs */}
+      <div className="bg-[#fffdf8] border-2 border-[#dfc79c] rounded-2xl p-2.5 flex flex-wrap items-center gap-2 shadow-sm">
         {(
           [
-            ['directory', '1. Student Directory (छात्र सूची)', Users, 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'],
-            ['bulk_edit', '2. Bulk Edit All Details (बल्क एडिट टेबल)', Edit2, 'bg-indigo-50 text-indigo-800 border-indigo-200 hover:bg-indigo-100'],
-            ['siblings_linker', '3. भाई-बहन जोड़ें (Siblings Linker)', Users, 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'],
-            ['requests', `4. Online Admissions (${pendingRequestsCount})`, ClipboardList, 'bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100'],
-            ['whatsapp', '5. WhatsApp Msg Hub', MessageCircle, 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
-            ['certificates', '6. TC & Certificates', Award, 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
-            ['promotion', '7. Promotion & Roll No', ArrowUpCircle, 'bg-purple-50 text-purple-800 border-purple-200 hover:bg-purple-100'],
-            ['documents', '8. Document Checklist', FileCheck2, 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'],
+            ['directory', '1. Student Directory (छात्र सूची)', Users],
+            ['bulk_edit', '2. Bulk Edit All Details (बल्क एडिट टेबल)', Edit2],
+            ['siblings_linker', '3. भाई-बहन जोड़ें (Siblings Linker)', Users],
+            ['requests', `4. Online Admissions (${pendingRequestsCount})`, ClipboardList],
+            ['whatsapp', '5. WhatsApp Msg Hub', MessageCircle],
+            ['certificates', '6. TC & Certificates', Award],
+            ['promotion', '7. Promotion & Roll No', ArrowUpCircle],
+            ['documents', '8. Document Checklist', FileCheck2],
           ] as const
         )
           .filter(([id]) => allowedStudentSubTabs.includes(id))
-          .map(([id, label, Icon, inactiveTone]) => (
+          .map(([id, label, Icon], idx) => (
           <button
             key={id}
             type="button"
-            onClick={() => setSubTab(id)}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap border ${
-              subTab === id
-                ? 'bg-gradient-to-r from-[#D90429] via-[#9B111E] to-[#0018A8] text-white border-transparent shadow-md scale-[1.01]'
-                : inactiveTone
-            }`}
+            onClick={() => {
+              playRoyalTabSound();
+              setSubTab(id);
+            }}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs transition-all cursor-pointer whitespace-nowrap ${getRoyalGlossyTabClass(idx, subTab === id)}`}
           >
-            <Icon className="w-3.5 h-3.5" />
+            <Icon className="w-3.5 h-3.5 shrink-0" />
             <span>{label}</span>
           </button>
         ))}

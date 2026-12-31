@@ -20,6 +20,7 @@ import {
 import { UdisePlusAutoHub } from './UdisePlusAutoHub';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import { Student } from '../../types/erp';
 import {
   DEFAULT_SCHOOL_CREST,
@@ -903,35 +904,26 @@ export const MpGovtRegistersView: React.FC = () => {
                 </h2>
                 <span className="text-[10px] font-bold text-slate-500">1-Click Ready</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2">
-                {items.map((item) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                {items.map((item, idx) => {
                   const Icon = item.icon;
                   const active = selectedId === item.id;
                   return (
                     <button
                       key={item.id}
                       type="button"
-                      onClick={() => setSelectedId(item.id)}
-                      className={`text-left p-2.5 rounded-lg border transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
-                        active
-                          ? 'bg-[#0B1D51] text-white border-[#0B1D51] ring-2 ring-amber-400/70'
-                          : 'bg-slate-50/70 hover:bg-slate-100 text-slate-800 border-slate-200'
-                      }`}
+                      onClick={() => {
+                        playRoyalTabSound();
+                        setSelectedId(item.id);
+                      }}
+                      className={`text-left p-3 rounded-2xl transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${getRoyalGlossyTabClass(idx, active)}`}
                     >
                       <div className="flex items-center justify-between gap-1">
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-extrabold px-1.5 py-0.5 rounded ${
-                            active ? 'bg-amber-400 text-slate-950' : 'bg-white border border-slate-200 text-[#0B1D51]'
-                          }`}
-                        >
+                        <span className="inline-flex items-center gap-1 text-[10px] font-black px-2 py-0.5 rounded-full bg-white/20 backdrop-blur-2xs">
                           <Icon className="w-3 h-3" />
                           <span>{item.code}</span>
                         </span>
-                        <span
-                          className={`text-[10px] font-mono font-bold tabular-nums ${
-                            active ? 'text-amber-300' : 'text-slate-500'
-                          }`}
-                        >
+                        <span className="text-[10px] font-mono font-black tabular-nums opacity-95">
                           {registerCounts[item.id]} rec
                         </span>
                       </div>

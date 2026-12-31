@@ -2087,72 +2087,118 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
         /* ===================================================================
            VIEW B: DEDICATED SUB-MODULE WORKSPACE (With 1-Click Return to Hub)
            =================================================================== */
-        <div className="relative z-10 space-y-3.5">
-          {/* Sub-Module Action Bar */}
-          <div className="bg-white/95 border border-[#dcc59d] rounded-xl p-3 flex flex-wrap items-center justify-between gap-2.5 shadow-sm">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                type="button"
-                onClick={() => openPanel('hub')}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#7a1e14] hover:bg-[#5e1410] text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
-              >
-                <ArrowLeft className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? 'लेखांकन केंद्र' : 'Back to Hub'}</span>
-              </button>
-              <h2 className="text-sm sm:text-base font-black text-slate-900 truncate">
-                {lang === 'hi' ? panelTitleMap[activePanel].hi : panelTitleMap[activePanel].en}
-              </h2>
+        <div className="relative z-10 space-y-3.5 mmps-royal-module-workspace">
+          {/* Sub-Module Royal Action Bar + Multi-Color Glossy 3D Sub-Menu Tabs */}
+          <div className="bg-white/95 border-2 border-[#dcc59d] rounded-2xl p-3 space-y-2.5 shadow-sm no-print">
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => openPanel('hub')}
+                  className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-[#b54513] via-[#8c1d18] to-[#5e1410] text-amber-100 border border-[#f5c46b]/85 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5 text-amber-300" />
+                  <span>{lang === 'hi' ? 'लेखांकन केंद्र' : 'Back to Hub'}</span>
+                </button>
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="inline-block w-2.5 h-2.5 rotate-45 bg-[#c98412] shrink-0" />
+                  <h2 className="text-sm sm:text-base font-black text-[#7a1e14] truncate">
+                    {lang === 'hi' ? panelTitleMap[activePanel].hi : panelTitleMap[activePanel].en}
+                  </h2>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => openNewForm('INCOME')}
+                  className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-[#34d399] via-[#10b981] to-[#047857] text-white border border-[#a7f3d0]/85 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? '+ नई आय' : '+ Income'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openNewForm('EXPENSE')}
+                  className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-[#fb7185] via-[#e11d48] to-[#9f1239] text-white border border-[#fecdd3]/85 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  <MinusCircle className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? '- नया खर्च' : '- Expense'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportExcel}
+                  className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#2dd4bf] via-[#0d9488] to-[#115e59] text-white border border-[#99f6e4]/80 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                >
+                  <FileSpreadsheet className="w-3.5 h-3.5 text-amber-200" />
+                  <span>Excel</span>
+                </button>
+                {(activePanel === 'passbook' ||
+                  activePanel === 'income' ||
+                  activePanel === 'expense' ||
+                  activePanel === 'monthly') && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={exportingPdf}
+                      onClick={handleSavePdfStatement}
+                      className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#c084fc] via-[#9333ea] to-[#581c87] text-white border border-[#e9d5ff]/80 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                    >
+                      <Download className="w-3.5 h-3.5 text-amber-200" />
+                      <span>PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handlePrintStatement}
+                      className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border border-[#bae6fd]/80 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                    >
+                      <Printer className="w-3.5 h-3.5" />
+                      <span>{lang === 'hi' ? 'प्रिंट' : 'Print'}</span>
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => openNewForm('INCOME')}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
-              >
-                <PlusCircle className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? '+ नई आय' : '+ Income'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openNewForm('EXPENSE')}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold cursor-pointer"
-              >
-                <MinusCircle className="w-3.5 h-3.5" />
-                <span>{lang === 'hi' ? '- नया खर्च' : '- Expense'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={handleExportExcel}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
-              >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Excel</span>
-              </button>
-              {(activePanel === 'passbook' ||
-                activePanel === 'income' ||
-                activePanel === 'expense' ||
-                activePanel === 'monthly') && (
-                <>
+            {/* Multi-Color Mixed Website-Style 3D Glossy Cashbook Sub-Menu Switcher */}
+            <div className="pt-2 border-t border-[#efe0c2] flex items-center gap-1.5 flex-wrap">
+              {(
+                [
+                  { id: 'passbook', hi: 'A-Z पासबुक', en: 'Passbook', cls: 'from-[#fde047] via-[#f59e0b] to-[#b45309] text-[#3b1506] border-[#fef08a]' },
+                  { id: 'two_sided', hi: 'दोतरफा लेजर', en: 'Two-Sided', cls: 'from-[#2dd4bf] via-[#0d9488] to-[#115e59] text-white border-[#99f6e4]/85' },
+                  { id: 'income', hi: 'आय लेजर', en: 'Income', cls: 'from-[#34d399] via-[#10b981] to-[#047857] text-white border-[#a7f3d0]/85' },
+                  { id: 'expense', hi: 'खर्च लेजर', en: 'Expense', cls: 'from-[#fb7185] via-[#e11d48] to-[#9f1239] text-white border-[#fecdd3]/85' },
+                  { id: 'contra', hi: 'कॉन्ट्रा वाउचर', en: 'Contra', cls: 'from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border-[#bae6fd]/85' },
+                  { id: 'credit_bills', hi: 'उधार व एसेट', en: 'Credit & Assets', cls: 'from-[#fb923c] via-[#ea580c] to-[#9a3412] text-white border-[#fed7aa]/85' },
+                  { id: 'loans', hi: 'लोन प्रबंधन', en: 'Loans', cls: 'from-[#c084fc] via-[#9333ea] to-[#581c87] text-white border-[#e9d5ff]/85' },
+                  { id: 'balance_sheet', hi: 'बैलेंस शीट', en: 'Balance Sheet', cls: 'from-[#818cf8] via-[#4f46e5] to-[#312e81] text-white border-[#c7d2fe]/85' },
+                  { id: 'monthly', hi: 'वित्तीय रिपोर्ट', en: 'Reports', cls: 'from-[#f472b6] via-[#db2777] to-[#831843] text-white border-[#fbcfe8]/85' },
+                  { id: 'voucher_print', hi: 'वाउचर प्रिंट', en: 'Vouchers', cls: 'from-[#ef4444] via-[#991b1b] to-[#5e1410] text-amber-50 border-[#f5c46b]/85' },
+                  { id: 'payment_modes', hi: 'भुगतान सेटअप', en: 'Setup', cls: 'from-[#38bdf8] via-[#0284c7] to-[#075985] text-white border-[#bae6fd]/85' },
+                ] as Array<{ id: CashbookPanel; hi: string; en: string; cls: string }>
+              ).map((tab) => {
+                const isAct = activePanel === tab.id;
+                return (
                   <button
+                    key={tab.id}
                     type="button"
-                    disabled={exportingPdf}
-                    onClick={handleSavePdfStatement}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold cursor-pointer"
+                    onClick={() => openPanel(tab.id)}
+                    className={`mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-b border text-[11px] font-black cursor-pointer whitespace-nowrap transition-all ${tab.cls} ${
+                      isAct
+                        ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-[#fdf7e9] scale-[1.03] brightness-110'
+                        : 'opacity-90 hover:opacity-100'
+                    }`}
                   >
-                    <Download className="w-3.5 h-3.5 text-sky-400" />
-                    <span>PDF</span>
+                    <span>{lang === 'hi' ? tab.hi : tab.en}</span>
+                    {isAct && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full bg-amber-200 ring-2 ring-white/80 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={handlePrintStatement}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
-                  >
-                    <Printer className="w-3.5 h-3.5" />
-                    <span>{lang === 'hi' ? 'प्रिंट' : 'Print'}</span>
-                  </button>
-                </>
-              )}
+                );
+              })}
             </div>
           </div>
 

@@ -1029,6 +1029,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   <button
                     type="button"
                     onClick={() => {
+                      websiteSoundEngine.playClick('nav');
                       setActiveTab(item.id);
                       if (subItems && subItems.length > 0) {
                         setExpandedModules((prev) => ({
@@ -1039,9 +1040,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                         setMobileNavOpen(false);
                       }
                     }}
-                    className={`flex-1 flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${
+                    className={`mmps-no-3d flex-1 flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium transition-all text-left cursor-pointer ${
                       isActive
-                        ? `${activeSystemTheme.activeNavBg || itemTheme.activeNavGradient} text-white font-extrabold shadow-md ring-1 ring-white/30`
+                        ? `mmps-btn-3d-sm ${activeSystemTheme.activeNavBg || itemTheme.activeNavGradient} text-white font-extrabold ring-1 ring-amber-300/75`
                         : 'text-blue-100 hover:bg-white/10 hover:text-white'
                     }`}
                   >
@@ -1073,16 +1074,28 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   </button>
                 </div>
 
-                {/* Collapsible Sub-Menu Items for Each Module */}
+                {/* Collapsible Multi-Color Website-Style 3D Glossy Sub-Menu Pills for Each Module */}
                 {subItems && subItems.length > 0 && isExpanded && (
-                  <div className="ml-4 pl-2.5 border-l-2 border-amber-400/50 space-y-1 py-1">
-                    {subItems.map((sub) => {
+                  <div className="ml-3 pl-2.5 border-l-2 border-amber-400/60 space-y-1.5 py-1.5">
+                    {subItems.map((sub, subIdx) => {
                       const isSubActive = isActive && currentSub === sub.id;
+                      const sidebarSubPalettes = [
+                        'from-[#10b981] via-[#059669] to-[#065f46] text-white border-[#6ee7b7]/65',
+                        'from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border-[#93c5fd]/65',
+                        'from-[#f59e0b] via-[#d97706] to-[#92400e] text-white border-[#fde68a]/70',
+                        'from-[#fb7185] via-[#e11d48] to-[#881337] text-white border-[#fda4af]/65',
+                        'from-[#a855f7] via-[#7e22ce] to-[#581c87] text-white border-[#d8b4fe]/65',
+                        'from-[#14b8a6] via-[#0f766e] to-[#134e4a] text-white border-[#5eead4]/65',
+                        'from-[#fb923c] via-[#ea580c] to-[#9a3412] text-white border-[#fdba74]/65',
+                        'from-[#6366f1] via-[#4338ca] to-[#312e81] text-white border-[#a5b4fc]/65',
+                      ];
+                      const subPalette = sidebarSubPalettes[subIdx % sidebarSubPalettes.length];
                       return (
                         <button
                           key={sub.id}
                           type="button"
                           onClick={() => {
+                            websiteSoundEngine.playClick('primary');
                             setActiveTab(item.id);
                             setActiveSubTabs((prev) => ({ ...prev, [item.id]: sub.id }));
                             // Dispatch right away and also on next tick in case module is mounting for the first time
@@ -1090,15 +1103,23 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                             setTimeout(() => dispatchModuleSubTab(item.id, sub.id), 35);
                             setMobileNavOpen(false);
                           }}
-                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] transition-all cursor-pointer flex items-center justify-between gap-1.5 ${
+                          className={`mmps-btn-3d-sm mmps-no-3d w-full text-left px-3 py-1.5 rounded-full text-[11px] transition-all cursor-pointer flex items-center justify-between gap-1.5 bg-gradient-to-b border ${
                             isSubActive
-                              ? 'bg-amber-400 text-slate-950 font-extrabold shadow-xs'
-                              : 'text-blue-100/90 hover:bg-white/12 hover:text-white font-medium'
+                              ? 'from-[#ffe28a] via-[#f59e0b] to-[#c2410c] text-[#3b1506] border-[#fef08a] font-black ring-2 ring-amber-300 shadow-md scale-[1.02]'
+                              : `${subPalette} font-bold opacity-88 hover:opacity-100`
                           }`}
                         >
-                          <span className="truncate">
-                            {lang === 'hi' ? sub.labelHi : sub.labelEn}
+                          <span className="flex items-center gap-1.5 min-w-0">
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                isSubActive ? 'bg-[#7a1e14] ring-2 ring-white/80' : 'bg-white/85'
+                              }`}
+                            />
+                            <span className="truncate">
+                              {lang === 'hi' ? sub.labelHi : sub.labelEn}
+                            </span>
                           </span>
+                          <ChevronRight className="w-3 h-3 shrink-0 opacity-85" />
                         </button>
                       );
                     })}
@@ -1111,21 +1132,22 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   <button
                     type="button"
                     onClick={() => {
+                      websiteSoundEngine.playClick('primary');
                       setActiveTab('academics');
                       setActiveSubTabs((prev) => ({ ...prev, academics: 'homework' }));
                       dispatchModuleSubTab('academics', 'homework');
                       setTimeout(() => dispatchModuleSubTab('academics', 'homework'), 40);
                       setMobileNavOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-xs transition-all text-left cursor-pointer ${
+                    className={`mmps-btn-3d-sm mmps-no-3d w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-full text-xs transition-all text-left cursor-pointer border ${
                       activeTab === 'academics' && activeSubTabs.academics === 'homework'
-                        ? 'bg-gradient-to-r from-amber-500 to-orange-600 text-white font-extrabold shadow-md ring-1 ring-white/40'
-                        : 'bg-amber-400/15 text-amber-200 hover:bg-amber-400/25 hover:text-white font-bold border border-amber-300/25'
+                        ? 'bg-gradient-to-b from-[#ffe28a] via-[#f59e0b] to-[#c2410c] text-[#3b1506] border-[#fef08a] font-black ring-2 ring-amber-300'
+                        : 'bg-gradient-to-b from-[#f59e0b] via-[#d97706] to-[#9a3412] text-white border-[#fde68a]/70 font-extrabold opacity-92 hover:opacity-100'
                     }`}
                   >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span className="w-7 h-7 rounded-lg bg-amber-400/25 text-amber-200 flex items-center justify-center shrink-0">
-                        <BookOpen className="w-4 h-4 shrink-0" />
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center shrink-0">
+                        <BookOpen className="w-3.5 h-3.5 shrink-0" />
                       </span>
                       <span className="truncate">
                         {lang === 'hi'

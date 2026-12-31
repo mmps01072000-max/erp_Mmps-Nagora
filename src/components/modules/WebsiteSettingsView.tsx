@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   ErpSystemThemeId,
   LiveWatchStyleId,
@@ -555,19 +556,20 @@ export const WebsiteSettingsView: React.FC = () => {
           },
         ]
           .filter((tabItem) => allowedWebsiteSubTabs.includes(tabItem.id))
-          .map((tabItem) => {
+          .map((tabItem, idx) => {
             const Icon = tabItem.icon;
             const active = subTab === tabItem.id;
             return (
               <button
                 key={tabItem.id}
                 type="button"
-                onClick={() => setSubTab(tabItem.id)}
-                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
-                  active ? `${tabItem.activeBg} shadow-xs` : 'text-slate-700 hover:bg-slate-100'
-                }`}
+                onClick={() => {
+                  playRoyalTabSound();
+                  setSubTab(tabItem.id);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs transition-all cursor-pointer whitespace-nowrap ${getRoyalGlossyTabClass(idx, active)}`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 <span>{lang === 'hi' ? tabItem.labelHi : tabItem.labelEn}</span>
               </button>
             );

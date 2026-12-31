@@ -200,6 +200,22 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
     schoolsRegistry,
   } = useErp();
 
+  // Track the currently active sub-tab so the multi-color glossy sub-menu ribbon highlights it accurately
+  const [activeSubTab, setActiveSubTab] = useState<string>(() => {
+    try {
+      const raw = sessionStorage.getItem('mmps_pending_subtab');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { tab?: string; subTab?: string };
+        if (parsed.tab === moduleId && parsed.subTab) {
+          return parsed.subTab;
+        }
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return '';
+  });
+
   // If sidebar already queued a specific subTab for this module, jump directly into workspace!
   const [viewMode, setViewMode] = useState<'hub' | 'workspace'>(() => {
     try {
@@ -219,16 +235,27 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
   const [menuSearch, setMenuSearch] = useState('');
   const searchRef = useRef<HTMLInputElement | null>(null);
 
-  // When a sidebar sub-menu item is clicked while already on this module, switch directly to workspace
+  // Listen for both outbound sub-tab selection and inbound active sub-tab reports from inner modules
   useEffect(() => {
     const onSubSelect = (e: Event) => {
       const custom = e as CustomEvent<{ tab: string; subTab: string }>;
       if (custom.detail?.tab === moduleId && custom.detail?.subTab) {
+        setActiveSubTab(custom.detail.subTab);
         setViewMode('workspace');
       }
     };
+    const onSubChanged = (e: Event) => {
+      const custom = e as CustomEvent<{ tab: string; subTab: string }>;
+      if (custom.detail?.tab === moduleId && custom.detail?.subTab) {
+        setActiveSubTab(custom.detail.subTab);
+      }
+    };
     window.addEventListener('erp:select-subtab', onSubSelect);
-    return () => window.removeEventListener('erp:select-subtab', onSubSelect);
+    window.addEventListener('erp:subtab-changed', onSubChanged);
+    return () => {
+      window.removeEventListener('erp:select-subtab', onSubSelect);
+      window.removeEventListener('erp:subtab-changed', onSubChanged);
+    };
   }, [moduleId]);
 
   // "/" keyboard shortcut to search tiles on the Hub
@@ -306,6 +333,7 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
     }
     setViewMode('workspace');
     if (targetSubTab && targetSubTab !== 'main') {
+      setActiveSubTab(targetSubTab);
       // Dispatch immediately + on next frame so newly mounted module receives it reliably
       dispatchModuleSubTab(moduleId, targetSubTab);
       window.setTimeout(() => {
@@ -345,23 +373,59 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
   }, [hubConfig.quickGlance.bars]);
 
   // =========================================================================
-  // WORKSPACE MODE: Royal Heritage Canvas + 3D Return Bar + Quick 3D Sub-Tabs + Module
+  // WORKSPACE MODE: Full Cashbook Heritage Layout + 6 Stitched KPIs + Multi-Color 3D Glossy Sub-Menu Ribbon
   // =========================================================================
   if (viewMode === 'workspace') {
+    const seenSubKeys = new Set<string>();
     const quickSubTiles = hubConfig.columns
       .flatMap((c) => c.tiles)
-      .filter(
-        (t) =>
-          !t.isExitToDashboard &&
-          !t.targetModule &&
-          t.targetSubTab &&
-          t.targetSubTab !== 'main' &&
-          isSubTabAllowedForRole(userRole, accessControl.permissions, moduleId, t.targetSubTab)
-      );
+      .filter((t) => {
+        if (t.isExitToDashboard) return false;
+        if (!t.targetModule && t.targetSubTab && t.targetSubTab !== 'main') {
+          if (!isSubTabAllowedForRole(userRole, accessControl.permissions, moduleId, t.targetSubTab)) {
+            return false;
+          }
+          const key = `local:${t.targetSubTab}`;
+          if (seenSubKeys.has(key)) return false;
+          seenSubKeys.add(key);
+          return true;
+        }
+        if (t.targetModule && t.targetModule !== moduleId) {
+          const key = `ext:${t.targetModule}:${t.targetSubTab || ''}`;
+          if (seenSubKeys.has(key)) return false;
+          seenSubKeys.add(key);
+          return true;
+        }
+        return false;
+      });
+
+    const activeTileMeta = quickSubTiles.find(
+      (t) => !t.targetModule && t.targetSubTab && t.targetSubTab === activeSubTab
+    );
+
+    const GLOSSY_MIX_PALETTES = [
+      'from-[#34d399] via-[#10b981] to-[#047857] text-white border-[#a7f3d0]/85',
+      'from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border-[#bae6fd]/85',
+      'from-[#fde047] via-[#f59e0b] to-[#b45309] text-[#3b1506] border-[#fef08a]',
+      'from-[#fb7185] via-[#e11d48] to-[#9f1239] text-white border-[#fecdd3]/85',
+      'from-[#c084fc] via-[#9333ea] to-[#581c87] text-white border-[#e9d5ff]/85',
+      'from-[#2dd4bf] via-[#0d9488] to-[#115e59] text-white border-[#99f6e4]/85',
+      'from-[#fb923c] via-[#ea580c] to-[#9a3412] text-white border-[#fed7aa]/85',
+      'from-[#818cf8] via-[#4f46e5] to-[#312e81] text-white border-[#c7d2fe]/85',
+      'from-[#f472b6] via-[#db2777] to-[#831843] text-white border-[#fbcfe8]/85',
+      'from-[#ef4444] via-[#991b1b] to-[#5e1410] text-amber-50 border-[#f5c46b]/85',
+    ];
 
     return (
-      <div className="mmps-cashbook-canvas mmps-royal-module-workspace rounded-2xl border border-[#e7d4b3] p-2.5 sm:p-3.5 space-y-3">
-        <div className="mmps-cashbook-header rounded-xl px-3.5 py-2.5 border border-[#f5c46b]/50 shadow-md flex flex-wrap items-center justify-between gap-2 text-white no-print">
+      <div className="mmps-cashbook-canvas mmps-royal-module-workspace rounded-2xl border border-[#e7d4b3] p-2.5 sm:p-4 space-y-3 relative overflow-hidden">
+        {/* Subtle decorative royal sparkles matching Hub & Cashbook */}
+        <div className="pointer-events-none select-none absolute inset-0 overflow-hidden opacity-15 no-print" aria-hidden="true">
+          <span className="mmps-coin-float absolute top-20 left-[12%] text-amber-600 font-black text-base">✦</span>
+          <span className="mmps-coin-float absolute top-36 right-[18%] text-emerald-600 font-black text-base" style={{ animationDelay: '1.6s' }}>✦</span>
+        </div>
+
+        {/* 1. ROYAL HERITAGE HEADER BAR (Identical to Cashbook & Module Hub) */}
+        <header className="mmps-cashbook-header relative z-10 rounded-xl px-3.5 py-2.5 border border-[#f5c46b]/55 shadow-md flex flex-wrap items-center justify-between gap-2.5 text-white no-print">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -369,25 +433,49 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
                 playClick();
                 setViewMode('hub');
               }}
-              className="mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+              className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#fff2bf] text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3.5 h-3.5 text-[#7a1e14]" />
               <span>{lang === 'hi' ? hubConfig.centerTitleHi : hubConfig.centerTitleEn}</span>
             </button>
 
-            <span className="font-royal-en text-xs sm:text-sm font-black tracking-wide text-amber-100 truncate">
-              {hubConfig.headerTitleEn}
-            </span>
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="hidden sm:flex w-8 h-8 rounded-lg bg-gradient-to-br from-amber-300 to-amber-500 text-[#5e1410] items-center justify-center shadow-inner shrink-0 border border-amber-100">
+                <LayoutGrid className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-royal-en text-sm sm:text-base font-black tracking-wide text-amber-100 leading-tight truncate">
+                  {hubConfig.headerTitleEn}
+                </h1>
+                <p className="text-[10.5px] font-semibold text-amber-100/90 truncate">
+                  {activeTileMeta
+                    ? `${lang === 'hi' ? activeTileMeta.titleHi : activeTileMeta.titleEn} · ${schoolName}`
+                    : lang === 'hi'
+                    ? `आपका ${schoolName} प्रबंधन प्रणाली`
+                    : `${schoolName} · ${hubConfig.headerTitleHi}`}
+                </p>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/25 border border-amber-300/35 text-[11px] font-bold text-amber-50 whitespace-nowrap">
+              <Calendar className="w-3.5 h-3.5 text-amber-300" />
+              <span>{lang === 'hi' ? `सत्र: ${activeSession}` : `Session: ${activeSession}`}</span>
+            </span>
+
+            <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/25 border border-amber-300/35 text-[11px] font-mono font-bold text-amber-50 whitespace-nowrap">
+              <Clock className="w-3.5 h-3.5 text-amber-300" />
+              <span>{formattedTodayPill}</span>
+            </span>
+
             <button
               type="button"
               onClick={() => {
                 playClick();
                 onNavigate('dashboard');
               }}
-              className="mmps-btn-3d-sm px-3 py-1.5 rounded-full bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-700 text-white border border-emerald-200/80 text-[11px] font-black cursor-pointer whitespace-nowrap"
+              className="mmps-btn-3d-sm mmps-no-3d px-3 py-1.5 rounded-full bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-700 text-white border border-emerald-200/80 text-[11px] font-black cursor-pointer whitespace-nowrap"
             >
               {lang === 'hi' ? 'मुख्य डैशबोर्ड' : 'Dashboard'}
             </button>
@@ -419,37 +507,96 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
               </button>
             </div>
           </div>
+        </header>
+
+        {/* 2. PERSISTENT 6 STITCHED-BORDER COLORFUL KPI CARDS (Exact Income & Expense Cashbook Continuity) */}
+        <div className="relative z-10 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 no-print">
+          {hubConfig.kpis.map((kpi) => (
+            <button
+              key={kpi.id}
+              type="button"
+              onClick={() => openAction(kpi.targetModule, kpi.targetSubTab)}
+              className={`mmps-stitched-kpi text-center px-2.5 py-2 text-white cursor-pointer ${KPI_GRADIENTS[kpi.tone]}`}
+            >
+              <div className="text-[10.5px] font-bold text-white/90 flex items-center justify-center gap-1 whitespace-nowrap truncate">
+                <span>{kpi.prefixIcon}</span>
+                <span className="truncate">{lang === 'hi' ? kpi.labelHi : kpi.labelEn}</span>
+              </div>
+              <div className="text-sm sm:text-base font-black font-mono tabular-nums tracking-tight mt-0.5 truncate">
+                {kpi.value}
+              </div>
+            </button>
+          ))}
         </div>
 
-        {/* Website-Style Royal 3D Glossy Quick Sub-Tab Ribbon */}
-        {quickSubTiles.length > 1 && (
-          <div className="flex items-center gap-1.5 flex-wrap bg-white/85 border border-[#e3cca1] rounded-xl px-2.5 py-2 shadow-2xs no-print">
-            {quickSubTiles.map((tile, idx) => {
-              const pillPalettes = [
-                'from-emerald-400 via-emerald-500 to-emerald-700 text-white border-emerald-200/80',
-                'from-sky-400 via-blue-600 to-indigo-800 text-white border-sky-200/80',
-                'from-amber-300 via-amber-400 to-orange-500 text-slate-950 border-yellow-200',
-                'from-rose-500 via-red-600 to-red-800 text-white border-rose-200/80',
-                'from-violet-500 via-purple-600 to-indigo-900 text-white border-violet-200/80',
-                'from-teal-400 via-teal-600 to-emerald-800 text-white border-teal-200/80',
-              ];
-              const palette = pillPalettes[idx % pillPalettes.length];
-              return (
-                <button
-                  key={tile.id}
-                  type="button"
-                  onClick={() => openAction(undefined, tile.targetSubTab)}
-                  className={`mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-b border text-[11px] font-black cursor-pointer whitespace-nowrap ${palette}`}
-                >
-                  {renderTileIcon(tile.iconKey)}
-                  <span>{lang === 'hi' ? tile.titleHi : tile.titleEn}</span>
-                </button>
-              );
-            })}
+        {/* 3. MULTI-COLOR MIXED WEBSITE-STYLE 3D GLOSSY SUB-MENU TAB RIBBON */}
+        {quickSubTiles.length > 0 && (
+          <div className="relative z-10 bg-white/95 border-2 border-[#dfc79c] rounded-2xl p-2.5 sm:p-3 shadow-sm space-y-2 no-print">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-1.5 border-b border-[#efe0c2]">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="inline-block w-2.5 h-2.5 rotate-45 bg-[#c98412] shrink-0" />
+                <span className="text-xs sm:text-sm font-black text-[#7a1e14] truncate">
+                  {activeTileMeta
+                    ? lang === 'hi'
+                      ? `${hubConfig.centerTitleHi} ▸ ${activeTileMeta.titleHi}`
+                      : `${hubConfig.centerTitleEn} ▸ ${activeTileMeta.titleEn}`
+                    : lang === 'hi'
+                    ? `${hubConfig.centerTitleHi} — सभी उप-मेन्यू टैब`
+                    : `${hubConfig.centerTitleEn} — Sub-Menu Tabs`}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playClick();
+                  setViewMode('hub');
+                }}
+                className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-[#9b2615] via-[#7a1e14] to-[#5e1410] text-amber-100 border border-[#f5c46b]/80 text-[10.5px] font-extrabold cursor-pointer whitespace-nowrap"
+              >
+                <LayoutGrid className="w-3 h-3 text-amber-300" />
+                <span>{lang === 'hi' ? '4-कॉलम हब देखें' : 'View 4-Col Hub'}</span>
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {quickSubTiles.map((tile, idx) => {
+                const palette = GLOSSY_MIX_PALETTES[idx % GLOSSY_MIX_PALETTES.length];
+                const isCurrentSub =
+                  !tile.targetModule &&
+                  Boolean(tile.targetSubTab) &&
+                  activeSubTab === tile.targetSubTab;
+                return (
+                  <button
+                    key={tile.id}
+                    type="button"
+                    onClick={() => openAction(tile.targetModule, tile.targetSubTab)}
+                    className={`mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b border text-[11px] font-black cursor-pointer whitespace-nowrap transition-all ${palette} ${
+                      isCurrentSub
+                        ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-[#fdf7e9] scale-[1.03] brightness-110'
+                        : 'opacity-92 hover:opacity-100'
+                    }`}
+                  >
+                    <span className="w-4 h-4 flex items-center justify-center shrink-0">
+                      {renderTileIcon(tile.iconKey)}
+                    </span>
+                    <span>{lang === 'hi' ? tile.titleHi : tile.titleEn}</span>
+                    {isCurrentSub && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-amber-200 ring-2 ring-white/80 shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
-        <div className="mmps-module-inner-stage">{children}</div>
+        {/* 4. ROYAL HERITAGE FRAMED SUB-MODULE WORKSPACE STAGE */}
+        <div className="relative z-10 mmps-module-inner-stage bg-white/90 border-2 border-[#e2caa0] rounded-2xl p-2.5 sm:p-4 shadow-sm">
+          {children}
+        </div>
       </div>
     );
   }

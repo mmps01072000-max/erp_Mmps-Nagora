@@ -25,6 +25,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   FeeRecord,
   IssuedDocumentLog,
@@ -1263,21 +1264,20 @@ export const SmartAdvancedHubView: React.FC = () => {
           </div>
         </div>
 
-        {/* 5 Interactive Sub-Tab Switcher Buttons */}
-        <div className="mt-4 flex flex-wrap items-center gap-1.5 bg-slate-950/35 p-1.5 rounded-xl border border-white/15">
-          {subTabs.map((st) => {
+        {/* Royal Multi-Color Glossy 3D Sub-Tab Switcher Buttons */}
+        <div className="mt-4 flex flex-wrap items-center gap-2 bg-black/25 p-2 rounded-2xl border border-amber-300/35">
+          {subTabs.map((st, idx) => {
             const Icon = st.icon;
             const active = activeSubTab === st.id;
             return (
               <button
                 key={st.id}
                 type="button"
-                onClick={() => setActiveSubTab(st.id)}
-                className={`inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                  active
-                    ? 'bg-amber-400 text-slate-950 shadow-sm'
-                    : 'text-blue-100 hover:bg-white/15 hover:text-white'
-                }`}
+                onClick={() => {
+                  playRoyalTabSound();
+                  setActiveSubTab(st.id);
+                }}
+                className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs transition-all cursor-pointer whitespace-nowrap ${getRoyalGlossyTabClass(idx, active)}`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
                 <span>{lang === 'hi' ? st.labelHi : st.labelEn}</span>

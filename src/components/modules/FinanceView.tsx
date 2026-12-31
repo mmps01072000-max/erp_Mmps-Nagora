@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
   IndianRupee,
   Plus,
@@ -3287,19 +3288,19 @@ export const FinanceView: React.FC = () => {
             }[]
           )
             .filter((t) => allowedFinanceSubTabs.includes(t.id))
-            .map((t) => {
+            .map((t, idx) => {
             const Icon = t.icon;
             return (
               <button
                 key={t.id}
-                onClick={() => setSubTab(t.id)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-extrabold transition border cursor-pointer ${
-                  subTab === t.id
-                    ? 'bg-gradient-to-r from-[#D90429] via-[#9B111E] to-[#0018A8] text-white border-transparent shadow-md scale-[1.01]'
-                    : t.tone
-                }`}
+                type="button"
+                onClick={() => {
+                  playRoyalTabSound();
+                  setSubTab(t.id);
+                }}
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs transition-all cursor-pointer whitespace-nowrap ${getRoyalGlossyTabClass(idx, subTab === t.id)}`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className="w-3.5 h-3.5 shrink-0" />
                 {t.label}
               </button>
             );

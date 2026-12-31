@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
+import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import { HomeworkAttachment, HomeworkItem, PtmEventItem, SyllabusItem } from '../../types/erp';
 import { formatDateDMY, formatFileSize, generateId, todayIso } from '../../lib/mediaUtils';
 import { t } from '../../lib/i18n';
@@ -769,29 +770,28 @@ export const AcademicsView: React.FC = () => {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white/95 border border-cyan-200 rounded-xl shadow-xs">
+        <div className="flex flex-wrap items-center gap-2 p-2 bg-[#fffdf8] border-2 border-[#dfc79c] rounded-2xl shadow-xs">
           {(
             [
-              ['sessions', '1. शैक्षणिक सत्र (Sessions)', 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'],
-              ['classes', '2. कक्षाएं व विषय (Classes)', 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100'],
-              ['timetable', '3. समय-सारणी (Timetable)', 'bg-blue-50 text-blue-800 border-blue-200 hover:bg-blue-100'],
-              ['homework', '4. गृहकार्य (Homework)', 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'],
-              ['syllabus', '5. पाठ्यक्रम (Syllabus)', 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'],
-              ['ptm', '6. PTM व कैलेंडर', 'bg-purple-50 text-purple-900 border-purple-200 hover:bg-purple-100'],
-              ['bell', '7. 🔔 स्कूल घंटी (Auto Bell)', 'bg-orange-50 text-orange-900 border-orange-300 hover:bg-orange-100'],
+              ['sessions', '1. शैक्षणिक सत्र (Sessions)'],
+              ['classes', '2. कक्षाएं व विषय (Classes)'],
+              ['timetable', '3. समय-सारणी (Timetable)'],
+              ['homework', '4. गृहकार्य (Homework)'],
+              ['syllabus', '5. पाठ्यक्रम (Syllabus)'],
+              ['ptm', '6. PTM व कैलेंडर'],
+              ['bell', '7. 🔔 स्कूल घंटी (Auto Bell)'],
             ] as const
           )
             .filter(([id]) => allowedAcademicsSubTabs.includes(id))
-            .map(([id, label, tone]) => (
+            .map(([id, label], idx) => (
             <button
               key={id}
               type="button"
-              onClick={() => setSubTab(id)}
-              className={`px-3 py-2 text-xs font-extrabold rounded-lg cursor-pointer whitespace-nowrap border transition-all ${
-                subTab === id
-                  ? 'bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white border-transparent shadow-sm'
-                  : tone
-              }`}
+              onClick={() => {
+                playRoyalTabSound();
+                setSubTab(id);
+              }}
+              className={`px-3.5 py-2 text-xs rounded-full cursor-pointer whitespace-nowrap transition-all ${getRoyalGlossyTabClass(idx, subTab === id)}`}
             >
               {label}
             </button>
