@@ -22,16 +22,23 @@ import {
   Bus,
   ShieldCheck,
   Image as ImageIcon,
+  Calendar,
+  Headphones,
+  Play,
+  Square,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   ErpSystemThemeId,
+  LiveWatchStyleId,
   WebsiteActionButtonItem,
   WebsiteButtonActionType,
   WebsiteButtonColorStyle,
   WebsiteCmsConfig,
+  WebsiteMelodyStyle,
   WebsiteServiceCardItem,
+  WebsiteSfxStyle,
   WebsiteShowcaseCardItem,
   WebsiteThemeId,
 } from '../../types/erp';
@@ -50,13 +57,22 @@ import {
 import {
   compressImageToDataUri,
   DEFAULT_SCHOOL_CREST,
+  formatFileSize,
   generateId,
+  readFileAsDataUri,
   resolveMediaUri,
 } from '../../lib/mediaUtils';
 import { sanitizeMobile10, isValidMobile10 } from '../../lib/validationUtils';
 import { SubTabSelectEventDetail } from '../Layout';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
-import { websiteSoundEngine } from '../../lib/websiteSoundEngine';
+import {
+  deleteCustomAudioFromIdb,
+  MELODY_PRESET_OPTIONS,
+  saveCustomAudioToIdb,
+  SFX_PRESET_OPTIONS,
+  websiteSoundEngine,
+} from '../../lib/websiteSoundEngine';
+import { LIVE_WATCH_STYLE_OPTIONS, LiveCalendarWatch } from '../LiveCalendarWatch';
 
 type WebsiteSubTab =
   | 'hero_admission'
@@ -292,6 +308,114 @@ export const WebsiteSettingsView: React.FC = () => {
       );
     } finally {
       setUploadingCardId(null);
+    }
+  };
+
+  useEffect(() => {
+    websiteSoundEngine.applyConfig(draft);
+  }, [
+    draft.defaultMelodyStyle,
+    draft.defaultSfxStyle,
+    draft.soundVolume,
+    draft.customMusicDataUrl,
+    draft.customMusicUrl,
+    draft.customSfxDataUrl,
+    draft.customSfxUrl,
+  ]);
+
+  const handleUploadCustomAudio = async (kind: 'music' | 'sfx', file?: File | null) => {
+    if (!file) return;
+    if (file.size > 10 * 1024 * 1024) {
+      setFeedback(
+        lang === 'hi'
+          ? 'ऑडियो फ़ाइल 10 MB से छोटी होनी चाहिए (MP3, WAV, OGG या M4A चुनें)।'
+          : 'Audio file must be smaller than 10 MB (MP3, WAV, OGG, or M4A).'
+      );
+      return;
+    }
+    try {
+      const dataUri = await readFileAsDataUri(file);
+      if (!dataUri.startsWith('data:audio/') && !dataUri.startsWith('data:application/octet-stream')) {
+        setFeedback(
+          lang === 'hi'
+            ? 'कृपया सही ऑडियो फ़ाइल (MP3, WAV, OGG, M4A) ही चुनें।'
+            : 'Please select a valid audio file (MP3, WAV, OGG, or M4A).'
+        );
+        return;
+      }
+
+      const cloudSafeLimit = kind === 'music' ? 350 * 1024 : 200 * 1024;
+      const slot = kind === 'music' ? 'custom_music' : 'custom_sfx';
+      let storedMarker = dataUri;
+      let savedInIdb = false;
+
+      if (file.size > cloudSafeLimit) {
+        await saveCustomAudioToIdb(slot, dataUri);
+        storedMarker = `idb:${slot}`;
+        savedInIdb = true;
+      }
+
+      if (kind === 'music') {
+        websiteSoundEngine.setCustomMusicSource(dataUri);
+        websiteSoundEngine.setMelodyStyle('CUSTOM_AUDIO');
+        setDraft((prev) => ({
+          ...prev,
+          defaultMelodyStyle: 'CUSTOM_AUDIO',
+          customMusicDataUrl: storedMarker,
+          customMusicUrl: '',
+          customMusicName: `${file.name} (${formatFileSize(file.size)})`,
+        }));
+      } else {
+        websiteSoundEngine.setCustomSfxSource(dataUri);
+        websiteSoundEngine.setSfxStyle('CUSTOM_SFX');
+        setDraft((prev) => ({
+          ...prev,
+          defaultSfxStyle: 'CUSTOM_SFX',
+          customSfxDataUrl: storedMarker,
+          customSfxUrl: '',
+          customSfxName: `${file.name} (${formatFileSize(file.size)})`,
+        }));
+      }
+
+      setFeedback(
+        lang === 'hi'
+          ? `✓ "${file.name}" (${formatFileSize(file.size)}) लोड हो गई है${
+              savedInIdb ? ' (इस डिवाइस में सेव — सभी डिवाइस पर चलाने के लिए 350KB से छोटी रिंगटोन या MP3 लिंक उपयोग करें)' : ' (क्लाउड सिंक के लिए तैयार)'
+            }! अब ऊपर "सेव और पब्लिश करें" दबाएं।`
+          : `✓ "${file.name}" loaded! Click "Save & Publish to Website" to apply.`
+      );
+    } catch {
+      setFeedback(
+        lang === 'hi'
+          ? 'ऑडियो फ़ाइल पढ़ने में त्रुटि आई।'
+          : 'Failed to read audio file.'
+      );
+    }
+  };
+
+  const handleClearCustomAudio = async (kind: 'music' | 'sfx') => {
+    if (kind === 'music') {
+      websiteSoundEngine.stopMusic();
+      setTestingMusic(false);
+      await deleteCustomAudioFromIdb('custom_music');
+      websiteSoundEngine.setCustomMusicSource(null);
+      setDraft((prev) => ({
+        ...prev,
+        defaultMelodyStyle: 'ROYAL_WELCOME',
+        customMusicDataUrl: '',
+        customMusicUrl: '',
+        customMusicName: '',
+      }));
+    } else {
+      await deleteCustomAudioFromIdb('custom_sfx');
+      websiteSoundEngine.setCustomSfxSource(null);
+      setDraft((prev) => ({
+        ...prev,
+        defaultSfxStyle: 'ROYAL_BELL',
+        customSfxDataUrl: '',
+        customSfxUrl: '',
+        customSfxName: '',
+      }));
     }
   };
 
@@ -1006,7 +1130,7 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs pt-2 border-t border-slate-100">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs pt-2 border-t border-slate-100">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
                   ताज़ा अपडेट बैज (हिंदी)
@@ -1027,23 +1151,6 @@ export const WebsiteSettingsView: React.FC = () => {
                   className="w-full h-9 px-2.5 border border-slate-300 rounded-lg font-bold"
                 />
               </div>
-              <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  स्वागत म्यूज़िक स्टाइल (Melody)
-                </label>
-                <select
-                  value={draft.defaultMelodyStyle || 'ROYAL_WELCOME'}
-                  onChange={(e) => {
-                    const style = e.target.value as 'ROYAL_WELCOME' | 'SOFT_CHIME';
-                    updateField('defaultMelodyStyle', style);
-                    websiteSoundEngine.setMelodyStyle(style);
-                  }}
-                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg bg-white font-bold"
-                >
-                  <option value="ROYAL_WELCOME">Royal Welcome (राग भूपाली सितार)</option>
-                  <option value="SOFT_CHIME">Soft School Chime (शांत धुन)</option>
-                </select>
-              </div>
               <div className="flex items-end">
                 <label className="w-full h-9 px-3 rounded-lg bg-amber-50 border border-amber-300 flex items-center justify-between font-bold text-amber-950 cursor-pointer">
                   <span>{lang === 'hi' ? 'साउंड व म्यूज़िक बटन दिखाएं' : 'Show Sound & Music Controls'}</span>
@@ -1055,6 +1162,419 @@ export const WebsiteSettingsView: React.FC = () => {
                   />
                 </label>
               </div>
+            </div>
+          </div>
+
+          {/* 2A-2. FULL CUSTOM SOUND, MUSIC & RINGTONE STUDIO */}
+          <div className="bg-white border-2 border-violet-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-violet-600 to-fuchsia-600 text-white flex items-center justify-center shrink-0">
+                  <Headphones className="w-5 h-5 text-amber-300" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                    {lang === 'hi'
+                      ? '🎵 कस्टम साउंड, म्यूज़िक एवं अपनी पसंद की रिंगटोन स्टूडियो (Custom Ringtone Studio)'
+                      : '🎵 Custom Sound, Music & Ringtone Studio'}
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    {lang === 'hi'
+                      ? '5 तैयार धुनें चुनें या अपने कंप्यूटर/मोबाइल से कोई भी MP3/WAV रिंगटोन अपलोड करें + बटन क्लिक साउंड बदलें'
+                      : 'Pick from 5 built-in melodies or upload any custom MP3/WAV ringtone + customize button click SFX'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    websiteSoundEngine.applyConfig(draft);
+                    const next = websiteSoundEngine.toggleMusic();
+                    setTestingMusic(next);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer border ${
+                    testingMusic
+                      ? 'bg-rose-600 text-white border-rose-700'
+                      : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700'
+                  }`}
+                >
+                  {testingMusic ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>
+                    {testingMusic
+                      ? lang === 'hi'
+                        ? 'म्यूज़िक बंद करें'
+                        : 'Stop Music'
+                      : lang === 'hi'
+                      ? 'म्यूज़िक सुनें (Play Test)'
+                      : 'Play Music Test'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    websiteSoundEngine.applyConfig(draft);
+                    websiteSoundEngine.setSfxEnabled(true);
+                    websiteSoundEngine.playClick('primary');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'क्लिक साउंड सुनें' : 'Test Click SFX'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+              {/* Background Welcome Music / Custom Ringtone Box */}
+              <div className="p-4 rounded-xl bg-violet-50/60 border border-violet-200 space-y-3">
+                <div className="font-black text-violet-950 text-sm flex items-center gap-1.5">
+                  <Music className="w-4 h-4 text-violet-700" />
+                  <span>
+                    {lang === 'hi'
+                      ? '1. बैकग्राउंड स्वागत म्यूज़िक / अपनी रिंगटोन चुनें'
+                      : '1. Background Welcome Music / Custom Ringtone'}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {lang === 'hi' ? 'स्वागत धुन चुनें (Melody Style)' : 'Select Melody Preset'}
+                  </label>
+                  <select
+                    value={draft.defaultMelodyStyle || 'ROYAL_WELCOME'}
+                    onChange={(e) => {
+                      const style = e.target.value as WebsiteMelodyStyle;
+                      updateField('defaultMelodyStyle', style);
+                      websiteSoundEngine.setMelodyStyle(style);
+                    }}
+                    className="w-full h-10 px-3 bg-white border border-violet-300 rounded-xl font-bold text-slate-900"
+                  >
+                    {MELODY_PRESET_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {lang === 'hi' ? opt.labelHi : opt.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Upload Custom MP3 / Ringtone File */}
+                <div className="p-3 rounded-xl bg-white border border-violet-200 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-extrabold text-slate-800">
+                      {lang === 'hi'
+                        ? 'अपनी पसंद की रिंगटोन / MP3 अपलोड करें:'
+                        : 'Upload Custom Ringtone / MP3 File:'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B1D51] hover:bg-blue-900 text-amber-300 font-black cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{lang === 'hi' ? 'ऑडियो फ़ाइल चुनें (MP3/WAV)' : 'Choose Audio File'}</span>
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.wav,.ogg,.m4a"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleUploadCustomAudio('music', e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {(draft.customMusicDataUrl || draft.customMusicUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleClearCustomAudio('music')}
+                          className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer"
+                          title="Remove Custom Ringtone"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {draft.customMusicName && (
+                    <div className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold text-[11px]">
+                      🎵 {lang === 'hi' ? 'चयनित रिंगटोन:' : 'Selected Ringtone:'}{' '}
+                      <span className="font-mono">{draft.customMusicName}</span>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-[10.5px] font-bold text-slate-500 mb-1">
+                      {lang === 'hi'
+                        ? 'या सीधे ऑनलाइन MP3 ऑडियो लिंक (URL) पेस्ट करें (Optional):'
+                        : 'Or Paste Direct Online MP3 Audio Link (Optional):'}
+                    </label>
+                    <input
+                      value={draft.customMusicUrl || ''}
+                      onChange={(e) => {
+                        const url = e.target.value;
+                        setDraft((prev) => ({
+                          ...prev,
+                          customMusicUrl: url,
+                          ...(url.trim() ? { defaultMelodyStyle: 'CUSTOM_AUDIO' } : {}),
+                        }));
+                      }}
+                      placeholder="https://example.com/school-welcome-tune.mp3"
+                      className="w-full h-9 px-3 border border-slate-300 rounded-lg font-mono text-[11px]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Button Click SFX + Volume Control Box */}
+              <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200 space-y-3">
+                <div className="font-black text-amber-950 text-sm flex items-center gap-1.5">
+                  <Volume2 className="w-4 h-4 text-amber-700" />
+                  <span>
+                    {lang === 'hi'
+                      ? '2. बटन क्लिक साउंड (Click SFX) एवं आवाज़ वॉल्यूम'
+                      : '2. Button Click SFX & Master Volume'}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    {lang === 'hi' ? 'बटन दबाने की आवाज़ चुनें (Click Sound)' : 'Select Button Click Sound'}
+                  </label>
+                  <select
+                    value={draft.defaultSfxStyle || 'ROYAL_BELL'}
+                    onChange={(e) => {
+                      const sfx = e.target.value as WebsiteSfxStyle;
+                      updateField('defaultSfxStyle', sfx);
+                      websiteSoundEngine.setSfxStyle(sfx);
+                      websiteSoundEngine.setSfxEnabled(true);
+                      websiteSoundEngine.playClick('primary');
+                    }}
+                    className="w-full h-10 px-3 bg-white border border-amber-300 rounded-xl font-bold text-slate-900"
+                  >
+                    {SFX_PRESET_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {lang === 'hi' ? opt.labelHi : opt.labelEn}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Upload Custom Click SFX */}
+                <div className="p-3 rounded-xl bg-white border border-amber-200 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-extrabold text-slate-800">
+                      {lang === 'hi'
+                        ? 'कस्टम बटन क्लिक साउंड / छोटी टोन अपलोड करें:'
+                        : 'Upload Custom Click Tone (Short MP3/WAV):'}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white font-black cursor-pointer">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>{lang === 'hi' ? 'टोन चुनें' : 'Upload Tone'}</span>
+                        <input
+                          type="file"
+                          accept="audio/*,.mp3,.wav,.ogg,.m4a"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleUploadCustomAudio('sfx', e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                      {(draft.customSfxDataUrl || draft.customSfxUrl) && (
+                        <button
+                          type="button"
+                          onClick={() => void handleClearCustomAudio('sfx')}
+                          className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 border border-red-200 cursor-pointer"
+                          title="Remove Custom Click Sound"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  {draft.customSfxName && (
+                    <div className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold text-[11px]">
+                      🔔 {draft.customSfxName}
+                    </div>
+                  )}
+                </div>
+
+                {/* Master Volume Slider */}
+                <div className="p-3 rounded-xl bg-white border border-amber-200 space-y-1.5">
+                  <div className="flex items-center justify-between font-extrabold text-slate-800">
+                    <span>{lang === 'hi' ? 'मास्टर साउंड वॉल्यूम (Volume)' : 'Master Sound Volume'}</span>
+                    <span className="font-mono text-[#0018A8]">
+                      {Math.round((draft.soundVolume ?? 0.75) * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={10}
+                    max={100}
+                    step={5}
+                    value={Math.round((draft.soundVolume ?? 0.75) * 100)}
+                    onChange={(e) => {
+                      const vol = Number(e.target.value) / 100;
+                      updateField('soundVolume', vol);
+                      websiteSoundEngine.setVolume(vol);
+                    }}
+                    className="w-full accent-[#D90429] cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* 2A-3. LIVE CONTINUOUS CALENDAR & MULTI-STYLE WATCH STUDIO (WEBSITE + ERP) */}
+          <div className="bg-white border-2 border-sky-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#0B1D51] to-cyan-600 text-white flex items-center justify-center shrink-0">
+                  <Calendar className="w-5 h-5 text-amber-300" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                    {lang === 'hi'
+                      ? '⌚ लाइव कैलेंडर एवं 6 अलग-अलग घड़ी स्टाइल (Website & ERP Live Watch Studio)'
+                      : '⌚ Live Continuous Calendar & 6 Watch Styles (Website + ERP)'}
+                  </h2>
+                  <p className="text-xs text-slate-600">
+                    {lang === 'hi'
+                      ? 'वेबसाइट और ERP दोनों के लिए अलग-अलग लाइव घड़ी व तारीख (Calendar) स्टाइल चुनें — क्लिक करने पर पूरा मासिक कैलेंडर भी खुलेगा'
+                      : 'Pick different live ticking watch & calendar styles for your Public Website and ERP Dashboard'}
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Format & Visibility Toggles */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+              <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-sky-50 border border-sky-200 font-bold text-slate-900 cursor-pointer">
+                <span>🌐 {lang === 'hi' ? 'वेबसाइट पर घड़ी/तारीख' : 'Show on Website'}</span>
+                <input
+                  type="checkbox"
+                  checked={draft.showWebsiteClock !== false}
+                  onChange={(e) => updateField('showWebsiteClock', e.target.checked)}
+                  className="w-4 h-4 accent-[#0018A8]"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 font-bold text-slate-900 cursor-pointer">
+                <span>💻 {lang === 'hi' ? 'ERP हेडर पर घड़ी/तारीख' : 'Show on ERP Header'}</span>
+                <input
+                  type="checkbox"
+                  checked={draft.showErpClock !== false}
+                  onChange={(e) => updateField('showErpClock', e.target.checked)}
+                  className="w-4 h-4 accent-emerald-600"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-amber-50 border border-amber-200 font-bold text-slate-900 cursor-pointer">
+                <span>🕒 {lang === 'hi' ? '24-घंटे का समय (24h)' : '24-Hour Format'}</span>
+                <input
+                  type="checkbox"
+                  checked={Boolean(draft.clockUse24Hour)}
+                  onChange={(e) => updateField('clockUse24Hour', e.target.checked)}
+                  className="w-4 h-4 accent-amber-600"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-violet-50 border border-violet-200 font-bold text-slate-900 cursor-pointer">
+                <span>⏱️ {lang === 'hi' ? 'सेकंड्स दिखाएं (Seconds)' : 'Show Live Seconds'}</span>
+                <input
+                  type="checkbox"
+                  checked={draft.clockShowSeconds !== false}
+                  onChange={(e) => updateField('clockShowSeconds', e.target.checked)}
+                  className="w-4 h-4 accent-violet-600"
+                />
+              </label>
+            </div>
+
+            {/* Live Ticking Gallery of All 6 Watch Styles */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+              {LIVE_WATCH_STYLE_OPTIONS.map((wOpt) => {
+                const isWebActive = (draft.websiteClockStyle || 'ROYAL_ANALOG') === wOpt.id;
+                const isErpActive = (draft.erpClockStyle || 'LED_DIGITAL') === wOpt.id;
+                return (
+                  <div
+                    key={wOpt.id}
+                    className={`rounded-2xl border-2 p-3.5 flex flex-col justify-between gap-3 transition-all ${
+                      isWebActive || isErpActive
+                        ? 'border-[#0018A8] bg-blue-50/40 shadow-sm'
+                        : 'border-slate-200 bg-slate-50/60'
+                    }`}
+                  >
+                    <div className="space-y-1">
+                      <div className="text-xs font-black text-slate-900">
+                        {lang === 'hi' ? wOpt.nameHi : wOpt.nameEn}
+                      </div>
+                      <div className="text-[11px] text-slate-600">{wOpt.descHi}</div>
+                    </div>
+
+                    {/* Live Ticking Preview of this Watch Style */}
+                    <div className="py-2 flex justify-center bg-white rounded-xl border border-slate-200 overflow-x-auto">
+                      <LiveCalendarWatch
+                        styleId={wOpt.id as LiveWatchStyleId}
+                        lang={lang}
+                        use24Hour={Boolean(draft.clockUse24Hour)}
+                        showSeconds={draft.clockShowSeconds !== false}
+                        disableCalendarPopover
+                      />
+                    </div>
+
+                    {/* 1-Click Assign to Website or ERP */}
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: WebsiteCmsConfig = {
+                            ...draft,
+                            websiteClockStyle: wOpt.id,
+                            showWebsiteClock: true,
+                          };
+                          setDraft(next);
+                          handleSaveWebsiteConfig(next);
+                        }}
+                        className={`py-1.5 px-2 rounded-lg font-black cursor-pointer transition-colors ${
+                          isWebActive
+                            ? 'bg-[#D90429] text-white shadow-xs'
+                            : 'bg-white border border-slate-300 text-slate-800 hover:bg-rose-50'
+                        }`}
+                      >
+                        {isWebActive
+                          ? lang === 'hi'
+                            ? '✓ वेबसाइट पर लागू'
+                            : '✓ Active Website'
+                          : lang === 'hi'
+                          ? '🌐 वेबसाइट पर लगाएं'
+                          : 'Set Website'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const next: WebsiteCmsConfig = {
+                            ...draft,
+                            erpClockStyle: wOpt.id,
+                            showErpClock: true,
+                          };
+                          setDraft(next);
+                          handleSaveWebsiteConfig(next);
+                        }}
+                        className={`py-1.5 px-2 rounded-lg font-black cursor-pointer transition-colors ${
+                          isErpActive
+                            ? 'bg-[#0018A8] text-white shadow-xs'
+                            : 'bg-white border border-slate-300 text-slate-800 hover:bg-blue-50'
+                        }`}
+                      >
+                        {isErpActive
+                          ? lang === 'hi'
+                            ? '✓ ERP पर लागू'
+                            : '✓ Active ERP'
+                          : lang === 'hi'
+                          ? '💻 ERP पर लगाएं'
+                          : 'Set ERP'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
 
@@ -1914,6 +2434,16 @@ export const WebsiteSettingsView: React.FC = () => {
                   key: 'showFloatingQuickDock' as const,
                   labelHi: '12. फ्लोटिंग WhatsApp, कॉल व म्यूज़िक बटन',
                   labelEn: '12. Floating WhatsApp, Call & Music Dock',
+                },
+                {
+                  key: 'showWebsiteClock' as const,
+                  labelHi: '13. वेबसाइट पर लाइव कैलेंडर व घड़ी (Watch)',
+                  labelEn: '13. Live Calendar & Watch on Website',
+                },
+                {
+                  key: 'showErpClock' as const,
+                  labelHi: '14. ERP डैशबोर्ड पर लाइव कैलेंडर व घड़ी',
+                  labelEn: '14. Live Calendar & Watch on ERP Header',
                 },
               ].map((sec) => (
                 <label
@@ -2849,7 +3379,9 @@ export const WebsiteSettingsView: React.FC = () => {
                 </span>
                 {draft.enableSoundControls !== false && (
                   <span className="text-[10px] px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 shrink-0">
-                    🎵 {draft.defaultMelodyStyle === 'SOFT_CHIME' ? 'Soft Chime' : 'Royal Welcome'}
+                    🎵{' '}
+                    {MELODY_PRESET_OPTIONS.find((m) => m.id === (draft.defaultMelodyStyle || 'ROYAL_WELCOME'))
+                      ?.labelEn || 'Royal Welcome'}
                   </span>
                 )}
               </div>
@@ -2866,6 +3398,17 @@ export const WebsiteSettingsView: React.FC = () => {
                   <p className="text-[11px] text-amber-100">
                     {lang === 'hi' ? draft.headerAddressHi : draft.headerAddressEn}
                   </p>
+                  {draft.showWebsiteClock !== false && (
+                    <div className="flex justify-center pt-1">
+                      <LiveCalendarWatch
+                        styleId={draft.websiteClockStyle || 'ROYAL_ANALOG'}
+                        lang={lang}
+                        use24Hour={Boolean(draft.clockUse24Hour)}
+                        showSeconds={draft.clockShowSeconds !== false}
+                        disableCalendarPopover
+                      />
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                     {royalActionButtons
                       .filter((b) => b.enabled !== false)

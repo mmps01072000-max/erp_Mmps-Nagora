@@ -41,6 +41,7 @@ import {
 import { websiteSoundEngine } from '../lib/websiteSoundEngine';
 import { PWAInstallButton } from './PWAControls';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
+import { LiveCalendarWatch } from './LiveCalendarWatch';
 
 export interface PublicWebsiteShowcaseProps {
   lang: 'en' | 'hi';
@@ -123,12 +124,18 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
   const [sfxOn, setSfxOn] = useState<boolean>(() => websiteSoundEngine.isSfxEnabled());
   const [carouselPaused, setCarouselPaused] = useState<boolean>(false);
 
-  // Sync admin's preferred melody style with the sound engine
+  // Sync admin's full sound, ringtone, SFX & volume config with the sound engine
   useEffect(() => {
-    if (webConfig.defaultMelodyStyle) {
-      websiteSoundEngine.setMelodyStyle(webConfig.defaultMelodyStyle);
-    }
-  }, [webConfig.defaultMelodyStyle]);
+    websiteSoundEngine.applyConfig(webConfig);
+  }, [
+    webConfig.defaultMelodyStyle,
+    webConfig.defaultSfxStyle,
+    webConfig.soundVolume,
+    webConfig.customMusicDataUrl,
+    webConfig.customMusicUrl,
+    webConfig.customSfxDataUrl,
+    webConfig.customSfxUrl,
+  ]);
 
   // Stop background music automatically when leaving the public website (e.g., logging into ERP)
   useEffect(() => {
@@ -484,6 +491,19 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
                   </p>
                 </div>
 
+                {/* Live Continuous Calendar & Watch Widget (Multi-Style) */}
+                {webConfig.showWebsiteClock !== false && (
+                  <div className="flex justify-center pt-1">
+                    <LiveCalendarWatch
+                      styleId={webConfig.websiteClockStyle || 'ROYAL_ANALOG'}
+                      lang={lang}
+                      use24Hour={Boolean(webConfig.clockUse24Hour)}
+                      showSeconds={webConfig.clockShowSeconds !== false}
+                      allowQuickCycle
+                    />
+                  </div>
+                )}
+
                 {/* Row 1: Editable Vibrant 3D Glossy Primary Action Buttons */}
                 {activeActionButtons.length > 0 && (
                   <div className="pt-2 flex flex-wrap items-center justify-center gap-2.5 sm:gap-3">
@@ -529,6 +549,19 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
             </div>
           </div>
         </section>
+      )}
+
+      {/* Fallback Live Watch strip if Royal Header is turned off */}
+      {!showRoyalHeader && webConfig.showWebsiteClock !== false && (
+        <div className="bg-slate-900 border-b border-amber-400/50 py-2 px-4 flex justify-center">
+          <LiveCalendarWatch
+            styleId={webConfig.websiteClockStyle || 'ROYAL_ANALOG'}
+            lang={lang}
+            use24Hour={Boolean(webConfig.clockUse24Hour)}
+            showSeconds={webConfig.clockShowSeconds !== false}
+            allowQuickCycle
+          />
+        </div>
       )}
 
       {/* 3. VIBRANT GOLDEN RIBBON NAVIGATION BAR (Editable Labels) */}

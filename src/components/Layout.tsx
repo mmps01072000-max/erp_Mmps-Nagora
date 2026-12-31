@@ -46,7 +46,7 @@ import {
 import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { SCHOOL_ID } from '../lib/firebase';
 import { isBusTelemetryLive, subscribeLiveBusTracking } from '../lib/busTrackingSync';
-import { ActiveTab, ErpSystemThemeId } from '../types/erp';
+import { ActiveTab, ErpSystemThemeId, LiveWatchStyleId } from '../types/erp';
 import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
 import { ERP_SYSTEM_THEMES, getMergedWebsiteConfig } from '../lib/websiteThemeUtils';
 import { resolveErpMasterSettings } from '../lib/erpMasterSettingsUtils';
@@ -70,6 +70,7 @@ import {
 import { PWAInstallButton } from './PWAControls';
 import { UserManualPdfModal } from './manual/UserManualPdfModal';
 import { AllFeaturesFullScreen } from './AllFeaturesFullScreen';
+import { LiveCalendarWatch } from './LiveCalendarWatch';
 
 export { dispatchModuleSubTab };
 export type { SubTabSelectEventDetail };
@@ -1480,6 +1481,42 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   </span>
                 </button>
               </div>
+
+              {/* Live Continuous Calendar & Watch inside ERP Header (Switchable Multi-Style) */}
+              {(() => {
+                const clockCfg = getMergedWebsiteConfig(
+                  coreDirectory.websiteConfig,
+                  coreDirectory.settings.activeAcademicYear || activeSession
+                );
+                if (clockCfg.showErpClock === false) return null;
+                return (
+                  <div className="shrink-0">
+                    <LiveCalendarWatch
+                      styleId={clockCfg.erpClockStyle || 'LED_DIGITAL'}
+                      lang={lang}
+                      use24Hour={Boolean(clockCfg.clockUse24Hour)}
+                      showSeconds={clockCfg.clockShowSeconds !== false}
+                      compact
+                      allowQuickCycle
+                      onCycleStyle={(nextStyle: LiveWatchStyleId) => {
+                        if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
+                          updateCoreDirectory((prev) => ({
+                            ...prev,
+                            websiteConfig: {
+                              ...getMergedWebsiteConfig(
+                                prev.websiteConfig,
+                                prev.settings.activeAcademicYear || activeSession
+                              ),
+                              erpClockStyle: nextStyle,
+                              updatedAt: new Date().toISOString(),
+                            },
+                          }));
+                        }
+                      }}
+                    />
+                  </div>
+                );
+              })()}
 
               {/* Compact 1-Tap Tools Expand Button in Mobile View so Header Never Eats Screen Space */}
               {displayViewMode === 'mobile' && (

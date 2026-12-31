@@ -411,6 +411,29 @@ export interface WebsiteServiceCardItem {
   descEn: string;
 }
 
+export type WebsiteMelodyStyle =
+  | 'ROYAL_WELCOME'
+  | 'SOFT_CHIME'
+  | 'MORNING_PRAYER'
+  | 'FESTIVE_SHEHNAI'
+  | 'CLASSICAL_PIANO'
+  | 'CUSTOM_AUDIO';
+
+export type WebsiteSfxStyle =
+  | 'ROYAL_BELL'
+  | 'CRYSTAL_POP'
+  | 'WOOD_TAP'
+  | 'DIGITAL_BEEP'
+  | 'CUSTOM_SFX';
+
+export type LiveWatchStyleId =
+  | 'ROYAL_ANALOG'
+  | 'LED_DIGITAL'
+  | 'FLIP_DESK'
+  | 'GLASS_MODERN'
+  | 'HERITAGE_GOLD'
+  | 'MINIMAL_COMPACT';
+
 export interface WebsiteNavLabels {
   aboutHi: string;
   aboutEn: string;
@@ -504,7 +527,21 @@ export interface WebsiteCmsConfig {
   showFloatingQuickDock?: boolean;
   enableSoundControls?: boolean;
   defaultClickSounds?: boolean;
-  defaultMelodyStyle?: 'ROYAL_WELCOME' | 'SOFT_CHIME';
+  defaultMelodyStyle?: WebsiteMelodyStyle;
+  defaultSfxStyle?: WebsiteSfxStyle;
+  soundVolume?: number;
+  customMusicDataUrl?: string;
+  customMusicUrl?: string;
+  customMusicName?: string;
+  customSfxDataUrl?: string;
+  customSfxUrl?: string;
+  customSfxName?: string;
+  showWebsiteClock?: boolean;
+  showErpClock?: boolean;
+  websiteClockStyle?: LiveWatchStyleId;
+  erpClockStyle?: LiveWatchStyleId;
+  clockUse24Hour?: boolean;
+  clockShowSeconds?: boolean;
   royalActionButtons?: WebsiteActionButtonItem[];
   navLabels?: WebsiteNavLabels;
   showcaseCards?: WebsiteShowcaseCardItem[];
