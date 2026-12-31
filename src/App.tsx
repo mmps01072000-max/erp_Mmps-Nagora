@@ -137,7 +137,9 @@ function ErpWorkspace() {
         {activeTab === 'students' && allowedTabs.includes('students') && <StudentsView />}
         {activeTab === 'attendance' && allowedTabs.includes('attendance') && <AttendanceView />}
         {activeTab === 'finance' && allowedTabs.includes('finance') && <FinanceView />}
-        {activeTab === 'accounts' && allowedTabs.includes('accounts') && <SchoolAccountsView />}
+        {activeTab === 'accounts' && allowedTabs.includes('accounts') && (
+          <SchoolAccountsView onNavigate={setActiveTab} />
+        )}
         {activeTab === 'exams' && allowedTabs.includes('exams') && <ExamsView />}
         {activeTab === 'faculty' && allowedTabs.includes('faculty') && <FacultyView />}
         {activeTab === 'academics' && allowedTabs.includes('academics') && <AcademicsView />}

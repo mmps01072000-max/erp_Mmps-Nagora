@@ -72,8 +72,9 @@ export default defineConfig(() => {
           clientsClaim: true,
           skipWaiting: true,
           navigateFallbackDenylist: [/^\/api\//],
-          maximumFileSizeToCacheInBytes: 12 * 1024 * 1024,
+          maximumFileSizeToCacheInBytes: 25 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,jpeg,jpg,woff,woff2}'],
+          globIgnores: ['**/assets/aistudio/**'],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -146,6 +147,8 @@ export default defineConfig(() => {
       },
     },
     build: {
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: 15000,
       rollupOptions: {
         output: {
           inlineDynamicImports: true,

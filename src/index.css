@@ -147,9 +147,81 @@
 
 @media (prefers-reduced-motion: reduce) {
   .mmps-marquee-track,
-  .mmps-showcase-track {
-    animation: none;
+  .mmps-showcase-track,
+  .mmps-coin-float {
+    animation: none !important;
   }
+}
+
+/* Royal Cashbook Management / Accounting Hub Heritage Theme */
+.mmps-cashbook-canvas {
+  background-color: #fdf7e9;
+  background-image:
+    radial-gradient(circle at 24px 24px, rgba(180, 115, 42, 0.11) 1.5px, transparent 1.5px),
+    linear-gradient(45deg, rgba(196, 145, 70, 0.06) 25%, transparent 25%, transparent 75%, rgba(196, 145, 70, 0.06) 75%),
+    linear-gradient(-45deg, rgba(196, 145, 70, 0.06) 25%, transparent 25%, transparent 75%, rgba(196, 145, 70, 0.06) 75%);
+  background-size: 48px 48px, 48px 48px, 48px 48px;
+  background-position: 0 0, 0 0, 24px 24px;
+}
+
+.mmps-cashbook-header {
+  background: linear-gradient(95deg, #5e1410 0%, #9b2615 28%, #c95615 62%, #b54513 100%);
+  background-image:
+    radial-gradient(circle at 18% 50%, rgba(251, 191, 36, 0.18) 0%, transparent 38%),
+    radial-gradient(circle at 75% 40%, rgba(254, 240, 138, 0.14) 0%, transparent 40%),
+    repeating-linear-gradient(
+      45deg,
+      rgba(255, 255, 255, 0.04) 0px,
+      rgba(255, 255, 255, 0.04) 1px,
+      transparent 1px,
+      transparent 14px
+    ),
+    linear-gradient(95deg, #5e1410 0%, #9b2615 28%, #c95615 62%, #b54513 100%);
+}
+
+.mmps-stitched-kpi {
+  position: relative;
+  border-radius: 0.75rem;
+  box-shadow: 0 4px 12px -3px rgba(68, 32, 10, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mmps-stitched-kpi::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border-radius: 0.5rem;
+  border: 1px dashed rgba(255, 255, 255, 0.52);
+  pointer-events: none;
+}
+
+.mmps-stitched-kpi:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px -4px rgba(68, 32, 10, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.mmps-cashbook-tile {
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
+}
+
+.mmps-cashbook-tile:hover {
+  transform: translateY(-1.5px);
+  box-shadow: 0 6px 14px -4px rgba(30, 41, 59, 0.18);
+  filter: brightness(1.015);
+}
+
+@keyframes mmps-coin-drift {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -10px, 0) rotate(8deg);
+  }
+}
+
+.mmps-coin-float {
+  animation: mmps-coin-drift 6.5s ease-in-out infinite;
+  will-change: transform;
 }
 
 /* Subtle decorative certificate & document backgrounds */
