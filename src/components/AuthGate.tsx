@@ -53,6 +53,8 @@ import {
   initMetaPixel,
   trackMetaLeadEvent,
 } from '../lib/metaPixelUtils';
+import { PublicWebsiteShowcase } from './PublicWebsiteShowcase';
+import { websiteSoundEngine } from '../lib/websiteSoundEngine';
 
 const DEFAULT_PUBLIC_NOTICES: Notice[] = [
   {
@@ -590,194 +592,44 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           ? webConfig.headerAddressHi || 'नगोरा, तहसील बदनावर, जिला धार (मध्य प्रदेश) - 454001'
           : webConfig.headerAddressEn || schoolAddressText;
 
+      const handleShowcaseNavigate = (
+        slug: 'about' | 'notices' | 'academics' | 'facilities' | 'admission' | 'verify' | 'contact'
+      ) => {
+        const refMap = {
+          about: aboutRef,
+          notices: noticesRef,
+          academics: academicsRef,
+          facilities: facilitiesRef,
+          admission: admissionFormRef,
+          verify: verifySectionRef,
+          contact: contactRef,
+        };
+        navigateWebsiteSection(slug, refMap[slug]);
+      };
+
       return (
         <div
           className={`min-h-screen ${webTheme.pageBg} ${webTheme.fontClass} flex flex-col`}
         >
-          {/* 1. Top Royal School Identity Announcement Ribbon */}
-          <div className={`${webTheme.topRibbonBg} px-3 sm:px-6 py-2 text-xs`}>
-            <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="inline-flex items-center gap-1.5 font-extrabold text-amber-300">
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>
-                    {webConfig.admissionOpenEnabled
-                      ? lang === 'hi'
-                        ? webConfig.topBannerTextHi
-                        : webConfig.topBannerTextEn
-                      : lang === 'hi'
-                      ? `शैक्षणिक सत्र ${webConfig.admissionSessionLabel} — आधिकारिक विद्यालय पोर्टल`
-                      : `Academic Session ${webConfig.admissionSessionLabel} — Official School Portal`}
-                  </span>
-                </span>
-                <span className="hidden md:inline opacity-60">|</span>
-                <span className="hidden md:inline-flex items-center gap-1 opacity-90">
-                  <MapPin className="w-3.5 h-3.5 text-amber-300" />
-                  <span>{displayHeaderAddress}</span>
-                </span>
-              </div>
-
-              <div className="flex items-center gap-2 ml-auto">
-                <button
-                  type="button"
-                  onClick={() => setManualModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer whitespace-nowrap shadow-xs"
-                >
-                  <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                  <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    window.location.href = '/?portal=bus_driver';
-                  }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer whitespace-nowrap shadow-xs"
-                >
-                  <Bus className="w-3.5 h-3.5 shrink-0" />
-                  <span>{lang === 'hi' ? 'बस ड्राइवर ऐप' : 'Bus Driver App'}</span>
-                </button>
-                <PWAInstallButton lang={lang} />
-                <div className="inline-flex items-center gap-0.5 p-0.5 bg-white/15 border border-white/20 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setLang('hi')}
-                    className={`px-2.5 py-1 text-[11px] font-extrabold rounded-md cursor-pointer ${
-                      lang === 'hi' ? 'bg-amber-400 text-slate-950' : 'text-white hover:bg-white/10'
-                    }`}
-                  >
-                    हिन्दी
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setLang('en')}
-                    className={`px-2.5 py-1 text-[11px] font-extrabold rounded-md cursor-pointer ${
-                      lang === 'en' ? 'bg-amber-400 text-slate-950' : 'text-white hover:bg-white/10'
-                    }`}
-                  >
-                    English
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* 1B. Live Announcement Ticker Strip (if configured) */}
-          {(webConfig.marqueeTickerHi || webConfig.marqueeTickerEn) && (
-            <div className="bg-amber-100/90 border-b border-amber-300 text-amber-950 px-3 sm:px-6 py-1.5 text-[11px] font-extrabold">
-              <div className="max-w-7xl mx-auto flex items-center gap-2 overflow-x-auto whitespace-nowrap">
-                <span className="px-2 py-0.5 rounded bg-[#D90429] text-white text-[10px] font-black shrink-0">
-                  {lang === 'hi' ? 'ताज़ा अपडेट' : 'ANNOUNCEMENT'}
-                </span>
-                <span>
-                  {lang === 'hi' ? webConfig.marqueeTickerHi : webConfig.marqueeTickerEn}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {/* 2. Sticky Official School Website Header & Navigation Bar */}
-          <header
-            className={`sticky top-0 z-40 ${webTheme.headerBg} backdrop-blur-md border-b-2 shadow-xs`}
-          >
-            <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-              {/* Brand Crest Logo + School Name */}
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="bg-white rounded-xl p-1.5 border-2 border-amber-400 shadow-xs shrink-0">
-                  <img
-                    src={schoolLogo}
-                    alt={schoolTitleEn}
-                    className="h-11 sm:h-13 w-auto object-contain"
-                    referrerPolicy="no-referrer"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <span className="inline-block px-2 py-0.5 rounded bg-red-50 text-[#D90429] border border-red-200 text-[10px] font-black uppercase tracking-wider">
-                    {s.affiliationBoard || 'MPBSE / NCERT Recognized Institution'}
-                  </span>
-                  <h1
-                    className={`text-base sm:text-xl font-black tracking-tight ${webTheme.headerTitleColor} truncate`}
-                  >
-                    {displayHeaderTitle}
-                  </h1>
-                  <p className="text-[11px] sm:text-xs font-bold text-slate-600 truncate">
-                    {displayHeaderAddress}
-                  </p>
-                </div>
-              </div>
-
-              {/* Navigation Links + ERP Portal Login CTA */}
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 ml-auto">
-                {webConfig.showAboutSection && (
-                  <button
-                    type="button"
-                    onClick={() => navigateWebsiteSection('about', aboutRef)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-extrabold text-slate-700 hover:text-[#0018A8] hover:bg-blue-50 cursor-pointer"
-                  >
-                    {lang === 'hi' ? 'विद्यालय परिचय' : 'About School'}
-                  </button>
-                )}
-                {webConfig.showNoticeBoard && (
-                  <button
-                    type="button"
-                    onClick={() => navigateWebsiteSection('notices', noticesRef)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-extrabold text-slate-700 hover:text-[#0018A8] hover:bg-blue-50 cursor-pointer"
-                  >
-                    {lang === 'hi' ? 'सूचना पटल' : 'Notices'}
-                  </button>
-                )}
-                {webConfig.showAcademicWings && (
-                  <button
-                    type="button"
-                    onClick={() => navigateWebsiteSection('academics', academicsRef)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-extrabold text-slate-700 hover:text-[#0018A8] hover:bg-blue-50 cursor-pointer"
-                  >
-                    {lang === 'hi' ? 'शिक्षा व कक्षाएं' : 'Academics'}
-                  </button>
-                )}
-                {webConfig.showTransportStrip && (
-                  <button
-                    type="button"
-                    onClick={() => navigateWebsiteSection('facilities', facilitiesRef)}
-                    className="hidden sm:inline-block px-2.5 py-1.5 rounded-lg text-xs font-extrabold text-slate-700 hover:text-[#0018A8] hover:bg-blue-50 cursor-pointer"
-                  >
-                    {lang === 'hi' ? 'सुविधाएं व बस रूट' : 'Facilities'}
-                  </button>
-                )}
-                <a
-                  href="/?portal=result"
-                  className="px-2.5 py-1.5 rounded-lg bg-amber-100 border border-amber-400 text-[#0B1D51] hover:bg-amber-200 text-xs font-black cursor-pointer"
-                >
-                  {lang === 'hi' ? '🎓 ऑनलाइन रिजल्ट' : '🎓 Online Result'}
-                </a>
-                <button
-                  type="button"
-                  onClick={() => navigateWebsiteSection('verify', verifySectionRef)}
-                  className="px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-900 hover:bg-emerald-100 text-xs font-extrabold cursor-pointer"
-                >
-                  {lang === 'hi' ? '✅ TC / रसीद सत्यापन' : '✅ Verify Document'}
-                </button>
-                {webConfig.showAdmissionForm && (
-                  <button
-                    type="button"
-                    onClick={() => navigateWebsiteSection('admission', admissionFormRef)}
-                    className={`px-3 py-1.5 rounded-lg ${webTheme.secondaryBtnBg} text-xs font-black cursor-pointer shadow-2xs`}
-                  >
-                    {lang === 'hi' ? '📝 ऑनलाइन प्रवेश फॉर्म' : '📝 Online Admission'}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => openLoginScreen('STUDENT')}
-                  className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl ${webTheme.primaryBtnBg} hover:opacity-95 text-xs sm:text-sm font-black cursor-pointer shadow-md`}
-                >
-                  <Lock className="w-3.5 h-3.5 text-amber-300" />
-                  <span>{lang === 'hi' ? 'ERP पोर्टल लॉगिन (Login)' : 'ERP Portal Login'}</span>
-                </button>
-              </div>
-            </div>
-          </header>
+          {/* 1–2. Grand Royal Header, Tactile 3D Buttons, Golden Nav Bar, Sound Controls, Crimson Marquee & Auto-Scrolling Showcase */}
+          <PublicWebsiteShowcase
+            lang={lang}
+            setLang={setLang}
+            schoolLogo={schoolLogo || DEFAULT_SCHOOL_CREST}
+            displayHeaderTitle={displayHeaderTitle}
+            displayHeaderAddress={displayHeaderAddress}
+            settings={s}
+            webConfig={webConfig}
+            webTheme={webTheme}
+            publicNotices={publicNotices}
+            villageCount={villageRoutes.length}
+            onOpenLogin={openLoginScreen}
+            onOpenManuals={() => setManualModalOpen(true)}
+            onNavigateSection={handleShowcaseNavigate}
+          />
 
           {/* 3. Hero Banner Section */}
+          {webConfig.showHeroSection !== false && (
           <section
             className={`relative ${webTheme.heroBg} overflow-hidden border-b-4 ${webTheme.heroBorder}`}
           >
@@ -817,60 +669,82 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <div className="pt-2 space-y-2">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-amber-300">
                     {lang === 'hi'
-                      ? '🔐 अपने पोर्टल में लॉगिन करने के लिए नीचे चुनें (Click to Open Login Screen):'
-                      : '🔐 Select Your Portal to Sign In:'}
+                      ? webConfig.portalPromptHi ||
+                        '🔐 अपने पोर्टल में लॉगिन करने के लिए नीचे चुनें (Click to Open Login Screen):'
+                      : webConfig.portalPromptEn || '🔐 Select Your Portal to Sign In:'}
                   </p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <button
                       type="button"
-                      onClick={() => openLoginScreen('STUDENT')}
-                      className="flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-[#D90429] to-rose-700 hover:from-red-600 hover:to-rose-800 text-white text-left shadow-lg border border-white/20 cursor-pointer transition-transform hover:-translate-y-0.5"
+                      onClick={() => {
+                        websiteSoundEngine.playClick('primary');
+                        openLoginScreen('STUDENT');
+                      }}
+                      className="mmps-btn-3d flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-b from-[#E11D48] via-[#D90429] to-[#9F1239] text-white text-left border border-rose-200/40 cursor-pointer"
                     >
                       <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                         <GraduationCap className="w-5 h-5 text-amber-300" />
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs sm:text-sm font-black">
-                          {lang === 'hi' ? 'छात्र / अभिभावक लॉगिन' : 'Student / Parent Login'}
+                          {lang === 'hi'
+                            ? webConfig.studentPortalBtnTitleHi || 'छात्र / अभिभावक लॉगिन'
+                            : webConfig.studentPortalBtnTitleEn || 'Student / Parent Login'}
                         </div>
                         <div className="text-[11px] text-rose-100 truncate">
-                          {lang === 'hi' ? 'फीस, रिजल्ट, प्रवेश पत्र, ID' : 'Fees, Result, Admit Card'}
+                          {lang === 'hi'
+                            ? webConfig.studentPortalBtnSubHi || 'फीस, रिजल्ट, प्रवेश पत्र, ID'
+                            : webConfig.studentPortalBtnSubEn || 'Fees, Result, Admit Card'}
                         </div>
                       </div>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => openLoginScreen('TEACHER')}
-                      className="flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-r from-[#0018A8] to-blue-700 hover:from-blue-700 hover:to-indigo-800 text-white text-left shadow-lg border border-white/20 cursor-pointer transition-transform hover:-translate-y-0.5"
+                      onClick={() => {
+                        websiteSoundEngine.playClick('primary');
+                        openLoginScreen('TEACHER');
+                      }}
+                      className="mmps-btn-3d flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-b from-[#2563EB] via-[#0018A8] to-[#1E3A8A] text-white text-left border border-sky-200/40 cursor-pointer"
                     >
                       <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
                         <Briefcase className="w-5 h-5 text-amber-300" />
                       </div>
                       <div className="min-w-0">
                         <div className="text-xs sm:text-sm font-black">
-                          {lang === 'hi' ? 'शिक्षक / स्टाफ लॉगिन' : 'Teacher / Staff Login'}
+                          {lang === 'hi'
+                            ? webConfig.teacherPortalBtnTitleHi || 'शिक्षक / स्टाफ लॉगिन'
+                            : webConfig.teacherPortalBtnTitleEn || 'Teacher / Staff Login'}
                         </div>
                         <div className="text-[11px] text-blue-100 truncate">
-                          {lang === 'hi' ? 'उपस्थिति, अंक व होमवर्क' : 'Attendance, Marks & Diary'}
+                          {lang === 'hi'
+                            ? webConfig.teacherPortalBtnSubHi || 'उपस्थिति, अंक व होमवर्क'
+                            : webConfig.teacherPortalBtnSubEn || 'Attendance, Marks & Diary'}
                         </div>
                       </div>
                     </button>
 
                     <button
                       type="button"
-                      onClick={() => openLoginScreen('ADMIN')}
-                      className="flex items-center gap-3 p-3.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-left shadow-lg border border-amber-400/60 cursor-pointer transition-transform hover:-translate-y-0.5"
+                      onClick={() => {
+                        websiteSoundEngine.playClick('primary');
+                        openLoginScreen('ADMIN');
+                      }}
+                      className="mmps-btn-3d flex items-center gap-3 p-3.5 rounded-2xl bg-gradient-to-b from-amber-400 via-amber-500 to-orange-600 text-slate-950 text-left border border-yellow-200 cursor-pointer"
                     >
-                      <div className="w-10 h-10 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center shrink-0">
+                      <div className="w-10 h-10 rounded-xl bg-slate-950/90 text-amber-300 flex items-center justify-center shrink-0">
                         <ShieldCheck className="w-5 h-5" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-black text-amber-300">
-                          {lang === 'hi' ? 'एडमिन / प्राचार्य लॉगिन' : 'Admin / Principal Login'}
+                        <div className="text-xs sm:text-sm font-black text-slate-950">
+                          {lang === 'hi'
+                            ? webConfig.adminPortalBtnTitleHi || 'एडमिन / प्राचार्य लॉगिन'
+                            : webConfig.adminPortalBtnTitleEn || 'Admin / Principal Login'}
                         </div>
-                        <div className="text-[11px] text-blue-100 truncate">
-                          {lang === 'hi' ? 'विद्यालय प्रबंधन नियंत्रण' : 'Full School ERP Control'}
+                        <div className="text-[11px] text-slate-900 font-semibold truncate">
+                          {lang === 'hi'
+                            ? webConfig.adminPortalBtnSubHi || 'विद्यालय प्रबंधन नियंत्रण'
+                            : webConfig.adminPortalBtnSubEn || 'Full School ERP Control'}
                         </div>
                       </div>
                     </button>
@@ -889,10 +763,12 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </div>
                   <div className="bg-white/10 border border-white/15 rounded-xl p-3">
                     <div className="text-xl sm:text-2xl font-black text-emerald-300 font-mono">
-                      100% Digital
+                      {webConfig.metric2Value || '100% Digital'}
                     </div>
                     <div className="text-[11px] opacity-90 font-semibold">
-                      {lang === 'hi' ? 'QR उपस्थिति व ऑनलाइन पोर्टल' : 'QR ID & Live Parent Portal'}
+                      {lang === 'hi'
+                        ? webConfig.metric2LabelHi || 'QR उपस्थिति व ऑनलाइन पोर्टल'
+                        : webConfig.metric2LabelEn || 'QR ID & Live Parent Portal'}
                     </div>
                   </div>
                   <div className="bg-white/10 border border-white/15 rounded-xl p-3">
@@ -900,7 +776,9 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                       {villageRoutes.length}+ Routes
                     </div>
                     <div className="text-[11px] opacity-90 font-semibold">
-                      {lang === 'hi' ? 'ग्रामीण बस व वाहन सुविधा' : 'Safe Village Transport'}
+                      {lang === 'hi'
+                        ? webConfig.metric3LabelHi || 'ग्रामीण बस व वाहन सुविधा'
+                        : webConfig.metric3LabelEn || 'Safe Village Transport'}
                     </div>
                   </div>
                   <div className="bg-white/10 border border-white/15 rounded-xl p-3">
@@ -928,7 +806,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
                   <div className="text-center space-y-1">
                     <span className="px-2.5 py-0.5 rounded-md bg-[#0B1D51] text-amber-300 text-[10px] font-black uppercase tracking-wider">
-                      {s.tagLine || 'Knowledge · Character · Excellence'}
+                      {webConfig.crestTagline || s.tagLine || 'Knowledge · Character · Excellence'}
                     </span>
                     <h3 className={`text-lg font-black ${webTheme.sectionHeadingColor}`}>
                       {displayHeaderTitle}
@@ -951,7 +829,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                         {lang === 'hi' ? 'माध्यम व बोर्ड (Board)' : 'Board & Medium'}
                       </span>
                       <strong className="text-[#0018A8] font-extrabold block mt-0.5">
-                        {s.affiliationBoard || 'MPBSE / Hindi & English'}
+                        {webConfig.boardMediumText || s.affiliationBoard || 'MPBSE / Hindi & English'}
                       </strong>
                     </div>
                   </div>
@@ -990,6 +868,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </div>
             </div>
           </section>
+          )}
 
           {/* 4. Official Bilingual School Notice Board & Latest Announcements */}
           {webConfig.showNoticeBoard && (
@@ -1001,13 +880,17 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     <div>
                       <h2 className="text-sm sm:text-base font-black">
                         {lang === 'hi'
-                          ? '📢 विद्यालय सूचना पटल एवं नवीनतम घोषणाएं (Official School Notice Board)'
-                          : '📢 Official School Notice Board & Latest Announcements'}
+                          ? webConfig.noticeBoardTitleHi ||
+                            '📢 विद्यालय सूचना पटल एवं नवीनतम घोषणाएं (Official School Notice Board)'
+                          : webConfig.noticeBoardTitleEn ||
+                            '📢 Official School Notice Board & Latest Announcements'}
                       </h2>
                       <p className="text-[11px] text-amber-200">
                         {lang === 'hi'
-                          ? 'प्रशासन द्वारा जारी सभी महत्वपूर्ण सूचनाएं हिंदी एवं अंग्रेजी में'
-                          : 'Live circulars and announcements issued by the school administration'}
+                          ? webConfig.noticeBoardSubHi ||
+                            'प्रशासन द्वारा जारी सभी महत्वपूर्ण सूचनाएं हिंदी एवं अंग्रेजी में'
+                          : webConfig.noticeBoardSubEn ||
+                            'Live circulars and announcements issued by the school administration'}
                       </p>
                     </div>
                   </div>
@@ -1082,75 +965,50 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <div className="lg:col-span-6 bg-white border-2 border-rose-200 rounded-2xl p-6 shadow-xs flex flex-col justify-between space-y-4">
                   <div className="space-y-3">
                     <span className="px-2.5 py-1 rounded-md bg-rose-100 text-[#D90429] text-xs font-black uppercase">
-                      {lang === 'hi' ? 'डिजिटल पैरेंट एवं छात्र सेवाएं' : 'Online Student & Parent Services'}
+                      {lang === 'hi'
+                        ? webConfig.parentServicesBadgeHi || 'डिजिटल पैरेंट एवं छात्र सेवाएं'
+                        : webConfig.parentServicesBadgeEn || 'Online Student & Parent Services'}
                     </span>
                     <h2 className={`text-xl sm:text-2xl font-black ${webTheme.sectionHeadingColor}`}>
                       {lang === 'hi'
-                        ? 'घर बैठे मोबाइल पर देखें बच्चे की पूरी प्रगति रिपोर्ट'
-                        : 'Track Your Child’s Complete Progress 24×7 Online'}
+                        ? webConfig.parentServicesTitleHi ||
+                          'घर बैठे मोबाइल पर देखें बच्चे की पूरी प्रगति रिपोर्ट'
+                        : webConfig.parentServicesTitleEn ||
+                          'Track Your Child’s Complete Progress 24×7 Online'}
                     </h2>
                     <p className="text-xs sm:text-sm text-slate-600">
                       {lang === 'hi'
-                        ? 'हमारी वेबसाइट https://mmpsnagora.in पर प्रत्येक छात्र को एक सुरक्षित लॉगिन आईडी (Login ID) और पासवर्ड दिया गया है, जिससे अभिभावक ये सभी सुविधाएं ऑनलाइन देख सकते हैं:'
-                        : 'Every student is provided a personal Login ID and Password to access real-time school records from home:'}
+                        ? webConfig.parentServicesDescHi ||
+                          'हमारी वेबसाइट पर प्रत्येक छात्र को एक सुरक्षित लॉगिन आईडी (Login ID) और पासवर्ड दिया गया है, जिससे अभिभावक ये सभी सुविधाएं ऑनलाइन देख सकते हैं:'
+                        : webConfig.parentServicesDescEn ||
+                          'Every student is provided a personal Login ID and Password to access real-time school records from home:'}
                     </p>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
-                        <CalendarCheck className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-xs font-extrabold text-slate-900">
-                            {lang === 'hi' ? '1. दैनिक उपस्थिति व प्रतिशत (%)' : '1. Daily Attendance & %'}
+                      {(webConfig.parentServices || []).map((srv, srvIdx) => {
+                        const icons = [
+                          <CalendarCheck key="ic0" className="w-5 h-5 text-emerald-600 shrink-0 mt-0.5" />,
+                          <IndianRupee key="ic1" className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />,
+                          <FileText key="ic2" className="w-5 h-5 text-[#0018A8] shrink-0 mt-0.5" />,
+                          <Award key="ic3" className="w-5 h-5 text-[#D90429] shrink-0 mt-0.5" />,
+                        ];
+                        return (
+                          <div
+                            key={srv.id || srvIdx}
+                            className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5"
+                          >
+                            {icons[srvIdx % icons.length]}
+                            <div>
+                              <div className="text-xs font-extrabold text-slate-900">
+                                {lang === 'hi' ? srv.titleHi : srv.titleEn}
+                              </div>
+                              <div className="text-[11px] text-slate-600">
+                                {lang === 'hi' ? srv.descHi : srv.descEn}
+                              </div>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-600">
-                            {lang === 'hi'
-                              ? 'प्रतिदिन व मासिक उपस्थिति का पूरा विवरण'
-                              : 'Month-wise & daily attendance register'}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
-                        <IndianRupee className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-xs font-extrabold text-slate-900">
-                            {lang === 'hi' ? '2. फीस खाता एवं जमा रसीदें' : '2. Fee Ledger & Receipts'}
-                          </div>
-                          <div className="text-[11px] text-slate-600">
-                            {lang === 'hi'
-                              ? 'जमा फीस की रसीद प्रिंट व शेष बकाया जानकारी'
-                              : 'Download paid fee receipts & check balance'}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
-                        <FileText className="w-5 h-5 text-[#0018A8] shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-xs font-extrabold text-slate-900">
-                            {lang === 'hi' ? '3. परीक्षा प्रवेश पत्र (Admit Card)' : '3. Exam Admit Card'}
-                          </div>
-                          <div className="text-[11px] text-slate-600">
-                            {lang === 'hi'
-                              ? 'परीक्षा टाइम-टेबल व प्रवेश पत्र PDF डाउनलोड'
-                              : 'Exam date-sheet & printable admit card'}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start gap-2.5">
-                        <Award className="w-5 h-5 text-[#D90429] shrink-0 mt-0.5" />
-                        <div>
-                          <div className="text-xs font-extrabold text-slate-900">
-                            {lang === 'hi' ? '4. वार्षिक प्रगति पत्रक (Result)' : '4. Report Card & Result'}
-                          </div>
-                          <div className="text-[11px] text-slate-600">
-                            {lang === 'hi'
-                              ? 'विषयवार अंक, ग्रेड व डिजिटल आईडी कार्ड'
-                              : 'Subject-wise marks, grade & QR ID card'}
-                          </div>
-                        </div>
-                      </div>
+                        );
+                      })}
                     </div>
                   </div>
 
@@ -1303,6 +1161,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           )}
 
           {/* 6C. Official Public Document, TC & Fee Receipt QR Verification Strip */}
+          {webConfig.showVerificationSection !== false && (
           <section
             ref={verifySectionRef}
             className="py-4 px-4 sm:px-6 max-w-7xl mx-auto w-full"
@@ -1314,14 +1173,18 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     <ShieldCheck className="w-4 h-4" />
                     <span>
                       {lang === 'hi'
-                        ? 'आधिकारिक ऑनलाइन रिकॉर्ड सत्यापन (Official Document & QR Verification)'
-                        : 'Official Public Document, TC & Fee Receipt Verification'}
+                        ? webConfig.verifySectionBadgeHi ||
+                          'आधिकारिक ऑनलाइन रिकॉर्ड सत्यापन (Official Document & QR Verification)'
+                        : webConfig.verifySectionBadgeEn ||
+                          'Official Public Document, TC & Fee Receipt Verification'}
                     </span>
                   </div>
                   <h3 className={`text-base sm:text-lg font-black ${webTheme.sectionHeadingColor}`}>
                     {lang === 'hi'
-                      ? 'प्रवेश क्रमांक (Adm No), TC नं., फीस रसीद नं. या प्रमाण-पत्र क्रमांक से सत्यता जाँचें'
-                      : 'Verify Student Admission No, TC No, Fee Receipt No, or Certificate Ref No'}
+                      ? webConfig.verifySectionTitleHi ||
+                        'प्रवेश क्रमांक (Adm No), TC नं., फीस रसीद नं. या प्रमाण-पत्र क्रमांक से सत्यता जाँचें'
+                      : webConfig.verifySectionTitleEn ||
+                        'Verify Student Admission No, TC No, Fee Receipt No, or Certificate Ref No'}
                   </h3>
                 </div>
 
@@ -1466,6 +1329,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               })()}
             </div>
           </section>
+          )}
 
           {/* 7. Online Admission Inquiry Form & School Contact Info */}
           <section
@@ -1694,8 +1558,8 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </span>
                   <h3 className="text-lg sm:text-xl font-black">
                     {lang === 'hi'
-                      ? 'संपर्क एवं विद्यालय पता (Contact Us)'
-                      : 'School Office & Contact Details'}
+                      ? webConfig.contactSectionTitleHi || 'संपर्क एवं विद्यालय पता (Contact Us)'
+                      : webConfig.contactSectionTitleEn || 'School Office & Contact Details'}
                   </h3>
 
                   <div className="space-y-3 text-xs">
@@ -1716,7 +1580,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           {lang === 'hi' ? 'आधिकारिक ईमेल (Official Email):' : 'Official Email:'}
                         </div>
                         <div className="text-white font-mono font-bold mt-0.5">
-                          {s.email || SUPER_ADMIN_EMAIL}
+                          {webConfig.contactEmailOverride || s.email || SUPER_ADMIN_EMAIL}
                         </div>
                       </div>
                     </div>

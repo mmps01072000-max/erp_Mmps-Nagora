@@ -194,11 +194,12 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'CUSTOM_MASTER_SHEET', labelHi: '8. कस्टम मास्टर रजिस्टर (Custom Columns)', labelEn: '8. Custom Master Sheet' },
   ],
   website: [
-    { id: 'hero_admission', labelHi: '1. एडमिशन ओपन व मुख्य बैनर', labelEn: '1. Admission Banner & Hero' },
-    { id: 'themes', labelHi: '2. वेबसाइट व ERP थीम्स (Themes)', labelEn: '2. Website & ERP Themes' },
-    { id: 'about_principal', labelHi: '3. विद्यालय परिचय व प्राचार्य संदेश', labelEn: '3. About & Principal Message' },
-    { id: 'academics_achievements', labelHi: '4. शैक्षणिक विभाग व उपलब्धियां', labelEn: '4. Academics & Achievements' },
-    { id: 'contact_preview', labelHi: '5. संपर्क व लाइव वेबसाइट प्रीव्यू', labelEn: '5. Contact & Live Preview' },
+    { id: 'hero_admission', labelHi: '1. एडमिशन, हेडर व हीरो बैनर', labelEn: '1. Admission, Header & Hero' },
+    { id: 'showcase_buttons', labelHi: '2. रॉयल बटन, स्लाइडर व साउंड', labelEn: '2. Royal Buttons, Carousel & Sound' },
+    { id: 'themes', labelHi: '3. वेबसाइट व ERP थीम्स व सेक्शन', labelEn: '3. Themes & Section Toggles' },
+    { id: 'about_principal', labelHi: '4. सूचना पटल, परिचय व सेवाएं', labelEn: '4. Notices, About & Services' },
+    { id: 'academics_achievements', labelHi: '5. कक्षाएं, बस व उपलब्धियां', labelEn: '5. Academics, Bus & Achievements' },
+    { id: 'contact_preview', labelHi: '6. फॉर्म, संपर्क व लाइव प्रीव्यू', labelEn: '6. Form, Contact & Preview' },
   ],
   promotion: [
     { id: 'poster_studio', labelHi: '1. HD विज्ञापन पोस्टर स्टूडियो', labelEn: '1. HD Ad Poster Studio' },

@@ -5,7 +5,6 @@ import {
   Megaphone,
   BookOpen,
   Award,
-  Phone,
   CheckCircle2,
   Plus,
   Trash2,
@@ -14,33 +13,100 @@ import {
   Eye,
   Sparkles,
   Clock,
-  MapPin,
+  Sliders,
+  Music,
+  Upload,
+  ArrowUp,
+  ArrowDown,
+  Volume2,
   Bus,
+  ShieldCheck,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
   ErpSystemThemeId,
+  WebsiteActionButtonItem,
+  WebsiteButtonActionType,
+  WebsiteButtonColorStyle,
   WebsiteCmsConfig,
+  WebsiteServiceCardItem,
+  WebsiteShowcaseCardItem,
   WebsiteThemeId,
 } from '../../types/erp';
 import {
+  DEFAULT_NAV_LABELS,
+  DEFAULT_PARENT_SERVICES,
+  DEFAULT_ROYAL_ACTION_BUTTONS,
+  DEFAULT_SHOWCASE_CARDS,
   DEFAULT_WEBSITE_CMS_CONFIG,
   ERP_SYSTEM_THEMES,
   getMergedWebsiteConfig,
+  SHOWCASE_GRADIENT_PRESETS,
+  SHOWCASE_IMAGE_PRESETS,
   WEBSITE_THEMES,
 } from '../../lib/websiteThemeUtils';
-import { DEFAULT_SCHOOL_CREST, generateId, resolveMediaUri } from '../../lib/mediaUtils';
+import {
+  compressImageToDataUri,
+  DEFAULT_SCHOOL_CREST,
+  generateId,
+  resolveMediaUri,
+} from '../../lib/mediaUtils';
 import { sanitizeMobile10, isValidMobile10 } from '../../lib/validationUtils';
 import { SubTabSelectEventDetail } from '../Layout';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { websiteSoundEngine } from '../../lib/websiteSoundEngine';
 
 type WebsiteSubTab =
   | 'hero_admission'
+  | 'showcase_buttons'
   | 'themes'
   | 'about_principal'
   | 'academics_achievements'
   | 'contact_preview';
+
+const ACTION_OPTIONS: Array<{ value: WebsiteButtonActionType; labelHi: string; labelEn: string }> = [
+  { value: 'admission', labelHi: 'ऑनलाइन प्रवेश फॉर्म (#admission)', labelEn: 'Online Admission Form' },
+  { value: 'result', labelHi: 'ऑनलाइन रिजल्ट पोर्टल (/?portal=result)', labelEn: 'Online Result Portal' },
+  { value: 'student_login', labelHi: 'छात्र / अभिभावक लॉगिन', labelEn: 'Student / Parent Login' },
+  { value: 'teacher_login', labelHi: 'शिक्षक / स्टाफ लॉगिन', labelEn: 'Teacher / Staff Login' },
+  { value: 'admin_login', labelHi: 'एडमिन / प्राचार्य लॉगिन', labelEn: 'Admin / Principal Login' },
+  { value: 'bus_driver', labelHi: 'लाइव बस GPS ट्रैकर ऐप', labelEn: 'Live Bus GPS Tracker' },
+  { value: 'verify', labelHi: 'TC / रसीद सत्यापन सेक्शन', labelEn: 'Document / TC Verification' },
+  { value: 'notices', labelHi: 'सूचना पटल सेक्शन', labelEn: 'Notice Board Section' },
+  { value: 'about', labelHi: 'विद्यालय परिचय सेक्शन', labelEn: 'About School Section' },
+  { value: 'academics', labelHi: 'शैक्षणिक विभाग सेक्शन', labelEn: 'Academic Wings Section' },
+  { value: 'facilities', labelHi: 'सुविधाएं व बस रूट सेक्शन', labelEn: 'Facilities & Bus Routes' },
+  { value: 'contact', labelHi: 'संपर्क सेक्शन', labelEn: 'Contact Section' },
+  { value: 'custom_url', labelHi: 'कस्टम लिंक (Custom URL)', labelEn: 'Custom Web Link (URL)' },
+];
+
+const BUTTON_COLOR_OPTIONS: Array<{
+  value: WebsiteButtonColorStyle;
+  label: string;
+  swatch: string;
+}> = [
+  { value: 'gold', label: 'Royal Gold', swatch: '#F59E0B' },
+  { value: 'emerald', label: 'Emerald Green', swatch: '#10B981' },
+  { value: 'crimson', label: 'Royal Crimson Red', swatch: '#DC2626' },
+  { value: 'sapphire', label: 'Sapphire Blue', swatch: '#2563EB' },
+  { value: 'violet', label: 'Royal Violet', swatch: '#7C3AED' },
+  { value: 'navy', label: 'Deep Navy Gold', swatch: '#0B1D51' },
+  { value: 'orange', label: 'Saffron Orange', swatch: '#EA580C' },
+  { value: 'magenta', label: 'Festive Magenta', swatch: '#C026D3' },
+];
+
+const PREVIEW_BTN_STYLES: Record<WebsiteButtonColorStyle, string> = {
+  gold: 'bg-gradient-to-b from-amber-300 to-orange-500 text-slate-950',
+  emerald: 'bg-gradient-to-b from-emerald-400 to-emerald-700 text-white',
+  crimson: 'bg-gradient-to-b from-rose-500 to-red-800 text-white',
+  sapphire: 'bg-gradient-to-b from-sky-400 to-indigo-800 text-white',
+  violet: 'bg-gradient-to-b from-violet-500 to-indigo-900 text-white',
+  navy: 'bg-gradient-to-b from-[#0B1D51] to-slate-950 text-amber-300',
+  orange: 'bg-gradient-to-b from-orange-400 to-amber-800 text-white',
+  magenta: 'bg-gradient-to-b from-fuchsia-500 to-purple-900 text-white',
+};
 
 export const WebsiteSettingsView: React.FC = () => {
   const {
@@ -56,6 +122,7 @@ export const WebsiteSettingsView: React.FC = () => {
   const allowedWebsiteSubTabs = useMemo<WebsiteSubTab[]>(() => {
     const all: WebsiteSubTab[] = [
       'hero_admission',
+      'showcase_buttons',
       'themes',
       'about_principal',
       'academics_achievements',
@@ -71,6 +138,14 @@ export const WebsiteSettingsView: React.FC = () => {
   );
   useReportActiveSubTab('website', subTab);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
+  const [testingMusic, setTestingMusic] = useState<boolean>(false);
+
+  useEffect(() => {
+    return () => {
+      websiteSoundEngine.stopMusic();
+    };
+  }, []);
 
   useEffect(() => {
     if (allowedWebsiteSubTabs.length > 0 && !allowedWebsiteSubTabs.includes(subTab)) {
@@ -116,6 +191,26 @@ export const WebsiteSettingsView: React.FC = () => {
     setDraft((prev) => ({ ...prev, [key]: value }));
   };
 
+  const navLabels = {
+    ...DEFAULT_NAV_LABELS,
+    ...(draft.navLabels || {}),
+  };
+
+  const royalActionButtons =
+    draft.royalActionButtons && draft.royalActionButtons.length > 0
+      ? draft.royalActionButtons
+      : DEFAULT_ROYAL_ACTION_BUTTONS;
+
+  const showcaseCards =
+    draft.showcaseCards && draft.showcaseCards.length > 0
+      ? draft.showcaseCards
+      : DEFAULT_SHOWCASE_CARDS;
+
+  const parentServices =
+    draft.parentServices && draft.parentServices.length > 0
+      ? draft.parentServices
+      : DEFAULT_PARENT_SERVICES;
+
   const handleSaveWebsiteConfig = (customDraft?: WebsiteCmsConfig) => {
     const target = customDraft || draft;
     if (target.whatsappInquiryPhone && !isValidMobile10(target.whatsappInquiryPhone)) {
@@ -146,8 +241,8 @@ export const WebsiteSettingsView: React.FC = () => {
 
     setFeedback(
       lang === 'hi'
-        ? '✓ वेबसाइट सेटिंग्स, कंटेंट और थीम सफलतापूर्वक सेव होकर लाइव वेबसाइट (mmpsnagora.in) पर अपडेट हो गए हैं!'
-        : '✓ Website Settings, Content & Theme saved and published live!'
+        ? '✓ वेबसाइट का सारा कंटेंट, बटन, स्लाइडर कार्ड्स और थीम सफलतापूर्वक सेव होकर लाइव वेबसाइट पर अपडेट हो गए हैं!'
+        : '✓ All Website Content, Buttons, Showcase Cards & Theme saved and published live!'
     );
   };
 
@@ -158,20 +253,56 @@ export const WebsiteSettingsView: React.FC = () => {
       admissionOpenEnabled: true,
       topBannerTextHi: `नवीन शैक्षणिक सत्र ${sess} में प्रवेश प्रारंभ (${draft.recognizedClassesText || 'Nursery से कक्षा 10वीं तक'})`,
       topBannerTextEn: `Admissions Open for Session ${sess} (${draft.recognizedClassesText || 'Nursery to Class 10'})`,
-      marqueeTickerHi: `★ मदनी मेमोरियल पब्लिक स्कूल, नगोरा में नवीन सत्र ${sess} के लिए प्रवेश प्रारंभ हैं ★ ऑनलाइन प्रवेश फॉर्म वेबसाइट पर उपलब्ध है ★ छात्र एवं अभिभावक पोर्टल 24×7 लाइव है ★`,
-      marqueeTickerEn: `★ Admissions Open for Session ${sess} at Madani Memorial Public School, Nagora ★ Submit Online Admission Form Today ★`,
+      marqueeTickerHi: `★ ${draft.headerTitleHi} में नवीन सत्र ${sess} के लिए प्रवेश प्रारंभ हैं ★ ऑनलाइन प्रवेश फॉर्म वेबसाइट पर उपलब्ध है ★ छात्र एवं अभिभावक पोर्टल 24×7 लाइव है ★`,
+      marqueeTickerEn: `★ Admissions Open for Session ${sess} at ${draft.headerTitleEn} ★ Submit Online Admission Form Today ★`,
     };
     setDraft(nextDraft);
     handleSaveWebsiteConfig(nextDraft);
   };
 
   const handleResetDefaults = () => {
-    const fresh = {
+    const fresh: WebsiteCmsConfig = {
       ...DEFAULT_WEBSITE_CMS_CONFIG,
       admissionSessionLabel: activeSession || '2026-27',
     };
     setDraft(fresh);
     handleSaveWebsiteConfig(fresh);
+  };
+
+  const handleUploadCardImage = async (cardIdx: number, file?: File | null) => {
+    if (!file) return;
+    const targetCard = showcaseCards[cardIdx];
+    if (!targetCard) return;
+    try {
+      setUploadingCardId(targetCard.id);
+      const dataUri = await compressImageToDataUri(file, 110 * 1024);
+      const next = [...showcaseCards];
+      next[cardIdx] = { ...targetCard, image: dataUri };
+      updateField('showcaseCards', next);
+      setFeedback(
+        lang === 'hi'
+          ? '✓ स्लाइडर कार्ड की फोटो अपलोड हो गई है! लाइव करने के लिए ऊपर "सेव और पब्लिश करें" बटन दबाएं।'
+          : '✓ Card photo uploaded! Click "Save & Publish to Website" to make it live.'
+      );
+    } catch {
+      setFeedback(
+        lang === 'hi'
+          ? 'फोटो अपलोड करने में समस्या आई। कृपया JPG या PNG फोटो चुनें।'
+          : 'Failed to process image. Please choose a valid JPG/PNG photo.'
+      );
+    } finally {
+      setUploadingCardId(null);
+    }
+  };
+
+  const moveItem = <T,>(arr: T[], idx: number, dir: -1 | 1): T[] => {
+    const targetIdx = idx + dir;
+    if (targetIdx < 0 || targetIdx >= arr.length) return arr;
+    const next = [...arr];
+    const tmp = next[idx];
+    next[idx] = next[targetIdx];
+    next[targetIdx] = tmp;
+    return next;
   };
 
   const activeWebsiteTheme =
@@ -194,13 +325,13 @@ export const WebsiteSettingsView: React.FC = () => {
           <div>
             <h1 className="text-base sm:text-lg font-black text-slate-900">
               {lang === 'hi'
-                ? 'वेबसाइट सेटिंग्स एवं थीम स्टूडियो (Website CMS & Theme Studio)'
-                : 'Public Website Settings & Theme Studio'}
+                ? 'फुल वेबसाइट CMS एवं थीम स्टूडियो (100% Editable Website Manager)'
+                : 'Complete Public Website CMS & Theme Studio'}
             </h1>
             <p className="text-xs text-slate-600">
               {lang === 'hi'
-                ? 'यहाँ से स्कूल वेबसाइट का हर टेक्स्ट, नए सत्र का एडमिशन ओपन बैनर, वेबसाइट थीम और ERP सिस्टम थीम मैन्युअली बदलें'
-                : 'Customize every website section, Admission Open session banner, public website theme, and ERP theme'}
+                ? 'वेबसाइट का हर एक शब्द, रॉयल बैनर, 3D बटन, स्लाइडर कार्ड्स व फोटो, साउंड/म्यूज़िक, सूचना पटल, कक्षाएं, उपलब्धियां व फुटर यहाँ से बदलें'
+                : 'Edit every single text, royal banner, 3D button, showcase carousel card & photo, sound/music, notices, wings, achievements & footer'}
             </p>
           </div>
         </div>
@@ -259,58 +390,68 @@ export const WebsiteSettingsView: React.FC = () => {
           {
             id: 'hero_admission' as WebsiteSubTab,
             icon: Megaphone,
-            labelHi: '1. एडमिशन ओपन व मुख्य बैनर',
-            labelEn: '1. Admission Banner & Hero',
+            activeBg: 'bg-gradient-to-r from-[#D90429] to-[#9B0620] text-white',
+            labelHi: '1. एडमिशन, हेडर व हीरो बैनर',
+            labelEn: '1. Admission, Header & Hero',
+          },
+          {
+            id: 'showcase_buttons' as WebsiteSubTab,
+            icon: Sliders,
+            activeBg: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white',
+            labelHi: '2. रॉयल बटन, स्लाइडर कार्ड्स व साउंड',
+            labelEn: '2. Royal Buttons, Carousel & Sound',
           },
           {
             id: 'themes' as WebsiteSubTab,
             icon: Palette,
-            labelHi: '2. वेबसाइट व ERP थीम्स (Themes)',
-            labelEn: '2. Website & ERP Themes',
+            activeBg: 'bg-gradient-to-r from-violet-600 to-indigo-700 text-white',
+            labelHi: '3. थीम्स व सेक्शन ON/OFF',
+            labelEn: '3. Themes & Section Toggles',
           },
           {
             id: 'about_principal' as WebsiteSubTab,
             icon: BookOpen,
-            labelHi: '3. विद्यालय परिचय व प्राचार्य संदेश',
-            labelEn: '3. About & Principal Message',
+            activeBg: 'bg-gradient-to-r from-emerald-600 to-teal-700 text-white',
+            labelHi: '4. सूचना पटल, परिचय व सेवाएं',
+            labelEn: '4. Notices, About & Services',
           },
           {
             id: 'academics_achievements' as WebsiteSubTab,
             icon: Award,
-            labelHi: '4. शैक्षणिक विभाग व उपलब्धियां',
-            labelEn: '4. Academics & Achievements',
+            activeBg: 'bg-gradient-to-r from-[#0018A8] to-sky-700 text-white',
+            labelHi: '5. कक्षाएं, बस व उपलब्धियां',
+            labelEn: '5. Academics, Bus & Achievements',
           },
           {
             id: 'contact_preview' as WebsiteSubTab,
             icon: Eye,
-            labelHi: '5. संपर्क व लाइव वेबसाइट प्रीव्यू',
-            labelEn: '5. Contact & Live Preview',
+            activeBg: 'bg-gradient-to-r from-[#0B1D51] to-slate-900 text-amber-300',
+            labelHi: '6. फॉर्म, संपर्क व लाइव प्रीव्यू',
+            labelEn: '6. Form, Contact & Live Preview',
           },
         ]
           .filter((tabItem) => allowedWebsiteSubTabs.includes(tabItem.id))
           .map((tabItem) => {
-          const Icon = tabItem.icon;
-          const active = subTab === tabItem.id;
-          return (
-            <button
-              key={tabItem.id}
-              type="button"
-              onClick={() => setSubTab(tabItem.id)}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
-                active
-                  ? 'bg-[#0B1D51] text-amber-300 shadow-2xs'
-                  : 'text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5" />
-              <span>{lang === 'hi' ? tabItem.labelHi : tabItem.labelEn}</span>
-            </button>
-          );
-        })}
+            const Icon = tabItem.icon;
+            const active = subTab === tabItem.id;
+            return (
+              <button
+                key={tabItem.id}
+                type="button"
+                onClick={() => setSubTab(tabItem.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-extrabold transition-colors cursor-pointer ${
+                  active ? `${tabItem.activeBg} shadow-xs` : 'text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? tabItem.labelHi : tabItem.labelEn}</span>
+              </button>
+            );
+          })}
       </div>
 
       {/* =================================================================== */}
-      {/* TAB 1: ADMISSION OPEN BANNER & HERO SECTION EDITOR                  */}
+      {/* TAB 1: ADMISSION OPEN BANNER, HEADER, HERO & PORTAL LOGIN CARDS     */}
       {/* =================================================================== */}
       {subTab === 'hero_admission' && (
         <div className="space-y-5">
@@ -320,17 +461,17 @@ export const WebsiteSettingsView: React.FC = () => {
               <div>
                 <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
                   {lang === 'hi'
-                    ? '📢 नए सत्र के लिए एडमिशन ओपन (Admission Open) बैनर और टिकर सेटिंग'
-                    : '📢 New Session Admission Open Banner & Running Ticker'}
+                    ? '📢 1. नए सत्र के लिए एडमिशन ओपन बैनर और चलती सूचना पट्टी (Ticker)'
+                    : '📢 1. Admission Open Top Banner & Running Marquee Ticker'}
                 </h2>
                 <p className="text-xs text-slate-600">
                   {lang === 'hi'
-                    ? 'नया शैक्षणिक सत्र शुरू होने पर यहाँ से एक क्लिक में एडमिशन ओपन का सत्र और मैसेज अपडेट करें'
-                    : 'Update the active admission session and announcement banner shown at the top of your website'}
+                    ? 'वेबसाइट के सबसे ऊपर की पट्टी, सत्र और लाल रंग की चलती सूचना पट्टी का टेक्स्ट बदलें'
+                    : 'Edit top utility banner, session label, and crimson running marquee text'}
                 </p>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-black text-emerald-900 cursor-pointer">
                   <input
                     type="checkbox"
@@ -341,10 +482,10 @@ export const WebsiteSettingsView: React.FC = () => {
                   <span>
                     {draft.admissionOpenEnabled
                       ? lang === 'hi'
-                        ? 'प्रवेश प्रारंभ (Admission Open: चालू)'
-                        : 'Admission Open: ACTIVE'
+                        ? 'प्रवेश प्रारंभ: चालू'
+                        : 'Admission Open: ON'
                       : lang === 'hi'
-                      ? 'प्रवेश बंद (Admission Closed)'
+                      ? 'प्रवेश बंद'
                       : 'Admission Closed'}
                   </span>
                 </label>
@@ -355,31 +496,27 @@ export const WebsiteSettingsView: React.FC = () => {
                   className="px-3.5 py-2 rounded-xl bg-[#0018A8] hover:bg-blue-800 text-white text-xs font-extrabold cursor-pointer"
                 >
                   {lang === 'hi'
-                    ? `सत्र ${draft.admissionSessionLabel} बैनर ऑटो-अपडेट करें`
-                    : `Auto-Fill Banner for Session ${draft.admissionSessionLabel}`}
+                    ? `सत्र ${draft.admissionSessionLabel} बैनर ऑटो-अपडेट`
+                    : `Auto-Fill Session ${draft.admissionSessionLabel}`}
                 </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi'
-                    ? 'प्रवेश सत्र (Admission Session Year)'
-                    : 'Admission Session Year'}
+                  प्रवेश सत्र (Session Year)
                 </label>
                 <input
                   value={draft.admissionSessionLabel}
                   onChange={(e) => updateField('admissionSessionLabel', e.target.value)}
-                  placeholder="e.g. 2026-27 or 2027-28"
+                  placeholder="2026-27"
                   className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono font-bold text-[#D90429]"
                 />
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi'
-                    ? 'मान्यता प्राप्त कक्षाएं (Classes Offered)'
-                    : 'Recognized Classes Label'}
+                  मान्यता प्राप्त कक्षाएं (Classes)
                 </label>
                 <input
                   value={draft.recognizedClassesText}
@@ -390,7 +527,7 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'विद्यालय समय (School Timing)' : 'School Timing'}
+                  विद्यालय समय (School Timing)
                 </label>
                 <input
                   value={draft.schoolTimingText}
@@ -399,14 +536,23 @@ export const WebsiteSettingsView: React.FC = () => {
                   className="w-full h-10 px-3 border border-slate-300 rounded-xl font-bold"
                 />
               </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi'
-                    ? 'टॉप एडमिशन ओपन बैनर (हिंदी में)'
-                    : 'Top Admission Open Banner (Hindi)'}
+                  माध्यम व बोर्ड (Board & Medium)
+                </label>
+                <input
+                  value={draft.boardMediumText || ''}
+                  onChange={(e) => updateField('boardMediumText', e.target.value)}
+                  placeholder="MPBSE / Hindi & English"
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl font-bold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  टॉप एडमिशन ओपन बैनर (हिंदी)
                 </label>
                 <input
                   value={draft.topBannerTextHi}
@@ -416,9 +562,7 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi'
-                    ? 'टॉप एडमिशन ओपन बैनर (English में)'
-                    : 'Top Admission Open Banner (English)'}
+                  Top Admission Open Banner (English)
                 </label>
                 <input
                   value={draft.topBannerTextEn}
@@ -428,9 +572,7 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi'
-                    ? 'चलती हुई मुख्य सूचना पट्टी / Marquee Ticker (हिंदी)'
-                    : 'Running Announcement Marquee Ticker (Hindi)'}
+                  चलती सूचना पट्टी / Marquee Ticker (हिंदी)
                 </label>
                 <input
                   value={draft.marqueeTickerHi}
@@ -440,9 +582,7 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi'
-                    ? 'चलती हुई मुख्य सूचना पट्टी / Marquee Ticker (English)'
-                    : 'Running Announcement Marquee Ticker (English)'}
+                  Running Marquee Ticker (English)
                 </label>
                 <input
                   value={draft.marqueeTickerEn}
@@ -457,11 +597,11 @@ export const WebsiteSettingsView: React.FC = () => {
           <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
             <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2.5">
               {lang === 'hi'
-                ? '🏫 वेबसाइट हेडर (स्कूल का नाम व पता) और मुख्य हीरो सेक्शन (Hero Section)'
-                : '🏫 Website Header Identity & Main Hero Banner Content'}
+                ? '🏫 2. स्कूल का नाम, पता एवं मुख्य हीरो सेक्शन (Header & Hero Content)'
+                : '🏫 2. Website Header Identity & Main Hero Content'}
             </h2>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
                   वेबसाइट हेडर स्कूल नाम (हिंदी)
@@ -504,6 +644,26 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
+                  हीरो टॉप बैज (Hero Badge - हिंदी)
+                </label>
+                <input
+                  value={draft.heroBadgeHi}
+                  onChange={(e) => updateField('heroBadgeHi', e.target.value)}
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Hero Top Badge (English)
+                </label>
+                <input
+                  value={draft.heroBadgeEn}
+                  onChange={(e) => updateField('heroBadgeEn', e.target.value)}
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
                   हीरो मुख्य शीर्षक (Hero Main Title - हिंदी)
                 </label>
                 <input
@@ -514,7 +674,7 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  हीरो हाईलाइट शब्द (Golden Highlight Text - हिंदी)
+                  हीरो हाईलाइट शब्द (Golden Highlight - हिंदी)
                 </label>
                 <input
                   value={draft.heroTitleHighlightHi}
@@ -566,11 +726,997 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* Hero 3 Portal Login Cards & Metrics Editor */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2.5">
+              {lang === 'hi'
+                ? '🔐 3. हीरो लॉगिन कार्ड्स, क्रेस्ट टैगलाइन एवं आँकड़े (Portal Cards & Metrics)'
+                : '🔐 3. Hero Portal Login Cards, Crest Tagline & Key Metrics'}
+            </h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  लॉगिन बटन शीर्षक पंक्ति (हिंदी)
+                </label>
+                <input
+                  value={draft.portalPromptHi || ''}
+                  onChange={(e) => updateField('portalPromptHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Portal Login Prompt Line (English)
+                </label>
+                <input
+                  value={draft.portalPromptEn || ''}
+                  onChange={(e) => updateField('portalPromptEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+              {/* Student Card */}
+              <div className="p-3.5 rounded-xl bg-rose-50/70 border border-rose-200 space-y-2">
+                <div className="font-black text-[#D90429]">1. छात्र / अभिभावक लॉगिन कार्ड</div>
+                <input
+                  value={draft.studentPortalBtnTitleHi || ''}
+                  onChange={(e) => updateField('studentPortalBtnTitleHi', e.target.value)}
+                  placeholder="शीर्षक (हिंदी)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-bold"
+                />
+                <input
+                  value={draft.studentPortalBtnTitleEn || ''}
+                  onChange={(e) => updateField('studentPortalBtnTitleEn', e.target.value)}
+                  placeholder="Title (English)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+                <input
+                  value={draft.studentPortalBtnSubHi || ''}
+                  onChange={(e) => updateField('studentPortalBtnSubHi', e.target.value)}
+                  placeholder="उप-शीर्षक (हिंदी)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+                <input
+                  value={draft.studentPortalBtnSubEn || ''}
+                  onChange={(e) => updateField('studentPortalBtnSubEn', e.target.value)}
+                  placeholder="Subtitle (English)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              {/* Teacher Card */}
+              <div className="p-3.5 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2">
+                <div className="font-black text-[#0018A8]">2. शिक्षक / स्टाफ लॉगिन कार्ड</div>
+                <input
+                  value={draft.teacherPortalBtnTitleHi || ''}
+                  onChange={(e) => updateField('teacherPortalBtnTitleHi', e.target.value)}
+                  placeholder="शीर्षक (हिंदी)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-bold"
+                />
+                <input
+                  value={draft.teacherPortalBtnTitleEn || ''}
+                  onChange={(e) => updateField('teacherPortalBtnTitleEn', e.target.value)}
+                  placeholder="Title (English)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+                <input
+                  value={draft.teacherPortalBtnSubHi || ''}
+                  onChange={(e) => updateField('teacherPortalBtnSubHi', e.target.value)}
+                  placeholder="उप-शीर्षक (हिंदी)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+                <input
+                  value={draft.teacherPortalBtnSubEn || ''}
+                  onChange={(e) => updateField('teacherPortalBtnSubEn', e.target.value)}
+                  placeholder="Subtitle (English)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+
+              {/* Admin Card */}
+              <div className="p-3.5 rounded-xl bg-amber-50/80 border border-amber-300 space-y-2">
+                <div className="font-black text-amber-900">3. एडमिन / प्राचार्य लॉगिन कार्ड</div>
+                <input
+                  value={draft.adminPortalBtnTitleHi || ''}
+                  onChange={(e) => updateField('adminPortalBtnTitleHi', e.target.value)}
+                  placeholder="शीर्षक (हिंदी)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-bold"
+                />
+                <input
+                  value={draft.adminPortalBtnTitleEn || ''}
+                  onChange={(e) => updateField('adminPortalBtnTitleEn', e.target.value)}
+                  placeholder="Title (English)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+                <input
+                  value={draft.adminPortalBtnSubHi || ''}
+                  onChange={(e) => updateField('adminPortalBtnSubHi', e.target.value)}
+                  placeholder="उप-शीर्षक (हिंदी)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+                <input
+                  value={draft.adminPortalBtnSubEn || ''}
+                  onChange={(e) => updateField('adminPortalBtnSubEn', e.target.value)}
+                  placeholder="Subtitle (English)"
+                  className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs pt-1">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  लोगो कार्ड टैगलाइन (Crest Tagline)
+                </label>
+                <input
+                  value={draft.crestTagline || ''}
+                  onChange={(e) => updateField('crestTagline', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  मैट्रिक #2 मान (e.g. 100% Digital)
+                </label>
+                <input
+                  value={draft.metric2Value || ''}
+                  onChange={(e) => updateField('metric2Value', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  मैट्रिक #2 विवरण (हिंदी)
+                </label>
+                <input
+                  value={draft.metric2LabelHi || ''}
+                  onChange={(e) => updateField('metric2LabelHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  मैट्रिक #3 बस विवरण (हिंदी)
+                </label>
+                <input
+                  value={draft.metric3LabelHi || ''}
+                  onChange={(e) => updateField('metric3LabelHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
       {/* =================================================================== */}
-      {/* TAB 2: WEBSITE THEMES & ERP SYSTEM THEMES STUDIO                    */}
+      {/* TAB 2: ROYAL BANNER, 3D BUTTONS, NAV RIBBON, SHOWCASE CARDS & SOUND */}
+      {/* =================================================================== */}
+      {subTab === 'showcase_buttons' && (
+        <div className="space-y-5">
+          {/* 2A. Royal Header Motto, Emblems & Sound/Music Studio */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                  {lang === 'hi'
+                    ? '👑 1. रॉयल हेडर मोटो, साइड लोगो बैज एवं स्वागत म्यूज़िक / साउंड सेटिंग'
+                    : '👑 1. Royal Banner Motto, Side Emblems & Welcome Music / Sound'}
+                </h2>
+                <p className="text-xs text-slate-600">
+                  {lang === 'hi'
+                    ? 'रॉयल बैनर का ऊपर वाला स्लोगन, दोनों गोल मेडल का टेक्स्ट और बैकग्राउंड म्यूज़िक यहाँ से बदलें'
+                    : 'Customize royal header slogan, circular emblem labels, marquee badge, and sound engine'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  websiteSoundEngine.setMelodyStyle(draft.defaultMelodyStyle || 'ROYAL_WELCOME');
+                  const next = websiteSoundEngine.toggleMusic();
+                  setTestingMusic(next);
+                }}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-black cursor-pointer border ${
+                  testingMusic
+                    ? 'bg-amber-400 text-slate-950 border-amber-500'
+                    : 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
+                }`}
+              >
+                {testingMusic ? <Volume2 className="w-4 h-4" /> : <Music className="w-4 h-4" />}
+                <span>
+                  {testingMusic
+                    ? lang === 'hi'
+                      ? 'म्यूज़िक प्रीव्यू बंद करें'
+                      : 'Stop Music Test'
+                    : lang === 'hi'
+                    ? 'म्यूज़िक सुनें (Test)'
+                    : 'Test Music'}
+                </span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  रॉयल हेडर टॉप स्लोगन / मोटो (हिंदी)
+                </label>
+                <input
+                  value={draft.royalMottoHi || ''}
+                  onChange={(e) => updateField('royalMottoHi', e.target.value)}
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl font-semibold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Royal Header Top Motto (English)
+                </label>
+                <input
+                  value={draft.royalMottoEn || ''}
+                  onChange={(e) => updateField('royalMottoEn', e.target.value)}
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl font-semibold"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">बायां मेडल टेक्स्ट (हिंदी)</label>
+                <input
+                  value={draft.leftEmblemLabelHi || ''}
+                  onChange={(e) => updateField('leftEmblemLabelHi', e.target.value)}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Left Emblem (English)</label>
+                <input
+                  value={draft.leftEmblemLabelEn || ''}
+                  onChange={(e) => updateField('leftEmblemLabelEn', e.target.value)}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">दायां मेडल मुख्य शब्द</label>
+                <input
+                  value={draft.rightEmblemTopText || ''}
+                  onChange={(e) => updateField('rightEmblemTopText', e.target.value)}
+                  placeholder="100% DIGITAL"
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">दायां मेडल नीचे (हिंदी)</label>
+                <input
+                  value={draft.rightEmblemLabelHi || ''}
+                  onChange={(e) => updateField('rightEmblemLabelHi', e.target.value)}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Right Emblem (English)</label>
+                <input
+                  value={draft.rightEmblemLabelEn || ''}
+                  onChange={(e) => updateField('rightEmblemLabelEn', e.target.value)}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs pt-2 border-t border-slate-100">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  ताज़ा अपडेट बैज (हिंदी)
+                </label>
+                <input
+                  value={draft.marqueeBadgeHi || ''}
+                  onChange={(e) => updateField('marqueeBadgeHi', e.target.value)}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Marquee Badge (English)
+                </label>
+                <input
+                  value={draft.marqueeBadgeEn || ''}
+                  onChange={(e) => updateField('marqueeBadgeEn', e.target.value)}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  स्वागत म्यूज़िक स्टाइल (Melody)
+                </label>
+                <select
+                  value={draft.defaultMelodyStyle || 'ROYAL_WELCOME'}
+                  onChange={(e) => {
+                    const style = e.target.value as 'ROYAL_WELCOME' | 'SOFT_CHIME';
+                    updateField('defaultMelodyStyle', style);
+                    websiteSoundEngine.setMelodyStyle(style);
+                  }}
+                  className="w-full h-9 px-2.5 border border-slate-300 rounded-lg bg-white font-bold"
+                >
+                  <option value="ROYAL_WELCOME">Royal Welcome (राग भूपाली सितार)</option>
+                  <option value="SOFT_CHIME">Soft School Chime (शांत धुन)</option>
+                </select>
+              </div>
+              <div className="flex items-end">
+                <label className="w-full h-9 px-3 rounded-lg bg-amber-50 border border-amber-300 flex items-center justify-between font-bold text-amber-950 cursor-pointer">
+                  <span>{lang === 'hi' ? 'साउंड व म्यूज़िक बटन दिखाएं' : 'Show Sound & Music Controls'}</span>
+                  <input
+                    type="checkbox"
+                    checked={draft.enableSoundControls !== false}
+                    onChange={(e) => updateField('enableSoundControls', e.target.checked)}
+                    className="w-4 h-4 accent-amber-600"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          {/* 2B. Tactile 3D Primary Action Buttons Editor */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                  {lang === 'hi'
+                    ? '🔘 2. रॉयल 3D मुख्य एक्शन बटन (Royal Banner 3D Action Buttons)'
+                    : '🔘 2. Royal Banner 3D Action Buttons (Add, Edit, Color & Link)'}
+                </h2>
+                <p className="text-xs text-slate-600">
+                  {lang === 'hi'
+                    ? 'हर बटन का नाम, रंग, क्लिक करने पर क्या खुलेगा (Action/URL), क्रम और ON/OFF सब यहाँ से बदलें'
+                    : 'Customize button labels, 3D color style, click destination or custom URL, order, and visibility'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updateField('royalActionButtons', [
+                    ...royalActionButtons,
+                    {
+                      id: generateId('rbtn'),
+                      labelHi: 'नया बटन',
+                      labelEn: 'New Button',
+                      colorStyle: 'orange',
+                      action: 'contact',
+                      enabled: true,
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#D90429] text-white text-xs font-black cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? '+ नया 3D बटन जोड़ें' : '+ Add 3D Button'}</span>
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              {royalActionButtons.map((btn, idx) => (
+                <div
+                  key={btn.id}
+                  className={`p-3.5 rounded-xl border text-xs space-y-2.5 ${
+                    btn.enabled ? 'bg-slate-50 border-slate-200' : 'bg-slate-100/70 border-slate-200 opacity-70'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-3 py-1 rounded-full text-[11px] font-black shadow-2xs ${
+                          PREVIEW_BTN_STYLES[btn.colorStyle] || PREVIEW_BTN_STYLES.gold
+                        }`}
+                      >
+                        {lang === 'hi' ? btn.labelHi : btn.labelEn}
+                      </span>
+                      <label className="inline-flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={btn.enabled !== false}
+                          onChange={(e) => {
+                            const next = [...royalActionButtons];
+                            next[idx] = { ...btn, enabled: e.target.checked };
+                            updateField('royalActionButtons', next);
+                          }}
+                          className="w-4 h-4 accent-emerald-600"
+                        />
+                        <span>{btn.enabled !== false ? 'ON' : 'OFF'}</span>
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() =>
+                          updateField('royalActionButtons', moveItem(royalActionButtons, idx, -1))
+                        }
+                        className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                        title="Move Up"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === royalActionButtons.length - 1}
+                        onClick={() =>
+                          updateField('royalActionButtons', moveItem(royalActionButtons, idx, 1))
+                        }
+                        className="p-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
+                        title="Move Down"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateField(
+                            'royalActionButtons',
+                            royalActionButtons.filter((b) => b.id !== btn.id)
+                          )
+                        }
+                        className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                        title="Delete Button"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                        बटन नाम (हिंदी)
+                      </label>
+                      <input
+                        value={btn.labelHi}
+                        onChange={(e) => {
+                          const next = [...royalActionButtons];
+                          next[idx] = { ...btn, labelHi: e.target.value };
+                          updateField('royalActionButtons', next);
+                        }}
+                        className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                        Button Label (English)
+                      </label>
+                      <input
+                        value={btn.labelEn}
+                        onChange={(e) => {
+                          const next = [...royalActionButtons];
+                          next[idx] = { ...btn, labelEn: e.target.value };
+                          updateField('royalActionButtons', next);
+                        }}
+                        className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                        रंग स्टाइल (3D Color)
+                      </label>
+                      <select
+                        value={btn.colorStyle}
+                        onChange={(e) => {
+                          const next = [...royalActionButtons];
+                          next[idx] = {
+                            ...btn,
+                            colorStyle: e.target.value as WebsiteButtonColorStyle,
+                          };
+                          updateField('royalActionButtons', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-bold"
+                      >
+                        {BUTTON_COLOR_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                        क्लिक एक्शन (Click Action)
+                      </label>
+                      <select
+                        value={btn.action}
+                        onChange={(e) => {
+                          const next = [...royalActionButtons];
+                          next[idx] = {
+                            ...btn,
+                            action: e.target.value as WebsiteButtonActionType,
+                          };
+                          updateField('royalActionButtons', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-bold"
+                      >
+                        {ACTION_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {lang === 'hi' ? opt.labelHi : opt.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {btn.action === 'custom_url' && (
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500 mb-0.5">
+                        कस्टम लिंक URL (https://...)
+                      </label>
+                      <input
+                        value={btn.customUrl || ''}
+                        onChange={(e) => {
+                          const next = [...royalActionButtons];
+                          next[idx] = { ...btn, customUrl: e.target.value };
+                          updateField('royalActionButtons', next);
+                        }}
+                        placeholder="https://example.com"
+                        className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-mono"
+                      />
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 2C. Golden Navigation Ribbon Labels Editor */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2">
+              {lang === 'hi'
+                ? '🧭 3. गोल्डन नेविगेशन पट्टी के बटन नाम (Sticky Golden Navbar Labels)'
+                : '🧭 3. Golden Sticky Navigation Bar Button Labels'}
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+              {(
+                [
+                  ['aboutHi', 'aboutEn', 'विद्यालय परिचय बटन (About)'],
+                  ['noticesHi', 'noticesEn', 'सूचना पटल बटन (Notices)'],
+                  ['academicsHi', 'academicsEn', 'शिक्षा व कक्षाएं बटन (Academics)'],
+                  ['loginHi', 'loginEn', 'ERP लॉगिन बटन (Login)'],
+                  ['facilitiesHi', 'facilitiesEn', 'सुविधाएं व बस बटन (Facilities)'],
+                  ['contactHi', 'contactEn', 'संपर्क बटन (Contact)'],
+                ] as const
+              ).map(([hiKey, enKey, title]) => (
+                <div key={hiKey} className="p-3 rounded-xl bg-amber-50/60 border border-amber-200 space-y-1.5">
+                  <div className="font-extrabold text-amber-950 text-[11px]">{title}</div>
+                  <input
+                    value={navLabels[hiKey]}
+                    onChange={(e) =>
+                      updateField('navLabels', { ...navLabels, [hiKey]: e.target.value })
+                    }
+                    placeholder="हिंदी नाम"
+                    className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-bold"
+                  />
+                  <input
+                    value={navLabels[enKey]}
+                    onChange={(e) =>
+                      updateField('navLabels', { ...navLabels, [enKey]: e.target.value })
+                    }
+                    placeholder="English Label"
+                    className="w-full h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* 2D. Auto-Scrolling Showcase Carousel Cards Editor */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
+              <div>
+                <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                  {lang === 'hi'
+                    ? '🎠 4. ऑटो-स्क्रॉलिंग शोकेस कार्ड्स व फोटो स्टूडियो (Auto-Scrolling Showcase Carousel)'
+                    : '🎠 4. Auto-Scrolling Showcase Carousel Cards & Photo Studio'}
+                </h2>
+                <p className="text-xs text-slate-600">
+                  {lang === 'hi'
+                    ? 'चलते हुए बैनर कार्ड्स की फोटो अपलोड करें, शीर्षक/विवरण बदलें, नए कार्ड जोड़ें या हटाएं'
+                    : 'Upload custom photos or pick presets, edit titles/badges/CTAs, reorder, add, or delete carousel cards'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  updateField('showcaseCards', [
+                    ...showcaseCards,
+                    {
+                      id: generateId('scard'),
+                      image: '/assets/showcase/mmps_campus.jpg',
+                      imagePosition: 'object-center',
+                      accentGradient: 'from-[#8B0018] via-[#B91C1C] to-[#7C2D12]',
+                      badgeHi: 'विशेष सुविधा',
+                      badgeEn: 'CAMPUS HIGHLIGHT',
+                      titleHi: 'नया शोकेस कार्ड शीर्षक',
+                      titleEn: 'New Showcase Card Title',
+                      subHi: 'इस सुविधा या घोषणा का संक्षिप्त विवरण यहाँ लिखें',
+                      subEn: 'Short description for this highlight card',
+                      ctaHi: 'जानकारी देखें',
+                      ctaEn: 'Explore Now',
+                      action: 'admission',
+                      enabled: true,
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0018A8] text-white text-xs font-black cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? '+ नया स्लाइडर कार्ड जोड़ें' : '+ Add Showcase Card'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  स्लाइडर सेक्शन शीर्षक (हिंदी)
+                </label>
+                <input
+                  value={draft.showcaseTitleHi || ''}
+                  onChange={(e) => updateField('showcaseTitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Showcase Section Title (English)
+                </label>
+                <input
+                  value={draft.showcaseTitleEn || ''}
+                  onChange={(e) => updateField('showcaseTitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  स्लाइडर उप-शीर्षक (हिंदी)
+                </label>
+                <input
+                  value={draft.showcaseSubtitleHi || ''}
+                  onChange={(e) => updateField('showcaseSubtitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Showcase Section Subtitle (English)
+                </label>
+                <input
+                  value={draft.showcaseSubtitleEn || ''}
+                  onChange={(e) => updateField('showcaseSubtitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
+              {showcaseCards.map((card, idx) => (
+                <div
+                  key={card.id}
+                  className={`rounded-2xl border-2 p-4 space-y-3 text-xs ${
+                    card.enabled !== false
+                      ? 'border-amber-300 bg-amber-50/30'
+                      : 'border-slate-200 bg-slate-100/70 opacity-75'
+                  }`}
+                >
+                  {/* Mini Visual Card Preview */}
+                  <div className="relative h-32 rounded-xl overflow-hidden border border-amber-400 bg-slate-900">
+                    {card.image ? (
+                      <img
+                        src={card.image}
+                        alt={card.titleEn}
+                        className="absolute inset-0 w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                    ) : (
+                      <div
+                        className={`absolute inset-0 bg-gradient-to-br ${card.accentGradient}`}
+                      />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-black/15" />
+                    <div className="relative h-full p-3 flex flex-col justify-between text-white">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-black">
+                          {lang === 'hi' ? card.badgeHi : card.badgeEn}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <label className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-black/60 text-white text-[10px] font-bold cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={card.enabled !== false}
+                              onChange={(e) => {
+                                const next = [...showcaseCards];
+                                next[idx] = { ...card, enabled: e.target.checked };
+                                updateField('showcaseCards', next);
+                              }}
+                              className="w-3.5 h-3.5 accent-emerald-400"
+                            />
+                            <span>{card.enabled !== false ? 'ON' : 'OFF'}</span>
+                          </label>
+                          <button
+                            type="button"
+                            disabled={idx === 0}
+                            onClick={() =>
+                              updateField('showcaseCards', moveItem(showcaseCards, idx, -1))
+                            }
+                            className="p-1 rounded bg-black/60 text-white hover:bg-black disabled:opacity-40 cursor-pointer"
+                            title="Move Up"
+                          >
+                            <ArrowUp className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={idx === showcaseCards.length - 1}
+                            onClick={() =>
+                              updateField('showcaseCards', moveItem(showcaseCards, idx, 1))
+                            }
+                            className="p-1 rounded bg-black/60 text-white hover:bg-black disabled:opacity-40 cursor-pointer"
+                            title="Move Down"
+                          >
+                            <ArrowDown className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateField(
+                                'showcaseCards',
+                                showcaseCards.filter((c) => c.id !== card.id)
+                              )
+                            }
+                            className="p-1 rounded bg-red-600/90 text-white hover:bg-red-700 cursor-pointer"
+                            title="Delete Card"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-sm font-black leading-snug line-clamp-1">
+                          {lang === 'hi' ? card.titleHi : card.titleEn}
+                        </div>
+                        <div className="text-[11px] text-amber-100 line-clamp-1">
+                          {lang === 'hi' ? card.subHi : card.subEn}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Image Picker + Upload + Gradient Selector */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                        फोटो चुनें (Preset Photo)
+                      </label>
+                      <select
+                        value={
+                          SHOWCASE_IMAGE_PRESETS.some((p) => p.url === (card.image || ''))
+                            ? card.image || ''
+                            : '__custom__'
+                        }
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') return;
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, image: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-semibold"
+                      >
+                        {SHOWCASE_IMAGE_PRESETS.map((p) => (
+                          <option key={p.url || 'none'} value={p.url}>
+                            {lang === 'hi' ? p.labelHi : p.labelEn}
+                          </option>
+                        ))}
+                        {card.image &&
+                          !SHOWCASE_IMAGE_PRESETS.some((p) => p.url === card.image) && (
+                            <option value="__custom__">अपलोड की गई कस्टम फोटो</option>
+                          )}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                        अपनी फोटो अपलोड करें
+                      </label>
+                      <label className="w-full h-8 px-2.5 rounded-lg bg-[#0B1D51] hover:bg-blue-900 text-amber-300 font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                        {uploadingCardId === card.id ? (
+                          <ImageIcon className="w-3.5 h-3.5 animate-pulse" />
+                        ) : (
+                          <Upload className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {uploadingCardId === card.id
+                            ? '...'
+                            : lang === 'hi'
+                            ? 'फोटो अपलोड'
+                            : 'Upload Photo'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            void handleUploadCardImage(idx, e.target.files?.[0]);
+                            e.target.value = '';
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-600 mb-0.5">
+                        बैकग्राउंड रंग (Gradient)
+                      </label>
+                      <select
+                        value={card.accentGradient}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, accentGradient: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-semibold"
+                      >
+                        {SHOWCASE_GRADIENT_PRESETS.map((g) => (
+                          <option key={g.id} value={g.value}>
+                            {g.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Bilingual Card Text Fields */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">बैज (हिंदी)</label>
+                      <input
+                        value={card.badgeHi}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, badgeHi: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Badge (English)</label>
+                      <input
+                        value={card.badgeEn}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, badgeEn: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">मुख्य शीर्षक (हिंदी)</label>
+                      <input
+                        value={card.titleHi}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, titleHi: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Main Title (English)</label>
+                      <input
+                        value={card.titleEn}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, titleEn: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">विवरण (हिंदी)</label>
+                      <input
+                        value={card.subHi}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, subHi: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Subtitle (English)</label>
+                      <input
+                        value={card.subEn}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, subEn: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">बटन टेक्स्ट (हिंदी)</label>
+                      <input
+                        value={card.ctaHi}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, ctaHi: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">CTA Text (English)</label>
+                      <input
+                        value={card.ctaEn}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = { ...card, ctaEn: e.target.value };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">
+                        कार्ड क्लिक करने पर क्या खुलेगा?
+                      </label>
+                      <select
+                        value={card.action}
+                        onChange={(e) => {
+                          const next = [...showcaseCards];
+                          next[idx] = {
+                            ...card,
+                            action: e.target.value as WebsiteButtonActionType,
+                          };
+                          updateField('showcaseCards', next);
+                        }}
+                        className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-bold"
+                      >
+                        {ACTION_OPTIONS.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {lang === 'hi' ? opt.labelHi : opt.labelEn}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {card.action === 'custom_url' && (
+                      <div>
+                        <label className="block text-[10px] font-bold text-slate-500">
+                          कस्टम URL
+                        </label>
+                        <input
+                          value={card.customUrl || ''}
+                          onChange={(e) => {
+                            const next = [...showcaseCards];
+                            next[idx] = { ...card, customUrl: e.target.value };
+                            updateField('showcaseCards', next);
+                          }}
+                          placeholder="https://..."
+                          className="w-full h-8 px-2 bg-white border border-slate-300 rounded-lg font-mono"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* TAB 3: WEBSITE THEMES, ERP THEMES & ALL SECTION ON/OFF TOGGLES      */}
       {/* =================================================================== */}
       {subTab === 'themes' && (
         <div className="space-y-6">
@@ -579,13 +1725,13 @@ export const WebsiteSettingsView: React.FC = () => {
             <div>
               <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
                 {lang === 'hi'
-                  ? '🎨 1. पब्लिक स्कूल वेबसाइट थीम्स (Classic, Old Heritage, Modern, Emerald, Gurukul, Executive)'
+                  ? '🎨 1. पब्लिक स्कूल वेबसाइट थीम्स (Royal, Classic, Modern, Emerald, Gurukul, Executive)'
                   : '🎨 1. Public School Website Themes'}
               </h2>
               <p className="text-xs text-slate-600">
                 {lang === 'hi'
-                  ? 'नीचे से अपनी पसंद की वेबसाइट थीम चुनें — सेव करते ही आपकी पब्लिक वेबसाइट (mmpsnagora.in) का पूरा लुक बदल जाएगा:'
-                  : 'Choose a visual theme for your public school website:'}
+                  ? 'एक क्लिक में अपनी पब्लिक वेबसाइट का पूरा कलर थीम और रॉयल बैनर लुक बदलें:'
+                  : 'Switch your public school website visual theme in one click:'}
               </p>
             </div>
 
@@ -633,7 +1779,6 @@ export const WebsiteSettingsView: React.FC = () => {
                       </p>
                     </div>
 
-                    {/* Mini Live Header Bar Preview inside Card */}
                     <div className={`rounded-xl p-2.5 ${th.heroBg} border ${th.heroBorder}`}>
                       <div className="text-[10px] font-black truncate">{draft.headerTitleHi}</div>
                       <div className={`text-[10px] font-bold ${th.heroAccentText} truncate`}>
@@ -652,13 +1797,8 @@ export const WebsiteSettingsView: React.FC = () => {
               <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
                 {lang === 'hi'
                   ? '🖥️ 2. स्कूल लॉगिन ERP सिस्टम थीम्स (ERP Workspace & Sidebar Appearance)'
-                  : '🖥️ 2. ERP System Workspace Themes (Inside Login)'}
+                  : '🖥️ 2. ERP System Workspace Themes'}
               </h2>
-              <p className="text-xs text-slate-600">
-                {lang === 'hi'
-                  ? 'स्कूल लॉगिन के अंदर के डैशबोर्ड, साइडबार और बैकग्राउंड को आकर्षक बनाने के लिए सिस्टम थीम चुनें:'
-                  : 'Select an appearance theme for the logged-in ERP workspace, sidebar, and top command bar:'}
-              </p>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -706,44 +1846,74 @@ export const WebsiteSettingsView: React.FC = () => {
             </div>
           </div>
 
-          {/* 3. Website Section Visibility Toggles */}
+          {/* 3. Complete Website Section Visibility Toggles */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            <h2 className="text-sm font-black text-[#0B1D51]">
+            <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
               {lang === 'hi'
-                ? '👁️ वेबसाइट सेक्शन ऑन / ऑफ नियंत्रण (Show / Hide Website Sections)'
-                : '👁️ Website Section Visibility Controls'}
+                ? '👁️ 3. वेबसाइट के सभी सेक्शन चालू / बंद करें (Complete Section Visibility)'
+                : '👁️ 3. Complete Website Section Visibility Controls'}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
               {[
                 {
+                  key: 'showRoyalHeader' as const,
+                  labelHi: '1. रॉयल स्कूल हेडर बैनर व 3D बटन',
+                  labelEn: '1. Royal Header Banner & 3D Buttons',
+                },
+                {
+                  key: 'showMarqueeTicker' as const,
+                  labelHi: '2. लाल ताज़ा अपडेट चलती पट्टी (Marquee)',
+                  labelEn: '2. Crimson Latest Updates Marquee',
+                },
+                {
+                  key: 'showShowcaseCarousel' as const,
+                  labelHi: '3. ऑटो-स्क्रॉलिंग शोकेस कार्ड्स स्लाइडर',
+                  labelEn: '3. Auto-Scrolling Showcase Carousel',
+                },
+                {
+                  key: 'showHeroSection' as const,
+                  labelHi: '4. मुख्य हीरो व 3 पोर्टल लॉगिन कार्ड्स',
+                  labelEn: '4. Hero Banner & 3 Portal Login Cards',
+                },
+                {
                   key: 'showNoticeBoard' as const,
-                  labelHi: '1. विद्यालय सूचना पटल (Notice Board)',
-                  labelEn: '1. Official School Notice Board',
+                  labelHi: '5. विद्यालय सूचना पटल (Notice Board)',
+                  labelEn: '5. Official School Notice Board',
                 },
                 {
                   key: 'showAboutSection' as const,
-                  labelHi: '2. विद्यालय परिचय व प्राचार्य संदेश',
-                  labelEn: '2. About School & Principal Desk',
+                  labelHi: '6. विद्यालय परिचय, प्राचार्य संदेश व सेवाएं',
+                  labelEn: '6. About School, Principal & Services',
                 },
                 {
                   key: 'showAcademicWings' as const,
-                  labelHi: '3. शैक्षणिक विभाग (Nursery – 10th Wings)',
-                  labelEn: '3. Academic Wings (Nursery – 10th)',
+                  labelHi: '7. शैक्षणिक विभाग (Nursery – 10th Wings)',
+                  labelEn: '7. Academic Wings (Nursery – 10th)',
                 },
                 {
                   key: 'showTransportStrip' as const,
-                  labelHi: '4. ग्रामीण बस रूट व वाहन सुविधा',
-                  labelEn: '4. Connected Village Bus Routes',
+                  labelHi: '8. ग्रामीण बस रूट व वाहन सुविधा',
+                  labelEn: '8. Connected Village Bus Routes',
                 },
                 {
                   key: 'showAchievementsSection' as const,
-                  labelHi: '5. विद्यालय गौरव व उपलब्धियां (Achievements)',
-                  labelEn: '5. School Achievements & Highlights',
+                  labelHi: '9. विद्यालय गौरव व उपलब्धियां (Achievements)',
+                  labelEn: '9. School Achievements & Highlights',
+                },
+                {
+                  key: 'showVerificationSection' as const,
+                  labelHi: '10. ऑनलाइन TC / रसीद / प्रमाण-पत्र सत्यापन',
+                  labelEn: '10. Public Document & TC Verification',
                 },
                 {
                   key: 'showAdmissionForm' as const,
-                  labelHi: '6. ऑनलाइन प्रवेश पूछताछ फॉर्म',
-                  labelEn: '6. Online Admission Inquiry Form',
+                  labelHi: '11. ऑनलाइन प्रवेश पूछताछ फॉर्म',
+                  labelEn: '11. Online Admission Inquiry Form',
+                },
+                {
+                  key: 'showFloatingQuickDock' as const,
+                  labelHi: '12. फ्लोटिंग WhatsApp, कॉल व म्यूज़िक बटन',
+                  labelEn: '12. Floating WhatsApp, Call & Music Dock',
                 },
               ].map((sec) => (
                 <label
@@ -753,7 +1923,7 @@ export const WebsiteSettingsView: React.FC = () => {
                   <span>{lang === 'hi' ? sec.labelHi : sec.labelEn}</span>
                   <input
                     type="checkbox"
-                    checked={Boolean(draft[sec.key])}
+                    checked={draft[sec.key] !== false}
                     onChange={(e) => updateField(sec.key, e.target.checked)}
                     className="w-4 h-4 accent-[#0018A8]"
                   />
@@ -765,22 +1935,80 @@ export const WebsiteSettingsView: React.FC = () => {
       )}
 
       {/* =================================================================== */}
-      {/* TAB 3: ABOUT SCHOOL, PRINCIPAL MESSAGE & HIGHLIGHTS                 */}
+      {/* TAB 4: NOTICE BOARD, ABOUT, PRINCIPAL, FEATURES & PARENT SERVICES   */}
       {/* =================================================================== */}
       {subTab === 'about_principal' && (
         <div className="space-y-5">
+          {/* Notice Board Headings */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2">
+              {lang === 'hi'
+                ? '📢 1. सूचना पटल सेक्शन शीर्षक (Notice Board Section Headings)'
+                : '📢 1. Official Notice Board Section Headings'}
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">सूचना पटल शीर्षक (हिंदी)</label>
+                <input
+                  value={draft.noticeBoardTitleHi || ''}
+                  onChange={(e) => updateField('noticeBoardTitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Notice Board Title (English)</label>
+                <input
+                  value={draft.noticeBoardTitleEn || ''}
+                  onChange={(e) => updateField('noticeBoardTitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">सूचना पटल उप-शीर्षक (हिंदी)</label>
+                <input
+                  value={draft.noticeBoardSubHi || ''}
+                  onChange={(e) => updateField('noticeBoardSubHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Notice Board Subtitle (English)</label>
+                <input
+                  value={draft.noticeBoardSubEn || ''}
+                  onChange={(e) => updateField('noticeBoardSubEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* About School & Principal Desk */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
             <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2.5">
               {lang === 'hi'
-                ? '📖 विद्यालय परिचय एवं प्राचार्य संदेश (About School & Principal Message)'
-                : '📖 About School & Principal Desk Message'}
+                ? '📖 2. विद्यालय परिचय एवं प्राचार्य संदेश (About School & Principal Message)'
+                : '📖 2. About School & Principal Desk Message'}
             </h2>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  परिचय शीर्षक (About Heading - हिंदी)
-                </label>
+                <label className="block font-bold text-slate-700 mb-1">परिचय बैज (हिंदी)</label>
+                <input
+                  value={draft.aboutBadgeHi}
+                  onChange={(e) => updateField('aboutBadgeHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">About Badge (English)</label>
+                <input
+                  value={draft.aboutBadgeEn}
+                  onChange={(e) => updateField('aboutBadgeEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">परिचय शीर्षक (हिंदी)</label>
                 <input
                   value={draft.aboutTitleHi}
                   onChange={(e) => updateField('aboutTitleHi', e.target.value)}
@@ -788,9 +2016,7 @@ export const WebsiteSettingsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  About Heading (English)
-                </label>
+                <label className="block font-bold text-slate-700 mb-1">About Heading (English)</label>
                 <input
                   value={draft.aboutTitleEn}
                   onChange={(e) => updateField('aboutTitleEn', e.target.value)}
@@ -799,7 +2025,7 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div className="md:col-span-2">
                 <label className="block font-bold text-slate-700 mb-1">
-                  विद्यालय परिचय का पूरा विवरण (About School Paragraph - हिंदी)
+                  विद्यालय परिचय का पूरा विवरण (हिंदी)
                 </label>
                 <textarea
                   rows={3}
@@ -820,9 +2046,7 @@ export const WebsiteSettingsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  प्राचार्य संदेश (Principal Message Quote - हिंदी)
-                </label>
+                <label className="block font-bold text-slate-700 mb-1">प्राचार्य संदेश (हिंदी)</label>
                 <textarea
                   rows={2}
                   value={draft.principalMessageHi}
@@ -831,9 +2055,7 @@ export const WebsiteSettingsView: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block font-bold text-slate-700 mb-1">
-                  Principal Message Quote (English)
-                </label>
+                <label className="block font-bold text-slate-700 mb-1">Principal Message (English)</label>
                 <textarea
                   rows={2}
                   value={draft.principalMessageEn}
@@ -849,8 +2071,8 @@ export const WebsiteSettingsView: React.FC = () => {
             <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
               <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
                 {lang === 'hi'
-                  ? '✨ विद्यालय की प्रमुख विशेषताएं (Key School Features Bullet List)'
-                  : '✨ Key School Features & Highlights'}
+                  ? '✨ 3. विद्यालय की प्रमुख विशेषताएं (Key School Features Bullet List)'
+                  : '✨ 3. Key School Features & Highlights'}
               </h2>
               <button
                 type="button"
@@ -924,21 +2146,217 @@ export const WebsiteSettingsView: React.FC = () => {
               ))}
             </div>
           </div>
+
+          {/* Digital Parent & Student Portal Services Editor */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                {lang === 'hi'
+                  ? '📱 4. डिजिटल पैरेंट एवं छात्र सेवाएं कार्ड्स (Digital Parent Portal Services)'
+                  : '📱 4. Online Student & Parent Portal Service Cards'}
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  updateField('parentServices', [
+                    ...parentServices,
+                    {
+                      id: generateId('srv'),
+                      titleHi: `${parentServices.length + 1}. नई ऑनलाइन सेवा`,
+                      titleEn: `${parentServices.length + 1}. New Online Service`,
+                      descHi: 'सेवा का संक्षिप्त विवरण यहाँ लिखें',
+                      descEn: 'Brief description of this online service',
+                    } as WebsiteServiceCardItem,
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#D90429] text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? '+ नई सेवा जोड़ें' : '+ Add Service Card'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">सेक्शन बैज (हिंदी)</label>
+                <input
+                  value={draft.parentServicesBadgeHi || ''}
+                  onChange={(e) => updateField('parentServicesBadgeHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Section Badge (English)</label>
+                <input
+                  value={draft.parentServicesBadgeEn || ''}
+                  onChange={(e) => updateField('parentServicesBadgeEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">सेक्शन शीर्षक (हिंदी)</label>
+                <input
+                  value={draft.parentServicesTitleHi || ''}
+                  onChange={(e) => updateField('parentServicesTitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Section Title (English)</label>
+                <input
+                  value={draft.parentServicesTitleEn || ''}
+                  onChange={(e) => updateField('parentServicesTitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">विवरण (हिंदी)</label>
+                <textarea
+                  rows={2}
+                  value={draft.parentServicesDescHi || ''}
+                  onChange={(e) => updateField('parentServicesDescHi', e.target.value)}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Description (English)</label>
+                <textarea
+                  rows={2}
+                  value={draft.parentServicesDescEn || ''}
+                  onChange={(e) => updateField('parentServicesDescEn', e.target.value)}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs pt-1">
+              {parentServices.map((srv, idx) => (
+                <div
+                  key={srv.id}
+                  className="p-3.5 rounded-xl bg-rose-50/40 border border-rose-200 space-y-2"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-black text-[#D90429]">सेवा कार्ड #{idx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateField(
+                          'parentServices',
+                          parentServices.filter((s) => s.id !== srv.id)
+                        )
+                      }
+                      className="p-1 rounded text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      value={srv.titleHi}
+                      onChange={(e) => {
+                        const next = [...parentServices];
+                        next[idx] = { ...srv, titleHi: e.target.value };
+                        updateField('parentServices', next);
+                      }}
+                      placeholder="शीर्षक (हिंदी)"
+                      className="h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-bold"
+                    />
+                    <input
+                      value={srv.titleEn}
+                      onChange={(e) => {
+                        const next = [...parentServices];
+                        next[idx] = { ...srv, titleEn: e.target.value };
+                        updateField('parentServices', next);
+                      }}
+                      placeholder="Title (English)"
+                      className="h-8 px-2.5 bg-white border border-slate-300 rounded-lg font-bold"
+                    />
+                    <input
+                      value={srv.descHi}
+                      onChange={(e) => {
+                        const next = [...parentServices];
+                        next[idx] = { ...srv, descHi: e.target.value };
+                        updateField('parentServices', next);
+                      }}
+                      placeholder="विवरण (हिंदी)"
+                      className="h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                    />
+                    <input
+                      value={srv.descEn}
+                      onChange={(e) => {
+                        const next = [...parentServices];
+                        next[idx] = { ...srv, descEn: e.target.value };
+                        updateField('parentServices', next);
+                      }}
+                      placeholder="Description (English)"
+                      className="h-8 px-2.5 bg-white border border-slate-300 rounded-lg"
+                    />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
         </div>
       )}
 
       {/* =================================================================== */}
-      {/* TAB 4: ACADEMIC WINGS, TRANSPORT & ACHIEVEMENTS EDITOR              */}
+      {/* TAB 5: ACADEMIC WINGS, TRANSPORT & ACHIEVEMENTS (BILINGUAL HI + EN) */}
       {/* =================================================================== */}
       {subTab === 'academics_achievements' && (
         <div className="space-y-6">
           {/* Academic Wings Editor */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-            <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2.5">
-              {lang === 'hi'
-                ? '🎓 शैक्षणिक विभाग एवं कक्षाएं (Pre-Primary, Primary, Middle, High School)'
-                : '🎓 Academic Wings & Curriculum Cards'}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
+              <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
+                {lang === 'hi'
+                  ? '🎓 1. शैक्षणिक विभाग एवं कक्षाएं (Academic Wings — Hindi & English)'
+                  : '🎓 1. Academic Wings & Curriculum Cards (Bilingual)'}
+              </h2>
+              <button
+                type="button"
+                onClick={() =>
+                  updateField('academicWings', [
+                    ...draft.academicWings,
+                    {
+                      id: generateId('wing'),
+                      badge: 'New Wing',
+                      classes: 'Classes',
+                      titleHi: 'नया शैक्षणिक विभाग',
+                      titleEn: 'New Academic Wing',
+                      descHi: 'इस विभाग का विवरण यहाँ लिखें',
+                      descEn: 'Description for this academic wing',
+                    },
+                  ])
+                }
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#0018A8] text-white text-xs font-bold cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{lang === 'hi' ? '+ नया विभाग जोड़ें' : '+ Add Wing'}</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  शैक्षणिक सेक्शन मुख्य शीर्षक (हिंदी)
+                </label>
+                <input
+                  value={draft.academicSectionTitleHi}
+                  onChange={(e) => updateField('academicSectionTitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Academic Section Heading (English)
+                </label>
+                <input
+                  value={draft.academicSectionTitleEn}
+                  onChange={(e) => updateField('academicSectionTitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+            </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {draft.academicWings.map((wing, idx) => (
@@ -946,11 +2364,24 @@ export const WebsiteSettingsView: React.FC = () => {
                   key={wing.id}
                   className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5 text-xs"
                 >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-black text-[#0B1D51]">विभाग #{idx + 1}</span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateField(
+                          'academicWings',
+                          draft.academicWings.filter((w) => w.id !== wing.id)
+                        )
+                      }
+                      className="p-1 rounded text-red-600 hover:bg-red-50 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500">
-                        Wing Badge
-                      </label>
+                      <label className="block text-[10px] font-bold text-slate-500">Wing Badge</label>
                       <input
                         value={wing.badge}
                         onChange={(e) => {
@@ -962,9 +2393,7 @@ export const WebsiteSettingsView: React.FC = () => {
                       />
                     </div>
                     <div>
-                      <label className="block text-[10px] font-bold text-slate-500">
-                        Classes Covered
-                      </label>
+                      <label className="block text-[10px] font-bold text-slate-500">Classes Covered</label>
                       <input
                         value={wing.classes}
                         onChange={(e) => {
@@ -975,38 +2404,109 @@ export const WebsiteSettingsView: React.FC = () => {
                         className="w-full h-8 px-2.5 border border-slate-300 rounded-lg bg-white font-bold text-[#D90429]"
                       />
                     </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">विभाग नाम (हिंदी)</label>
+                      <input
+                        value={wing.titleHi}
+                        onChange={(e) => {
+                          const next = [...draft.academicWings];
+                          next[idx] = { ...wing, titleHi: e.target.value };
+                          updateField('academicWings', next);
+                        }}
+                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg bg-white font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Wing Title (English)</label>
+                      <input
+                        value={wing.titleEn}
+                        onChange={(e) => {
+                          const next = [...draft.academicWings];
+                          next[idx] = { ...wing, titleEn: e.target.value };
+                          updateField('academicWings', next);
+                        }}
+                        className="w-full h-8 px-2.5 border border-slate-300 rounded-lg bg-white font-bold"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500">
-                      विभाग का नाम (हिंदी)
-                    </label>
-                    <input
-                      value={wing.titleHi}
-                      onChange={(e) => {
-                        const next = [...draft.academicWings];
-                        next[idx] = { ...wing, titleHi: e.target.value };
-                        updateField('academicWings', next);
-                      }}
-                      className="w-full h-8 px-2.5 border border-slate-300 rounded-lg bg-white font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500">
-                      विवरण (हिंदी)
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={wing.descHi}
-                      onChange={(e) => {
-                        const next = [...draft.academicWings];
-                        next[idx] = { ...wing, descHi: e.target.value };
-                        updateField('academicWings', next);
-                      }}
-                      className="w-full p-2 border border-slate-300 rounded-lg bg-white"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">विवरण (हिंदी)</label>
+                      <textarea
+                        rows={2}
+                        value={wing.descHi}
+                        onChange={(e) => {
+                          const next = [...draft.academicWings];
+                          next[idx] = { ...wing, descHi: e.target.value };
+                          updateField('academicWings', next);
+                        }}
+                        className="w-full p-2 border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[10px] font-bold text-slate-500">Description (English)</label>
+                      <textarea
+                        rows={2}
+                        value={wing.descEn}
+                        onChange={(e) => {
+                          const next = [...draft.academicWings];
+                          next[idx] = { ...wing, descEn: e.target.value };
+                          updateField('academicWings', next);
+                        }}
+                        className="w-full p-2 border border-slate-300 rounded-lg bg-white"
+                      />
+                    </div>
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* Transport Strip Text Editor */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+            <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2 flex items-center gap-2">
+              <Bus className="w-4 h-4 text-amber-600" />
+              <span>
+                {lang === 'hi'
+                  ? '2. ग्रामीण बस व वाहन सुविधा पट्टी (Transport Section Content)'
+                  : '2. School Transport & Connected Villages Section'}
+              </span>
+            </h2>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">बस सुविधा शीर्षक (हिंदी)</label>
+                <input
+                  value={draft.transportTitleHi}
+                  onChange={(e) => updateField('transportTitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Transport Title (English)</label>
+                <input
+                  value={draft.transportTitleEn}
+                  onChange={(e) => updateField('transportTitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">बस सुविधा विवरण (हिंदी)</label>
+                <textarea
+                  rows={2}
+                  value={draft.transportDescHi}
+                  onChange={(e) => updateField('transportDescHi', e.target.value)}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Transport Description (English)</label>
+                <textarea
+                  rows={2}
+                  value={draft.transportDescEn}
+                  onChange={(e) => updateField('transportDescEn', e.target.value)}
+                  className="w-full p-2.5 border border-slate-300 rounded-lg"
+                />
+              </div>
             </div>
           </div>
 
@@ -1016,14 +2516,9 @@ export const WebsiteSettingsView: React.FC = () => {
               <div>
                 <h2 className="text-sm sm:text-base font-black text-[#0B1D51]">
                   {lang === 'hi'
-                    ? '🏆 विद्यालय गौरव, टॉपर्स एवं कैंपस उपलब्धियां (School Achievements Showcase)'
-                    : '🏆 School Achievements, Toppers & Campus Highlights'}
+                    ? '🏆 3. विद्यालय गौरव, टॉपर्स एवं कैंपस उपलब्धियां (Achievements — Hindi & English)'
+                    : '🏆 3. School Achievements, Toppers & Campus Highlights'}
                 </h2>
-                <p className="text-xs text-slate-600">
-                  {lang === 'hi'
-                    ? 'यहाँ जोड़े गए कार्ड्स वेबसाइट पर उपलब्धियों और टॉपर्स सेक्शन में दिखाई देंगे'
-                    : 'Cards added here are displayed in the Achievements section on the public website'}
-                </p>
               </div>
               <button
                 type="button"
@@ -1048,11 +2543,30 @@ export const WebsiteSettingsView: React.FC = () => {
               </button>
             </div>
 
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">उपलब्धि सेक्शन शीर्षक (हिंदी)</label>
+                <input
+                  value={draft.achievementsTitleHi}
+                  onChange={(e) => updateField('achievementsTitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Achievements Heading (English)</label>
+                <input
+                  value={draft.achievementsTitleEn}
+                  onChange={(e) => updateField('achievementsTitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {draft.achievements.map((ach, idx) => (
                 <div
                   key={ach.id}
-                  className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2.5 text-xs"
+                  className="p-4 rounded-xl border border-slate-200 bg-slate-50 space-y-2 text-xs"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <input
@@ -1063,7 +2577,7 @@ export const WebsiteSettingsView: React.FC = () => {
                         updateField('achievements', next);
                       }}
                       placeholder="Badge e.g. 100% RESULT"
-                      className="h-7 px-2 border border-slate-300 rounded bg-white text-[10px] font-black text-[#D90429]"
+                      className="flex-1 h-7 px-2 border border-slate-300 rounded bg-white text-[10px] font-black text-[#D90429]"
                     />
                     <button
                       type="button"
@@ -1078,35 +2592,48 @@ export const WebsiteSettingsView: React.FC = () => {
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500">
-                      शीर्षक (हिंदी)
-                    </label>
-                    <input
-                      value={ach.titleHi}
-                      onChange={(e) => {
-                        const next = [...draft.achievements];
-                        next[idx] = { ...ach, titleHi: e.target.value };
-                        updateField('achievements', next);
-                      }}
-                      className="w-full h-8 px-2.5 border border-slate-300 rounded-lg bg-white font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold text-slate-500">
-                      विवरण (हिंदी)
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={ach.subtitleHi}
-                      onChange={(e) => {
-                        const next = [...draft.achievements];
-                        next[idx] = { ...ach, subtitleHi: e.target.value };
-                        updateField('achievements', next);
-                      }}
-                      className="w-full p-2 border border-slate-300 rounded-lg bg-white"
-                    />
-                  </div>
+                  <input
+                    value={ach.titleHi}
+                    onChange={(e) => {
+                      const next = [...draft.achievements];
+                      next[idx] = { ...ach, titleHi: e.target.value };
+                      updateField('achievements', next);
+                    }}
+                    placeholder="शीर्षक (हिंदी)"
+                    className="w-full h-8 px-2.5 border border-slate-300 rounded-lg bg-white font-bold"
+                  />
+                  <input
+                    value={ach.titleEn}
+                    onChange={(e) => {
+                      const next = [...draft.achievements];
+                      next[idx] = { ...ach, titleEn: e.target.value };
+                      updateField('achievements', next);
+                    }}
+                    placeholder="Title (English)"
+                    className="w-full h-8 px-2.5 border border-slate-300 rounded-lg bg-white font-bold"
+                  />
+                  <textarea
+                    rows={2}
+                    value={ach.subtitleHi}
+                    onChange={(e) => {
+                      const next = [...draft.achievements];
+                      next[idx] = { ...ach, subtitleHi: e.target.value };
+                      updateField('achievements', next);
+                    }}
+                    placeholder="विवरण (हिंदी)"
+                    className="w-full p-2 border border-slate-300 rounded-lg bg-white"
+                  />
+                  <textarea
+                    rows={2}
+                    value={ach.subtitleEn}
+                    onChange={(e) => {
+                      const next = [...draft.achievements];
+                      next[idx] = { ...ach, subtitleEn: e.target.value };
+                      updateField('achievements', next);
+                    }}
+                    placeholder="Description (English)"
+                    className="w-full p-2 border border-slate-300 rounded-lg bg-white"
+                  />
                 </div>
               ))}
             </div>
@@ -1115,23 +2642,121 @@ export const WebsiteSettingsView: React.FC = () => {
       )}
 
       {/* =================================================================== */}
-      {/* TAB 5: CONTACT DETAILS & LIVE PUBLIC WEBSITE PREVIEW                */}
+      {/* TAB 6: VERIFICATION, ADMISSION FORM, CONTACT, FOOTER & LIVE PREVIEW */}
       {/* =================================================================== */}
       {subTab === 'contact_preview' && (
         <div className="space-y-6">
+          {/* Document Verification & Admission Form Headings */}
+          <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
+            <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2 flex items-center gap-2">
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <span>
+                {lang === 'hi'
+                  ? '1. दस्तावेज़ सत्यापन पट्टी एवं ऑनलाइन प्रवेश फॉर्म शीर्षक'
+                  : '1. Document Verification Strip & Admission Form Headings'}
+              </span>
+            </h2>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">सत्यापन बैज (हिंदी)</label>
+                <input
+                  value={draft.verifySectionBadgeHi || ''}
+                  onChange={(e) => updateField('verifySectionBadgeHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Verification Badge (English)</label>
+                <input
+                  value={draft.verifySectionBadgeEn || ''}
+                  onChange={(e) => updateField('verifySectionBadgeEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">सत्यापन शीर्षक (हिंदी)</label>
+                <input
+                  value={draft.verifySectionTitleHi || ''}
+                  onChange={(e) => updateField('verifySectionTitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Verification Title (English)</label>
+                <input
+                  value={draft.verifySectionTitleEn || ''}
+                  onChange={(e) => updateField('verifySectionTitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">प्रवेश फॉर्म शीर्षक (हिंदी)</label>
+                <input
+                  value={draft.admissionFormTitleHi}
+                  onChange={(e) => updateField('admissionFormTitleHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Admission Form Title (English)</label>
+                <input
+                  value={draft.admissionFormTitleEn}
+                  onChange={(e) => updateField('admissionFormTitleEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">प्रवेश फॉर्म विवरण (हिंदी)</label>
+                <input
+                  value={draft.admissionFormDescHi}
+                  onChange={(e) => updateField('admissionFormDescHi', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Admission Form Description (English)</label>
+                <input
+                  value={draft.admissionFormDescEn}
+                  onChange={(e) => updateField('admissionFormDescEn', e.target.value)}
+                  className="w-full h-9 px-3 border border-slate-300 rounded-lg"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Contact, Office Hours & Footer Settings */}
           <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
             <h2 className="text-sm sm:text-base font-black text-[#0B1D51] border-b border-slate-200 pb-2.5">
               {lang === 'hi'
-                ? '📞 वेबसाइट संपर्क, कार्यालय समय एवं फुटर सेटिंग्स'
-                : '📞 Website Contact Details, Office Hours & Footer'}
+                ? '📞 2. वेबसाइट संपर्क, ईमेल, कार्यालय समय एवं फुटर (हिंदी + English)'
+                : '📞 2. Website Contact Details, Email, Office Hours & Footer'}
             </h2>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi'
-                    ? 'WhatsApp प्रवेश पूछताछ नंबर (10 अंक)'
-                    : 'WhatsApp Admission Inquiry Mobile (10 Digits)'}
+                  संपर्क बॉक्स शीर्षक (हिंदी)
+                </label>
+                <input
+                  value={draft.contactSectionTitleHi || ''}
+                  onChange={(e) => updateField('contactSectionTitleHi', e.target.value)}
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  Contact Box Heading (English)
+                </label>
+                <input
+                  value={draft.contactSectionTitleEn || ''}
+                  onChange={(e) => updateField('contactSectionTitleEn', e.target.value)}
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl font-bold"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  WhatsApp / कॉल हेल्पलाइन (10 अंक)
                 </label>
                 <input
                   type="tel"
@@ -1151,7 +2776,18 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'कार्यालय संपर्क समय' : 'School Office Hours'}
+                  वेबसाइट ईमेल (Optional Override)
+                </label>
+                <input
+                  value={draft.contactEmailOverride || ''}
+                  onChange={(e) => updateField('contactEmailOverride', e.target.value)}
+                  placeholder={coreDirectory.settings.email || 'school@email.com'}
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">
+                  कार्यालय संपर्क समय (Office Hours)
                 </label>
                 <input
                   value={draft.officeTimingsText}
@@ -1161,11 +2797,21 @@ export const WebsiteSettingsView: React.FC = () => {
               </div>
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'फुटर कॉपीराइट टेक्स्ट (हिंदी)' : 'Footer Copyright (Hindi)'}
+                  फुटर कॉपीराइट (हिंदी)
                 </label>
                 <input
                   value={draft.footerCopyrightHi}
                   onChange={(e) => updateField('footerCopyrightHi', e.target.value)}
+                  className="w-full h-10 px-3 border border-slate-300 rounded-xl"
+                />
+              </div>
+              <div className="md:col-span-2 lg:col-span-3">
+                <label className="block font-bold text-slate-700 mb-1">
+                  Footer Copyright (English)
+                </label>
+                <input
+                  value={draft.footerCopyrightEn}
+                  onChange={(e) => updateField('footerCopyrightEn', e.target.value)}
                   className="w-full h-10 px-3 border border-slate-300 rounded-xl"
                 />
               </div>
@@ -1188,73 +2834,193 @@ export const WebsiteSettingsView: React.FC = () => {
               </span>
             </div>
 
-            <div className={`p-4 sm:p-6 space-y-5 ${activeWebsiteTheme.pageBg} ${activeWebsiteTheme.fontClass}`}>
-              {/* Top Ribbon Preview */}
-              <div className={`${activeWebsiteTheme.topRibbonBg} px-4 py-2 rounded-xl text-xs flex flex-wrap items-center justify-between gap-2`}>
-                <span className="inline-flex items-center gap-1.5 font-extrabold">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+            <div className={`space-y-0 ${activeWebsiteTheme.pageBg} ${activeWebsiteTheme.fontClass}`}>
+              {/* Top Utility Bar Preview */}
+              <div className="bg-slate-950 text-amber-300 px-4 py-1.5 text-[11px] font-bold flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 truncate">
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {draft.admissionOpenEnabled
                       ? lang === 'hi'
                         ? draft.topBannerTextHi
                         : draft.topBannerTextEn
-                      : lang === 'hi'
-                      ? `सत्र ${draft.admissionSessionLabel} — आधिकारिक विद्यालय पोर्टल`
-                      : `Session ${draft.admissionSessionLabel} — Official School Portal`}
+                      : `Session ${draft.admissionSessionLabel}`}
                   </span>
                 </span>
-                <span className="text-[11px] opacity-90">{draft.headerAddressHi}</span>
+                {draft.enableSoundControls !== false && (
+                  <span className="text-[10px] px-2 py-0.5 rounded bg-amber-400/20 border border-amber-400/40 shrink-0">
+                    🎵 {draft.defaultMelodyStyle === 'SOFT_CHIME' ? 'Soft Chime' : 'Royal Welcome'}
+                  </span>
+                )}
               </div>
 
-              {/* Hero Preview */}
-              <div className={`${activeWebsiteTheme.heroBg} rounded-2xl p-6 border-b-4 ${activeWebsiteTheme.heroBorder} grid grid-cols-1 lg:grid-cols-12 gap-6 items-center`}>
-                <div className="lg:col-span-7 space-y-3">
-                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-white/10 border border-white/20 text-xs font-extrabold">
-                    <Award className="w-3.5 h-3.5 text-amber-300" />
-                    <span>{lang === 'hi' ? draft.heroBadgeHi : draft.heroBadgeEn}</span>
-                  </span>
-                  <h2 className="text-xl sm:text-3xl font-black leading-tight">
-                    {lang === 'hi' ? draft.heroTitleHi : draft.heroTitleEn}{' '}
-                    <span className={activeWebsiteTheme.heroAccentText}>
-                      {lang === 'hi' ? draft.heroTitleHighlightHi : draft.heroTitleHighlightEn}
-                    </span>
-                  </h2>
-                  <p className="text-xs sm:text-sm opacity-90 leading-relaxed">
-                    {lang === 'hi' ? draft.heroSubtitleHi : draft.heroSubtitleEn}
+              {/* Royal Header Banner Preview */}
+              {draft.showRoyalHeader !== false && (
+                <div className="bg-gradient-to-r from-[#6B0217] via-[#A90827] to-[#0B1D51] text-white p-5 text-center space-y-2.5 border-b-4 border-amber-400">
+                  <p className="text-[11px] text-amber-200 font-bold">
+                    {lang === 'hi' ? draft.royalMottoHi : draft.royalMottoEn}
                   </p>
-                </div>
-                <div className="lg:col-span-5 bg-white text-slate-900 rounded-2xl p-4 border-2 border-amber-400 space-y-3">
-                  <div className="flex justify-center p-2 bg-slate-50 rounded-xl">
-                    <img
-                      src={schoolLogo}
-                      alt={draft.headerTitleEn}
-                      className="h-16 w-auto object-contain"
-                      referrerPolicy="no-referrer"
-                    />
-                  </div>
-                  <div className="text-center">
-                    <h3 className={`text-sm font-black ${activeWebsiteTheme.sectionHeadingColor}`}>
-                      {draft.headerTitleHi}
-                    </h3>
-                    <p className="text-[11px] font-bold text-[#D90429]">{draft.headerAddressHi}</p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px]">
-                    <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500 block">School Timing</span>
-                      <strong className="flex items-center gap-1 mt-0.5">
-                        <Clock className="w-3 h-3 text-[#D90429]" />
-                        <span>{draft.schoolTimingText}</span>
-                      </strong>
-                    </div>
-                    <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                      <span className="text-slate-500 block">Classes</span>
-                      <strong className="block mt-0.5 text-[#0018A8]">
-                        {draft.recognizedClassesText}
-                      </strong>
-                    </div>
+                  <h2 className="text-xl sm:text-2xl font-black">
+                    {lang === 'hi' ? draft.headerTitleHi : draft.headerTitleEn}
+                  </h2>
+                  <p className="text-[11px] text-amber-100">
+                    {lang === 'hi' ? draft.headerAddressHi : draft.headerAddressEn}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    {royalActionButtons
+                      .filter((b) => b.enabled !== false)
+                      .map((btn) => (
+                        <span
+                          key={btn.id}
+                          className={`px-3 py-1 rounded-full text-[11px] font-black shadow-xs ${
+                            PREVIEW_BTN_STYLES[btn.colorStyle] || PREVIEW_BTN_STYLES.gold
+                          }`}
+                        >
+                          {lang === 'hi' ? btn.labelHi : btn.labelEn}
+                        </span>
+                      ))}
                   </div>
                 </div>
+              )}
+
+              {/* Golden Nav Preview */}
+              <div className="bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 text-[10px] font-black">
+                <span className="px-2.5 py-1 rounded-full bg-blue-700 text-white">
+                  {lang === 'hi' ? navLabels.aboutHi : navLabels.aboutEn}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-rose-700 text-white">
+                  {lang === 'hi' ? navLabels.noticesHi : navLabels.noticesEn}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-700 text-white">
+                  {lang === 'hi' ? navLabels.academicsHi : navLabels.academicsEn}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-[#0B1D51] text-amber-300">
+                  {lang === 'hi' ? navLabels.loginHi : navLabels.loginEn}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-orange-700 text-white">
+                  {lang === 'hi' ? navLabels.facilitiesHi : navLabels.facilitiesEn}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-purple-800 text-white">
+                  {lang === 'hi' ? navLabels.contactHi : navLabels.contactEn}
+                </span>
               </div>
+
+              {/* Crimson Marquee Preview */}
+              {draft.showMarqueeTicker !== false && (
+                <div className="bg-[#99031C] text-amber-50 px-3 py-1.5 text-[11px] font-bold flex items-center gap-2 overflow-hidden">
+                  <span className="bg-slate-950 text-amber-300 px-2 py-0.5 rounded font-black shrink-0 text-[10px]">
+                    {lang === 'hi' ? draft.marqueeBadgeHi : draft.marqueeBadgeEn}
+                  </span>
+                  <span className="truncate">
+                    {lang === 'hi' ? draft.marqueeTickerHi : draft.marqueeTickerEn}
+                  </span>
+                </div>
+              )}
+
+              {/* Showcase Cards Mini Preview */}
+              {draft.showShowcaseCarousel !== false && (
+                <div className="p-4 bg-amber-50/60 border-b border-amber-200 space-y-2">
+                  <div className="text-xs font-black text-[#0B1D51]">
+                    {lang === 'hi' ? draft.showcaseTitleHi : draft.showcaseTitleEn}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    {showcaseCards
+                      .filter((c) => c.enabled !== false)
+                      .slice(0, 3)
+                      .map((card) => (
+                        <div
+                          key={card.id}
+                          className="relative h-28 rounded-xl overflow-hidden border border-amber-400 bg-slate-900"
+                        >
+                          {card.image ? (
+                            <img
+                              src={card.image}
+                              alt={card.titleEn}
+                              className="absolute inset-0 w-full h-full object-cover"
+                              referrerPolicy="no-referrer"
+                            />
+                          ) : (
+                            <div
+                              className={`absolute inset-0 bg-gradient-to-br ${card.accentGradient}`}
+                            />
+                          )}
+                          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/90 via-slate-950/35 to-transparent" />
+                          <div className="relative h-full p-2.5 flex flex-col justify-between text-white">
+                            <span className="self-start px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 text-[9px] font-black">
+                              {lang === 'hi' ? card.badgeHi : card.badgeEn}
+                            </span>
+                            <div className="text-xs font-black leading-tight line-clamp-2">
+                              {lang === 'hi' ? card.titleHi : card.titleEn}
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Hero Preview */}
+              {draft.showHeroSection !== false && (
+                <div className="p-4 sm:p-5">
+                  <div
+                    className={`${activeWebsiteTheme.heroBg} rounded-2xl p-5 border-b-4 ${activeWebsiteTheme.heroBorder} grid grid-cols-1 lg:grid-cols-12 gap-5 items-center`}
+                  >
+                    <div className="lg:col-span-7 space-y-2.5">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-[11px] font-extrabold">
+                        <Award className="w-3.5 h-3.5 text-amber-300" />
+                        <span>{lang === 'hi' ? draft.heroBadgeHi : draft.heroBadgeEn}</span>
+                      </span>
+                      <h2 className="text-lg sm:text-2xl font-black leading-tight">
+                        {lang === 'hi' ? draft.heroTitleHi : draft.heroTitleEn}{' '}
+                        <span className={activeWebsiteTheme.heroAccentText}>
+                          {lang === 'hi'
+                            ? draft.heroTitleHighlightHi
+                            : draft.heroTitleHighlightEn}
+                        </span>
+                      </h2>
+                      <p className="text-xs opacity-90 leading-relaxed">
+                        {lang === 'hi' ? draft.heroSubtitleHi : draft.heroSubtitleEn}
+                      </p>
+                    </div>
+                    <div className="lg:col-span-5 bg-white text-slate-900 rounded-2xl p-4 border-2 border-amber-400 space-y-2.5">
+                      <div className="flex justify-center p-2 bg-slate-50 rounded-xl">
+                        <img
+                          src={schoolLogo}
+                          alt={draft.headerTitleEn}
+                          className="h-14 w-auto object-contain"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                      <div className="text-center">
+                        <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-amber-300 text-[9px] font-black">
+                          {draft.crestTagline || 'Knowledge · Character · Excellence'}
+                        </span>
+                        <h3 className={`text-sm font-black mt-1 ${activeWebsiteTheme.sectionHeadingColor}`}>
+                          {lang === 'hi' ? draft.headerTitleHi : draft.headerTitleEn}
+                        </h3>
+                        <p className="text-[11px] font-bold text-[#D90429]">
+                          {lang === 'hi' ? draft.headerAddressHi : draft.headerAddressEn}
+                        </p>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-[11px]">
+                        <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                          <span className="text-slate-500 block">School Timing</span>
+                          <strong className="flex items-center gap-1 mt-0.5">
+                            <Clock className="w-3 h-3 text-[#D90429]" />
+                            <span>{draft.schoolTimingText}</span>
+                          </strong>
+                        </div>
+                        <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
+                          <span className="text-slate-500 block">Classes</span>
+                          <strong className="block mt-0.5 text-[#0018A8]">
+                            {draft.recognizedClassesText}
+                          </strong>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

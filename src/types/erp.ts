@@ -350,6 +350,82 @@ export interface WebsiteFeatureItem {
   en: string;
 }
 
+export type WebsiteButtonActionType =
+  | 'admission'
+  | 'result'
+  | 'student_login'
+  | 'teacher_login'
+  | 'admin_login'
+  | 'bus_driver'
+  | 'about'
+  | 'academics'
+  | 'facilities'
+  | 'notices'
+  | 'verify'
+  | 'contact'
+  | 'custom_url';
+
+export type WebsiteButtonColorStyle =
+  | 'gold'
+  | 'emerald'
+  | 'crimson'
+  | 'sapphire'
+  | 'violet'
+  | 'navy'
+  | 'orange'
+  | 'magenta';
+
+export interface WebsiteActionButtonItem {
+  id: string;
+  labelHi: string;
+  labelEn: string;
+  colorStyle: WebsiteButtonColorStyle;
+  action: WebsiteButtonActionType;
+  customUrl?: string;
+  enabled: boolean;
+}
+
+export interface WebsiteShowcaseCardItem {
+  id: string;
+  image?: string;
+  imagePosition?: string;
+  accentGradient: string;
+  badgeHi: string;
+  badgeEn: string;
+  titleHi: string;
+  titleEn: string;
+  subHi: string;
+  subEn: string;
+  ctaHi: string;
+  ctaEn: string;
+  action: WebsiteButtonActionType;
+  customUrl?: string;
+  enabled: boolean;
+}
+
+export interface WebsiteServiceCardItem {
+  id: string;
+  titleHi: string;
+  titleEn: string;
+  descHi: string;
+  descEn: string;
+}
+
+export interface WebsiteNavLabels {
+  aboutHi: string;
+  aboutEn: string;
+  noticesHi: string;
+  noticesEn: string;
+  academicsHi: string;
+  academicsEn: string;
+  loginHi: string;
+  loginEn: string;
+  facilitiesHi: string;
+  facilitiesEn: string;
+  contactHi: string;
+  contactEn: string;
+}
+
 export interface WebsiteCmsConfig {
   websiteTheme: WebsiteThemeId;
   erpSystemTheme: ErpSystemThemeId;
@@ -406,6 +482,71 @@ export interface WebsiteCmsConfig {
   showTransportStrip: boolean;
   showAchievementsSection: boolean;
   showAdmissionForm: boolean;
+  // Extended full-website CMS controls (optional for backward compatibility)
+  royalMottoHi?: string;
+  royalMottoEn?: string;
+  leftEmblemLabelHi?: string;
+  leftEmblemLabelEn?: string;
+  rightEmblemTopText?: string;
+  rightEmblemLabelHi?: string;
+  rightEmblemLabelEn?: string;
+  marqueeBadgeHi?: string;
+  marqueeBadgeEn?: string;
+  showcaseTitleHi?: string;
+  showcaseTitleEn?: string;
+  showcaseSubtitleHi?: string;
+  showcaseSubtitleEn?: string;
+  showRoyalHeader?: boolean;
+  showMarqueeTicker?: boolean;
+  showShowcaseCarousel?: boolean;
+  showHeroSection?: boolean;
+  showVerificationSection?: boolean;
+  showFloatingQuickDock?: boolean;
+  enableSoundControls?: boolean;
+  defaultClickSounds?: boolean;
+  defaultMelodyStyle?: 'ROYAL_WELCOME' | 'SOFT_CHIME';
+  royalActionButtons?: WebsiteActionButtonItem[];
+  navLabels?: WebsiteNavLabels;
+  showcaseCards?: WebsiteShowcaseCardItem[];
+  portalPromptHi?: string;
+  portalPromptEn?: string;
+  studentPortalBtnTitleHi?: string;
+  studentPortalBtnTitleEn?: string;
+  studentPortalBtnSubHi?: string;
+  studentPortalBtnSubEn?: string;
+  teacherPortalBtnTitleHi?: string;
+  teacherPortalBtnTitleEn?: string;
+  teacherPortalBtnSubHi?: string;
+  teacherPortalBtnSubEn?: string;
+  adminPortalBtnTitleHi?: string;
+  adminPortalBtnTitleEn?: string;
+  adminPortalBtnSubHi?: string;
+  adminPortalBtnSubEn?: string;
+  metric2Value?: string;
+  metric2LabelHi?: string;
+  metric2LabelEn?: string;
+  metric3LabelHi?: string;
+  metric3LabelEn?: string;
+  crestTagline?: string;
+  boardMediumText?: string;
+  noticeBoardTitleHi?: string;
+  noticeBoardTitleEn?: string;
+  noticeBoardSubHi?: string;
+  noticeBoardSubEn?: string;
+  parentServicesBadgeHi?: string;
+  parentServicesBadgeEn?: string;
+  parentServicesTitleHi?: string;
+  parentServicesTitleEn?: string;
+  parentServicesDescHi?: string;
+  parentServicesDescEn?: string;
+  parentServices?: WebsiteServiceCardItem[];
+  verifySectionBadgeHi?: string;
+  verifySectionBadgeEn?: string;
+  verifySectionTitleHi?: string;
+  verifySectionTitleEn?: string;
+  contactSectionTitleHi?: string;
+  contactSectionTitleEn?: string;
+  contactEmailOverride?: string;
   socialPromotion?: SocialPromotionConfig;
   updatedAt?: string;
 }
