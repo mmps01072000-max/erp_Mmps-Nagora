@@ -29,6 +29,7 @@ import { DriverBusTrackerPortal } from './components/transport/DriverBusTrackerP
 import { OfflineIndicator } from './components/PWAControls';
 import { SchoolBellRunner } from './components/SchoolBellRunner';
 import { InstantSaveBanner } from './components/InstantSaveBanner';
+import { RoyalModuleLauncher } from './components/RoyalModuleLauncher';
 import { ActiveTab } from './types/erp';
 import { getBrowserRouteSegments } from './lib/routeUtils';
 import { getAllowedTabsForRole } from './lib/permissionsUtils';
@@ -134,26 +135,94 @@ function ErpWorkspace() {
           ) : (
             <DashboardView onNavigate={setActiveTab} />
           ))}
-        {activeTab === 'students' && allowedTabs.includes('students') && <StudentsView />}
-        {activeTab === 'attendance' && allowedTabs.includes('attendance') && <AttendanceView />}
-        {activeTab === 'finance' && allowedTabs.includes('finance') && <FinanceView />}
+        {activeTab === 'students' && allowedTabs.includes('students') && (
+          <RoyalModuleLauncher key="students" moduleId="students" onNavigate={setActiveTab}>
+            <StudentsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'attendance' && allowedTabs.includes('attendance') && (
+          <RoyalModuleLauncher key="attendance" moduleId="attendance" onNavigate={setActiveTab}>
+            <AttendanceView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'finance' && allowedTabs.includes('finance') && (
+          <RoyalModuleLauncher key="finance" moduleId="finance" onNavigate={setActiveTab}>
+            <FinanceView />
+          </RoyalModuleLauncher>
+        )}
         {activeTab === 'accounts' && allowedTabs.includes('accounts') && (
           <SchoolAccountsView onNavigate={setActiveTab} />
         )}
-        {activeTab === 'exams' && allowedTabs.includes('exams') && <ExamsView />}
-        {activeTab === 'faculty' && allowedTabs.includes('faculty') && <FacultyView />}
-        {activeTab === 'academics' && allowedTabs.includes('academics') && <AcademicsView />}
-        {activeTab === 'operations' && allowedTabs.includes('operations') && <OperationsView />}
-        {activeTab === 'documents' && allowedTabs.includes('documents') && <DocumentsView />}
-        {activeTab === 'udise_plus' && allowedTabs.includes('udise_plus') && <UdisePlusAutoHub />}
-        {activeTab === 'mp_registers' && allowedTabs.includes('mp_registers') && <MpGovtRegistersView />}
-        {activeTab === 'reports' && allowedTabs.includes('reports') && <ReportsView />}
-        {activeTab === 'smart_hub' && allowedTabs.includes('smart_hub') && <SmartAdvancedHubView />}
-        {activeTab === 'website' && allowedTabs.includes('website') && <WebsiteSettingsView />}
-        {activeTab === 'promotion' && allowedTabs.includes('promotion') && <SocialPromotionView />}
-        {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && <SchoolsView />}
-        {activeTab === 'settings' && allowedTabs.includes('settings') && <MasterSettingsView />}
-        {activeTab === 'admin' && allowedTabs.includes('admin') && <AdminCenterView />}
+        {activeTab === 'exams' && allowedTabs.includes('exams') && (
+          <RoyalModuleLauncher key="exams" moduleId="exams" onNavigate={setActiveTab}>
+            <ExamsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'faculty' && allowedTabs.includes('faculty') && (
+          <RoyalModuleLauncher key="faculty" moduleId="faculty" onNavigate={setActiveTab}>
+            <FacultyView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'academics' && allowedTabs.includes('academics') && (
+          <RoyalModuleLauncher key="academics" moduleId="academics" onNavigate={setActiveTab}>
+            <AcademicsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'operations' && allowedTabs.includes('operations') && (
+          <RoyalModuleLauncher key="operations" moduleId="operations" onNavigate={setActiveTab}>
+            <OperationsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'documents' && allowedTabs.includes('documents') && (
+          <RoyalModuleLauncher key="documents" moduleId="documents" onNavigate={setActiveTab}>
+            <DocumentsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'udise_plus' && allowedTabs.includes('udise_plus') && (
+          <RoyalModuleLauncher key="udise_plus" moduleId="udise_plus" onNavigate={setActiveTab}>
+            <UdisePlusAutoHub />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'mp_registers' && allowedTabs.includes('mp_registers') && (
+          <RoyalModuleLauncher key="mp_registers" moduleId="mp_registers" onNavigate={setActiveTab}>
+            <MpGovtRegistersView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'reports' && allowedTabs.includes('reports') && (
+          <RoyalModuleLauncher key="reports" moduleId="reports" onNavigate={setActiveTab}>
+            <ReportsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'smart_hub' && allowedTabs.includes('smart_hub') && (
+          <RoyalModuleLauncher key="smart_hub" moduleId="smart_hub" onNavigate={setActiveTab}>
+            <SmartAdvancedHubView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'website' && allowedTabs.includes('website') && (
+          <RoyalModuleLauncher key="website" moduleId="website" onNavigate={setActiveTab}>
+            <WebsiteSettingsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'promotion' && allowedTabs.includes('promotion') && (
+          <RoyalModuleLauncher key="promotion" moduleId="promotion" onNavigate={setActiveTab}>
+            <SocialPromotionView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'schools' && userRole === 'SUPER_ADMIN' && (
+          <RoyalModuleLauncher key="schools" moduleId="schools" onNavigate={setActiveTab}>
+            <SchoolsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'settings' && allowedTabs.includes('settings') && (
+          <RoyalModuleLauncher key="settings" moduleId="settings" onNavigate={setActiveTab}>
+            <MasterSettingsView />
+          </RoyalModuleLauncher>
+        )}
+        {activeTab === 'admin' && allowedTabs.includes('admin') && (
+          <RoyalModuleLauncher key="admin" moduleId="admin" onNavigate={setActiveTab}>
+            <AdminCenterView />
+          </RoyalModuleLauncher>
+        )}
       </Layout>
       <SchoolBellRunner />
       <InstantSaveBanner />

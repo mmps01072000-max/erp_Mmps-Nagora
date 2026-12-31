@@ -143,6 +143,44 @@ export const UdisePlusAutoHub: React.FC = () => {
   };
 
   const [activeTab, setActiveTab] = useState<HubTab>('dashboard');
+
+  useEffect(() => {
+    const validTabs: HubTab[] = [
+      'dashboard',
+      'fill_data',
+      'pull_to_erp',
+      'extension',
+      'students',
+      'duplicates',
+      'dcf_reports',
+      'staff',
+      'logs',
+    ];
+    try {
+      const raw = sessionStorage.getItem('mmps_pending_subtab');
+      if (raw) {
+        const parsed = JSON.parse(raw) as { tab?: string; subTab?: string };
+        if (parsed.tab === 'udise_plus' && parsed.subTab && validTabs.includes(parsed.subTab as HubTab)) {
+          setActiveTab(parsed.subTab as HubTab);
+          sessionStorage.removeItem('mmps_pending_subtab');
+        }
+      }
+    } catch {
+      // ignore
+    }
+    const handler = (e: Event) => {
+      const custom = e as CustomEvent<{ tab: string; subTab: string }>;
+      if (
+        custom.detail?.tab === 'udise_plus' &&
+        custom.detail?.subTab &&
+        validTabs.includes(custom.detail.subTab as HubTab)
+      ) {
+        setActiveTab(custom.detail.subTab as HubTab);
+      }
+    };
+    window.addEventListener('erp:select-subtab', handler);
+    return () => window.removeEventListener('erp:select-subtab', handler);
+  }, []);
   const [classFilter, setClassFilter] = useState<string>('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'FILLED' | 'WITH_PEN' | 'INCOMPLETE'>('ALL');
   const [missingFieldFilter, setMissingFieldFilter] = useState<string>('ALL');
