@@ -201,13 +201,134 @@
 }
 
 .mmps-cashbook-tile {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    0 3px 0 rgba(120, 53, 15, 0.16),
+    0 6px 14px -5px rgba(30, 41, 59, 0.16);
   transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease;
 }
 
+.mmps-cashbook-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.38) 0%, rgba(255, 255, 255, 0) 48%);
+  pointer-events: none;
+}
+
 .mmps-cashbook-tile:hover {
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 5px 0 rgba(120, 53, 15, 0.2),
+    0 10px 18px -5px rgba(30, 41, 59, 0.22);
+  filter: brightness(1.02);
+}
+
+.mmps-cashbook-tile:active {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.65),
+    0 1px 0 rgba(120, 53, 15, 0.2),
+    0 2px 6px -2px rgba(30, 41, 59, 0.18);
+}
+
+/* Compact Website-Style 3D Glossy Button for ERP Header, Sidebars & Sub-Tabs */
+.mmps-btn-3d-sm {
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 3px 0 rgba(15, 23, 42, 0.32),
+    0 5px 12px -3px rgba(15, 23, 42, 0.3);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease;
+}
+
+.mmps-btn-3d-sm::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.25) 0%, rgba(255, 255, 255, 0) 52%);
+  pointer-events: none;
+}
+
+.mmps-btn-3d-sm:hover:not(:disabled) {
   transform: translateY(-1.5px);
-  box-shadow: 0 6px 14px -4px rgba(30, 41, 59, 0.18);
-  filter: brightness(1.015);
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 4px 0 rgba(15, 23, 42, 0.36),
+    0 8px 16px -4px rgba(15, 23, 42, 0.36);
+}
+
+.mmps-btn-3d-sm:active:not(:disabled) {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 1px 0 rgba(15, 23, 42, 0.32),
+    0 2px 6px -2px rgba(15, 23, 42, 0.28);
+}
+
+/* Global Royal ERP Button Upgrade: Gives every colored action button inside ERP modules the signature Website 3D glossy tactile feel without altering any logic or printable A4 sheets */
+.mmps-royal-erp-shell
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="text-white"][class*="bg-"],
+.mmps-royal-erp-shell
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="bg-amber-"],
+.mmps-royal-erp-shell
+  a:not(.mmps-no-3d)[class*="text-white"][class*="bg-"] {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.38),
+    0 3px 0 rgba(15, 23, 42, 0.28),
+    0 5px 12px -3px rgba(15, 23, 42, 0.26);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms cubic-bezier(0.16, 1, 0.3, 1), filter 150ms ease;
+}
+
+.mmps-royal-erp-shell
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="text-white"][class*="bg-"]:hover,
+.mmps-royal-erp-shell
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="bg-amber-"]:hover,
+.mmps-royal-erp-shell
+  a:not(.mmps-no-3d)[class*="text-white"][class*="bg-"]:hover {
+  transform: translateY(-1.5px);
+  filter: brightness(1.06);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    0 4px 0 rgba(15, 23, 42, 0.32),
+    0 8px 16px -4px rgba(15, 23, 42, 0.32);
+}
+
+.mmps-royal-erp-shell
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="text-white"][class*="bg-"]:active,
+.mmps-royal-erp-shell
+  button:not(.mmps-stitched-kpi):not(.mmps-cashbook-tile):not(.mmps-no-3d):not(:disabled)[class*="bg-amber-"]:active,
+.mmps-royal-erp-shell
+  a:not(.mmps-no-3d)[class*="text-white"][class*="bg-"]:active {
+  transform: translateY(1.5px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 1px 0 rgba(15, 23, 42, 0.28),
+    0 2px 5px -2px rgba(15, 23, 42, 0.25);
+}
+
+/* Warm Royal Heritage Accent Framing for Inner Module Workspaces */
+.mmps-royal-module-workspace {
+  --royal-gold-border: #e4cfa6;
+}
+
+.mmps-royal-module-workspace > .mmps-module-inner-stage > div > .bg-white,
+.mmps-royal-module-workspace > .mmps-module-inner-stage > section.bg-white {
+  border-color: rgba(214, 184, 132, 0.72);
+  box-shadow: 0 4px 16px -6px rgba(94, 20, 16, 0.1);
+}
+
+/* Never apply 3D button styling inside printable documents */
+.mmps-print-sheet button,
+.mmps-a4-page-sheet button,
+#mmps-global-print-stage button {
+  box-shadow: none !important;
+  transform: none !important;
 }
 
 @keyframes mmps-coin-drift {

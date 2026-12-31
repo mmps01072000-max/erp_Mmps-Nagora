@@ -71,6 +71,7 @@ import { PWAInstallButton } from './PWAControls';
 import { UserManualPdfModal } from './manual/UserManualPdfModal';
 import { AllFeaturesFullScreen } from './AllFeaturesFullScreen';
 import { LiveCalendarWatch } from './LiveCalendarWatch';
+import { websiteSoundEngine } from '../lib/websiteSoundEngine';
 
 export { dispatchModuleSubTab };
 export type { SubTabSelectEventDetail };
@@ -932,9 +933,22 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   const resolvedTopBarGradient =
     activeSystemTheme.topBarBg || currentModuleTheme.topBannerGradient;
 
+  // Sync custom click sound & volume preferences across the ERP shell
+  useEffect(() => {
+    const mergedWeb = getMergedWebsiteConfig(
+      coreDirectory.websiteConfig,
+      coreDirectory.settings.activeAcademicYear || activeSession
+    );
+    websiteSoundEngine.applyConfig(mergedWeb);
+  }, [
+    coreDirectory.websiteConfig,
+    coreDirectory.settings.activeAcademicYear,
+    activeSession,
+  ]);
+
   return (
     <div
-      className={`w-full max-w-[100vw] h-dvh overflow-hidden flex ${resolvedCanvasBg} ${activeSystemTheme.fontClass} text-slate-900 transition-colors duration-300`}
+      className={`mmps-royal-erp-shell w-full max-w-[100vw] h-dvh overflow-hidden flex ${resolvedCanvasBg} ${activeSystemTheme.fontClass} text-slate-900 transition-colors duration-300`}
     >
       {/* Mobile Sidebar Backdrop */}
       {mobileNavOpen && (
@@ -985,10 +999,10 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               setMobileNavOpen(false);
               setAllFeaturesOpen(true);
             }}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2.5 mb-2 rounded-xl bg-gradient-to-r from-[#D90429] to-[#B40322] hover:from-red-600 hover:to-rose-800 text-white text-xs font-extrabold shadow-md ring-1 ring-amber-300/60 transition-all cursor-pointer"
+            className="mmps-btn-3d-sm w-full flex items-center justify-between gap-2 px-3 py-2.5 mb-2 rounded-full bg-gradient-to-b from-rose-500 via-[#D90429] to-[#9b031d] text-white text-xs font-extrabold border border-amber-300/70 transition-all cursor-pointer"
           >
             <span className="flex items-center gap-2 min-w-0">
-              <LayoutGrid className="w-4 h-4 text-amber-300 shrink-0" />
+              <LayoutGrid className="w-4 h-4 text-amber-200 shrink-0" />
               <span className="truncate">
                 {lang === 'hi' ? 'A–Z सभी फीचर्स (फुल स्क्रीन)' : 'A–Z All Features Hub'}
               </span>
@@ -1130,7 +1144,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           <button
             type="button"
             onClick={() => setManualModalOpen(true)}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shadow-xs"
+            className="mmps-btn-3d-sm w-full flex items-center justify-center gap-2 px-3 py-2 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black transition-all cursor-pointer whitespace-nowrap"
           >
             <BookOpen className="w-3.5 h-3.5 shrink-0" />
             <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF गाइड)' : 'User Manuals (PDF)'}</span>
@@ -1145,7 +1159,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
           <button
             type="button"
             onClick={signOut}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-gradient-to-r from-[#D90429] to-rose-700 hover:from-red-700 hover:to-rose-800 text-white text-xs font-bold transition-colors cursor-pointer whitespace-nowrap shadow-sm"
+            className="mmps-btn-3d-sm w-full flex items-center justify-center gap-2 px-3 py-2 rounded-full bg-gradient-to-b from-rose-500 via-[#D90429] to-red-800 text-white border border-rose-200/70 text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>{t(lang, 'signOut')}</span>
@@ -1161,7 +1175,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         />
 
         {/* Top Header Bar — Strictly Fitted Inside Visible Screen (No Horizontal Scroll Required) */}
-        <header className="w-full max-w-full bg-white/95 backdrop-blur-md border-b border-blue-200/80 px-2.5 sm:px-4 py-1.5 flex flex-col gap-1.5 shrink-0 shadow-2xs no-print overflow-x-hidden">
+        <header className="w-full max-w-full bg-[#fffdf8]/95 backdrop-blur-md border-b-2 border-[#e3c380] px-2.5 sm:px-4 py-1.5 flex flex-col gap-1.5 shrink-0 shadow-xs no-print overflow-x-hidden">
           {/* ROW 1 (Primary Always-Visible Bar): Menu/School Title + Session + Language + User Photo/Role/ID/Logout */}
           <div className="w-full flex flex-wrap items-center justify-between gap-2">
             {/* Left: 3-Line Hamburger Menu Button (All Screens) + School Name + Current Module Badge */}
@@ -1176,11 +1190,11 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   }
                 }}
                 title={lang === 'hi' ? 'मेनू और सब-मेनू खोलें / बंद करें' : 'Toggle Menu & Sub-Menus'}
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0B1D51] text-white hover:bg-[#0018A8] cursor-pointer shrink-0 shadow-2xs"
+                className="mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#0B1D51] via-[#132C7A] to-slate-950 text-amber-200 border border-amber-300/80 cursor-pointer shrink-0"
                 aria-label="Toggle navigation menu"
               >
                 <Menu className="w-4 h-4 text-amber-300" />
-                <span className="text-[11px] font-extrabold">{lang === 'hi' ? 'मेनू' : 'Menu'}</span>
+                <span className="text-[11px] font-black">{lang === 'hi' ? 'मेनू' : 'Menu'}</span>
               </button>
 
               {/* Always-Visible ERP Back / Next Screen Navigation Buttons */}
@@ -1240,10 +1254,10 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     ? 'A से Z सभी फीचर्स की फुल-स्क्रीन डायरेक्टरी खोलें'
                     : 'Open Full-Screen A–Z All Features Directory'
                 }
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white cursor-pointer shrink-0 shadow-2xs whitespace-nowrap transition-colors"
+                className="mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-b from-rose-500 via-[#D90429] to-red-800 text-white border border-rose-200/80 cursor-pointer shrink-0 whitespace-nowrap"
               >
                 <LayoutGrid className="w-3.5 h-3.5 text-amber-200 shrink-0" />
-                <span className="text-[11px] font-extrabold">
+                <span className="text-[11px] font-black">
                   {lang === 'hi' ? 'A–Z फीचर्स' : 'A–Z Features'}
                 </span>
               </button>
@@ -1382,7 +1396,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   type="button"
                   onClick={signOut}
                   title={lang === 'hi' ? 'सॉफ्टवेयर से लॉगआउट करें' : 'Sign Out / Logout'}
-                  className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#D90429] to-rose-700 hover:from-red-700 hover:to-rose-800 text-white text-[11px] sm:text-xs font-extrabold transition-colors cursor-pointer whitespace-nowrap shadow-2xs shrink-0"
+                  className="mmps-btn-3d-sm inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full bg-gradient-to-b from-rose-500 via-[#D90429] to-red-800 text-white border border-rose-200/80 text-[11px] sm:text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <LogOut className="w-3.5 h-3.5 shrink-0" />
                   <span>{lang === 'hi' ? 'लॉगआउट' : 'Logout'}</span>
@@ -1603,7 +1617,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               <button
                 type="button"
                 onClick={() => setManualModalOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-400 hover:bg-amber-300 text-slate-950 text-[10px] font-black cursor-pointer shadow-2xs whitespace-nowrap"
+                className="mmps-btn-3d-sm inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-[10px] font-black cursor-pointer whitespace-nowrap"
               >
                 <BookOpen className="w-3 h-3 shrink-0" />
                 <span>
@@ -1624,12 +1638,12 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                       ? 'सभी स्कूल बसों की लाइव Google Maps GPS लोकेशन और ड्राइवर लिंक खोलें'
                       : 'Open Live School Bus GPS Map & Driver Tracking Center'
                   }
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-emerald-600 via-teal-600 to-[#0B1D51] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs whitespace-nowrap"
+                  className="mmps-btn-3d-sm inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-emerald-400 via-emerald-600 to-teal-800 text-white border border-emerald-200/80 text-[10px] font-black cursor-pointer whitespace-nowrap"
                 >
-                  <Bus className="w-3 h-3 text-amber-300 shrink-0" />
+                  <Bus className="w-3 h-3 text-amber-200 shrink-0" />
                   <span>{lang === 'hi' ? '🚌 लाइव बस GPS' : '🚌 Live Bus GPS'}</span>
                   {liveActiveBusCount > 0 && (
-                    <span className="px-1.5 py-0.2 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black animate-pulse">
+                    <span className="px-1.5 py-0.2 rounded-full bg-amber-300 text-slate-950 text-[9px] font-black">
                       LIVE {liveActiveBusCount}
                     </span>
                   )}
@@ -1646,9 +1660,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                       setTimeout(() => dispatchModuleSubTab('academics', 'bell'), 50);
                     }}
                     title="स्वचालित स्कूल घंटी सिस्टम खोलें (Period & Chutti Bell)"
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-indigo-700 via-purple-700 to-[#D90429] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs whitespace-nowrap"
+                    className="mmps-btn-3d-sm inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-violet-500 via-purple-600 to-indigo-900 text-white border border-violet-200/80 text-[10px] font-black cursor-pointer whitespace-nowrap"
                   >
-                    <Bell className="w-3 h-3 text-amber-300 shrink-0" />
+                    <Bell className="w-3 h-3 text-amber-200 shrink-0" />
                     <span>{lang === 'hi' ? '🔔 स्कूल घंटी' : '🔔 School Bell'}</span>
                   </button>
                 )}
@@ -1658,9 +1672,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 <button
                   type="button"
                   onClick={() => setActiveTab('website')}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-[#D90429] via-[#7C3AED] to-[#0018A8] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs"
+                  className="mmps-btn-3d-sm inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-fuchsia-500 via-pink-600 to-purple-900 text-white border border-fuchsia-200/80 text-[10px] font-black cursor-pointer whitespace-nowrap"
                 >
-                  <Globe className="w-3 h-3 text-amber-300 shrink-0" />
+                  <Globe className="w-3 h-3 text-amber-200 shrink-0" />
                   <span>
                     {lang === 'hi' ? '🌐 वेबसाइट सेटिंग व थीम्स' : '🌐 Website Settings & Themes'}
                   </span>
@@ -1673,9 +1687,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   type="button"
                   onClick={() => setActiveTab('settings')}
                   title={lang === 'hi' ? 'संपूर्ण ERP मास्टर सेटिंग्स खोलें' : 'Open Unified Master Settings'}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-gradient-to-r from-[#4F46E5] via-[#9333EA] to-[#E11D48] hover:opacity-95 text-white text-[10px] font-black cursor-pointer shadow-2xs whitespace-nowrap"
+                  className="mmps-btn-3d-sm inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-sky-400 via-blue-600 to-indigo-800 text-white border border-sky-200/80 text-[10px] font-black cursor-pointer whitespace-nowrap"
                 >
-                  <Settings className="w-3 h-3 text-amber-300 shrink-0" />
+                  <Settings className="w-3 h-3 text-amber-200 shrink-0" />
                   <span>{lang === 'hi' ? '⚙️ सेटिंग्स' : '⚙️ Settings'}</span>
                 </button>
               )}

@@ -1337,7 +1337,7 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
                 onNavigate('dashboard');
               }
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/30 hover:bg-black/45 border border-amber-200/35 text-xs font-extrabold text-amber-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>
@@ -1394,7 +1394,7 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
                 playUiClick();
                 setLang('hi');
               }}
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-black cursor-pointer transition-colors ${
+              className={`mmps-no-3d px-2.5 py-0.5 rounded-full text-[11px] font-black cursor-pointer transition-colors ${
                 lang === 'hi' ? 'bg-amber-300 text-[#5e1410]' : 'text-amber-100 hover:text-white'
               }`}
             >
@@ -1406,7 +1406,7 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
                 playUiClick();
                 setLang('en');
               }}
-              className={`px-2.5 py-0.5 rounded-full text-[11px] font-black cursor-pointer transition-colors ${
+              className={`mmps-no-3d px-2.5 py-0.5 rounded-full text-[11px] font-black cursor-pointer transition-colors ${
                 lang === 'en' ? 'bg-amber-300 text-[#5e1410]' : 'text-amber-100 hover:text-white'
               }`}
             >

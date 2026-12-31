@@ -345,12 +345,23 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
   }, [hubConfig.quickGlance.bars]);
 
   // =========================================================================
-  // WORKSPACE MODE: Compact Royal Return Header + Actual ERP Module Component
+  // WORKSPACE MODE: Royal Heritage Canvas + 3D Return Bar + Quick 3D Sub-Tabs + Module
   // =========================================================================
   if (viewMode === 'workspace') {
+    const quickSubTiles = hubConfig.columns
+      .flatMap((c) => c.tiles)
+      .filter(
+        (t) =>
+          !t.isExitToDashboard &&
+          !t.targetModule &&
+          t.targetSubTab &&
+          t.targetSubTab !== 'main' &&
+          isSubTabAllowedForRole(userRole, accessControl.permissions, moduleId, t.targetSubTab)
+      );
+
     return (
-      <div className="space-y-3">
-        <div className="mmps-cashbook-header rounded-xl px-3.5 py-2 border border-[#f5c46b]/45 shadow-sm flex flex-wrap items-center justify-between gap-2 text-white no-print">
+      <div className="mmps-cashbook-canvas mmps-royal-module-workspace rounded-2xl border border-[#e7d4b3] p-2.5 sm:p-3.5 space-y-3">
+        <div className="mmps-cashbook-header rounded-xl px-3.5 py-2.5 border border-[#f5c46b]/50 shadow-md flex flex-wrap items-center justify-between gap-2 text-white no-print">
           <div className="flex items-center gap-2.5 min-w-0">
             <button
               type="button"
@@ -358,7 +369,7 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
                 playClick();
                 setViewMode('hub');
               }}
-              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/30 hover:bg-black/50 border border-amber-200/40 text-xs font-extrabold text-amber-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+              className="mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>{lang === 'hi' ? hubConfig.centerTitleHi : hubConfig.centerTitleEn}</span>
@@ -376,19 +387,19 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
                 playClick();
                 onNavigate('dashboard');
               }}
-              className="px-2.5 py-1 rounded-full bg-black/25 hover:bg-black/40 border border-amber-200/30 text-[11px] font-bold text-amber-50 cursor-pointer whitespace-nowrap"
+              className="mmps-btn-3d-sm px-3 py-1.5 rounded-full bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-700 text-white border border-emerald-200/80 text-[11px] font-black cursor-pointer whitespace-nowrap"
             >
               {lang === 'hi' ? 'मुख्य डैशबोर्ड' : 'Dashboard'}
             </button>
 
-            <div className="inline-flex items-center rounded-full bg-black/35 p-0.5 border border-amber-200/40">
+            <div className="inline-flex items-center rounded-full bg-black/35 p-0.5 border border-amber-200/45">
               <button
                 type="button"
                 onClick={() => {
                   playClick();
                   setLang('hi');
                 }}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer ${
+                className={`mmps-no-3d px-2.5 py-0.5 rounded-full text-[10px] font-black cursor-pointer ${
                   lang === 'hi' ? 'bg-amber-300 text-[#5e1410]' : 'text-amber-100'
                 }`}
               >
@@ -400,7 +411,7 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
                   playClick();
                   setLang('en');
                 }}
-                className={`px-2 py-0.5 rounded-full text-[10px] font-black cursor-pointer ${
+                className={`mmps-no-3d px-2.5 py-0.5 rounded-full text-[10px] font-black cursor-pointer ${
                   lang === 'en' ? 'bg-amber-300 text-[#5e1410]' : 'text-amber-100'
                 }`}
               >
@@ -410,7 +421,35 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
           </div>
         </div>
 
-        {children}
+        {/* Website-Style Royal 3D Glossy Quick Sub-Tab Ribbon */}
+        {quickSubTiles.length > 1 && (
+          <div className="flex items-center gap-1.5 flex-wrap bg-white/85 border border-[#e3cca1] rounded-xl px-2.5 py-2 shadow-2xs no-print">
+            {quickSubTiles.map((tile, idx) => {
+              const pillPalettes = [
+                'from-emerald-400 via-emerald-500 to-emerald-700 text-white border-emerald-200/80',
+                'from-sky-400 via-blue-600 to-indigo-800 text-white border-sky-200/80',
+                'from-amber-300 via-amber-400 to-orange-500 text-slate-950 border-yellow-200',
+                'from-rose-500 via-red-600 to-red-800 text-white border-rose-200/80',
+                'from-violet-500 via-purple-600 to-indigo-900 text-white border-violet-200/80',
+                'from-teal-400 via-teal-600 to-emerald-800 text-white border-teal-200/80',
+              ];
+              const palette = pillPalettes[idx % pillPalettes.length];
+              return (
+                <button
+                  key={tile.id}
+                  type="button"
+                  onClick={() => openAction(undefined, tile.targetSubTab)}
+                  className={`mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-b border text-[11px] font-black cursor-pointer whitespace-nowrap ${palette}`}
+                >
+                  {renderTileIcon(tile.iconKey)}
+                  <span>{lang === 'hi' ? tile.titleHi : tile.titleEn}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        <div className="mmps-module-inner-stage">{children}</div>
       </div>
     );
   }
@@ -448,7 +487,7 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
               playClick();
               onNavigate('dashboard');
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/30 hover:bg-black/45 border border-amber-200/35 text-xs font-extrabold text-amber-50 cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+            className="mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{lang === 'hi' ? 'डैशबोर्ड' : 'Dashboard'}</span>

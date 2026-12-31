@@ -1120,28 +1120,28 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       : 0;
 
   return (
-    <div className="space-y-6 max-w-[1440px] mx-auto">
+    <div className="mmps-cashbook-canvas rounded-2xl border border-[#e7d4b3] p-3.5 sm:p-5 space-y-5 max-w-[1440px] mx-auto shadow-xs">
       {/* ================================================================= */}
-      {/* 1. CLEAN EXECUTIVE COMMAND HEADER + OMNI-SEARCH                   */}
+      {/* 1. ROYAL HERITAGE EXECUTIVE COMMAND HEADER + OMNI-SEARCH          */}
       {/* ================================================================= */}
-      <div className="rounded-2xl overflow-hidden border border-slate-200 bg-gradient-to-br from-[#081742] via-[#0B1D51] to-[#173688] text-white shadow-sm">
-        <div className="h-1 bg-gradient-to-r from-[#D90429] via-amber-400 to-emerald-400" />
-        <div className="p-5 sm:p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
+      <div className="mmps-cashbook-header rounded-2xl overflow-hidden border border-[#f5c46b]/55 text-white shadow-md">
+        <div className="h-1 bg-gradient-to-r from-amber-300 via-yellow-100 to-amber-400" />
+        <div className="p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           {/* Left: Official Crest + Greeting + School Identity */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-4">
-            <div className="bg-white rounded-xl p-2 shrink-0 self-start sm:self-auto shadow-xs">
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
+            <div className="bg-white rounded-xl p-1.5 shrink-0 self-start sm:self-auto shadow-md border-2 border-amber-300">
               <img
                 src={logoSrc}
                 alt="Madani Memorial Public School — Nagora, Badnawar, Dhar - MP"
-                className="h-14 w-auto max-w-[210px] object-contain"
+                className="h-13 w-auto max-w-[200px] object-contain"
                 referrerPolicy="no-referrer"
               />
             </div>
             <div>
-              <div className="flex flex-wrap items-center gap-2 text-xs text-blue-200 font-medium">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-amber-100 font-semibold">
                 <span>{greeting}</span>
                 <span aria-hidden="true">·</span>
-                <span className="font-mono text-white">Session {activeSession}</span>
+                <span className="font-mono text-amber-200 font-bold">Session {activeSession}</span>
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                   <Clock className="w-3 h-3 text-amber-300" />
@@ -1150,16 +1150,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 {lastSyncedAt && (
                   <>
                     <span aria-hidden="true">·</span>
-                    <span className="text-emerald-300 font-mono tabular-nums">
+                    <span className="text-emerald-200 font-mono tabular-nums">
                       Synced {lastSyncedAt}
                     </span>
                   </>
                 )}
               </div>
-              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white mt-1">
+              <h1 className="font-royal-en text-xl sm:text-2xl font-black tracking-wide text-amber-50 mt-1 drop-shadow-xs">
                 {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
               </h1>
-              <p className="text-xs text-blue-200 mt-0.5">
+              <p className="text-xs text-amber-100/90 mt-0.5 font-medium">
                 {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar'},{' '}
                 {coreDirectory.settings.district || 'Dhar'} ({coreDirectory.settings.state || 'M.P.'}) ·{' '}
                 {coreDirectory.settings.affiliationBoard || 'MPBSE / CBSE'}
@@ -1267,7 +1267,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               )}
             </div>
 
-            <div className="flex items-center gap-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={() =>
@@ -1277,7 +1277,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                     'A4 portrait'
                   )
                 }
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-white/12 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                className="mmps-btn-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>{lang === 'hi' ? 'दैनिक रिपोर्ट प्रिंट' : 'Daily Report'}</span>
@@ -1286,9 +1286,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               <button
                 type="button"
                 onClick={() => openModule('students', 'directory')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-colors"
+                className="mmps-btn-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-700 text-white border border-emerald-200/80 text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
               >
-                <UserPlus className="w-3.5 h-3.5" />
+                <UserPlus className="w-3.5 h-3.5 text-amber-200" />
                 <span>{t(lang, 'newAdmission')}</span>
               </button>
             </div>
@@ -1297,39 +1297,37 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* ================================================================= */}
-      {/* 2. 6-COLOR EXECUTIVE KPI STRIP (WITH LIVE LEVEL LINES)            */}
+      {/* 2. 6 ROYAL STITCHED-BORDER COLORFUL KPI CARDS (CASHBOOK STYLE)    */}
       {/* ================================================================= */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        {/* KPI 1: Active Students — Indigo */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
+        {/* KPI 1: Active Students — Teal */}
         <button
           type="button"
           onClick={() => openModule('students', 'directory')}
-          className="bg-gradient-to-br from-indigo-50 via-white to-indigo-50/40 border border-indigo-200 hover:border-indigo-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+          className="mmps-stitched-kpi bg-gradient-to-b from-[#17969e] to-[#0e6b73] p-3.5 text-left text-white cursor-pointer flex flex-col justify-between"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-indigo-900 truncate">
-                {t(lang, 'totalStudents')}
+              <span className="text-[11px] font-extrabold text-white/95 truncate">
+                🎓 {t(lang, 'totalStudents')}
               </span>
-              <span className="w-7 h-7 rounded-lg bg-indigo-600 text-white flex items-center justify-center shrink-0">
-                <Users className="w-3.5 h-3.5" />
-              </span>
+              <Users className="w-4 h-4 text-amber-200 shrink-0" />
             </div>
-            <p className="text-2xl font-extrabold font-mono tabular-nums text-indigo-950 mt-2">
+            <p className="text-2xl font-black font-mono tabular-nums text-white mt-1.5">
               {intel.totalStudents}
             </p>
-            <p className="text-[11px] text-indigo-800/80 mt-1 font-mono tabular-nums truncate">
+            <p className="text-[10.5px] text-white/85 mt-0.5 font-mono tabular-nums truncate">
               B: {intel.boysCount} · G: {intel.girlsCount} · TC: {intel.tcIssuedCount}
             </p>
           </div>
-          <div className="mt-3 space-y-1">
-            <div className="h-1.5 w-full rounded-full bg-indigo-200/75 overflow-hidden">
+          <div className="mt-2.5 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
               <div
-                className="h-full bg-indigo-600 rounded-full transition-all"
+                className="h-full bg-amber-300 rounded-full transition-all"
                 style={{ width: `${activeStudentsPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-indigo-800">
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-white/90">
               <span>Active {activeStudentsPct}%</span>
               <span>Total {intel.totalRegisteredStudents}</span>
             </div>
@@ -1340,180 +1338,169 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
         <button
           type="button"
           onClick={() => openModule('attendance', 'register')}
-          className="bg-gradient-to-br from-emerald-50 via-white to-emerald-50/40 border border-emerald-200 hover:border-emerald-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+          className="mmps-stitched-kpi bg-gradient-to-b from-[#1ca460] to-[#117341] p-3.5 text-left text-white cursor-pointer flex flex-col justify-between"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-emerald-900 truncate">
-                {t(lang, 'todayAttendance')}
+              <span className="text-[11px] font-extrabold text-white/95 truncate">
+                ✅ {t(lang, 'todayAttendance')}
               </span>
-              <span className="w-7 h-7 rounded-lg bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                <CalendarCheck className="w-3.5 h-3.5" />
-              </span>
+              <CalendarCheck className="w-4 h-4 text-amber-200 shrink-0" />
             </div>
-            <p className="text-2xl font-extrabold font-mono tabular-nums text-emerald-800 mt-2">
+            <p className="text-2xl font-black font-mono tabular-nums text-white mt-1.5">
               {intel.markedToday > 0 ? `${intel.attendancePct}%` : '0%'}
             </p>
-            <p className="text-[11px] text-emerald-900/80 mt-1 font-mono tabular-nums truncate">
-              P: {intel.presentToday} · A: {intel.absentToday} · Unmarked:{' '}
-              {Math.max(0, intel.totalStudents - intel.markedToday)}
+            <p className="text-[10.5px] text-white/85 mt-0.5 font-mono tabular-nums truncate">
+              P: {intel.presentToday} · A: {intel.absentToday} · Left: {Math.max(0, intel.totalStudents - intel.markedToday)}
             </p>
           </div>
-          <div className="mt-3 space-y-1">
-            <div className="h-1.5 w-full rounded-full bg-emerald-200/75 overflow-hidden">
+          <div className="mt-2.5 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
               <div
-                className="h-full bg-emerald-600 rounded-full transition-all"
+                className="h-full bg-amber-300 rounded-full transition-all"
                 style={{ width: `${attMarkedPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-emerald-800">
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-white/90">
               <span>Marked {attMarkedPct}%</span>
               <span>Blank {100 - attMarkedPct}%</span>
             </div>
           </div>
         </button>
 
-        {/* KPI 3: Total Fee Collected — Teal */}
+        {/* KPI 3: Total Fee Collected — Royal Blue */}
         <button
           type="button"
           onClick={() => openModule('finance', 'collect')}
-          className="bg-gradient-to-br from-teal-50 via-white to-teal-50/40 border border-teal-200 hover:border-teal-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+          className="mmps-stitched-kpi bg-gradient-to-b from-[#2f66cc] to-[#1c4496] p-3.5 text-left text-white cursor-pointer flex flex-col justify-between"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-teal-900 truncate">
-                {t(lang, 'totalFeeCollected')}
+              <span className="text-[11px] font-extrabold text-white/95 truncate">
+                💰 {t(lang, 'totalFeeCollected')}
               </span>
-              <span className="w-7 h-7 rounded-lg bg-teal-600 text-white flex items-center justify-center shrink-0">
-                <IndianRupee className="w-3.5 h-3.5" />
-              </span>
+              <IndianRupee className="w-4 h-4 text-amber-200 shrink-0" />
             </div>
-            <p className="text-2xl font-extrabold font-mono tabular-nums text-teal-900 mt-2 truncate">
+            <p className="text-xl sm:text-2xl font-black font-mono tabular-nums text-white mt-1.5 truncate">
               {formatCurrency(intel.totalFeeCollected)}
             </p>
-            <p className="text-[11px] text-teal-800/80 mt-1 font-mono tabular-nums truncate">
+            <p className="text-[10.5px] text-white/85 mt-0.5 font-mono tabular-nums truncate">
               Today: <strong>{formatCurrency(intel.todayFeeCollected)}</strong>
             </p>
           </div>
-          <div className="mt-3 space-y-1">
-            <div className="h-1.5 w-full rounded-full bg-teal-200/75 overflow-hidden">
+          <div className="mt-2.5 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
               <div
-                className="h-full bg-teal-600 rounded-full transition-all"
+                className="h-full bg-amber-300 rounded-full transition-all"
                 style={{ width: `${intel.collectionRatePct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-teal-800">
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-white/90">
               <span>Collected {intel.collectionRatePct}%</span>
               <span>Due {pendingFeePct}%</span>
             </div>
           </div>
         </button>
 
-        {/* KPI 4: Pending Fee Dues — Rose */}
+        {/* KPI 4: Pending Fee Dues — Crimson */}
         <button
           type="button"
           onClick={() => openModule('finance', 'dues')}
-          className="bg-gradient-to-br from-rose-50 via-white to-rose-50/40 border border-rose-200 hover:border-rose-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+          className="mmps-stitched-kpi bg-gradient-to-b from-[#d9365f] to-[#a81c40] p-3.5 text-left text-white cursor-pointer flex flex-col justify-between"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-rose-900 truncate">
-                {lang === 'hi' ? 'बकाया शुल्क' : 'Pending Fee Dues'}
+              <span className="text-[11px] font-extrabold text-white/95 truncate">
+                📉 {lang === 'hi' ? 'बकाया शुल्क' : 'Pending Fee Dues'}
               </span>
-              <span className="w-7 h-7 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
-                <TrendingUp className="w-3.5 h-3.5" />
-              </span>
+              <TrendingUp className="w-4 h-4 text-amber-200 shrink-0" />
             </div>
-            <p className="text-2xl font-extrabold font-mono tabular-nums text-rose-700 mt-2 truncate">
+            <p className="text-xl sm:text-2xl font-black font-mono tabular-nums text-white mt-1.5 truncate">
               {formatCurrency(intel.totalPendingFee)}
             </p>
-            <p className="text-[11px] text-rose-800/80 mt-1 font-mono tabular-nums truncate">
+            <p className="text-[10.5px] text-white/85 mt-0.5 font-mono tabular-nums truncate">
               Due Accounts: {intel.defaulters.length} / {intel.totalStudents}
             </p>
           </div>
-          <div className="mt-3 space-y-1">
-            <div className="h-1.5 w-full rounded-full bg-rose-200/75 overflow-hidden">
+          <div className="mt-2.5 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
               <div
-                className="h-full bg-rose-600 rounded-full transition-all"
+                className="h-full bg-amber-300 rounded-full transition-all"
                 style={{ width: `${pendingFeePct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-rose-800">
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-white/90">
               <span>Pending {pendingFeePct}%</span>
               <span>Paid {intel.collectionRatePct}%</span>
             </div>
           </div>
         </button>
 
-        {/* KPI 5: Faculty & Staff — Violet */}
+        {/* KPI 5: Faculty & Staff — Royal Purple */}
         <button
           type="button"
           onClick={() => openModule('faculty')}
-          className="bg-gradient-to-br from-violet-50 via-white to-violet-50/40 border border-violet-200 hover:border-violet-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+          className="mmps-stitched-kpi bg-gradient-to-b from-[#8b40c9] to-[#632499] p-3.5 text-left text-white cursor-pointer flex flex-col justify-between"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-violet-900 truncate">
-                {t(lang, 'activeFaculty')}
+              <span className="text-[11px] font-extrabold text-white/95 truncate">
+                👨‍🏫 {t(lang, 'activeFaculty')}
               </span>
-              <span className="w-7 h-7 rounded-lg bg-violet-600 text-white flex items-center justify-center shrink-0">
-                <Briefcase className="w-3.5 h-3.5" />
-              </span>
+              <Briefcase className="w-4 h-4 text-amber-200 shrink-0" />
             </div>
-            <p className="text-2xl font-extrabold font-mono tabular-nums text-violet-950 mt-2">
+            <p className="text-2xl font-black font-mono tabular-nums text-white mt-1.5">
               {intel.totalStaff}
             </p>
-            <p className="text-[11px] text-violet-800/80 mt-1 font-mono tabular-nums truncate">
+            <p className="text-[10.5px] text-white/85 mt-0.5 font-mono tabular-nums truncate">
               Present: {intel.staffPresentToday}/{intel.totalStaff} · Leaves: {intel.pendingLeavesList.length}
             </p>
           </div>
-          <div className="mt-3 space-y-1">
-            <div className="h-1.5 w-full rounded-full bg-violet-200/75 overflow-hidden">
+          <div className="mt-2.5 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
               <div
-                className="h-full bg-violet-600 rounded-full transition-all"
+                className="h-full bg-amber-300 rounded-full transition-all"
                 style={{ width: `${staffPresentPct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-violet-800">
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-white/90">
               <span>Present {staffPresentPct}%</span>
               <span>Blank {100 - staffPresentPct}%</span>
             </div>
           </div>
         </button>
 
-        {/* KPI 6: Exams & Cloud Records — Amber */}
+        {/* KPI 6: Exams & Cloud Records — Royal Gold/Amber */}
         <button
           type="button"
           onClick={() => openModule('exams', 'marks')}
-          className="bg-gradient-to-br from-amber-50 via-white to-amber-50/40 border border-amber-200 hover:border-amber-400 rounded-xl p-4 text-left transition-all hover:-translate-y-0.5 hover:shadow-sm cursor-pointer flex flex-col justify-between"
+          className="mmps-stitched-kpi bg-gradient-to-b from-[#e0a224] to-[#b57a0d] p-3.5 text-left text-white cursor-pointer flex flex-col justify-between"
         >
           <div>
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold text-amber-900 truncate">
-                {lang === 'hi' ? 'परीक्षा व क्लाउड डेटा' : 'Exams & Records'}
+              <span className="text-[11px] font-extrabold text-white/95 truncate">
+                🏆 {lang === 'hi' ? 'परीक्षा व क्लाउड डेटा' : 'Exams & Records'}
               </span>
-              <span className="w-7 h-7 rounded-lg bg-amber-600 text-white flex items-center justify-center shrink-0">
-                <Award className="w-3.5 h-3.5" />
-              </span>
+              <Award className="w-4 h-4 text-amber-100 shrink-0" />
             </div>
-            <p className="text-2xl font-extrabold font-mono tabular-nums text-amber-950 mt-2">
+            <p className="text-2xl font-black font-mono tabular-nums text-white mt-1.5">
               {intel.totalExams}
-              <span className="text-xs font-sans font-semibold text-amber-800/80 ml-1">
+              <span className="text-xs font-sans font-bold text-white/90 ml-1">
                 {lang === 'hi' ? 'परीक्षाएँ' : 'Exams'}
               </span>
             </p>
-            <p className="text-[11px] text-amber-900/80 mt-1 font-mono tabular-nums truncate">
+            <p className="text-[10.5px] text-white/85 mt-0.5 font-mono tabular-nums truncate">
               Marks: {academicOps.examMarks.length} · Docs: {intel.issuedDocumentsCount}
             </p>
           </div>
-          <div className="mt-3 space-y-1">
-            <div className="h-1.5 w-full rounded-full bg-amber-200/75 overflow-hidden">
+          <div className="mt-2.5 space-y-1">
+            <div className="h-1.5 w-full rounded-full bg-black/25 overflow-hidden">
               <div
-                className="h-full bg-amber-600 rounded-full transition-all"
+                className="h-full bg-white rounded-full transition-all"
                 style={{ width: `${examCoveragePct}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-amber-900">
+            <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-white/90">
               <span>Filled {examCoveragePct}%</span>
               <span>Blank {100 - examCoveragePct}%</span>
             </div>
@@ -1522,18 +1509,193 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       </div>
 
       {/* ================================================================= */}
+      {/* 2B. ROYAL 4-COLUMN ERP MODULE LAUNCHPAD (EXACT CASHBOOK DESIGN)   */}
+      {/* ================================================================= */}
+      <div className="space-y-2.5">
+        <div className="flex items-center gap-2.5">
+          <span className="inline-block w-2.5 h-2.5 rotate-45 bg-[#c98412] shrink-0" />
+          <h2 className="text-base sm:text-lg font-black text-[#7a1e14] whitespace-nowrap">
+            {lang === 'hi' ? 'सभी ERP मॉड्यूल नियंत्रण केंद्र' : 'All ERP Modules Command Hub'}
+          </h2>
+          <div className="h-[2px] flex-1 bg-gradient-to-r from-[#d69f3a]/70 via-[#e8c67d]/50 to-transparent rounded-full" />
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3.5 items-start">
+          {/* Column 1: Student, Attendance & Academics */}
+          <section className="bg-white/95 rounded-2xl border border-[#d6c29d] shadow-sm overflow-hidden">
+            <div className="bg-gradient-to-r from-[#128a52] to-[#23a668] text-white px-3.5 py-2.5 border-b-2 border-[#e0b868]">
+              <h3 className="text-xs sm:text-sm font-extrabold tracking-wide">
+                {lang === 'hi' ? 'छात्र, उपस्थिति व शैक्षणिक' : 'Students, Attendance & Academics'}
+              </h3>
+            </div>
+            <div className="p-2.5 space-y-2.5">
+              {[
+                { tab: 'students' as ActiveTab, titleHi: 'छात्र एवं प्रवेश केंद्र', titleEn: 'Students & Admission', sub: `(${intel.totalStudents} Active Students)`, border: 'border-[#118c54]', bg: 'from-[#f1fbf6] via-white to-[#def5ea]', iconBg: 'bg-[#118c54]', titleCls: 'text-[#0c663d]', icon: Users },
+                { tab: 'attendance' as ActiveTab, titleHi: 'दैनिक उपस्थिति व QR', titleEn: 'Attendance & QR Hub', sub: `(Today ${intel.attendancePct}% · P:${intel.presentToday})`, border: 'border-[#0f8699]', bg: 'from-[#f0fbfd] via-white to-[#d6f2f7]', iconBg: 'bg-[#0f8699]', titleCls: 'text-[#0b5e6c]', icon: CalendarCheck },
+                { tab: 'academics' as ActiveTab, titleHi: 'कक्षा, गृहकार्य व घंटी', titleEn: 'Academics & School Bell', sub: '(Timetable, Homework & Bell)', border: 'border-[#2157b8]', bg: 'from-[#f0f6ff] via-white to-[#dce8ff]', iconBg: 'bg-[#2157b8]', titleCls: 'text-[#18418c]', icon: BookOpen },
+                { tab: 'faculty' as ActiveTab, titleHi: 'शिक्षक एवं स्टाफ प्रबंधन', titleEn: 'Faculty & Staff HR', sub: `(${intel.totalStaff} Registered Staff)`, border: 'border-[#7c30b5]', bg: 'from-[#faf3ff] via-white to-[#ebd6fc]', iconBg: 'bg-[#7c30b5]', titleCls: 'text-[#5b1f8a]', icon: Briefcase },
+              ].map((m) => {
+                const MIcon = m.icon;
+                return (
+                  <button
+                    key={m.tab}
+                    type="button"
+                    onClick={() => onNavigate(m.tab)}
+                    className={`mmps-cashbook-tile w-full text-left rounded-xl border-2 ${m.border} bg-gradient-to-r ${m.bg} px-3 py-2 flex items-center justify-between gap-2 cursor-pointer`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`w-8 h-8 rounded-xl ${m.iconBg} text-white flex items-center justify-center shadow-sm shrink-0`}>
+                        <MIcon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className={`text-[12.5px] font-extrabold leading-tight truncate ${m.titleCls}`}>
+                          {lang === 'hi' ? m.titleHi : m.titleEn}
+                        </div>
+                        <div className="text-[10.5px] font-semibold text-slate-600 truncate mt-0.5">{m.sub}</div>
+                      </div>
+                    </div>
+                    <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${m.titleCls}`} />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Column 2: Finance, Cashbook & Exams */}
+          <section className="bg-white/95 rounded-2xl border border-[#d6c29d] shadow-sm overflow-hidden">
+            <div className="bg-gradient-to-r from-[#1f56b5] to-[#2c72d6] text-white px-3.5 py-2.5 border-b-2 border-[#e0b868]">
+              <h3 className="text-xs sm:text-sm font-extrabold tracking-wide">
+                {lang === 'hi' ? 'फीस, कैशबुक व परीक्षा' : 'Fees, Cashbook & Exams'}
+              </h3>
+            </div>
+            <div className="p-2.5 space-y-2.5">
+              {[
+                { tab: 'finance' as ActiveTab, titleHi: 'स्मार्ट फीस व वेतन केंद्र', titleEn: 'Fees & Payroll Hub', sub: `(Collected ${formatCurrency(intel.totalFeeCollected)})`, border: 'border-[#c98412]', bg: 'from-[#fffbf0] via-white to-[#faecc8]', iconBg: 'bg-[#c98412]', titleCls: 'text-[#8c5a06]', icon: IndianRupee },
+                { tab: 'accounts' as ActiveTab, titleHi: 'आय-व्यय रॉयल कैशबुक', titleEn: 'Income & Expense Cashbook', sub: '(Receipts, Bills, Loans & P&L)', border: 'border-[#118c54]', bg: 'from-[#f1fbf6] via-white to-[#def5ea]', iconBg: 'bg-[#118c54]', titleCls: 'text-[#0c663d]', icon: Banknote },
+                { tab: 'exams' as ActiveTab, titleHi: 'परीक्षा, प्रवेश पत्र व रिजल्ट', titleEn: 'Exams & Report Cards', sub: `(${intel.totalExams} Exams · Online Portal)`, border: 'border-[#cc234d]', bg: 'from-[#fff3f6] via-white to-[#fadce5]', iconBg: 'bg-[#cc234d]', titleCls: 'text-[#9e1637]', icon: Award },
+                { tab: 'documents' as ActiveTab, titleHi: 'ID कार्ड, TC व 16 प्रमाणपत्र', titleEn: 'Documents & Print Studio', sub: '(Pro Designers & Bulk Print)', border: 'border-[#3e42a8]', bg: 'from-[#f4f5ff] via-white to-[#dfe1fc]', iconBg: 'bg-[#3e42a8]', titleCls: 'text-[#2b2e7d]', icon: Printer },
+              ].map((m) => {
+                const MIcon = m.icon;
+                return (
+                  <button
+                    key={m.tab}
+                    type="button"
+                    onClick={() => onNavigate(m.tab)}
+                    className={`mmps-cashbook-tile w-full text-left rounded-xl border-2 ${m.border} bg-gradient-to-r ${m.bg} px-3 py-2 flex items-center justify-between gap-2 cursor-pointer`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`w-8 h-8 rounded-xl ${m.iconBg} text-white flex items-center justify-center shadow-sm shrink-0`}>
+                        <MIcon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className={`text-[12.5px] font-extrabold leading-tight truncate ${m.titleCls}`}>
+                          {lang === 'hi' ? m.titleHi : m.titleEn}
+                        </div>
+                        <div className="text-[10.5px] font-semibold text-slate-600 truncate mt-0.5">{m.sub}</div>
+                      </div>
+                    </div>
+                    <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${m.titleCls}`} />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Column 3: Govt, UDISE+, Transport & Reports */}
+          <section className="bg-white/95 rounded-2xl border border-[#d6c29d] shadow-sm overflow-hidden">
+            <div className="bg-gradient-to-r from-[#0f8574] to-[#1aa18e] text-white px-3.5 py-2.5 border-b-2 border-[#e0b868]">
+              <h3 className="text-xs sm:text-sm font-extrabold tracking-wide">
+                {lang === 'hi' ? 'UDISE+, पंजियाँ, बस व रिपोर्ट्स' : 'UDISE+, Govt, Bus & Reports'}
+              </h3>
+            </div>
+            <div className="p-2.5 space-y-2.5">
+              {[
+                { tab: 'udise_plus' as ActiveTab, titleHi: 'UDISE+ ऑटो-फिल व PEN हब', titleEn: 'UDISE+ Auto-Fill & PEN', sub: '(Chrome Ext & Bulk Excel)', border: 'border-[#2157b8]', bg: 'from-[#f0f6ff] via-white to-[#dce8ff]', iconBg: 'bg-[#2157b8]', titleCls: 'text-[#18418c]', icon: GraduationCap },
+                { tab: 'mp_registers' as ActiveTab, titleHi: 'MP शासकीय पंजियाँ (13-in-1)', titleEn: 'MP Govt Registers', sub: '(Scholar, TC, RTE & RSKMP)', border: 'border-[#c98412]', bg: 'from-[#fffbf0] via-white to-[#faecc8]', iconBg: 'bg-[#c98412]', titleCls: 'text-[#8c5a06]', icon: ClipboardList },
+                { tab: 'operations' as ActiveTab, titleHi: 'लाइव बस GPS, नोटिस व लाइब्रेरी', titleEn: 'Live Bus GPS & Operations', sub: `(${coreDirectory.transportRoutes.length} Routes · ${coreDirectory.notices.length} Notices)`, border: 'border-[#0f8699]', bg: 'from-[#f0fbfd] via-white to-[#d6f2f7]', iconBg: 'bg-[#0f8699]', titleCls: 'text-[#0b5e6c]', icon: Bus },
+                { tab: 'reports' as ActiveTab, titleHi: 'संपूर्ण रिपोर्ट्स व एक्सेल', titleEn: 'Reports & Excel Analytics', sub: '(8 Master Printable Suites)', border: 'border-[#118c54]', bg: 'from-[#f1fbf6] via-white to-[#def5ea]', iconBg: 'bg-[#118c54]', titleCls: 'text-[#0c663d]', icon: FileCheck2 },
+              ].map((m) => {
+                const MIcon = m.icon;
+                return (
+                  <button
+                    key={m.tab}
+                    type="button"
+                    onClick={() => onNavigate(m.tab)}
+                    className={`mmps-cashbook-tile w-full text-left rounded-xl border-2 ${m.border} bg-gradient-to-r ${m.bg} px-3 py-2 flex items-center justify-between gap-2 cursor-pointer`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`w-8 h-8 rounded-xl ${m.iconBg} text-white flex items-center justify-center shadow-sm shrink-0`}>
+                        <MIcon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className={`text-[12.5px] font-extrabold leading-tight truncate ${m.titleCls}`}>
+                          {lang === 'hi' ? m.titleHi : m.titleEn}
+                        </div>
+                        <div className="text-[10.5px] font-semibold text-slate-600 truncate mt-0.5">{m.sub}</div>
+                      </div>
+                    </div>
+                    <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${m.titleCls}`} />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Column 4: Website, Promotion, Smart Hub & Settings */}
+          <section className="bg-white/95 rounded-2xl border border-[#d6c29d] shadow-sm overflow-hidden">
+            <div className="bg-gradient-to-r from-[#78171c] to-[#9e262c] text-white px-3.5 py-2.5 border-b-2 border-[#e0b868]">
+              <h3 className="text-xs sm:text-sm font-extrabold tracking-wide">
+                {lang === 'hi' ? 'स्मार्ट हब, वेबसाइट व सेटिंग्स' : 'Smart Hub, Website & Settings'}
+              </h3>
+            </div>
+            <div className="p-2.5 space-y-2.5">
+              {[
+                { tab: 'smart_hub' as ActiveTab, titleHi: '5-in-1 स्मार्ट एडवांस हब', titleEn: '5-in-1 Smart Advanced Hub', sub: '(Family Fee, Paper & WhatsApp)', border: 'border-[#7c30b5]', bg: 'from-[#faf3ff] via-white to-[#ebd6fc]', iconBg: 'bg-[#7c30b5]', titleCls: 'text-[#5b1f8a]', icon: Layers },
+                { tab: 'website' as ActiveTab, titleHi: 'वेबसाइट CMS, साउंड व घड़ी', titleEn: 'Website CMS, Sound & Watch', sub: '(Edit All Text, MP3 & Themes)', border: 'border-[#cc234d]', bg: 'from-[#fff3f6] via-white to-[#fadce5]', iconBg: 'bg-[#cc234d]', titleCls: 'text-[#9e1637]', icon: Share2 },
+                { tab: 'promotion' as ActiveTab, titleHi: 'FB / Insta एड्स व पोस्टर', titleEn: 'FB / Insta Ads & Posters', sub: '(HD Posters & Lead Tracker)', border: 'border-[#c98412]', bg: 'from-[#fffbf0] via-white to-[#faecc8]', iconBg: 'bg-[#c98412]', titleCls: 'text-[#8c5a06]', icon: Send },
+                { tab: 'settings' as ActiveTab, titleHi: 'मास्टर सेटिंग्स व एडमिन', titleEn: 'Master Settings & Print', sub: '(9 Suites + Security Controls)', border: 'border-[#8f2424]', bg: 'from-[#fff5f5] via-white to-[#f5d7d7]', iconBg: 'bg-[#8f2424]', titleCls: 'text-[#6e1717]', icon: Building2 },
+              ].map((m) => {
+                const MIcon = m.icon;
+                return (
+                  <button
+                    key={m.tab}
+                    type="button"
+                    onClick={() => onNavigate(m.tab)}
+                    className={`mmps-cashbook-tile w-full text-left rounded-xl border-2 ${m.border} bg-gradient-to-r ${m.bg} px-3 py-2 flex items-center justify-between gap-2 cursor-pointer`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className={`w-8 h-8 rounded-xl ${m.iconBg} text-white flex items-center justify-center shadow-sm shrink-0`}>
+                        <MIcon className="w-4 h-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className={`text-[12.5px] font-extrabold leading-tight truncate ${m.titleCls}`}>
+                          {lang === 'hi' ? m.titleHi : m.titleEn}
+                        </div>
+                        <div className="text-[10.5px] font-semibold text-slate-600 truncate mt-0.5">{m.sub}</div>
+                      </div>
+                    </div>
+                    <ArrowRight className={`w-3.5 h-3.5 shrink-0 ${m.titleCls}`} />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* ================================================================= */}
       {/* 3. COMPLETE ERP DATA FEED & FILL-LEVEL MATRIX (12 COLORFUL BOXES) */}
       {/* ================================================================= */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-5 shadow-2xs">
+      <section className="bg-white/95 border border-[#d6c29d] rounded-2xl p-5 space-y-5 shadow-sm">
         {/* Matrix Header + Overall Level Bar + Filter Controls */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-slate-100">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-4 border-b border-[#efe2c6]">
           <div className="space-y-1">
             <div className="flex items-center gap-2">
-              <span className="w-8 h-8 rounded-lg bg-[#0B1D51] text-white flex items-center justify-center shrink-0">
+              <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#78171c] to-[#b54513] text-amber-200 flex items-center justify-center shrink-0">
                 <Layers className="w-4 h-4" />
               </span>
               <div>
-                <h2 className="text-base font-extrabold text-[#0B1D51] tracking-tight">
+                <h2 className="text-base font-extrabold text-[#7a1e14] tracking-tight">
                   {lang === 'hi'
                     ? 'संपूर्ण ERP डेटा फीड स्थिति — भरा बनाम खाली स्तर'
                     : 'Complete ERP Data Feed Status — Filled vs Blank Levels'}
