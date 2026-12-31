@@ -36,7 +36,9 @@ export type ReverseMatchReason =
   | 'NAME_FATHER_MOTHER'
   | 'CLASS_NAME_MOTHER'
   | 'NAME_FATHER'
+  | 'NAME_MOTHER'
   | 'CLASS_NAME_UNIQUE'
+  | 'FUZZY_NAME_PARENT'
   | 'PEN'
   | 'AADHAAR'
   | 'ADMISSION_NO'
@@ -120,6 +122,253 @@ export function normalizeClassKey(raw?: string): string {
   }
 
   return stripped.toUpperCase();
+}
+
+function isRecognizedClassKey(clsKey: string): boolean {
+  if (!clsKey) return false;
+  return (
+    clsKey === 'NURSERY' ||
+    clsKey === 'LKG' ||
+    clsKey === 'UKG' ||
+    /^CLASS_(1[0-2]|[1-9])$/.test(clsKey)
+  );
+}
+
+/**
+ * Strip leading field labels (e.g. "Name - ", "Father's Name : ") and trailing spillover labels
+ * (e.g. "SHAHARUKH Mother" from concatenated UDISE+ SDMS cells).
+ */
+function cleanLabeledPersonField(raw: string | undefined, kind: 'name' | 'father' | 'mother'): string {
+  let s = String(raw || '').replace(/[\r\n|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!s) return '';
+
+  // Strip leading field labels
+  if (kind === 'name') {
+    s = s.replace(/^(?:student(?:'s)?\s*)?name\s*(?:as\s+per\s+aadhaar\s*)?[-:–]\s*/i, '');
+  } else if (kind === 'father') {
+    s = s.replace(/^(?:father(?:'s)?(?:\s*name)?|f\.?\s*name|s\/o|d\/o)\s*[-:–]\s*/i, '');
+  } else {
+    s = s.replace(/^(?:mother(?:'s)?(?:\s*name)?|m\.?\s*name)\s*[-:–]\s*/i, '');
+  }
+
+  // Strip trailing spillover labels (e.g. "SHAHARUKH Mother", "AAIRA PATEL PEN - 235...")
+  if (kind === 'father') {
+    s = s.replace(
+      /\s+(?:mother(?:'s)?(?:\s+name)?|m\.?\s*name|dob|date\s+of\s+birth|gender|sex|class|grade|section|pen|apaar|aadhaar|aadhar|admission|adm\.?\s*no|guardian|mobile|phone|category)\b.*$/i,
+      ''
+    );
+  } else if (kind === 'mother') {
+    s = s.replace(
+      /\s+(?:father(?:'s)?(?:\s+name)?|f\.?\s*name|dob|date\s+of\s+birth|gender|sex|class|grade|section|pen|apaar|aadhaar|aadhar|admission|adm\.?\s*no|guardian|mobile|phone|category)\b.*$/i,
+      ''
+    );
+  } else {
+    s = s.replace(
+      /\s+(?:pen|permanent\s+education|national\s+code|student\s+code|father(?:'s)?|mother(?:'s)?|dob|date\s+of\s+birth|gender|sex|class|grade|section|apaar|aadhaar|aadhar|admission|adm\.?\s*no)\b.*$/i,
+      ''
+    );
+  }
+
+  // Remove any leftover 11-12 digit codes or trailing punctuation
+  s = s.replace(/\b\d{10,12}\b/g, '').replace(/^[-:–•,.\s]+|[-:–•,.\s]+$/g, '').replace(/\s+/g, ' ').trim();
+  return s;
+}
+
+interface ExtractedInlineLabels {
+  name?: string;
+  penNumber?: string;
+  apaarId?: string;
+  fatherName?: string;
+  motherName?: string;
+  admissionNo?: string;
+  className?: string;
+  section?: string;
+  dob?: string;
+  gender?: string;
+  aadharNo?: string;
+}
+
+/**
+ * Extract explicit UDISE+ SDMS "Label - Value" or "Label : Value" pairs from stacked/merged cells,
+ * e.g. "Name - AAIRA PATEL", "PEN - 23524255095", "Father's Name - SHAHARUKH Mother's Name - NAZMIN BEE".
+ */
+function extractInlineUdiseLabels(
+  chunks: Array<string | undefined>,
+  excludeCodes: Set<string> = new Set()
+): ExtractedInlineLabels {
+  const out: ExtractedInlineLabels = {};
+  const labelSplitRe =
+    /(?=\b(?:student(?:'s)?\s*name|name\s*as\s*per\s*aadhaar|name|student\s*pen|permanent\s*education\s*(?:no\.?|number)|national\s*code|pen|apaar(?:\s*id|\s*no\.?)?|father(?:'s)?\s*name|father|mother(?:'s)?\s*name|mother|admission\s*(?:no\.?|number)|adm\.?\s*no\.?|class|grade|section|dob|date\s*of\s*birth|gender|sex|aadhaar(?:\s*no\.?|\s*number)?|aadhar(?:\s*no\.?|\s*number)?)\s*[-:–])/gi;
+
+  const segments: string[] = [];
+  for (const rawChunk of chunks) {
+    if (!rawChunk) continue;
+    const lines = String(rawChunk)
+      .split(/[\r\n|]+/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter(Boolean);
+    for (const line of lines) {
+      const parts = line
+        .split(labelSplitRe)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      segments.push(...parts);
+    }
+  }
+
+  for (const seg of segments) {
+    const m = seg.match(/^([a-zA-Z' .\/]{2,36}?)\s*[-:–]\s*(.+)$/);
+    if (!m) continue;
+    const key = normText(m[1]);
+    const val = m[2].trim();
+    if (!val || val === '-' || val.toLowerCase() === 'na') continue;
+
+    if (
+      !out.name &&
+      (key === 'name' || key === 'student name' || key === 'name as per aadhaar' || key === 'name of student')
+    ) {
+      const cleaned = cleanLabeledPersonField(val, 'name');
+      if (cleaned && /[a-zA-Z\u0900-\u097f]/.test(cleaned)) out.name = cleaned;
+    } else if (
+      !out.penNumber &&
+      (key === 'pen' ||
+        key === 'student pen' ||
+        key === 'pen no' ||
+        key === 'pen number' ||
+        key === 'national code' ||
+        key === 'permanent education no' ||
+        key === 'permanent education number')
+    ) {
+      const code = extractExactDigitCode(val, 11, excludeCodes);
+      if (code) out.penNumber = code;
+    } else if (!out.apaarId && (key === 'apaar' || key === 'apaar id' || key === 'apaar no' || key === 'abc id')) {
+      const code = extractExactDigitCode(val, 12);
+      if (code) out.apaarId = code;
+    } else if (!out.fatherName && (key === 'father' || key === 'father name' || key === 'father s name')) {
+      const cleaned = cleanLabeledPersonField(val, 'father');
+      if (cleaned && /[a-zA-Z\u0900-\u097f]/.test(cleaned)) out.fatherName = cleaned;
+    } else if (!out.motherName && (key === 'mother' || key === 'mother name' || key === 'mother s name')) {
+      const cleaned = cleanLabeledPersonField(val, 'mother');
+      if (cleaned && /[a-zA-Z\u0900-\u097f]/.test(cleaned)) out.motherName = cleaned;
+    } else if (
+      !out.admissionNo &&
+      (key === 'admission no' || key === 'admission number' || key === 'adm no' || key === 'scholar no')
+    ) {
+      if (!/^(?:name|pen|father|mother|dob|gender|class)\b/i.test(val)) {
+        out.admissionNo = val;
+      }
+    } else if (!out.className && (key === 'class' || key === 'grade' || key === 'present class')) {
+      const clsKey = normalizeClassKey(val);
+      if (isRecognizedClassKey(clsKey)) out.className = val;
+    } else if (!out.section && (key === 'section' || key === 'sec')) {
+      out.section = val.slice(0, 6);
+    } else if (!out.dob && (key === 'dob' || key === 'date of birth')) {
+      const iso = normalizeIsoDate(val);
+      if (iso) out.dob = iso;
+    } else if (!out.gender && (key === 'gender' || key === 'sex')) {
+      const g = normalizeGender(val);
+      if (g) out.gender = g;
+    } else if (!out.aadharNo && (key === 'aadhaar' || key === 'aadhar' || key === 'aadhaar no' || key === 'aadhar no')) {
+      const code = extractExactDigitCode(val, 12);
+      if (code) out.aadharNo = code;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Self-healing sanitizer for records pulled via Chrome Extension (including older versions!)
+ * or stacked UDISE+ Excel sheets where fields like "Name - AAIRA PATEL" ended up in admissionNo
+ * or "PEN - 23524255095" ended up in className or "SHAHARUKH Mother" ended up in fatherName.
+ */
+export function sanitizePulledRecord(
+  rec: UdisePulledRecord,
+  excludeCodes: Set<string> = new Set()
+): UdisePulledRecord {
+  const labeled = extractInlineUdiseLabels(
+    [
+      rec.name,
+      rec.admissionNo,
+      rec.className,
+      rec.fatherName,
+      rec.motherName,
+      rec.rollNo,
+      rec.section,
+      rec.gender,
+      rec.caste,
+    ],
+    excludeCodes
+  );
+
+  // Clean primary name (rescue from labeled fields like admissionNo="Name - AAIRA PATEL" if rec.name is empty/garbage!)
+  let name = cleanLabeledPersonField(rec.name, 'name');
+  if (!name || /^\d+$/.test(name) || /^(?:pen|class|section|gender|dob|father|mother)\b/i.test(name)) {
+    name = labeled.name || '';
+  }
+
+  // Clean Father & Mother names (fixes "SHAHARUKH Mother" -> "SHAHARUKH")
+  let fatherName = cleanLabeledPersonField(rec.fatherName, 'father');
+  if (!fatherName || /^(?:mother|pen|class|dob|gender)\b/i.test(fatherName)) {
+    fatherName = labeled.fatherName || '';
+  }
+  let motherName = cleanLabeledPersonField(rec.motherName, 'mother');
+  if (!motherName || /^(?:father|pen|class|dob|gender)\b/i.test(motherName)) {
+    motherName = labeled.motherName || '';
+  }
+
+  // Clean PEN (rescue from className="PEN - 23524255095" if needed)
+  let penNumber = extractExactDigitCode(rec.penNumber, 11, excludeCodes);
+  if (!penNumber) penNumber = labeled.penNumber || '';
+  if (!penNumber && rec.className && /\bpen\b/i.test(rec.className)) {
+    penNumber = extractExactDigitCode(rec.className, 11, excludeCodes);
+  }
+
+  // Clean APAAR & Aadhaar
+  const apaarId = extractExactDigitCode(rec.apaarId, 12) || labeled.apaarId || '';
+  const aadharNo = extractExactDigitCode(rec.aadharNo, 12) || labeled.aadharNo || '';
+
+  // Clean Admission No: reject shifted labels like "Name - AAIRA PATEL", "PEN - ...", or pure student name
+  let admissionNo = String(rec.admissionNo || '').trim();
+  if (
+    /^(?:student\s*)?(?:name|pen|apaar|father|mother|dob|date\s*of\s*birth|gender|sex|class|grade|section|status|entry)\s*[-:–]/i.test(
+      admissionNo
+    ) ||
+    (admissionNo && !/\d/.test(admissionNo) && normPersonName(admissionNo) === normPersonName(name))
+  ) {
+    admissionNo = labeled.admissionNo || '';
+  } else {
+    admissionNo = admissionNo.replace(/^(?:admission\s*(?:no\.?|number)|adm\.?\s*no\.?)\s*[-:–]\s*/i, '').trim();
+  }
+
+  // Clean Class Name: reject garbage like "PEN - 23524255095" or status strings
+  let className = String(rec.className || '').trim();
+  if (
+    !className ||
+    /\bpen\b/i.test(className) ||
+    /\d{6,}/.test(className) ||
+    !isRecognizedClassKey(normalizeClassKey(className))
+  ) {
+    className = labeled.className || '';
+  } else {
+    className = className.replace(/^(?:present\s*|current\s*)?(?:class|grade)\s*[-:–]\s*/i, '').trim();
+  }
+
+  return {
+    ...rec,
+    name,
+    admissionNo: admissionNo || undefined,
+    penNumber: penNumber.length === 11 ? penNumber : undefined,
+    apaarId: apaarId.length === 12 ? apaarId : undefined,
+    aadharNo: aadharNo.length === 12 ? aadharNo : undefined,
+    fatherName: fatherName || undefined,
+    motherName: motherName || undefined,
+    className: className || undefined,
+    section: rec.section || labeled.section || undefined,
+    dob: rec.dob || labeled.dob || undefined,
+    gender: rec.gender || labeled.gender || undefined,
+    udiseVerified: rec.udiseVerified || penNumber.length === 11,
+  };
 }
 
 function normalizeIsoDate(raw?: unknown): string {
@@ -567,41 +816,93 @@ export async function parseUdisePortalSpreadsheetWithReport(
       const isRteStudent = parseBoolYesNo(pickColumn(row, ['rte']));
       const statusStr = normText(pickColumn(row, ['entry status', 'profile status', 'status']));
 
-      const key =
-        penDigits.length === 11
-          ? `PEN:${penDigits}`
-          : `${normalizeClassKey(className)}|${normPersonName(name)}|${normPersonName(fatherName)}|${normPersonName(motherName)}`;
-
-      const existing = mergedMap.get(key);
-      const nextRec: UdisePulledRecord = {
-        name: existing?.name || name,
-        admissionNo: existing?.admissionNo || admNo || undefined,
-        admissionDate: existing?.admissionDate || admissionDate || undefined,
-        rollNo: existing?.rollNo || rollNo || undefined,
-        penNumber: existing?.penNumber || (penDigits.length === 11 ? penDigits : undefined),
-        apaarId: existing?.apaarId || (apaarDigits.length === 12 ? apaarDigits : undefined),
-        aadharNo: existing?.aadharNo || (aadharDigits.length === 12 ? aadharDigits : undefined),
-        sssmId: existing?.sssmId || (sssmDigits.length === 9 ? sssmDigits : undefined),
-        dob: existing?.dob || dob || undefined,
-        gender: existing?.gender || gender || undefined,
-        fatherName: existing?.fatherName || fatherName || undefined,
-        motherName: existing?.motherName || motherName || undefined,
-        caste: existing?.caste || caste || undefined,
-        className: existing?.className || className || undefined,
-        section: existing?.section || section || undefined,
-        guardianPhone: existing?.guardianPhone || (guardianPhone.length === 10 ? guardianPhone : undefined),
-        religion: existing?.religion || religion || undefined,
-        minorityGroup: existing?.minorityGroup || minorityGroup || undefined,
-        motherTongue: existing?.motherTongue || motherTongue || undefined,
-        mediumOfInstruction: existing?.mediumOfInstruction || mediumOfInstruction || undefined,
-        isBpl: existing?.isBpl ?? isBpl,
-        isCwsn: existing?.isCwsn ?? isCwsn,
-        isRteStudent: existing?.isRteStudent ?? isRteStudent,
+      const rawRec: UdisePulledRecord = {
+        name,
+        admissionNo: admNo || undefined,
+        admissionDate: admissionDate || undefined,
+        rollNo: rollNo || undefined,
+        penNumber: penDigits.length === 11 ? penDigits : undefined,
+        apaarId: apaarDigits.length === 12 ? apaarDigits : undefined,
+        aadharNo: aadharDigits.length === 12 ? aadharDigits : undefined,
+        sssmId: sssmDigits.length === 9 ? sssmDigits : undefined,
+        dob: dob || undefined,
+        gender: gender || undefined,
+        fatherName: fatherName || undefined,
+        motherName: motherName || undefined,
+        caste: caste || undefined,
+        className: className || undefined,
+        section: section || undefined,
+        guardianPhone: guardianPhone.length === 10 ? guardianPhone : undefined,
+        religion: religion || undefined,
+        minorityGroup: minorityGroup || undefined,
+        motherTongue: motherTongue || undefined,
+        mediumOfInstruction: mediumOfInstruction || undefined,
+        isBpl,
+        isCwsn,
+        isRteStudent,
         udiseVerified:
-          existing?.udiseVerified ||
           penDigits.length === 11 ||
           statusStr.includes('complete') ||
           statusStr.includes('verified'),
+        source: 'UDISE_EXCEL',
+      };
+
+      // Also scan all raw cells on this row for stacked "Label - Value" pairs (e.g. UDISE+ List of All Students export)
+      const inlineLabels = extractInlineUdiseLabels(
+        Object.values(row).map((v) => cellToCleanString(v)),
+        rowExclude
+      );
+      const cleanRec = sanitizePulledRecord(
+        {
+          ...rawRec,
+          name: rawRec.name || inlineLabels.name || '',
+          penNumber: rawRec.penNumber || inlineLabels.penNumber,
+          apaarId: rawRec.apaarId || inlineLabels.apaarId,
+          fatherName: rawRec.fatherName || inlineLabels.fatherName,
+          motherName: rawRec.motherName || inlineLabels.motherName,
+          admissionNo: rawRec.admissionNo || inlineLabels.admissionNo,
+          className: rawRec.className || inlineLabels.className,
+          section: rawRec.section || inlineLabels.section,
+          dob: rawRec.dob || inlineLabels.dob,
+          gender: rawRec.gender || inlineLabels.gender,
+          aadharNo: rawRec.aadharNo || inlineLabels.aadharNo,
+        },
+        rowExclude
+      );
+
+      if (!cleanRec.name && !cleanRec.penNumber && !cleanRec.admissionNo) continue;
+
+      const key =
+        cleanRec.penNumber && cleanRec.penNumber.length === 11
+          ? `PEN:${cleanRec.penNumber}`
+          : `${normalizeClassKey(cleanRec.className)}|${normPersonName(cleanRec.name)}|${normPersonName(cleanRec.fatherName)}|${normPersonName(cleanRec.motherName)}`;
+
+      const existing = mergedMap.get(key);
+      const nextRec: UdisePulledRecord = {
+        name: existing?.name || cleanRec.name,
+        admissionNo: existing?.admissionNo || cleanRec.admissionNo,
+        admissionDate: existing?.admissionDate || cleanRec.admissionDate,
+        rollNo: existing?.rollNo || cleanRec.rollNo,
+        penNumber: existing?.penNumber || cleanRec.penNumber,
+        apaarId: existing?.apaarId || cleanRec.apaarId,
+        aadharNo: existing?.aadharNo || cleanRec.aadharNo,
+        sssmId: existing?.sssmId || cleanRec.sssmId,
+        dob: existing?.dob || cleanRec.dob,
+        gender: existing?.gender || cleanRec.gender,
+        fatherName: existing?.fatherName || cleanRec.fatherName,
+        motherName: existing?.motherName || cleanRec.motherName,
+        caste: existing?.caste || cleanRec.caste,
+        className: existing?.className || cleanRec.className,
+        section: existing?.section || cleanRec.section,
+        guardianPhone: existing?.guardianPhone || cleanRec.guardianPhone,
+        religion: existing?.religion || cleanRec.religion,
+        minorityGroup: existing?.minorityGroup || cleanRec.minorityGroup,
+        motherTongue: existing?.motherTongue || cleanRec.motherTongue,
+        mediumOfInstruction: existing?.mediumOfInstruction || cleanRec.mediumOfInstruction,
+        isBpl: existing?.isBpl ?? cleanRec.isBpl,
+        isCwsn: existing?.isCwsn ?? cleanRec.isCwsn,
+        isRteStudent: existing?.isRteStudent ?? cleanRec.isRteStudent,
+        udiseVerified: existing?.udiseVerified || cleanRec.udiseVerified,
         source: 'UDISE_EXCEL',
       };
 
@@ -627,9 +928,94 @@ export async function parseUdisePortalSpreadsheet(
   return report.records;
 }
 
+function phoneticKey(nameNorm: string): string {
+  return nameNorm
+    .replace(/ee/g, 'i')
+    .replace(/oo/g, 'u')
+    .replace(/aa/g, 'a')
+    .replace(/sh/g, 's')
+    .replace(/ph/g, 'f')
+    .replace(/kh/g, 'k')
+    .replace(/gh/g, 'g')
+    .replace(/bh/g, 'b')
+    .replace(/dh/g, 'd')
+    .replace(/th/g, 't')
+    .replace(/ch/g, 'c')
+    .replace(/z/g, 'j')
+    .replace(/w/g, 'v')
+    .replace(/y/g, 'i')
+    .replace(/(.)\1+/g, '$1');
+}
+
+function levenshteinDist(a: string, b: string): number {
+  if (a === b) return 0;
+  if (!a) return b.length;
+  if (!b) return a.length;
+  const m = a.length;
+  const n = b.length;
+  let prev = new Array<number>(n + 1);
+  let curr = new Array<number>(n + 1);
+  for (let j = 0; j <= n; j += 1) prev[j] = j;
+  for (let i = 1; i <= m; i += 1) {
+    curr[0] = i;
+    const ca = a.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j += 1) {
+      const cost = ca === b.charCodeAt(j - 1) ? 0 : 1;
+      curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + cost);
+    }
+    const tmp = prev;
+    prev = curr;
+    curr = tmp;
+  }
+  return prev[n];
+}
+
+function personNameSimilarity(rawA: string, rawB: string, allowPrefixSurnameMatch = false): number {
+  if (!rawA || !rawB) return 0;
+  if (rawA === rawB) return 1;
+
+  const compA = rawA.replace(/\s+/g, '');
+  const compB = rawB.replace(/\s+/g, '');
+  if (compA === compB) return 0.99;
+
+  const phA = phoneticKey(rawA);
+  const phB = phoneticKey(rawB);
+  if (phA === phB || phA.replace(/\s+/g, '') === phB.replace(/\s+/g, '')) return 0.97;
+
+  const maxLen = Math.max(phA.length, phB.length);
+  const fullSim = maxLen > 0 ? 1 - levenshteinDist(phA, phB) / maxLen : 0;
+
+  const compPhA = phA.replace(/\s+/g, '');
+  const compPhB = phB.replace(/\s+/g, '');
+  const compMax = Math.max(compPhA.length, compPhB.length);
+  const compSim = compMax > 0 ? 1 - levenshteinDist(compPhA, compPhB) / compMax : 0;
+
+  let best = Math.max(fullSim, compSim);
+
+  // Handle missing surname on one side (e.g. "AAIRA PATEL" vs "AAIRA", or "SHAHRUKH KHAN" vs "SHAHARUKH")
+  if (allowPrefixSurnameMatch) {
+    const tokA = phA.split(' ').filter(Boolean);
+    const tokB = phB.split(' ').filter(Boolean);
+    if (tokA.length > 0 && tokB.length > 0 && tokA.length !== tokB.length) {
+      const firstA = tokA[0];
+      const firstB = tokB[0];
+      if (firstA.length >= 3 && firstB.length >= 3) {
+        const fMax = Math.max(firstA.length, firstB.length);
+        const fSim = 1 - levenshteinDist(firstA, firstB) / fMax;
+        if (fSim >= 0.85) {
+          best = Math.max(best, 0.88 * fSim);
+        }
+      }
+    }
+  }
+
+  return best;
+}
+
 /**
  * Match pulled UDISE+ records against existing ERP students.
  * Supports Class + Name + Father + Mother priority matching (ideal when ERP has dummy serial Admission Numbers!)
+ * AND safe spelling-tolerant fuzzy matching (e.g., SHAHARUKH vs SHAHRUKH, AHMAD RZA vs AHMAD RAZA, AAIRA PATEL vs AAIRA)
  * AND replacing dummy Admission Numbers safely from UDISE+.
  */
 export function matchPulledRecordsToErp(
@@ -643,17 +1029,20 @@ export function matchPulledRecordsToErp(
     protectedClassesForAdmNo?: string[];
   }
 ): UdiseReverseMatchRow[] {
+  const sanitizedRecords = pulledRecords.map((r) => sanitizePulledRecord(r));
+
   const byClsNameFatherMother = new Map<string, Student>();
   const byClsNameFather = new Map<string, Student>();
   const byNameFatherMother = new Map<string, Student>();
   const byClsNameMother = new Map<string, Student>();
   const byNameFatherUnique = new Map<string, Student[]>();
+  const byNameMotherUnique = new Map<string, Student[]>();
   const byClsNameUnique = new Map<string, Student[]>();
   const byPen = new Map<string, Student>();
   const byAadhar = new Map<string, Student>();
   const byAdm = new Map<string, Student>();
 
-  students.forEach((s) => {
+  const indexedStudents = students.map((s) => {
     const cls = normalizeClassKey(s.className);
     const fullName = normPersonName(`${s.firstName || ''} ${s.lastName || ''}`);
     const father = normPersonName(s.fatherName);
@@ -677,6 +1066,12 @@ export function matchPulledRecordsToErp(
       arr.push(s);
       byNameFatherUnique.set(k, arr);
     }
+    if (fullName && mother) {
+      const k = `${fullName}|${mother}`;
+      const arr = byNameMotherUnique.get(k) || [];
+      arr.push(s);
+      byNameMotherUnique.set(k, arr);
+    }
     if (cls && fullName) {
       const k = `${cls}|${fullName}`;
       const arr = byClsNameUnique.get(k) || [];
@@ -692,13 +1087,19 @@ export function matchPulledRecordsToErp(
 
     const adm = (s.admissionNo || '').trim().toUpperCase();
     if (adm) byAdm.set(adm, s);
+
+    return { student: s, cls, fullName, father, mother };
   });
 
   const protectedSet = new Set(
     (options.protectedClassesForAdmNo || []).map((c) => normalizeClassKey(c))
   );
 
-  return pulledRecords.map((pulled, idx) => {
+  // Pass 1: Exact matching (prevents fuzzy tier from ever stealing an exact-matched sibling)
+  const matchedPairs: Array<{ student: Student | null; reason: ReverseMatchReason }> = [];
+  const usedStudentIds = new Set<string>();
+
+  for (const pulled of sanitizedRecords) {
     let matchedStudent: Student | null = null;
     let matchReason: ReverseMatchReason = 'UNMATCHED';
 
@@ -726,6 +1127,9 @@ export function matchPulledRecordsToErp(
       } else if (pName && pFather && byNameFatherUnique.get(`${pName}|${pFather}`)?.length === 1) {
         matchedStudent = byNameFatherUnique.get(`${pName}|${pFather}`)![0];
         matchReason = 'NAME_FATHER';
+      } else if (pName && pMother && byNameMotherUnique.get(`${pName}|${pMother}`)?.length === 1) {
+        matchedStudent = byNameMotherUnique.get(`${pName}|${pMother}`)![0];
+        matchReason = 'NAME_MOTHER';
       } else if (pCls && pName && byClsNameUnique.get(`${pCls}|${pName}`)?.length === 1) {
         matchedStudent = byClsNameUnique.get(`${pCls}|${pName}`)![0];
         matchReason = 'CLASS_NAME_UNIQUE';
@@ -753,6 +1157,78 @@ export function matchPulledRecordsToErp(
       tryIdMatch(true);
       if (!matchedStudent) tryNameParentMatch();
     }
+
+    if (matchedStudent) {
+      usedStudentIds.add((matchedStudent as Student).id);
+    }
+    matchedPairs.push({ student: matchedStudent, reason: matchReason });
+  }
+
+  // Pass 2: Safe spelling-tolerant fuzzy matching (e.g. SHAHARUKH/SHAHRUKH, RZA/RAZA, missing surname)
+  for (let i = 0; i < sanitizedRecords.length; i += 1) {
+    if (matchedPairs[i].student) continue;
+    const pulled = sanitizedRecords[i];
+    const pCls = normalizeClassKey(pulled.className);
+    const pName = normPersonName(pulled.name);
+    const pFather = normPersonName(pulled.fatherName);
+    const pMother = normPersonName(pulled.motherName);
+    if (!pName || (!pFather && !pMother)) continue;
+
+    let bestStudent: Student | null = null;
+    let bestScore = 0;
+    let secondBestScore = 0;
+
+    for (const cand of indexedStudents) {
+      if (usedStudentIds.has(cand.student.id)) continue;
+      if (!cand.fullName) continue;
+
+      const nameSim = personNameSimilarity(pName, cand.fullName, true);
+      if (nameSim < 0.78) continue;
+
+      const fatherSim = pFather && cand.father ? personNameSimilarity(pFather, cand.father, true) : 0;
+      const motherSim = pMother && cand.mother ? personNameSimilarity(pMother, cand.mother, true) : 0;
+
+      // Require strong parent corroboration so siblings/unrelated students NEVER collide
+      const hasBothParents = Boolean(pFather && cand.father && pMother && cand.mother);
+      const parentStrong = hasBothParents
+        ? (fatherSim >= 0.78 && motherSim >= 0.72) || (motherSim >= 0.78 && fatherSim >= 0.72)
+        : Math.max(fatherSim, motherSim) >= 0.82;
+      if (!parentStrong) continue;
+
+      // If both sides have a recognized class and they disagree, penalize heavily
+      const classBonus =
+        pCls && cand.cls
+          ? pCls === cand.cls
+            ? 0.08
+            : -0.25
+          : 0;
+
+      const parentAvg = hasBothParents ? (fatherSim + motherSim) / 2 : Math.max(fatherSim, motherSim);
+      const totalScore = nameSim * 0.55 + parentAvg * 0.45 + classBonus;
+
+      if (totalScore > bestScore) {
+        secondBestScore = bestScore;
+        bestScore = totalScore;
+        bestStudent = cand.student;
+      } else if (totalScore > secondBestScore) {
+        secondBestScore = totalScore;
+      }
+    }
+
+    if (bestStudent && bestScore >= 0.82 && bestScore - secondBestScore >= 0.04) {
+      matchedPairs[i] = { student: bestStudent, reason: 'FUZZY_NAME_PARENT' };
+      usedStudentIds.add(bestStudent.id);
+    }
+  }
+
+  return sanitizedRecords.map((pulled, idx) => {
+    const matchedStudent = matchedPairs[idx].student;
+    const matchReason = matchedPairs[idx].reason;
+
+    const pName = normPersonName(pulled.name);
+    const pPen = sanitizeDigits(pulled.penNumber, 11);
+    const pUid = sanitizeDigits(pulled.aadharNo, 12);
+    const pAdm = (pulled.admissionNo || '').trim().toUpperCase();
 
     const patch: Partial<Student> = {};
     const changedFieldLabels: string[] = [];

@@ -59,6 +59,7 @@ import {
 import {
   matchPulledRecordsToErp,
   parseUdisePortalSpreadsheetWithReport,
+  sanitizePulledRecord,
   UdisePulledRecord,
 } from '../../lib/udiseReverseSyncUtils';
 
@@ -231,7 +232,8 @@ export const UdisePlusAutoHub: React.FC = () => {
         );
       }
       if (ev.data.type === 'MMPS_UDISE_PULLED_DATA') {
-        const recs = Array.isArray(ev.data.records) ? (ev.data.records as UdisePulledRecord[]) : [];
+        const rawRecs = Array.isArray(ev.data.records) ? (ev.data.records as UdisePulledRecord[]) : [];
+        const recs = rawRecs.map((r) => sanitizePulledRecord(r));
         const penFound = recs.filter((r) => /^\d{11}$/.test(String(r.penNumber || '').trim())).length;
         const apaarFound = recs.filter((r) => /^\d{12}$/.test(String(r.apaarId || '').trim())).length;
         setPulledRecords(recs);

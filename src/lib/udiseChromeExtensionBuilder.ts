@@ -14,7 +14,7 @@ import {
   normalizeUdiseSocialCategory,
 } from './udiseExportUtils';
 
-export const UDISE_EXTENSION_VERSION = '1.4.0';
+export const UDISE_EXTENSION_VERSION = '1.4.1';
 export const UDISE_PORTAL_URL = 'https://sdms.udiseplus.gov.in/';
 
 export interface UdiseExtStudentPayload {
@@ -710,24 +710,105 @@ function getContentJs(): string {
     return map;
   }
 
+  function cleanLabeledPerson(raw, kind) {
+    var s = String(raw || '').replace(/[\\r\\n|]+/g, ' ').replace(/\\s+/g, ' ').trim();
+    if (!s) return '';
+    if (kind === 'name') {
+      s = s.replace(/^(?:student(?:'s)?\\s*)?name\\s*(?:as\\s+per\\s+aadhaar\\s*)?[-:–]\\s*/i, '');
+      s = s.replace(/\\s+(?:pen|permanent\\s+education|national\\s+code|student\\s+code|father(?:'s)?|mother(?:'s)?|dob|date\\s+of\\s+birth|gender|sex|class|grade|section|apaar|aadhaar|aadhar|admission|adm\\.?\\s*no)\\b.*$/i, '');
+    } else if (kind === 'father') {
+      s = s.replace(/^(?:father(?:'s)?(?:\\s*name)?|f\\.?\\s*name|s\\/o|d\\/o)\\s*[-:–]\\s*/i, '');
+      s = s.replace(/\\s+(?:mother(?:'s)?(?:\\s+name)?|m\\.?\\s*name|dob|date\\s+of\\s+birth|gender|sex|class|grade|section|pen|apaar|aadhaar|aadhar|admission|adm\\.?\\s*no|guardian|mobile|phone|category)\\b.*$/i, '');
+    } else if (kind === 'mother') {
+      s = s.replace(/^(?:mother(?:'s)?(?:\\s*name)?|m\\.?\\s*name)\\s*[-:–]\\s*/i, '');
+      s = s.replace(/\\s+(?:father(?:'s)?(?:\\s+name)?|f\\.?\\s*name|dob|date\\s+of\\s+birth|gender|sex|class|grade|section|pen|apaar|aadhaar|aadhar|admission|adm\\.?\\s*no|guardian|mobile|phone|category)\\b.*$/i, '');
+    }
+    return s.replace(/\\b\\d{10,12}\\b/g, '').replace(/^[-:–•,.\\s]+|[-:–•,.\\s]+$/g, '').replace(/\\s+/g, ' ').trim();
+  }
+
+  function isValidSchoolClass(raw) {
+    var s = norm(raw);
+    if (!s || /\\bpen\\b/.test(s) || /\\d{5,}/.test(s)) return false;
+    if (s.indexOf('nursery') !== -1 || s.indexOf('lkg') !== -1 || s.indexOf('ukg') !== -1 || s.indexOf('balvatika') !== -1 || /^pp[1-3]$/.test(s)) return true;
+    var stripped = s.replace(/\\b(class|grade|std|standard|kaksha)\\b/g, '').trim();
+    if (/^(1[0-2]|[1-9])(st|nd|rd|th)?$/.test(stripped)) return true;
+    if (/^(xii|xi|ix|viii|vii|vi|iv|v|iii|ii|i)$/.test(stripped)) return true;
+    return false;
+  }
+
+  function extractLabeledRowFields(cellLinesArr, excludeSchoolCodes) {
+    var out = {};
+    var splitRe = /(?=\\b(?:student(?:'s)?\\s*name|name\\s*as\\s*per\\s*aadhaar|name|student\\s*pen|permanent\\s*education\\s*(?:no\\.?|number)|national\\s*code|pen|apaar(?:\\s*id|\\s*no\\.?)?|father(?:'s)?\\s*name|father|mother(?:'s)?\\s*name|mother|admission\\s*(?:no\\.?|number)|adm\\.?\\s*no\\.?|class|grade|section|dob|date\\s*of\\s*birth|gender|sex|aadhaar(?:\\s*no\\.?|\\s*number)?|aadhar(?:\\s*no\\.?|\\s*number)?)\\s*[-:–])/gi;
+    var segments = [];
+    cellLinesArr.forEach(function (lines) {
+      lines.forEach(function (ln) {
+        var parts = String(ln || '').split(splitRe);
+        parts.forEach(function (p) {
+          var t = p.trim();
+          if (t) segments.push(t);
+        });
+      });
+    });
+
+    segments.forEach(function (seg) {
+      var m = seg.match(/^([a-zA-Z' .\\/]{2,36}?)\\s*[-:–]\\s*(.+)$/);
+      if (!m) return;
+      var k = norm(m[1]);
+      var v = m[2].trim();
+      if (!v || v === '-' || v.toLowerCase() === 'na') return;
+
+      if (!out.name && (k === 'name' || k === 'student name' || k === 'name as per aadhaar' || k === 'name of student')) {
+        var cn = cleanLabeledPerson(v, 'name');
+        if (cn && /[a-zA-Z]/.test(cn)) out.name = cn;
+      } else if (!out.pen && (k === 'pen' || k === 'student pen' || k === 'pen no' || k === 'pen number' || k === 'national code' || k === 'permanent education no' || k === 'permanent education number')) {
+        var cp = extractExactCode(v, 11, excludeSchoolCodes);
+        if (cp) out.pen = cp;
+      } else if (!out.apaar && (k === 'apaar' || k === 'apaar id' || k === 'apaar no' || k === 'abc id')) {
+        var ca = extractExactCode(v, 12);
+        if (ca) out.apaar = ca;
+      } else if (!out.father && (k === 'father' || k === 'father name' || k === 'father s name')) {
+        var cf = cleanLabeledPerson(v, 'father');
+        if (cf && /[a-zA-Z]/.test(cf)) out.father = cf;
+      } else if (!out.mother && (k === 'mother' || k === 'mother name' || k === 'mother s name')) {
+        var cm = cleanLabeledPerson(v, 'mother');
+        if (cm && /[a-zA-Z]/.test(cm)) out.mother = cm;
+      } else if (!out.adm && (k === 'admission no' || k === 'admission number' || k === 'adm no' || k === 'scholar no')) {
+        if (!/^(?:name|pen|father|mother|dob|gender|class)\\b/i.test(v)) out.adm = v;
+      } else if (!out.className && (k === 'class' || k === 'grade' || k === 'present class')) {
+        if (isValidSchoolClass(v)) out.className = v;
+      } else if (!out.section && (k === 'section' || k === 'sec')) {
+        out.section = v.slice(0, 6);
+      } else if (!out.dob && (k === 'dob' || k === 'date of birth')) {
+        var dm = v.match(/\\b(\\d{2}[\\/-]\\d{2}[\\/-]\\d{4}|\\d{4}[\\/-]\\d{2}[\\/-]\\d{2})\\b/);
+        if (dm) out.dob = dm[1];
+      } else if (!out.gender && (k === 'gender' || k === 'sex')) {
+        out.gender = v.split(/\\s+/)[0];
+      } else if (!out.aadhar && (k === 'aadhaar' || k === 'aadhar' || k === 'aadhaar no' || k === 'aadhar no')) {
+        var cu = extractExactCode(v, 12);
+        if (cu) out.aadhar = cu;
+      }
+    });
+    return out;
+  }
+
   function cleanStudentNameFromStackedCell(rawLines, pen, adm) {
     if (!rawLines || rawLines.length === 0) return '';
     for (var i = 0; i < rawLines.length; i += 1) {
       var ln = rawLines[i];
       if (!ln) continue;
+      if (/^(?:student(?:'s)?\\s*)?name\\s*[-:–]/i.test(ln)) {
+        var extracted = cleanLabeledPerson(ln, 'name');
+        if (extracted && /[a-zA-Z]/.test(extracted)) return extracted;
+      }
       if (pen && ln.indexOf(pen) !== -1 && ln.replace(pen, '').replace(/[^a-zA-Z]/g, '').length < 3) continue;
       if (/^(pen|national code|student code|apaar|dob|gender|father|mother|adm|admission|class|section|s\\.?no)/i.test(ln)) continue;
       if (/^\\d+$/.test(ln)) continue;
-      var cleaned = ln
-        .replace(/\\b(?:pen|national code|student code)\\s*[:#-]?\\s*\\d{11}\\b/gi, '')
-        .replace(/\\b\\d{11,12}\\b/g, '')
-        .replace(/\\s+/g, ' ')
-        .trim();
+      var cleaned = cleanLabeledPerson(ln, 'name');
       if (cleaned && cleaned !== adm && /[a-zA-Z]/.test(cleaned)) {
         return cleaned;
       }
     }
-    return rawLines[0] || '';
+    return '';
   }
 
   function pullRecordsFromPortal(schoolUdiseCode) {
@@ -749,6 +830,7 @@ function getContentJs(): string {
       var cellLinesArr = cellElements.map(getCellLines);
       var cells = cellLinesArr.map(function (lines) { return lines.join(' | '); });
       var rowJoined = cellLinesArr.map(function (lines) { return lines.join(' '); }).join(' | ');
+      var labeled = extractLabeledRowFields(cellLinesArr, excludeSchoolCodes);
 
       var idxName = headers.findIndex(isNameHeader);
       var idxPen = headers.findIndex(isPenHeader);
@@ -764,18 +846,24 @@ function getContentJs(): string {
       var idxCat = headers.findIndex(function (h) { return h.indexOf('category') !== -1 || h.indexOf('caste') !== -1; });
       var idxClass = headers.findIndex(function (h) { return (h.indexOf('class') !== -1 || h.indexOf('grade') !== -1) && h.indexOf('roll') === -1; });
 
-      var adm = idxAdm >= 0 ? (cells[idxAdm] || '').split('|')[0].trim() : '';
+      var adm = labeled.adm || '';
+      if (!adm && idxAdm >= 0) {
+        var rawAdm = (cells[idxAdm] || '').split('|')[0].trim();
+        if (rawAdm && !/^(?:student\\s*)?(?:name|pen|father|mother|dob|gender|class|section|apaar|status)\\s*[-:–]/i.test(rawAdm)) {
+          adm = rawAdm;
+        }
+      }
       if (!adm) {
-        var admInline = rowJoined.match(/(?:admission\\s*(?:no\\.?|number)?|adm\\.?\\s*no\\.?)\\s*[:#-]?\\s*([a-zA-Z0-9\\/-]{1,20})/i);
-        if (admInline) adm = admInline[1].trim();
+        var admInline = rowJoined.match(/(?:admission\\s*(?:no\\.?|number)|adm\\.?\\s*no\\.?)\\s*[:#-]?\\s*([a-zA-Z0-9\\/-]{1,20})/i);
+        if (admInline && !/^(?:name|pen|father|mother)$/i.test(admInline[1].trim())) adm = admInline[1].trim();
       }
 
-      var pen = '';
-      if (idxPen >= 0) {
+      var pen = labeled.pen || '';
+      if (!pen && idxPen >= 0) {
         if (/[*xX]{3,}/.test(cells[idxPen] || '')) maskedPenHits += 1;
         pen = extractExactCode(cells[idxPen], 11, excludeSchoolCodes);
       }
-      // Check labeled PEN anywhere in the row (e.g. stacked inside Student Details cell: "PEN: 22012345678")
+      // Check labeled PEN anywhere in the row (e.g. stacked inside Student Details cell: "PEN - 23524255095")
       if (!pen) {
         var penLabelMatch = rowJoined.match(/(?:permanent\\s+education\\s+no\\.?|student\\s*pen|national\\s*code|student\\s*code|\\bpen\\b)\\s*[:#-]?\\s*([\\d\\s-]{11,15})/i);
         if (penLabelMatch) {
@@ -806,31 +894,34 @@ function getContentJs(): string {
         }
       }
 
-      var apaar = idxApaar >= 0 ? extractExactCode(cells[idxApaar], 12) : '';
+      var apaar = labeled.apaar || (idxApaar >= 0 ? extractExactCode(cells[idxApaar], 12) : '');
       if (!apaar) {
         var apaarInline = rowJoined.match(/(?:apaar(?:\\s*id|\\s*no\\.?)?)\\s*[:#-]?\\s*([\\d\\s-]{12,16})/i);
         if (apaarInline) apaar = extractExactCode(apaarInline[1], 12);
       }
 
-      var aadhar = idxAadhar >= 0 ? extractExactCode(cells[idxAadhar], 12) : '';
-      var name = idxName >= 0 ? cleanStudentNameFromStackedCell(cellLinesArr[idxName], pen, adm) : '';
+      var aadhar = labeled.aadhar || (idxAadhar >= 0 ? extractExactCode(cells[idxAadhar], 12) : '');
+      var name = labeled.name || (idxName >= 0 ? cleanStudentNameFromStackedCell(cellLinesArr[idxName], pen, adm) : '');
 
-      // Extract father / mother / dob even if stacked inside a details cell
-      var father = idxFather >= 0 ? (cells[idxFather] || '').split('|')[0].trim() : '';
+      // Extract father / mother / dob cleanly without spillover between Father & Mother!
+      var father = labeled.father || (idxFather >= 0 ? cleanLabeledPerson((cells[idxFather] || '').split('|')[0], 'father') : '');
       if (!father) {
-        var fMatch = rowJoined.match(/(?:father(?:'s)?\\s*name|f\\.?\\s*name|s\\/o|d\\/o)\\s*[:\\-]?\\s*([a-zA-Z .]{2,40})/i);
-        if (fMatch) father = fMatch[1].trim();
+        var fMatch = rowJoined.match(/(?:father(?:'s)?\\s*name|f\\.?\\s*name|s\\/o|d\\/o)\\s*[:\\-–]?\\s*([a-zA-Z .]{2,45})/i);
+        if (fMatch) father = cleanLabeledPerson(fMatch[1], 'father');
       }
-      var mother = idxMother >= 0 ? (cells[idxMother] || '').split('|')[0].trim() : '';
+      var mother = labeled.mother || (idxMother >= 0 ? cleanLabeledPerson((cells[idxMother] || '').split('|')[0], 'mother') : '');
       if (!mother) {
-        var mMatch = rowJoined.match(/(?:mother(?:'s)?\\s*name|m\\.?\\s*name)\\s*[:\\-]?\\s*([a-zA-Z .]{2,40})/i);
-        if (mMatch) mother = mMatch[1].trim();
+        var mMatch = rowJoined.match(/(?:mother(?:'s)?\\s*name|m\\.?\\s*name)\\s*[:\\-–]?\\s*([a-zA-Z .]{2,45})/i);
+        if (mMatch) mother = cleanLabeledPerson(mMatch[1], 'mother');
       }
-      var dob = idxDob >= 0 ? (cells[idxDob] || '').split('|')[0].trim() : '';
+      var dob = labeled.dob || (idxDob >= 0 ? (cells[idxDob] || '').split('|')[0].trim() : '');
       if (!dob) {
         var dMatch = rowJoined.match(/\\b(\\d{2}[\\/-]\\d{2}[\\/-]\\d{4}|\\d{4}[\\/-]\\d{2}[\\/-]\\d{2})\\b/);
         if (dMatch) dob = dMatch[1];
       }
+
+      var rawClassVal = labeled.className || (idxClass >= 0 ? (cells[idxClass] || '').split('|')[0].trim() : '');
+      var safeClassName = isValidSchoolClass(rawClassVal) ? rawClassVal : (isValidSchoolClass(pageClassHint) ? pageClassHint : '');
 
       if (!name && !pen) return;
       var key = (pen || '') + '|' + (adm || '') + '|' + norm(name);
@@ -846,28 +937,51 @@ function getContentJs(): string {
         fatherName: father || undefined,
         motherName: mother || undefined,
         dob: dob || undefined,
-        gender: idxGender >= 0 ? ((cells[idxGender] || '').split('|')[0].trim() || undefined) : undefined,
+        gender: labeled.gender || (idxGender >= 0 ? ((cells[idxGender] || '').split('|')[0].trim() || undefined) : undefined),
         caste: idxCat >= 0 ? ((cells[idxCat] || '').split('|')[0].trim() || undefined) : undefined,
-        className: (idxClass >= 0 ? (cells[idxClass] || '').split('|')[0].trim() : '') || pageClassHint || undefined,
+        className: safeClassName || undefined,
+        section: labeled.section || undefined,
         udiseVerified: pen.length === 11,
         source: 'CHROME_EXTENSION',
       });
     }
 
+    function extractAlignedTableHeaders(tbl, sampleColCount) {
+      var headRows = Array.from(tbl.querySelectorAll('thead tr'));
+      if (headRows.length === 0) {
+        var firstTr = tbl.querySelector('tr');
+        if (firstTr) headRows = [firstTr];
+      }
+      if (headRows.length === 0) return [];
+      // Pick the header row whose cell count best matches the body td count (avoids multi-row thead colspan shifting!)
+      var bestHeaders = [];
+      var bestDiff = 9999;
+      headRows.forEach(function (tr) {
+        var ths = Array.from(tr.querySelectorAll('th, td')).map(function (th) {
+          return norm(th.innerText || th.textContent || '');
+        });
+        if (ths.length < 2) return;
+        var diff = sampleColCount > 0 ? Math.abs(ths.length - sampleColCount) : 0;
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestHeaders = ths;
+        }
+      });
+      return bestHeaders;
+    }
+
     // 1. Scan standard HTML <table> elements
     var tables = Array.from(document.querySelectorAll('table'));
     tables.forEach(function (tbl) {
-      var headerNodes = Array.from(tbl.querySelectorAll('thead th'));
-      if (headerNodes.length < 2) {
-        headerNodes = Array.from(tbl.querySelectorAll('tr:first-child th, tr:first-child td'));
-      }
-      var headers = headerNodes.map(function (th) { return norm(th.innerText || th.textContent || ''); });
-      if (headers.length < 2) return;
-
       var bodyRows = Array.from(tbl.querySelectorAll('tbody tr'));
       if (bodyRows.length === 0) {
         bodyRows = Array.from(tbl.querySelectorAll('tr')).slice(1);
       }
+      if (bodyRows.length === 0) return;
+      var firstTds = Array.from(bodyRows[0].querySelectorAll('td'));
+      var headers = extractAlignedTableHeaders(tbl, firstTds.length);
+      if (headers.length < 2) return;
+
       bodyRows.forEach(function (tr) {
         var tds = Array.from(tr.querySelectorAll('td'));
         if (tds.length >= 2) processRowCells(headers, tds);
