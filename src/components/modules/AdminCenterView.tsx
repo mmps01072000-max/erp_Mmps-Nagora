@@ -834,196 +834,229 @@ export const AdminCenterView: React.FC = () => {
         onOpenUserManual={() => setUserManualModalOpen(true)}
       />
 
-      {/* 0.4 ⚡ Instant 0.2s Row-Level PostgreSQL Engine (Zero-Conflict Multi-Staff Sync) */}
-      <div
-        className={`rounded-2xl p-5 space-y-4 shadow-sm border-2 ${
-          rowTablesStatus?.allReady
-            ? 'bg-gradient-to-br from-emerald-50 via-white to-teal-50 border-emerald-500'
-            : 'bg-gradient-to-br from-amber-50 via-white to-indigo-50 border-indigo-400'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 mb-1">
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
-                  rowTablesStatus?.allReady
-                    ? 'bg-emerald-600 text-white'
-                    : 'bg-indigo-700 text-white'
-                }`}
-              >
-                <Zap className="w-3 h-3" />
-                <span>
-                  {rowTablesStatus?.allReady
-                    ? 'ACTIVE · 0.2s INSTANT ROW-LEVEL DB'
-                    : '1-TIME SQL SETUP READY'}
-                </span>
-              </span>
-            </div>
-            <h2 className="text-sm sm:text-base font-black text-[#0B1D51] flex items-center gap-2">
-              <Database className="w-5 h-5 text-indigo-700 shrink-0" />
-              <span>
-                ⚡ प्रोफेशनल Row-Level डेटाबेस इंजन — 0.2 सेकंड में तुरंत सेव (Multi-Staff Zero Conflict)
-              </span>
-            </h2>
-            <p className="text-xs text-slate-600 mt-0.5">
-              अब Attendance, Exam Marks, Fee Receipts और Salary Slips अलग-अलग Row-Level PostgreSQL टेबल्स में सेव होंगे — चाहे 10 टीचर एक ही सेकंड में बैक-मंथ अटेंडेंस या मार्क्स सेव करें, न इंतज़ार होगा और न डेटा कभी गायब होगा।
-            </p>
-          </div>
+      {/* 0.4 ⚡ Instant 0.2s Row-Level PostgreSQL Engine (7 Tables · Zero-Conflict Multi-Staff Sync) */}
+      {(() => {
+        const rowTableItems = [
+          {
+            key: 'mmps_students',
+            label: 'Students (छात्र)',
+            localCount: (studentsData.students || []).length,
+          },
+          {
+            key: 'mmps_fee_records',
+            label: 'Fee Receipts (फीस)',
+            localCount: (financeData.feeRecords || []).length,
+          },
+          {
+            key: 'mmps_expenses',
+            label: 'Expenses (खर्च)',
+            localCount: (financeData.expenses || []).length,
+          },
+          {
+            key: 'mmps_income_records',
+            label: 'Other Income (आय)',
+            localCount: (financeData.incomeRecords || []).length,
+          },
+          {
+            key: 'mmps_student_attendance',
+            label: 'Student Attendance',
+            localCount: academicOps.studentAttendance.length,
+          },
+          {
+            key: 'mmps_exam_marks',
+            label: 'Exam Marks',
+            localCount: (academicOps.examMarks || []).length,
+          },
+          {
+            key: 'mmps_salary_records',
+            label: 'Salary Slips',
+            localCount: (financeData.salaries || []).length,
+          },
+        ] as const;
 
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText(
-                    rowTablesStatus?.needsGrant ? ROW_TABLES_GRANT_SQL : ROW_TABLES_SETUP_SQL
-                  );
-                  setCopiedRowSql(true);
-                  setTimeout(() => setCopiedRowSql(false), 3000);
-                } catch {
-                  setShowRowSqlBox(true);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
-            >
-              {copiedRowSql ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              <span>
-                {copiedRowSql
-                  ? 'SQL कॉपी हो गया ✓'
-                  : rowTablesStatus?.needsGrant
-                  ? 'Permission Grant SQL कॉपी करें'
-                  : '1-Time SQL कॉपी करें'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setShowRowSqlBox((v) => !v)}
-              className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer"
-            >
-              <span>{showRowSqlBox ? 'SQL छिपाएँ' : 'SQL देखें'}</span>
-            </button>
-            <button
-              type="button"
-              disabled={checkingRowTables || rowTablesMigrating}
-              onClick={async () => {
-                setCheckingRowTables(true);
-                setRowUpgradeNotice(null);
-                try {
-                  const st = await refreshRowTablesStatus(true);
-                  if (st.allReady) {
-                    setRowUpgradeNotice(
-                      `✅ सभी 4 प्रोफेशनल Row-Level टेबल्स चालू हैं! Attendance (${st.tables.mmps_student_attendance.rowCount}), Exam Marks (${st.tables.mmps_exam_marks.rowCount}), Fees (${st.tables.mmps_fee_records.rowCount}), Salaries (${st.tables.mmps_salary_records.rowCount}) सुरक्षित माइग्रेट हो गए हैं।`
-                    );
-                  } else if (st.needsGrant) {
-                    setRowUpgradeNotice(
-                      '✅ चारों टेबल्स Supabase में बन चुकी हैं! बस 1 बार "Permission Grant SQL कॉपी करें" दबाएँ, Supabase SQL Editor में Run करें, और फिर "Verify & Auto-Migrate Now" दबाएँ।'
-                    );
-                  } else {
-                    setRowUpgradeNotice(
-                      '⚠️ अभी Supabase SQL Editor में 1-Time SQL Run नहीं हुआ है। ऊपर से "1-Time SQL कॉपी करें" दबाएँ, Supabase → SQL Editor में पेस्ट करके Run दबाएँ, और फिर यह बटन दबाएँ।'
-                    );
-                  }
-                } finally {
-                  setCheckingRowTables(false);
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer shadow-xs"
-            >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${checkingRowTables || rowTablesMigrating ? 'animate-spin' : ''}`}
-              />
-              <span>
-                {rowTablesMigrating
-                  ? 'पुराना डेटा माइग्रेट हो रहा है...'
-                  : checkingRowTables
-                  ? 'जाँच हो रही है...'
-                  : 'Verify & Auto-Migrate Now'}
-              </span>
-            </button>
-          </div>
-        </div>
+        const liveCount = rowTableItems.filter(
+          (item) => Boolean(rowTablesStatus?.tables[item.key]?.exists)
+        ).length;
+        const totalCount = rowTableItems.length;
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-          {(
-            [
-              {
-                key: 'mmps_student_attendance',
-                label: 'Student Attendance',
-                localCount: academicOps.studentAttendance.length,
-              },
-              {
-                key: 'mmps_exam_marks',
-                label: 'Exam Marks',
-                localCount: (academicOps.examMarks || []).length,
-              },
-              {
-                key: 'mmps_fee_records',
-                label: 'Fee Receipts',
-                localCount: (financeData.feeRecords || []).length,
-              },
-              {
-                key: 'mmps_salary_records',
-                label: 'Salary Slips',
-                localCount: (financeData.salaries || []).length,
-              },
-            ] as const
-          ).map((item) => {
-            const info = rowTablesStatus?.tables[item.key];
-            const isReady = Boolean(info?.exists);
-            return (
-              <div
-                key={item.key}
-                className={`rounded-xl p-3 border bg-white ${
-                  isReady ? 'border-emerald-300' : 'border-amber-300'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-1">
-                  <p className="text-[11px] font-bold text-slate-600">{item.label}</p>
+        return (
+          <div
+            className={`rounded-2xl p-5 space-y-4 shadow-sm border-2 ${
+              rowTablesStatus?.allReady
+                ? 'bg-gradient-to-br from-emerald-50 via-white to-teal-50 border-emerald-500'
+                : 'bg-gradient-to-br from-amber-50 via-white to-indigo-50 border-indigo-400'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <div className="flex flex-wrap items-center gap-2 mb-1">
                   <span
-                    className={`px-1.5 py-0.5 rounded text-[9px] font-black ${
-                      isReady
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-amber-100 text-amber-800'
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider ${
+                      rowTablesStatus?.allReady
+                        ? 'bg-emerald-600 text-white'
+                        : 'bg-indigo-700 text-white'
                     }`}
                   >
-                    {isReady ? 'LIVE ✓' : 'PENDING SQL'}
+                    <Zap className="w-3 h-3" />
+                    <span>
+                      {rowTablesStatus?.allReady
+                        ? `ACTIVE · ${totalCount}/${totalCount} TABLES · 0.2s INSTANT DB`
+                        : liveCount > 0
+                        ? `${liveCount}/${totalCount} LIVE · ${totalCount - liveCount} NEW TABLES READY`
+                        : `1-TIME SQL SETUP READY (${totalCount} TABLES)`}
+                    </span>
                   </span>
                 </div>
-                <p className="text-lg font-black text-[#0B1D51] mt-1">
-                  {isReady ? info?.rowCount ?? 0 : item.localCount}
-                </p>
-                <p className="text-[10px] text-slate-500">
-                  {isReady
-                    ? `Cloud Row-DB Active (Local: ${item.localCount})`
-                    : `Local/Shard Ready: ${item.localCount} rows`}
+                <h2 className="text-sm sm:text-base font-black text-[#0B1D51] flex items-center gap-2">
+                  <Database className="w-5 h-5 text-indigo-700 shrink-0" />
+                  <span>
+                    ⚡ प्रोफेशनल 7-टेबल Row-Level डेटाबेस इंजन — 0.2 सेकंड में तुरंत सेव (Zero-Flicker Sync)
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  अब <strong>Students (छात्र), Expenses (खर्च), Other Income (आय), Attendance, Exam Marks, Fee Receipts और Salary Slips</strong> — सभी 7 मॉड्यूल अलग-अलग Row-Level PostgreSQL टेबल्स में 0.2 सेकंड में सेव होते हैं, बिना स्क्रीन झपके (Local Echo Suppression) और बिना किसी डेटा टकराव के।
                 </p>
               </div>
-            );
-          })}
-        </div>
 
-        {rowUpgradeNotice && (
-          <div className="p-3 rounded-xl bg-white border border-indigo-200 text-xs font-bold text-slate-800">
-            {rowUpgradeNotice}
-          </div>
-        )}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(
+                        rowTablesStatus?.needsGrant ? ROW_TABLES_GRANT_SQL : ROW_TABLES_SETUP_SQL
+                      );
+                      setCopiedRowSql(true);
+                      setTimeout(() => setCopiedRowSql(false), 3000);
+                    } catch {
+                      setShowRowSqlBox(true);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                >
+                  {copiedRowSql ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>
+                    {copiedRowSql
+                      ? 'SQL कॉपी हो गया ✓'
+                      : rowTablesStatus?.needsGrant
+                      ? 'Permission Grant SQL कॉपी करें'
+                      : '1-Time SQL कॉपी करें'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowRowSqlBox((v) => !v)}
+                  className="inline-flex items-center gap-1 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-bold cursor-pointer"
+                >
+                  <span>{showRowSqlBox ? 'SQL छिपाएँ' : 'SQL देखें'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={checkingRowTables || rowTablesMigrating}
+                  onClick={async () => {
+                    setCheckingRowTables(true);
+                    setRowUpgradeNotice(null);
+                    try {
+                      const st = await refreshRowTablesStatus(true);
+                      const readyNow = rowTableItems.filter(
+                        (item) => Boolean(st.tables[item.key]?.exists)
+                      ).length;
+                      if (st.allReady) {
+                        setRowUpgradeNotice(
+                          `✅ सभी 7 प्रोफेशनल Row-Level टेबल्स चालू हैं! Students (${st.tables.mmps_students.rowCount}), Fees (${st.tables.mmps_fee_records.rowCount}), Expenses (${st.tables.mmps_expenses.rowCount}), Income (${st.tables.mmps_income_records.rowCount}), Attendance (${st.tables.mmps_student_attendance.rowCount}), Exam Marks (${st.tables.mmps_exam_marks.rowCount}), Salaries (${st.tables.mmps_salary_records.rowCount}) सुरक्षित माइग्रेट हो गए हैं।`
+                        );
+                      } else if (st.needsGrant) {
+                        setRowUpgradeNotice(
+                          '✅ सभी टेबल्स Supabase में बन चुकी हैं! बस 1 बार "Permission Grant SQL कॉपी करें" दबाएँ, Supabase SQL Editor में Run करें, और फिर "Verify & Auto-Migrate Now" दबाएँ।'
+                        );
+                      } else if (readyNow > 0) {
+                        setRowUpgradeNotice(
+                          `✅ अभी ${readyNow}/${totalCount} टेबल्स चालू हैं! नई टेबल्स (Students / Expenses / Other Income) चालू करने के लिए ऊपर से "1-Time SQL कॉपी करें" दबाएँ, Supabase → SQL Editor में Run करें, और फिर "Verify & Auto-Migrate Now" दबाएँ (पुराना कोई डेटा डिलीट नहीं होगा)।`
+                        );
+                      } else {
+                        setRowUpgradeNotice(
+                          '⚠️ अभी Supabase SQL Editor में 1-Time SQL Run नहीं हुआ है। ऊपर से "1-Time SQL कॉपी करें" दबाएँ, Supabase → SQL Editor में पेस्ट करके Run दबाएँ, और फिर यह बटन दबाएँ।'
+                        );
+                      }
+                    } finally {
+                      setCheckingRowTables(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                >
+                  <RefreshCw
+                    className={`w-3.5 h-3.5 ${checkingRowTables || rowTablesMigrating ? 'animate-spin' : ''}`}
+                  />
+                  <span>
+                    {rowTablesMigrating
+                      ? 'पुराना डेटा माइग्रेट हो रहा है...'
+                      : checkingRowTables
+                      ? 'जाँच हो रही है...'
+                      : 'Verify & Auto-Migrate Now'}
+                  </span>
+                </button>
+              </div>
+            </div>
 
-        {showRowSqlBox && (
-          <div className="space-y-2">
-            <p className="text-[11px] font-bold text-slate-700">
-              Supabase Dashboard → SQL Editor → New Query में नीचे का पूरा SQL पेस्ट करके <strong>Run</strong> दबाएँ (सिर्फ 1 बार):
-            </p>
-            <textarea
-              readOnly
-              value={rowTablesStatus?.needsGrant ? ROW_TABLES_GRANT_SQL : ROW_TABLES_SETUP_SQL}
-              rows={rowTablesStatus?.needsGrant ? 7 : 12}
-              onFocus={(e) => e.currentTarget.select()}
-              className="w-full p-3 text-[11px] font-mono bg-slate-900 text-emerald-300 rounded-xl border border-slate-700"
-            />
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {rowTableItems.map((item) => {
+                const info = rowTablesStatus?.tables[item.key];
+                const isReady = Boolean(info?.exists);
+                return (
+                  <div
+                    key={item.key}
+                    className={`rounded-xl p-3 border bg-white ${
+                      isReady ? 'border-emerald-300' : 'border-amber-300'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <p className="text-[11px] font-bold text-slate-600 truncate">{item.label}</p>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[9px] font-black shrink-0 ${
+                          isReady
+                            ? 'bg-emerald-100 text-emerald-800'
+                            : 'bg-amber-100 text-amber-800'
+                        }`}
+                      >
+                        {isReady ? 'LIVE ✓' : 'PENDING SQL'}
+                      </span>
+                    </div>
+                    <p className="text-lg font-black text-[#0B1D51] mt-1">
+                      {isReady ? info?.rowCount ?? 0 : item.localCount}
+                    </p>
+                    <p className="text-[10px] text-slate-500">
+                      {isReady
+                        ? `Cloud Row-DB Active (Local: ${item.localCount})`
+                        : `Local/Shard Ready: ${item.localCount} rows`}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            {rowUpgradeNotice && (
+              <div className="p-3 rounded-xl bg-white border border-indigo-200 text-xs font-bold text-slate-800">
+                {rowUpgradeNotice}
+              </div>
+            )}
+
+            {showRowSqlBox && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold text-slate-700">
+                  Supabase Dashboard → SQL Editor → New Query में नीचे का पूरा SQL पेस्ट करके <strong>Run</strong> दबाएँ (100% सुरक्षित — पहले से बनी टेबल्स और डेटा को कुछ नहीं होगा):
+                </p>
+                <textarea
+                  readOnly
+                  value={rowTablesStatus?.needsGrant ? ROW_TABLES_GRANT_SQL : ROW_TABLES_SETUP_SQL}
+                  rows={rowTablesStatus?.needsGrant ? 7 : 12}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="w-full p-3 text-[11px] font-mono bg-slate-900 text-emerald-300 rounded-xl border border-slate-700"
+                />
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        );
+      })()}
 
       {/* 0.5 🛡️ Atomic Per-Record Protection & 14-Day Cloud Auto-Backup Vault */}
       <div className="bg-gradient-to-br from-blue-50 via-white to-emerald-50 border-2 border-emerald-400 rounded-2xl p-5 space-y-4 shadow-sm">

@@ -87,21 +87,28 @@ import {
 import {
   detectAcademicOpsRowFastPath,
   detectFinanceRowFastPath,
+  detectStudentsRowFastPath,
   diffRecordsById,
   diffStudentAttendance,
   flushPendingRowQueue,
   loadAllExamMarksFromRowTable,
+  loadAllExpensesFromRowTable,
   loadAllFeeRecordsFromRowTable,
+  loadAllIncomeRecordsFromRowTable,
   loadAllSalaryRecordsFromRowTable,
   loadAllStudentAttendanceFromRowTable,
+  loadAllStudentsFromRowTable,
   mergeAttendanceWithRowTable,
   mergeIdRecordsWithRowTable,
   probeSupabaseRowTables,
   RowTablesStatus,
   saveExamMarksDiffToRowTable,
+  saveExpensesDiffToRowTable,
   saveFeeRecordsDiffToRowTable,
+  saveIncomeRecordsDiffToRowTable,
   saveSalaryRecordsDiffToRowTable,
   saveStudentAttendanceDiffToRowTable,
+  saveStudentsDiffToRowTable,
   subscribeSupabaseRowTables,
 } from '../lib/supabaseRowTables';
 import {
@@ -3258,6 +3265,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (rtStatus.tables.mmps_salary_records.exists) {
               patched.salaries = latestStateRef.current.financeData.salaries;
             }
+            if (rtStatus.tables.mmps_expenses.exists) {
+              patched.expenses = latestStateRef.current.financeData.expenses;
+            }
+            if (rtStatus.tables.mmps_income_records.exists) {
+              patched.incomeRecords = latestStateRef.current.financeData.incomeRecords;
+            }
+            finalPayload = patched;
+          } else if (mId === 'students_data' && rtStatus) {
+            const patched = { ...finalPayload };
+            if (rtStatus.tables.mmps_students.exists) {
+              patched.students = latestStateRef.current.studentsData.students;
+            }
             finalPayload = patched;
           }
 
@@ -3737,6 +3756,79 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const next = updater(prev);
         const nowMs = Date.now();
         const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
+        const hashKey = `${targetSchoolId}__students_data`;
+
+        const fastPath = detectStudentsRowFastPath(prev, next);
+        const rtStatus = rowTablesStatusRef.current;
+        const studentsRowReady = Boolean(rtStatus?.tables.mmps_students.exists);
+        const studentsDiff =
+          fastPath.studentsChanged && studentsRowReady
+            ? diffRecordsById(prev.students || [], next.students || [])
+            : null;
+
+        const canUseInstantRowOnly =
+          storageModeRef.current !== 'LOCAL_UNLIMITED' &&
+          !fastPath.otherFieldsChanged &&
+          fastPath.studentsChanged &&
+          studentsRowReady;
+
+        if (canUseInstantRowOnly) {
+          latestStateRef.current.studentsData = next;
+          moduleTimestampsRef.current[hashKey] = Math.max(
+            nowMs,
+            (moduleTimestampsRef.current[hashKey] || 0) + 1
+          );
+          setSyncStatus('syncing');
+          markLiveSaveState('saving', 'students_data');
+
+          const rowCommitPromise = (async (): Promise<boolean> => {
+            if (
+              !studentsDiff ||
+              (studentsDiff.upserted.length === 0 && studentsDiff.deletedIds.length === 0)
+            ) {
+              markLiveSaveState('saved', 'students_data');
+              setSyncStatus('connected');
+              return true;
+            }
+            const res = await saveStudentsDiffToRowTable(targetSchoolId, studentsDiff, nowMs);
+            if (res.ok) {
+              setSyncStatus('connected');
+              setSyncError(null);
+              setLastSyncedAt(
+                `⚡ Instant Row-DB Saved ✓ · ${new Date().toLocaleTimeString([], {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                })}`
+              );
+              markLiveSaveState('saved', 'students_data');
+            } else {
+              markLiveSaveState('offline', 'students_data');
+            }
+            return res.ok;
+          })();
+
+          inFlightModulePromisesRef.current[hashKey] = rowCommitPromise;
+          void trackCloudWrite(rowCommitPromise).finally(() => {
+            if (inFlightModulePromisesRef.current[hashKey] === rowCommitPromise) {
+              delete inFlightModulePromisesRef.current[hashKey];
+            }
+          });
+          setTimeout(() => {
+            saveLocalModuleBackup('students_data', next, false, targetSchoolId, nowMs);
+          }, 40);
+          markUpdaterExecuted('students_data');
+          return next;
+        }
+
+        // Standard module path + mirror changed student rows to row table if active
+        if (
+          studentsDiff &&
+          (studentsDiff.upserted.length > 0 || studentsDiff.deletedIds.length > 0)
+        ) {
+          void trackCloudWrite(saveStudentsDiffToRowTable(targetSchoolId, studentsDiff, nowMs));
+        }
+
         const { nextLedger, changed } = diffAndUpdateStudentLedger(
           prev.students,
           next.students,
@@ -3760,11 +3852,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
     },
     [
+      markLiveSaveState,
       markUpdaterExecuted,
       markUpdaterScheduled,
       recordUniversalMutation,
       scheduleModulePush,
       refreshLedgerStats,
+      trackCloudWrite,
     ]
   );
 
@@ -3786,7 +3880,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status.tables.mmps_student_attendance.exists ||
         status.tables.mmps_exam_marks.exists ||
         status.tables.mmps_fee_records.exists ||
-        status.tables.mmps_salary_records.exists;
+        status.tables.mmps_salary_records.exists ||
+        status.tables.mmps_students.exists ||
+        status.tables.mmps_expenses.exists ||
+        status.tables.mmps_income_records.exists;
 
       if (!anyTableReady || storageModeRef.current === 'LOCAL_UNLIMITED') {
         return status;
@@ -3796,10 +3893,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await flushPendingRowQueue(targetSchoolId).catch(() => {});
 
       // 2) Load ALL rows from active row-level tables in parallel (paginated — never capped at 1,000!)
-      // When runAutoMigrate=true, also pull the complete legacy sharded academic_ops & finance_data
-      // directly from Supabase so 100% of historical rows (all 21,600+ attendance entries) migrate even
-      // if this browser had a stale/partial local cache!
-      const [attRes, marksRes, feesRes, salRes, freshLegacyAcad, freshLegacyFin] = await Promise.all([
+      const [
+        attRes,
+        marksRes,
+        feesRes,
+        salRes,
+        stuRes,
+        expRes,
+        incRes,
+        freshLegacyAcad,
+        freshLegacyFin,
+        freshLegacyStu,
+      ] = await Promise.all([
         status.tables.mmps_student_attendance.exists
           ? loadAllStudentAttendanceFromRowTable(targetSchoolId)
           : Promise.resolve(null),
@@ -3812,11 +3917,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status.tables.mmps_salary_records.exists
           ? loadAllSalaryRecordsFromRowTable(targetSchoolId)
           : Promise.resolve(null),
+        status.tables.mmps_students.exists
+          ? loadAllStudentsFromRowTable(targetSchoolId)
+          : Promise.resolve(null),
+        status.tables.mmps_expenses.exists
+          ? loadAllExpensesFromRowTable(targetSchoolId)
+          : Promise.resolve(null),
+        status.tables.mmps_income_records.exists
+          ? loadAllIncomeRecordsFromRowTable(targetSchoolId)
+          : Promise.resolve(null),
         runAutoMigrate
           ? readModuleFromSupabase(targetSchoolId, 'academic_ops', 0, 2)
           : Promise.resolve(null),
         runAutoMigrate
           ? readModuleFromSupabase(targetSchoolId, 'finance_data', 0, 2)
+          : Promise.resolve(null),
+        runAutoMigrate
+          ? readModuleFromSupabase(targetSchoolId, 'students_data', 0, 2)
           : Promise.resolve(null),
       ]);
 
@@ -3903,8 +4020,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      // 4) Merge Finance row tables (Fee Receipts + Salary Slips)
-      if ((feesRes && feesRes.ok) || (salRes && salRes.ok)) {
+      // 4) Merge Finance row tables (Fee Receipts + Salary Slips + Expenses + Other Income)
+      if (
+        (feesRes && feesRes.ok) ||
+        (salRes && salRes.ok) ||
+        (expRes && expRes.ok) ||
+        (incRes && incRes.ok)
+      ) {
         const curFin = latestStateRef.current.financeData;
         const legacyCloudFees =
           freshLegacyFin?.exists &&
@@ -3918,11 +4040,27 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           Array.isArray(freshLegacyFin.data.salaries)
             ? (freshLegacyFin.data.salaries as FinanceDataPayload['salaries'])
             : [];
+        const legacyCloudExpenses =
+          freshLegacyFin?.exists &&
+          freshLegacyFin.data &&
+          Array.isArray(freshLegacyFin.data.expenses)
+            ? (freshLegacyFin.data.expenses as FinanceDataPayload['expenses'])
+            : [];
+        const legacyCloudIncome =
+          freshLegacyFin?.exists &&
+          freshLegacyFin.data &&
+          Array.isArray(freshLegacyFin.data.incomeRecords)
+            ? (freshLegacyFin.data.incomeRecords as NonNullable<FinanceDataPayload['incomeRecords']>)
+            : [];
         const combinedLegacyFees = [...legacyCloudFees, ...(curFin.feeRecords || [])];
         const combinedLegacySalaries = [...legacyCloudSalaries, ...(curFin.salaries || [])];
+        const combinedLegacyExpenses = [...legacyCloudExpenses, ...(curFin.expenses || [])];
+        const combinedLegacyIncome = [...legacyCloudIncome, ...(curFin.incomeRecords || [])];
 
         let nextFees = curFin.feeRecords;
         let nextSalaries = curFin.salaries;
+        let nextExpenses = curFin.expenses;
+        let nextIncome = curFin.incomeRecords || [];
         let finChanged = false;
 
         if (feesRes && feesRes.ok) {
@@ -3969,17 +4107,104 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
 
+        if (expRes && expRes.ok) {
+          const { merged, missingFromDb } = mergeIdRecordsWithRowTable(
+            combinedLegacyExpenses,
+            expRes.active,
+            expRes.deletedIds
+          );
+          if (merged.length !== (curFin.expenses || []).length || expRes.active.length > 0) {
+            nextExpenses = merged;
+            finChanged = true;
+          }
+          if (runAutoMigrate && missingFromDb.length > 0) {
+            needsMigration = true;
+            migrationTasks.push(
+              saveExpensesDiffToRowTable(
+                targetSchoolId,
+                { upserted: missingFromDb, deletedIds: [] },
+                Date.now()
+              )
+            );
+          }
+        }
+
+        if (incRes && incRes.ok) {
+          const { merged, missingFromDb } = mergeIdRecordsWithRowTable(
+            combinedLegacyIncome,
+            incRes.active,
+            incRes.deletedIds
+          );
+          if (merged.length !== (curFin.incomeRecords || []).length || incRes.active.length > 0) {
+            nextIncome = merged;
+            finChanged = true;
+          }
+          if (runAutoMigrate && missingFromDb.length > 0) {
+            needsMigration = true;
+            migrationTasks.push(
+              saveIncomeRecordsDiffToRowTable(
+                targetSchoolId,
+                { upserted: missingFromDb, deletedIds: [] },
+                Date.now()
+              )
+            );
+          }
+        }
+
         if (finChanged) {
           const updatedFin: FinanceDataPayload = {
             ...curFin,
             feeRecords: nextFees,
             salaries: nextSalaries,
+            expenses: nextExpenses,
+            incomeRecords: nextIncome,
           };
           latestStateRef.current.financeData = updatedFin;
           setFinanceData(updatedFin);
           setTimeout(() => {
             saveLocalModuleBackup('finance_data', updatedFin, false, targetSchoolId, Date.now());
           }, 80);
+        }
+      }
+
+      // 5) Merge Students row table (mmps_students)
+      if (stuRes && stuRes.ok) {
+        const curStu = latestStateRef.current.studentsData;
+        const legacyCloudStudents =
+          freshLegacyStu?.exists &&
+          freshLegacyStu.data &&
+          Array.isArray(freshLegacyStu.data.students)
+            ? (freshLegacyStu.data.students as StudentsDataPayload['students'])
+            : [];
+        const combinedLegacyStudents = [...legacyCloudStudents, ...(curStu.students || [])];
+
+        const { merged, missingFromDb } = mergeIdRecordsWithRowTable(
+          combinedLegacyStudents,
+          stuRes.active,
+          stuRes.deletedIds
+        );
+
+        if (merged.length !== (curStu.students || []).length || stuRes.active.length > 0) {
+          const updatedStu: StudentsDataPayload = {
+            ...curStu,
+            students: merged,
+          };
+          latestStateRef.current.studentsData = updatedStu;
+          setStudentsData(updatedStu);
+          setTimeout(() => {
+            saveLocalModuleBackup('students_data', updatedStu, false, targetSchoolId, Date.now());
+          }, 80);
+        }
+
+        if (runAutoMigrate && missingFromDb.length > 0) {
+          needsMigration = true;
+          migrationTasks.push(
+            saveStudentsDiffToRowTable(
+              targetSchoolId,
+              { upserted: missingFromDb, deletedIds: [] },
+              Date.now()
+            )
+          );
         }
       }
 
@@ -4010,7 +4235,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       rowTablesStatus.tables.mmps_student_attendance.exists ||
       rowTablesStatus.tables.mmps_exam_marks.exists ||
       rowTablesStatus.tables.mmps_fee_records.exists ||
-      rowTablesStatus.tables.mmps_salary_records.exists;
+      rowTablesStatus.tables.mmps_salary_records.exists ||
+      rowTablesStatus.tables.mmps_students.exists ||
+      rowTablesStatus.tables.mmps_expenses.exists ||
+      rowTablesStatus.tables.mmps_income_records.exists;
     if (!anyReady) return;
 
     const targetSchoolId = (activeSchoolId || SCHOOL_ID).trim();
@@ -4099,6 +4327,57 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return next;
         });
       },
+      onStudentRow: ({ isDeleted, recordId, record }) => {
+        setStudentsData((prev) => {
+          const list = prev.students || [];
+          const idx = list.findIndex((s) => s.id === recordId);
+          if (isDeleted) {
+            if (idx < 0) return prev;
+            const next = { ...prev, students: list.filter((_, i) => i !== idx) };
+            latestStateRef.current.studentsData = next;
+            return next;
+          }
+          if (!record) return prev;
+          const nextList = idx >= 0 ? list.map((s, i) => (i === idx ? record : s)) : [record, ...list];
+          const next = { ...prev, students: nextList };
+          latestStateRef.current.studentsData = next;
+          return next;
+        });
+      },
+      onExpenseRow: ({ isDeleted, recordId, record }) => {
+        setFinanceData((prev) => {
+          const list = prev.expenses || [];
+          const idx = list.findIndex((e) => e.id === recordId);
+          if (isDeleted) {
+            if (idx < 0) return prev;
+            const next = { ...prev, expenses: list.filter((_, i) => i !== idx) };
+            latestStateRef.current.financeData = next;
+            return next;
+          }
+          if (!record) return prev;
+          const nextList = idx >= 0 ? list.map((e, i) => (i === idx ? record : e)) : [record, ...list];
+          const next = { ...prev, expenses: nextList };
+          latestStateRef.current.financeData = next;
+          return next;
+        });
+      },
+      onIncomeRecordRow: ({ isDeleted, recordId, record }) => {
+        setFinanceData((prev) => {
+          const list = prev.incomeRecords || [];
+          const idx = list.findIndex((inc) => inc.id === recordId);
+          if (isDeleted) {
+            if (idx < 0) return prev;
+            const next = { ...prev, incomeRecords: list.filter((_, i) => i !== idx) };
+            latestStateRef.current.financeData = next;
+            return next;
+          }
+          if (!record) return prev;
+          const nextList = idx >= 0 ? list.map((inc, i) => (i === idx ? record : inc)) : [record, ...list];
+          const next = { ...prev, incomeRecords: nextList };
+          latestStateRef.current.financeData = next;
+          return next;
+        });
+      },
     });
   }, [activeSchoolId, storageMode, rowTablesStatus]);
 
@@ -4115,12 +4394,19 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const rtStatus = rowTablesStatusRef.current;
         const feesRowReady = Boolean(rtStatus?.tables.mmps_fee_records.exists);
         const salariesRowReady = Boolean(rtStatus?.tables.mmps_salary_records.exists);
+        const expensesRowReady = Boolean(rtStatus?.tables.mmps_expenses.exists);
+        const incomeRowReady = Boolean(rtStatus?.tables.mmps_income_records.exists);
         const canUseInstantRowOnly =
           storageModeRef.current !== 'LOCAL_UNLIMITED' &&
           !fastPath.otherFieldsChanged &&
-          (fastPath.feesChanged || fastPath.salariesChanged) &&
+          (fastPath.feesChanged ||
+            fastPath.salariesChanged ||
+            fastPath.expensesChanged ||
+            fastPath.incomeChanged) &&
           (!fastPath.feesChanged || feesRowReady) &&
-          (!fastPath.salariesChanged || salariesRowReady);
+          (!fastPath.salariesChanged || salariesRowReady) &&
+          (!fastPath.expensesChanged || expensesRowReady) &&
+          (!fastPath.incomeChanged || incomeRowReady);
 
         // Compute exact changed rows for any active row table
         const feesDiff =
@@ -4130,6 +4416,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const salariesDiff =
           fastPath.salariesChanged && salariesRowReady
             ? diffRecordsById(prev.salaries || [], next.salaries || [])
+            : null;
+        const expensesDiff =
+          fastPath.expensesChanged && expensesRowReady
+            ? diffRecordsById(prev.expenses || [], next.expenses || [])
+            : null;
+        const incomeRowDiff =
+          fastPath.incomeChanged && incomeRowReady
+            ? diffRecordsById(prev.incomeRecords || [], next.incomeRecords || [])
             : null;
 
         if (canUseInstantRowOnly) {
@@ -4151,6 +4445,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               (salariesDiff.upserted.length > 0 || salariesDiff.deletedIds.length > 0)
             ) {
               tasks.push(saveSalaryRecordsDiffToRowTable(targetSchoolId, salariesDiff, nowMs));
+            }
+            if (
+              expensesDiff &&
+              (expensesDiff.upserted.length > 0 || expensesDiff.deletedIds.length > 0)
+            ) {
+              tasks.push(saveExpensesDiffToRowTable(targetSchoolId, expensesDiff, nowMs));
+            }
+            if (
+              incomeRowDiff &&
+              (incomeRowDiff.upserted.length > 0 || incomeRowDiff.deletedIds.length > 0)
+            ) {
+              tasks.push(saveIncomeRecordsDiffToRowTable(targetSchoolId, incomeRowDiff, nowMs));
             }
             if (tasks.length === 0) {
               markLiveSaveState('saved', 'finance_data');
@@ -4189,7 +4495,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return next;
         }
 
-        // Standard module path + mirror changed fee/salary rows to row tables if active
+        // Standard module path + mirror changed fee/salary/expense/income rows to row tables if active
         if (feesDiff && (feesDiff.upserted.length > 0 || feesDiff.deletedIds.length > 0)) {
           void trackCloudWrite(saveFeeRecordsDiffToRowTable(targetSchoolId, feesDiff, nowMs));
         }
@@ -4198,6 +4504,20 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           (salariesDiff.upserted.length > 0 || salariesDiff.deletedIds.length > 0)
         ) {
           void trackCloudWrite(saveSalaryRecordsDiffToRowTable(targetSchoolId, salariesDiff, nowMs));
+        }
+        if (
+          expensesDiff &&
+          (expensesDiff.upserted.length > 0 || expensesDiff.deletedIds.length > 0)
+        ) {
+          void trackCloudWrite(saveExpensesDiffToRowTable(targetSchoolId, expensesDiff, nowMs));
+        }
+        if (
+          incomeRowDiff &&
+          (incomeRowDiff.upserted.length > 0 || incomeRowDiff.deletedIds.length > 0)
+        ) {
+          void trackCloudWrite(
+            saveIncomeRecordsDiffToRowTable(targetSchoolId, incomeRowDiff, nowMs)
+          );
         }
 
         const { nextLedger, changed } = diffAndUpdateFeeLedger(

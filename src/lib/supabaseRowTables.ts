@@ -3,10 +3,14 @@ import {
   AcademicOpsPayload,
   AttendanceStatus,
   ExamMark,
+  ExpenseRecord,
   FeeRecord,
   FinanceDataPayload,
   SalaryRecord,
+  SchoolIncomeRecord,
+  Student,
   StudentAttendanceRecord,
+  StudentsDataPayload,
 } from '../types/erp';
 import { SCHOOL_ID } from './firebase';
 import { stripUndefinedDeep } from './normalizePayload';
@@ -16,13 +20,19 @@ export type RowTableName =
   | 'mmps_student_attendance'
   | 'mmps_exam_marks'
   | 'mmps_fee_records'
-  | 'mmps_salary_records';
+  | 'mmps_salary_records'
+  | 'mmps_students'
+  | 'mmps_expenses'
+  | 'mmps_income_records';
 
 export const ALL_ROW_TABLES: RowTableName[] = [
   'mmps_student_attendance',
   'mmps_exam_marks',
   'mmps_fee_records',
   'mmps_salary_records',
+  'mmps_students',
+  'mmps_expenses',
+  'mmps_income_records',
 ];
 
 export interface RowTablesStatus {
@@ -47,6 +57,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_student_attendance TO anon, 
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_exam_marks TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_fee_records TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_salary_records TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_students TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_expenses TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_income_records TO anon, authenticated;
 NOTIFY pgrst, 'reload schema';`;
 
 /**
@@ -135,11 +148,71 @@ CREATE TABLE IF NOT EXISTS public.mmps_salary_records (
 CREATE INDEX IF NOT EXISTS idx_mmps_salary_records_school_ts
   ON public.mmps_salary_records (school_id, updated_at_ms);
 
--- 5. Enable Row Level Security + ERP Client Policies (matches mmps_erp_modules)
+-- 5. Students Master Table (1 row per student — 0.2s Add/Edit/Promote)
+CREATE TABLE IF NOT EXISTS public.mmps_students (
+  school_id TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  admission_no TEXT NOT NULL DEFAULT '',
+  class_name TEXT NOT NULL DEFAULT '',
+  section TEXT NOT NULL DEFAULT 'A',
+  student_name TEXT NOT NULL DEFAULT '',
+  guardian_phone TEXT NOT NULL DEFAULT '',
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at_ms BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (school_id, record_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mmps_students_school_class
+  ON public.mmps_students (school_id, class_name);
+CREATE INDEX IF NOT EXISTS idx_mmps_students_school_ts
+  ON public.mmps_students (school_id, updated_at_ms);
+
+-- 6. School Expenses Table (1 row per expense voucher/entry)
+CREATE TABLE IF NOT EXISTS public.mmps_expenses (
+  school_id TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  expense_date TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  amount NUMERIC NOT NULL DEFAULT 0,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at_ms BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (school_id, record_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mmps_expenses_school_date
+  ON public.mmps_expenses (school_id, expense_date);
+CREATE INDEX IF NOT EXISTS idx_mmps_expenses_school_ts
+  ON public.mmps_expenses (school_id, updated_at_ms);
+
+-- 7. School Other Income Table (1 row per income voucher/entry)
+CREATE TABLE IF NOT EXISTS public.mmps_income_records (
+  school_id TEXT NOT NULL,
+  record_id TEXT NOT NULL,
+  income_date TEXT NOT NULL DEFAULT '',
+  category TEXT NOT NULL DEFAULT '',
+  voucher_no TEXT NOT NULL DEFAULT '',
+  amount NUMERIC NOT NULL DEFAULT 0,
+  payload JSONB NOT NULL DEFAULT '{}'::jsonb,
+  is_deleted BOOLEAN NOT NULL DEFAULT FALSE,
+  updated_at_ms BIGINT NOT NULL DEFAULT 0,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (school_id, record_id)
+);
+CREATE INDEX IF NOT EXISTS idx_mmps_income_records_school_date
+  ON public.mmps_income_records (school_id, income_date);
+CREATE INDEX IF NOT EXISTS idx_mmps_income_records_school_ts
+  ON public.mmps_income_records (school_id, updated_at_ms);
+
+-- 8. Enable Row Level Security + ERP Client Policies (all 7 Row-Level Tables)
 ALTER TABLE public.mmps_student_attendance ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mmps_exam_marks ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mmps_fee_records ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mmps_salary_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mmps_students ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mmps_expenses ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.mmps_income_records ENABLE ROW LEVEL SECURITY;
 
 DO $$
 BEGIN
@@ -155,25 +228,40 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'mmps_salary_records' AND policyname = 'mmps_salary_records_all') THEN
     CREATE POLICY mmps_salary_records_all ON public.mmps_salary_records FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'mmps_students' AND policyname = 'mmps_students_all') THEN
+    CREATE POLICY mmps_students_all ON public.mmps_students FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'mmps_expenses' AND policyname = 'mmps_expenses_all') THEN
+    CREATE POLICY mmps_expenses_all ON public.mmps_expenses FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public' AND tablename = 'mmps_income_records' AND policyname = 'mmps_income_records_all') THEN
+    CREATE POLICY mmps_income_records_all ON public.mmps_income_records FOR ALL TO anon, authenticated USING (true) WITH CHECK (true);
+  END IF;
 END $$;
 
--- 6. Grant Table Privileges to anon & authenticated roles (REQUIRED for PostgREST API access!)
+-- 9. Grant Table Privileges to anon & authenticated roles (REQUIRED for PostgREST API access!)
 GRANT USAGE ON SCHEMA public TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_student_attendance TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_exam_marks TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_fee_records TO anon, authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_salary_records TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_students TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_expenses TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.mmps_income_records TO anon, authenticated;
 
--- 7. Enable Live Realtime Streaming on all 4 Row-Level Tables
+-- 10. Enable Live Realtime Streaming on all 7 Row-Level Tables
 DO $$
 BEGIN
   BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.mmps_student_attendance; EXCEPTION WHEN duplicate_object THEN NULL; END;
   BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.mmps_exam_marks; EXCEPTION WHEN duplicate_object THEN NULL; END;
   BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.mmps_fee_records; EXCEPTION WHEN duplicate_object THEN NULL; END;
   BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.mmps_salary_records; EXCEPTION WHEN duplicate_object THEN NULL; END;
+  BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.mmps_students; EXCEPTION WHEN duplicate_object THEN NULL; END;
+  BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.mmps_expenses; EXCEPTION WHEN duplicate_object THEN NULL; END;
+  BEGIN ALTER PUBLICATION supabase_realtime ADD TABLE public.mmps_income_records; EXCEPTION WHEN duplicate_object THEN NULL; END;
 END $$;
 
--- 8. Reload Supabase API Schema Cache Immediately
+-- 11. Reload Supabase API Schema Cache Immediately
 NOTIFY pgrst, 'reload schema';
 `;
 
@@ -220,6 +308,9 @@ export async function probeSupabaseRowTables(
       mmps_exam_marks: { exists: false, rowCount: 0 },
       mmps_fee_records: { exists: false, rowCount: 0 },
       mmps_salary_records: { exists: false, rowCount: 0 },
+      mmps_students: { exists: false, rowCount: 0 },
+      mmps_expenses: { exists: false, rowCount: 0 },
+      mmps_income_records: { exists: false, rowCount: 0 },
     },
   };
 
@@ -396,16 +487,35 @@ export function detectFinanceRowFastPath(
 ): {
   feesChanged: boolean;
   salariesChanged: boolean;
+  expensesChanged: boolean;
+  incomeChanged: boolean;
   otherFieldsChanged: boolean;
 } {
   const feesChanged = prev.feeRecords !== next.feeRecords;
   const salariesChanged = prev.salaries !== next.salaries;
-  const otherFieldsChanged =
-    prev.feeStructures !== next.feeStructures ||
-    prev.expenses !== next.expenses ||
-    prev.incomeRecords !== next.incomeRecords;
+  const expensesChanged = prev.expenses !== next.expenses;
+  const incomeChanged = prev.incomeRecords !== next.incomeRecords;
+  const otherFieldsChanged = prev.feeStructures !== next.feeStructures;
 
-  return { feesChanged, salariesChanged, otherFieldsChanged };
+  return { feesChanged, salariesChanged, expensesChanged, incomeChanged, otherFieldsChanged };
+}
+
+export function detectStudentsRowFastPath(
+  prev: StudentsDataPayload,
+  next: StudentsDataPayload
+): {
+  studentsChanged: boolean;
+  otherFieldsChanged: boolean;
+} {
+  const studentsChanged = prev.students !== next.students;
+  const otherFieldsChanged =
+    prev.studentRouteMap !== next.studentRouteMap ||
+    prev.studentCustomFees !== next.studentCustomFees ||
+    prev.studentPreviousDues !== next.studentPreviousDues ||
+    prev.studentDiscounts !== next.studentDiscounts ||
+    prev.admissionRequests !== next.admissionRequests;
+
+  return { studentsChanged, otherFieldsChanged };
 }
 
 // =========================================================================
@@ -519,6 +629,43 @@ async function upsertRowChunkWithRetry(
   return { ok: false, error: 'Retry exhausted' };
 }
 
+// Short-lived echo cache so own 0.2s row saves never cause redundant Realtime re-renders/flicker
+const localRowEchoMap = new Map<string, number>();
+
+function recordLocalRowEchoes(
+  table: RowTableName,
+  schoolId: string,
+  rows: Record<string, unknown>[],
+  updatedAtMs: number
+): void {
+  const now = Date.now();
+  // Prune old entries occasionally to keep memory tiny
+  if (localRowEchoMap.size > 2000) {
+    for (const [k, ts] of localRowEchoMap.entries()) {
+      if (now - ts > 8000) localRowEchoMap.delete(k);
+    }
+  }
+  for (const row of rows) {
+    const key = getQueueItemKey(table, schoolId, row);
+    localRowEchoMap.set(key, updatedAtMs);
+  }
+}
+
+function isOwnRecentRowEcho(
+  table: RowTableName,
+  schoolId: string,
+  row: Record<string, unknown>,
+  incomingUpdatedAtMs: number
+): boolean {
+  const key = getQueueItemKey(table, schoolId, row);
+  const lastLocalTs = localRowEchoMap.get(key);
+  if (!lastLocalTs) return false;
+  if (incomingUpdatedAtMs <= lastLocalTs && Date.now() - lastLocalTs < 6000) {
+    return true;
+  }
+  return false;
+}
+
 async function upsertTableRowsBatched(
   table: RowTableName,
   schoolId: string,
@@ -528,6 +675,7 @@ async function upsertTableRowsBatched(
   queueOnFailure = true
 ): Promise<{ ok: boolean; error?: string }> {
   if (rows.length === 0) return { ok: true };
+  recordLocalRowEchoes(table, schoolId, rows, updatedAtMs);
 
   // Split into safe 400-row chunks and run up to 4 chunks in parallel
   const chunks: Record<string, unknown>[][] = [];
@@ -783,6 +931,144 @@ export async function saveSalaryRecordsDiffToRowTable(
   );
 }
 
+export async function saveStudentsDiffToRowTable(
+  targetSchoolId: string,
+  diff: GenericIdRowDiff<Student>,
+  updatedAtMs: number
+): Promise<{ ok: boolean; error?: string }> {
+  const schoolId = cleanSchoolId(targetSchoolId);
+  const nowIso = new Date().toISOString();
+  const rows: Record<string, unknown>[] = [];
+
+  for (const rec of diff.upserted) {
+    if (!rec?.id) continue;
+    rows.push({
+      school_id: schoolId,
+      record_id: rec.id,
+      admission_no: String(rec.admissionNo || ''),
+      class_name: String(rec.className || ''),
+      section: String(rec.section || 'A'),
+      student_name: `${rec.firstName || ''} ${rec.lastName || ''}`.trim(),
+      guardian_phone: String(rec.guardianPhone || ''),
+      payload: stripUndefinedDeep(rec as unknown as Record<string, unknown>),
+      is_deleted: false,
+      updated_at_ms: updatedAtMs,
+      updated_at: nowIso,
+    });
+  }
+  for (const id of diff.deletedIds) {
+    if (!id) continue;
+    rows.push({
+      school_id: schoolId,
+      record_id: id,
+      payload: {},
+      is_deleted: true,
+      updated_at_ms: updatedAtMs,
+      updated_at: nowIso,
+    });
+  }
+
+  return upsertTableRowsBatched(
+    'mmps_students',
+    schoolId,
+    'school_id,record_id',
+    rows,
+    updatedAtMs,
+    true
+  );
+}
+
+export async function saveExpensesDiffToRowTable(
+  targetSchoolId: string,
+  diff: GenericIdRowDiff<ExpenseRecord>,
+  updatedAtMs: number
+): Promise<{ ok: boolean; error?: string }> {
+  const schoolId = cleanSchoolId(targetSchoolId);
+  const nowIso = new Date().toISOString();
+  const rows: Record<string, unknown>[] = [];
+
+  for (const rec of diff.upserted) {
+    if (!rec?.id) continue;
+    rows.push({
+      school_id: schoolId,
+      record_id: rec.id,
+      expense_date: String(rec.date || ''),
+      category: String(rec.category || ''),
+      amount: Number(rec.amount || 0),
+      payload: stripUndefinedDeep(rec as unknown as Record<string, unknown>),
+      is_deleted: false,
+      updated_at_ms: updatedAtMs,
+      updated_at: nowIso,
+    });
+  }
+  for (const id of diff.deletedIds) {
+    if (!id) continue;
+    rows.push({
+      school_id: schoolId,
+      record_id: id,
+      payload: {},
+      is_deleted: true,
+      updated_at_ms: updatedAtMs,
+      updated_at: nowIso,
+    });
+  }
+
+  return upsertTableRowsBatched(
+    'mmps_expenses',
+    schoolId,
+    'school_id,record_id',
+    rows,
+    updatedAtMs,
+    true
+  );
+}
+
+export async function saveIncomeRecordsDiffToRowTable(
+  targetSchoolId: string,
+  diff: GenericIdRowDiff<SchoolIncomeRecord>,
+  updatedAtMs: number
+): Promise<{ ok: boolean; error?: string }> {
+  const schoolId = cleanSchoolId(targetSchoolId);
+  const nowIso = new Date().toISOString();
+  const rows: Record<string, unknown>[] = [];
+
+  for (const rec of diff.upserted) {
+    if (!rec?.id) continue;
+    rows.push({
+      school_id: schoolId,
+      record_id: rec.id,
+      income_date: String(rec.date || ''),
+      category: String(rec.category || ''),
+      voucher_no: String(rec.voucherNo || ''),
+      amount: Number(rec.amount || 0),
+      payload: stripUndefinedDeep(rec as unknown as Record<string, unknown>),
+      is_deleted: false,
+      updated_at_ms: updatedAtMs,
+      updated_at: nowIso,
+    });
+  }
+  for (const id of diff.deletedIds) {
+    if (!id) continue;
+    rows.push({
+      school_id: schoolId,
+      record_id: id,
+      payload: {},
+      is_deleted: true,
+      updated_at_ms: updatedAtMs,
+      updated_at: nowIso,
+    });
+  }
+
+  return upsertTableRowsBatched(
+    'mmps_income_records',
+    schoolId,
+    'school_id,record_id',
+    rows,
+    updatedAtMs,
+    true
+  );
+}
+
 export async function flushPendingRowQueue(targetSchoolId: string): Promise<{
   flushedCount: number;
   remainingCount: number;
@@ -946,7 +1232,13 @@ export async function loadAllStudentAttendanceFromRowTable(targetSchoolId: strin
 }
 
 async function loadGenericJsonbTable<T extends { id: string }>(
-  table: 'mmps_exam_marks' | 'mmps_fee_records' | 'mmps_salary_records',
+  table:
+    | 'mmps_exam_marks'
+    | 'mmps_fee_records'
+    | 'mmps_salary_records'
+    | 'mmps_students'
+    | 'mmps_expenses'
+    | 'mmps_income_records',
   targetSchoolId: string
 ): Promise<{
   ok: boolean;
@@ -994,6 +1286,18 @@ export function loadAllFeeRecordsFromRowTable(targetSchoolId: string) {
 
 export function loadAllSalaryRecordsFromRowTable(targetSchoolId: string) {
   return loadGenericJsonbTable<SalaryRecord>('mmps_salary_records', targetSchoolId);
+}
+
+export function loadAllStudentsFromRowTable(targetSchoolId: string) {
+  return loadGenericJsonbTable<Student>('mmps_students', targetSchoolId);
+}
+
+export function loadAllExpensesFromRowTable(targetSchoolId: string) {
+  return loadGenericJsonbTable<ExpenseRecord>('mmps_expenses', targetSchoolId);
+}
+
+export function loadAllIncomeRecordsFromRowTable(targetSchoolId: string) {
+  return loadGenericJsonbTable<SchoolIncomeRecord>('mmps_income_records', targetSchoolId);
 }
 
 // =========================================================================
@@ -1094,6 +1398,24 @@ export interface RowTableRealtimeHandlers {
     record?: SalaryRecord;
     updatedAtMs: number;
   }) => void;
+  onStudentRow?: (event: {
+    isDeleted: boolean;
+    recordId: string;
+    record?: Student;
+    updatedAtMs: number;
+  }) => void;
+  onExpenseRow?: (event: {
+    isDeleted: boolean;
+    recordId: string;
+    record?: ExpenseRecord;
+    updatedAtMs: number;
+  }) => void;
+  onIncomeRecordRow?: (event: {
+    isDeleted: boolean;
+    recordId: string;
+    record?: SchoolIncomeRecord;
+    updatedAtMs: number;
+  }) => void;
 }
 
 export function subscribeSupabaseRowTables(
@@ -1120,13 +1442,15 @@ export function subscribeSupabaseRowTables(
         (change) => {
           const row = (change.new || change.old) as Record<string, unknown> | undefined;
           if (!row || !row.student_id || !row.att_date) return;
+          const updatedAtMs = Number(row.updated_at_ms || Date.now());
+          if (isOwnRecentRowEcho('mmps_student_attendance', schoolId, row, updatedAtMs)) return;
           const isDeleted = change.eventType === 'DELETE' || Boolean(row.is_deleted);
           handlers.onAttendanceRow({
             isDeleted,
             studentId: String(row.student_id).trim(),
             date: String(row.att_date).trim(),
             record: isDeleted ? undefined : fromAttendanceDbRow(row),
-            updatedAtMs: Number(row.updated_at_ms || Date.now()),
+            updatedAtMs,
           });
         }
       )
@@ -1141,6 +1465,8 @@ export function subscribeSupabaseRowTables(
         (change) => {
           const row = (change.new || change.old) as Record<string, unknown> | undefined;
           if (!row || !row.record_id) return;
+          const updatedAtMs = Number(row.updated_at_ms || Date.now());
+          if (isOwnRecentRowEcho('mmps_exam_marks', schoolId, row, updatedAtMs)) return;
           const isDeleted = change.eventType === 'DELETE' || Boolean(row.is_deleted);
           const recId = String(row.record_id).trim();
           handlers.onExamMarkRow({
@@ -1150,7 +1476,7 @@ export function subscribeSupabaseRowTables(
               !isDeleted && row.payload && typeof row.payload === 'object'
                 ? ({ ...(row.payload as Record<string, unknown>), id: recId } as ExamMark)
                 : undefined,
-            updatedAtMs: Number(row.updated_at_ms || Date.now()),
+            updatedAtMs,
           });
         }
       )
@@ -1165,6 +1491,8 @@ export function subscribeSupabaseRowTables(
         (change) => {
           const row = (change.new || change.old) as Record<string, unknown> | undefined;
           if (!row || !row.record_id) return;
+          const updatedAtMs = Number(row.updated_at_ms || Date.now());
+          if (isOwnRecentRowEcho('mmps_fee_records', schoolId, row, updatedAtMs)) return;
           const isDeleted = change.eventType === 'DELETE' || Boolean(row.is_deleted);
           const recId = String(row.record_id).trim();
           handlers.onFeeRecordRow({
@@ -1174,7 +1502,7 @@ export function subscribeSupabaseRowTables(
               !isDeleted && row.payload && typeof row.payload === 'object'
                 ? ({ ...(row.payload as Record<string, unknown>), id: recId } as FeeRecord)
                 : undefined,
-            updatedAtMs: Number(row.updated_at_ms || Date.now()),
+            updatedAtMs,
           });
         }
       )
@@ -1189,6 +1517,8 @@ export function subscribeSupabaseRowTables(
         (change) => {
           const row = (change.new || change.old) as Record<string, unknown> | undefined;
           if (!row || !row.record_id) return;
+          const updatedAtMs = Number(row.updated_at_ms || Date.now());
+          if (isOwnRecentRowEcho('mmps_salary_records', schoolId, row, updatedAtMs)) return;
           const isDeleted = change.eventType === 'DELETE' || Boolean(row.is_deleted);
           const recId = String(row.record_id).trim();
           handlers.onSalaryRecordRow({
@@ -1198,7 +1528,88 @@ export function subscribeSupabaseRowTables(
               !isDeleted && row.payload && typeof row.payload === 'object'
                 ? ({ ...(row.payload as Record<string, unknown>), id: recId } as SalaryRecord)
                 : undefined,
-            updatedAtMs: Number(row.updated_at_ms || Date.now()),
+            updatedAtMs,
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'mmps_students',
+          filter: `school_id=eq.${schoolId}`,
+        },
+        (change) => {
+          if (!handlers.onStudentRow) return;
+          const row = (change.new || change.old) as Record<string, unknown> | undefined;
+          if (!row || !row.record_id) return;
+          const updatedAtMs = Number(row.updated_at_ms || Date.now());
+          if (isOwnRecentRowEcho('mmps_students', schoolId, row, updatedAtMs)) return;
+          const isDeleted = change.eventType === 'DELETE' || Boolean(row.is_deleted);
+          const recId = String(row.record_id).trim();
+          handlers.onStudentRow({
+            isDeleted,
+            recordId: recId,
+            record:
+              !isDeleted && row.payload && typeof row.payload === 'object'
+                ? ({ ...(row.payload as Record<string, unknown>), id: recId } as Student)
+                : undefined,
+            updatedAtMs,
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'mmps_expenses',
+          filter: `school_id=eq.${schoolId}`,
+        },
+        (change) => {
+          if (!handlers.onExpenseRow) return;
+          const row = (change.new || change.old) as Record<string, unknown> | undefined;
+          if (!row || !row.record_id) return;
+          const updatedAtMs = Number(row.updated_at_ms || Date.now());
+          if (isOwnRecentRowEcho('mmps_expenses', schoolId, row, updatedAtMs)) return;
+          const isDeleted = change.eventType === 'DELETE' || Boolean(row.is_deleted);
+          const recId = String(row.record_id).trim();
+          handlers.onExpenseRow({
+            isDeleted,
+            recordId: recId,
+            record:
+              !isDeleted && row.payload && typeof row.payload === 'object'
+                ? ({ ...(row.payload as Record<string, unknown>), id: recId } as ExpenseRecord)
+                : undefined,
+            updatedAtMs,
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'mmps_income_records',
+          filter: `school_id=eq.${schoolId}`,
+        },
+        (change) => {
+          if (!handlers.onIncomeRecordRow) return;
+          const row = (change.new || change.old) as Record<string, unknown> | undefined;
+          if (!row || !row.record_id) return;
+          const updatedAtMs = Number(row.updated_at_ms || Date.now());
+          if (isOwnRecentRowEcho('mmps_income_records', schoolId, row, updatedAtMs)) return;
+          const isDeleted = change.eventType === 'DELETE' || Boolean(row.is_deleted);
+          const recId = String(row.record_id).trim();
+          handlers.onIncomeRecordRow({
+            isDeleted,
+            recordId: recId,
+            record:
+              !isDeleted && row.payload && typeof row.payload === 'object'
+                ? ({ ...(row.payload as Record<string, unknown>), id: recId } as SchoolIncomeRecord)
+                : undefined,
+            updatedAtMs,
           });
         }
       )
