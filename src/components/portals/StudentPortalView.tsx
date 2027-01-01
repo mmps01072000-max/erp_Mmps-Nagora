@@ -23,6 +23,7 @@ import {
   IndianRupee,
   KeyRound,
   Layers,
+  LayoutGrid,
   Lock,
   LogOut,
   MapPin,
@@ -34,6 +35,7 @@ import {
   Search,
   Send,
   ShieldCheck,
+  Sparkles,
   User as UserIcon,
   Users,
   Video,
@@ -90,6 +92,118 @@ import { UserManualPdfModal } from '../manual/UserManualPdfModal';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { getTodayWeekdayName } from '../../lib/teacherAssignmentUtils';
 import { StudentBusTrackingTab } from '../transport/StudentBusTrackingTab';
+import { websiteSoundEngine } from '../../lib/websiteSoundEngine';
+import { resolveBrandSizing } from '../../lib/brandSizingUtils';
+
+const STUDENT_GLOSSY_MIX_PALETTES = [
+  'from-[#34d399] via-[#10b981] to-[#047857] text-white border-[#a7f3d0]/85',
+  'from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border-[#bae6fd]/85',
+  'from-[#fde047] via-[#f59e0b] to-[#b45309] text-[#3b1506] border-[#fef08a]',
+  'from-[#fb7185] via-[#e11d48] to-[#9f1239] text-white border-[#fecdd3]/85',
+  'from-[#c084fc] via-[#9333ea] to-[#581c87] text-white border-[#e9d5ff]/85',
+  'from-[#2dd4bf] via-[#0d9488] to-[#115e59] text-white border-[#99f6e4]/85',
+  'from-[#fb923c] via-[#ea580c] to-[#9a3412] text-white border-[#fed7aa]/85',
+  'from-[#818cf8] via-[#4f46e5] to-[#312e81] text-white border-[#c7d2fe]/85',
+  'from-[#f472b6] via-[#db2777] to-[#831843] text-white border-[#fbcfe8]/85',
+  'from-[#ef4444] via-[#991b1b] to-[#5e1410] text-amber-50 border-[#f5c46b]/85',
+];
+
+const STUDENT_SIDEBAR_SUB_PALETTES = [
+  'from-[#10b981] via-[#059669] to-[#065f46] text-white border-[#6ee7b7]/65',
+  'from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border-[#93c5fd]/65',
+  'from-[#f59e0b] via-[#d97706] to-[#92400e] text-white border-[#fde68a]/70',
+  'from-[#fb7185] via-[#e11d48] to-[#881337] text-white border-[#fda4af]/65',
+  'from-[#a855f7] via-[#7e22ce] to-[#581c87] text-white border-[#d8b4fe]/65',
+  'from-[#14b8a6] via-[#0f766e] to-[#134e4a] text-white border-[#5eead4]/65',
+  'from-[#fb923c] via-[#ea580c] to-[#9a3412] text-white border-[#fdba74]/65',
+  'from-[#6366f1] via-[#4338ca] to-[#312e81] text-white border-[#a5b4fc]/65',
+];
+
+const STUDENT_MAIN_NAV_THEMES: Record<
+  string,
+  { activeGrad: string; iconBg: string; hubHeader: string }
+> = {
+  student_overview: {
+    activeGrad: 'bg-gradient-to-b from-[#ef4444] via-[#D90429] to-[#881337]',
+    iconBg: 'bg-rose-500/25 text-rose-200',
+    hubHeader: 'bg-gradient-to-r from-[#9b2615] to-[#c95615]',
+  },
+  student_attendance: {
+    activeGrad: 'bg-gradient-to-b from-[#34d399] via-[#10b981] to-[#047857]',
+    iconBg: 'bg-emerald-500/25 text-emerald-200',
+    hubHeader: 'bg-gradient-to-r from-[#128a52] to-[#23a668]',
+  },
+  student_fees: {
+    activeGrad: 'bg-gradient-to-b from-[#fbbf24] via-[#d97706] to-[#92400e]',
+    iconBg: 'bg-amber-500/25 text-amber-200',
+    hubHeader: 'bg-gradient-to-r from-[#c98412] to-[#e0a224]',
+  },
+  student_admit_card: {
+    activeGrad: 'bg-gradient-to-b from-[#38bdf8] via-[#2563eb] to-[#1e3a8a]',
+    iconBg: 'bg-sky-500/25 text-sky-200',
+    hubHeader: 'bg-gradient-to-r from-[#1f56b5] to-[#2c72d6]',
+  },
+  student_report_card: {
+    activeGrad: 'bg-gradient-to-b from-[#c084fc] via-[#9333ea] to-[#581c87]',
+    iconBg: 'bg-purple-500/25 text-purple-200',
+    hubHeader: 'bg-gradient-to-r from-[#7c30b5] to-[#9333ea]',
+  },
+  student_homework: {
+    activeGrad: 'bg-gradient-to-b from-[#2dd4bf] via-[#0d9488] to-[#115e59]',
+    iconBg: 'bg-teal-500/25 text-teal-200',
+    hubHeader: 'bg-gradient-to-r from-[#0f8574] to-[#1aa18e]',
+  },
+  student_bus_tracking: {
+    activeGrad: 'bg-gradient-to-b from-[#fb923c] via-[#ea580c] to-[#9a3412]',
+    iconBg: 'bg-orange-500/25 text-orange-200',
+    hubHeader: 'bg-gradient-to-r from-[#c2410c] to-[#ea580c]',
+  },
+};
+
+const STUDENT_HUB_TILE_STYLES = [
+  {
+    border: 'border-[#118c54]',
+    bg: 'bg-gradient-to-r from-[#f1fbf6] via-white to-[#def5ea]',
+    iconBg: 'bg-[#118c54] text-white',
+    title: 'text-[#0c663d]',
+    arrow: 'bg-[#c9efd6] text-[#0c663d]',
+  },
+  {
+    border: 'border-[#2157b8]',
+    bg: 'bg-gradient-to-r from-[#f0f6ff] via-white to-[#dce8ff]',
+    iconBg: 'bg-[#2157b8] text-white',
+    title: 'text-[#18418c]',
+    arrow: 'bg-[#d0e1ff] text-[#18418c]',
+  },
+  {
+    border: 'border-[#cc234d]',
+    bg: 'bg-gradient-to-r from-[#fff3f6] via-white to-[#fadce5]',
+    iconBg: 'bg-[#cc234d] text-white',
+    title: 'text-[#9e1637]',
+    arrow: 'bg-[#f4c0cf] text-[#9e1637]',
+  },
+  {
+    border: 'border-[#c98412]',
+    bg: 'bg-gradient-to-r from-[#fffbf0] via-white to-[#faecc8]',
+    iconBg: 'bg-[#c98412] text-white',
+    title: 'text-[#8c5a06]',
+    arrow: 'bg-[#f5dfa4] text-[#8c5a06]',
+  },
+  {
+    border: 'border-[#7c30b5]',
+    bg: 'bg-gradient-to-r from-[#faf3ff] via-white to-[#ebd6fc]',
+    iconBg: 'bg-[#7c30b5] text-white',
+    title: 'text-[#5b1f8a]',
+    arrow: 'bg-[#e3c4fa] text-[#5b1f8a]',
+  },
+  {
+    border: 'border-[#0f8699]',
+    bg: 'bg-gradient-to-r from-[#f0fbfd] via-white to-[#d6f2f7]',
+    iconBg: 'bg-[#0f8699] text-white',
+    title: 'text-[#0b5e6c]',
+    arrow: 'bg-[#c5ecf3] text-[#0b5e6c]',
+  },
+];
 
 export const STUDENT_PORTAL_TABS = [
   {
@@ -275,6 +389,12 @@ export const StudentPortalView: React.FC = () => {
   const [hwSubjectFilter, setHwSubjectFilter] = useState<string>('ALL');
   const [hwSearchQuery, setHwSearchQuery] = useState<string>('');
   const [completedHwIds, setCompletedHwIds] = useState<string[]>([]);
+  const [hubSearchQuery, setHubSearchQuery] = useState<string>('');
+  const brandSizing = resolveBrandSizing(coreDirectory.settings);
+  const formattedTodayPill = useMemo(
+    () => new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }),
+    []
+  );
 
   // Determine which student panels Super Admin has allowed for STUDENT role
   const allowedStudentTabs = useMemo(() => {
@@ -1511,13 +1631,51 @@ export const StudentPortalView: React.FC = () => {
         { id: 's2', name: '2026-27', isActive: true },
       ];
 
+  const playPortalClick = () => {
+    try {
+      websiteSoundEngine.playClick('primary');
+    } catch {
+      // Ignore audio errors
+    }
+  };
+
+  const getAllowedSubMenusForTab = (tabId: string) => {
+    const stuPerms = accessControl.permissions?.STUDENT || [];
+    return (STUDENT_SUB_MENUS[tabId] || []).filter(
+      (sub) => !stuPerms.includes(`!sub:${tabId}:${sub.id}`)
+    );
+  };
+
+  const navigateToStudentMenu = (tabId: string, subMenuId?: string) => {
+    playPortalClick();
+    setSiblingViewMode('INDIVIDUAL');
+    setActiveTab(tabId);
+    setExpandedMenuId(tabId);
+    const subMenus = getAllowedSubMenusForTab(tabId);
+    const resolvedSub = subMenuId || subMenus[0]?.id || 'main_dashboard';
+    setActiveSubMenuId(resolvedSub);
+    setMobileDrawerOpen(false);
+    window.setTimeout(() => {
+      const targetEl = document.getElementById(`stu-sub-${resolvedSub}`);
+      if (targetEl) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 80);
+  };
+
+  const activeMainTabMeta =
+    allowedStudentTabs.find((t) => t.id === activeTab) || allowedStudentTabs[0];
+  const activeTabSubMenus = getAllowedSubMenusForTab(activeTab);
+  const activeSubMenuMeta =
+    activeTabSubMenus.find((s) => s.id === activeSubMenuId) || activeTabSubMenus[0];
+
   return (
-    <div className="h-screen w-full max-w-[100vw] overflow-hidden bg-gradient-to-br from-sky-100/90 via-indigo-50/80 to-rose-100/75 text-slate-900 flex flex-col">
+    <div className="mmps-royal-erp-shell mmps-cashbook-canvas h-screen w-full max-w-[100vw] overflow-hidden text-slate-900 flex flex-col">
       {/* Top Royal Accent Strip */}
-      <div className="h-2 shrink-0 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8] no-print" />
+      <div className="h-2 shrink-0 bg-gradient-to-r from-[#5e1410] via-[#f5c46b] to-[#c95615] no-print" />
 
       {/* Top Student Portal Header Bar Locked Inside Visible Screen: 3-Line Menu Toggle + Session + Language + User Photo, Role, ID & Logout */}
-      <header className="w-full max-w-full bg-white/95 backdrop-blur-md border-b-2 border-blue-200 px-2.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-xs shrink-0 z-30 no-print overflow-x-hidden">
+      <header className="w-full max-w-full bg-white/95 backdrop-blur-md border-b-2 border-[#dfc79c] px-2.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm shrink-0 z-30 no-print overflow-x-hidden">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           {/* 3-Line Hamburger Menu Button (मेनू व सब-मेनू टॉगल) */}
           <button
@@ -1534,7 +1692,7 @@ export const StudentPortalView: React.FC = () => {
                 ? 'मेनू और सब-मेनू खोलें / बंद करें (Toggle Menu & Sub-Menus)'
                 : 'Open / Close Menu & Sub-Menus'
             }
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-[#0B1D51] to-[#0018A8] hover:from-[#0018A8] hover:to-[#D90429] text-white shadow-xs cursor-pointer shrink-0 transition-all"
+            className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#0B1D51] via-[#132C7A] to-slate-950 text-amber-200 border border-amber-300/80 cursor-pointer shrink-0 transition-all"
           >
             <Menu className="w-4 h-4 sm:w-5 sm:h-5" />
             <span className="text-[11px] sm:text-xs font-extrabold">
@@ -1544,33 +1702,39 @@ export const StudentPortalView: React.FC = () => {
 
           {/* Student Portal Back / Next Navigation Buttons */}
           <div
-            className="inline-flex items-center rounded-lg border border-blue-200 bg-blue-50/80 p-0.5 shrink-0 shadow-2xs"
+            className="inline-flex items-center rounded-full border border-[#dfc79c] bg-[#fdf7e9] p-0.5 shrink-0 shadow-2xs"
             role="group"
             aria-label={lang === 'hi' ? 'पिछली व अगली स्क्रीन' : 'Back and Next Screen'}
           >
             <button
               type="button"
               disabled={!canStuGoBack}
-              onClick={handleStuBack}
+              onClick={() => {
+                playPortalClick();
+                handleStuBack();
+              }}
               title={lang === 'hi' ? 'पिछली स्क्रीन (Alt + ←)' : 'Previous Screen (Alt + ←)'}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+              className={`mmps-no-3d inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-colors whitespace-nowrap ${
                 canStuGoBack
-                  ? 'text-[#0B1D51] hover:bg-[#0B1D51] hover:text-white cursor-pointer'
+                  ? 'text-[#7a1e14] hover:bg-[#7a1e14] hover:text-amber-100 cursor-pointer'
                   : 'text-slate-400 cursor-not-allowed'
               }`}
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">{lang === 'hi' ? 'पीछे' : 'Back'}</span>
             </button>
-            <span className="w-px h-4 bg-blue-200/80" />
+            <span className="w-px h-4 bg-[#dfc79c]" />
             <button
               type="button"
               disabled={!canStuGoForward}
-              onClick={handleStuForward}
+              onClick={() => {
+                playPortalClick();
+                handleStuForward();
+              }}
               title={lang === 'hi' ? 'अगली स्क्रीन (Alt + →)' : 'Next Screen (Alt + →)'}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-extrabold transition-colors whitespace-nowrap ${
+              className={`mmps-no-3d inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-colors whitespace-nowrap ${
                 canStuGoForward
-                  ? 'text-[#0B1D51] hover:bg-[#0B1D51] hover:text-white cursor-pointer'
+                  ? 'text-[#7a1e14] hover:bg-[#7a1e14] hover:text-amber-100 cursor-pointer'
                   : 'text-slate-400 cursor-not-allowed'
               }`}
             >
@@ -1598,12 +1762,17 @@ export const StudentPortalView: React.FC = () => {
                 <img
                   src={schoolLogo}
                   alt="Madani Memorial Public School"
-                  className="h-9 sm:h-11 w-[200px] sm:w-[270px] object-fill block"
+                  style={{
+                    width: `${brandSizing.headerBarWidthPx}px`,
+                    height: `${brandSizing.headerBarHeightPx}px`,
+                    objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
+                  }}
+                  className="max-w-[270px] block"
                   referrerPolicy="no-referrer"
                 />
               </div>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gradient-to-r from-[#0018A8] to-[#D90429] text-white text-[10px] font-extrabold shrink-0">
-                <GraduationCap className="w-3 h-3" />
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gradient-to-b from-[#ef4444] via-[#D90429] to-[#9b031d] text-white border border-amber-300/80 text-[10px] font-extrabold shrink-0 shadow-2xs">
+                <GraduationCap className="w-3 h-3 text-amber-200" />
                 <span>{lang === 'hi' ? 'छात्र पोर्टल' : 'Student Portal'}</span>
               </span>
             </div>
@@ -1616,10 +1785,10 @@ export const StudentPortalView: React.FC = () => {
         {/* Right Side (Always Visible on Main Screen): Session + Language + Student Photo, Name, Role, ID & Logout */}
         <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end ml-auto">
           {/* Academic Session Selector */}
-          <div className="flex items-center gap-1 bg-blue-50/90 border border-blue-200 rounded-lg px-2 py-1 shrink-0">
+          <div className="flex items-center gap-1 bg-[#fdf7e9] border border-[#dfc79c] rounded-full px-2.5 py-1 shrink-0">
             <label
               htmlFor="student-session-select"
-              className="text-[11px] font-extrabold text-slate-700 whitespace-nowrap"
+              className="text-[11px] font-extrabold text-[#7a1e14] whitespace-nowrap"
             >
               {lang === 'hi' ? 'सत्र:' : 'Session:'}
             </label>
@@ -1638,21 +1807,31 @@ export const StudentPortalView: React.FC = () => {
           </div>
 
           {/* Bilingual Language Toggle */}
-          <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0">
+          <div className="flex items-center gap-0.5 p-0.5 bg-[#fdf7e9] border border-[#dfc79c] rounded-full shrink-0">
             <button
               type="button"
-              onClick={() => setLang('en')}
-              className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md cursor-pointer ${
-                lang === 'en' ? 'bg-[#0018A8] text-white' : 'text-slate-600'
+              onClick={() => {
+                playPortalClick();
+                setLang('en');
+              }}
+              className={`mmps-no-3d px-2.5 py-1 text-[11px] sm:text-xs font-extrabold rounded-full cursor-pointer transition-all ${
+                lang === 'en'
+                  ? 'mmps-btn-3d-sm bg-gradient-to-b from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white'
+                  : 'text-slate-600'
               }`}
             >
               English
             </button>
             <button
               type="button"
-              onClick={() => setLang('hi')}
-              className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md cursor-pointer ${
-                lang === 'hi' ? 'bg-[#D90429] text-white' : 'text-slate-600'
+              onClick={() => {
+                playPortalClick();
+                setLang('hi');
+              }}
+              className={`mmps-no-3d px-2.5 py-1 text-[11px] sm:text-xs font-extrabold rounded-full cursor-pointer transition-all ${
+                lang === 'hi'
+                  ? 'mmps-btn-3d-sm bg-gradient-to-b from-[#fb7185] via-[#D90429] to-[#881337] text-white'
+                  : 'text-slate-600'
               }`}
             >
               हिन्दी
@@ -1661,15 +1840,18 @@ export const StudentPortalView: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setManualModalOpen(true)}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-[11px] font-extrabold cursor-pointer shadow-2xs whitespace-nowrap shrink-0"
+            onClick={() => {
+              playPortalClick();
+              setManualModalOpen(true);
+            }}
+            className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#fff2bf] text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0"
           >
             <BookOpen className="w-3.5 h-3.5 shrink-0" />
             <span>{lang === 'hi' ? 'यूज़र गाइड (PDF)' : 'User Manual (PDF)'}</span>
           </button>
 
           {/* User Photo + Name + Role + Login ID + Top Logout Button */}
-          <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl px-2 py-1 shadow-2xs shrink-0 max-w-full">
+          <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-[#fff8e6] via-white to-[#fdf2f4] border-2 border-[#dfc79c] rounded-full px-2 py-1 shadow-2xs shrink-0 max-w-full">
             {studentPhoto ? (
               <img
                 src={studentPhoto}
@@ -1695,7 +1877,7 @@ export const StudentPortalView: React.FC = () => {
                   : member?.displayName || user?.displayName || 'Student'}
               </p>
               <div className="flex items-center gap-1 flex-wrap mt-0.5">
-                <span className="px-1.5 py-0.2 rounded bg-[#0018A8] text-white text-[9px] sm:text-[10px] font-extrabold uppercase">
+                <span className="px-1.5 py-0.2 rounded-full bg-[#0018A8] text-white text-[9px] sm:text-[10px] font-extrabold uppercase">
                   {userRole}
                 </span>
                 <span className="text-[9px] sm:text-[10px] font-mono font-bold text-[#D90429] truncate max-w-[100px] sm:max-w-[130px]">
@@ -1707,7 +1889,7 @@ export const StudentPortalView: React.FC = () => {
             <button
               type="button"
               onClick={signOut}
-              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#D90429] to-rose-700 hover:from-red-700 hover:to-rose-800 text-white text-[11px] sm:text-xs font-extrabold cursor-pointer shadow-xs whitespace-nowrap shrink-0"
+              className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-rose-500 via-[#D90429] to-red-800 text-white border border-rose-200/80 text-[11px] sm:text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
             >
               <LogOut className="w-3.5 h-3.5 shrink-0" />
               <span>{lang === 'hi' ? 'लॉगआउट' : 'Logout'}</span>
@@ -1765,19 +1947,20 @@ export const StudentPortalView: React.FC = () => {
             </button>
           </div>
 
-          {/* Expandable Menu & Sub-Menu List */}
-          <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-1.5">
+          {/* Expandable Multi-Color 3D Glossy Menu & Sub-Menu List (Matching Admin/Staff ERP) */}
+          <nav className="flex-1 overflow-y-auto py-3 px-2.5 space-y-2">
             {linkedSiblings.length > 1 && (
               <button
                 type="button"
                 onClick={() => {
+                  playPortalClick();
                   setSiblingViewMode('COMBINED');
                   setMobileDrawerOpen(false);
                 }}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-left text-xs font-black transition-all cursor-pointer border ${
+                className={`mmps-btn-3d-sm mmps-no-3d w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-full text-left text-xs font-black transition-all cursor-pointer border bg-gradient-to-b ${
                   siblingViewMode === 'COMBINED'
-                    ? 'bg-emerald-400 text-slate-950 border-white shadow-md'
-                    : 'bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border-emerald-400/30'
+                    ? 'from-[#ffe28a] via-[#f59e0b] to-[#c2410c] text-[#3b1506] border-[#fef08a] ring-2 ring-amber-300 shadow-md'
+                    : 'from-[#34d399] via-[#10b981] to-[#047857] text-white border-[#a7f3d0]/80'
                 }`}
               >
                 <div className="flex items-center gap-2 min-w-0">
@@ -1788,26 +1971,23 @@ export const StudentPortalView: React.FC = () => {
                       : `Combined Family (${linkedSiblings.length})`}
                   </span>
                 </div>
-                <span className="px-1.5 py-0.5 rounded bg-black/20 text-[10px] font-mono">ALL</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-black/20 text-[10px] font-mono">ALL</span>
               </button>
             )}
-            {allowedStudentTabs.map((tab) => {
+            {allowedStudentTabs.map((tab, tabIdx) => {
               const Icon = tab.icon;
               const isActive = siblingViewMode === 'INDIVIDUAL' && activeTab === tab.id;
-              const stuPerms = accessControl.permissions?.STUDENT || [];
-              const subMenus = (STUDENT_SUB_MENUS[tab.id] || []).filter(
-                (sub) => !stuPerms.includes(`!sub:${tab.id}:${sub.id}`)
-              );
+              const subMenus = getAllowedSubMenusForTab(tab.id);
               const isExpanded = expandedMenuId === tab.id || isActive;
+              const navTheme =
+                STUDENT_MAIN_NAV_THEMES[tab.id] || STUDENT_MAIN_NAV_THEMES.student_overview;
 
               return (
-                <div
-                  key={tab.id}
-                  className="rounded-xl overflow-hidden border border-white/10 bg-white/5"
-                >
+                <div key={tab.id} className="space-y-1">
                   <button
                     type="button"
                     onClick={() => {
+                      playPortalClick();
                       setSiblingViewMode('INDIVIDUAL');
                       setActiveTab(tab.id);
                       setExpandedMenuId((prev) => (prev === tab.id ? null : tab.id));
@@ -1815,18 +1995,20 @@ export const StudentPortalView: React.FC = () => {
                         setActiveSubMenuId(subMenus[0].id);
                       }
                     }}
-                    className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 text-left text-xs font-extrabold transition-all cursor-pointer ${
+                    className={`mmps-no-3d w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl text-left text-xs transition-all cursor-pointer ${
                       isActive
-                        ? 'bg-gradient-to-r from-[#D90429] via-rose-600 to-amber-500 text-white shadow-md'
-                        : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                        ? `mmps-btn-3d-sm ${navTheme.activeGrad} text-white font-extrabold ring-1 ring-amber-300/80 border border-white/30`
+                        : 'text-blue-100 hover:bg-white/10 hover:text-white font-semibold'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <Icon
-                        className={`w-4 h-4 shrink-0 ${
-                          isActive ? 'text-white' : 'text-amber-300'
+                      <span
+                        className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+                          isActive ? 'bg-white/20 text-white' : navTheme.iconBg
                         }`}
-                      />
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                      </span>
                       <span className="truncate leading-snug">
                         {lang === 'hi' ? tab.labelHi : tab.labelEn}
                       </span>
@@ -1839,38 +2021,37 @@ export const StudentPortalView: React.FC = () => {
                       ))}
                   </button>
 
-                  {/* Collapsible Sub-Menus (सब-मेनू) */}
+                  {/* Collapsible Multi-Color Website-Style 3D Glossy Sub-Menu Pills */}
                   {subMenus.length > 0 && isExpanded && (
-                    <div className="bg-slate-950/45 px-2.5 py-2 space-y-1 border-t border-white/10">
-                      <div className="px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300/90">
-                        {lang === 'hi' ? 'सब-मेनू (Sub-Menus):' : 'Sub-Menus:'}
-                      </div>
-                      {subMenus.map((sub) => {
+                    <div className="ml-3 pl-2.5 border-l-2 border-amber-400/65 space-y-1.5 py-1.5">
+                      {subMenus.map((sub, subIdx) => {
                         const isSubActive = isActive && activeSubMenuId === sub.id;
+                        const subPalette =
+                          STUDENT_SIDEBAR_SUB_PALETTES[
+                            (tabIdx * 2 + subIdx) % STUDENT_SIDEBAR_SUB_PALETTES.length
+                          ];
                         return (
                           <button
                             key={sub.id}
                             type="button"
-                            onClick={() => {
-                              setSiblingViewMode('INDIVIDUAL');
-                              setActiveTab(tab.id);
-                              setActiveSubMenuId(sub.id);
-                              setMobileDrawerOpen(false);
-                            }}
-                            className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-left text-[11px] font-bold transition-all cursor-pointer ${
+                            onClick={() => navigateToStudentMenu(tab.id, sub.id)}
+                            className={`mmps-btn-3d-sm mmps-no-3d w-full text-left px-3 py-1.5 rounded-full text-[11px] transition-all cursor-pointer flex items-center justify-between gap-1.5 bg-gradient-to-b border ${
                               isSubActive
-                                ? 'bg-amber-400 text-slate-950 font-extrabold shadow-2xs'
-                                : 'text-blue-100/90 hover:bg-white/10 hover:text-amber-300'
+                                ? 'from-[#ffe28a] via-[#f59e0b] to-[#c2410c] text-[#3b1506] border-[#fef08a] font-black ring-2 ring-amber-300 shadow-md scale-[1.02]'
+                                : `${subPalette} font-bold opacity-90 hover:opacity-100`
                             }`}
                           >
-                            <span
-                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                isSubActive ? 'bg-slate-950' : 'bg-amber-400'
-                              }`}
-                            />
-                            <span className="truncate">
-                              {lang === 'hi' ? sub.labelHi : sub.labelEn}
+                            <span className="flex items-center gap-1.5 min-w-0">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                  isSubActive ? 'bg-[#7a1e14] ring-2 ring-white/80' : 'bg-white/85'
+                                }`}
+                              />
+                              <span className="truncate">
+                                {lang === 'hi' ? sub.labelHi : sub.labelEn}
+                              </span>
                             </span>
+                            <ChevronRight className="w-3 h-3 shrink-0 opacity-85" />
                           </button>
                         );
                       })}
@@ -1882,11 +2063,14 @@ export const StudentPortalView: React.FC = () => {
           </nav>
 
           {/* Sidebar Footer Quick Manual & Logout */}
-          <div className="p-3 border-t border-white/15 bg-slate-950/40 space-y-2">
+          <div className="p-3 border-t border-white/15 bg-black/25 space-y-2">
             <button
               type="button"
-              onClick={() => setManualModalOpen(true)}
-              className="w-full py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+              onClick={() => {
+                playPortalClick();
+                setManualModalOpen(true);
+              }}
+              className="mmps-btn-3d-sm mmps-no-3d w-full py-2 px-3 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
             >
               <BookOpen className="w-4 h-4" />
               <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF गाइड)' : 'User Manual (PDF Guide)'}</span>
@@ -1894,7 +2078,7 @@ export const StudentPortalView: React.FC = () => {
             <button
               type="button"
               onClick={signOut}
-              className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-[#D90429] to-rose-700 hover:from-red-700 hover:to-rose-800 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer shadow-sm"
+              className="mmps-btn-3d-sm mmps-no-3d w-full py-2 px-3 rounded-full bg-gradient-to-b from-rose-500 via-[#D90429] to-red-800 text-white border border-rose-200/70 text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
             >
               <LogOut className="w-4 h-4" />
               <span>{lang === 'hi' ? 'पोर्टल से लॉगआउट करें' : 'Logout from Portal'}</span>
@@ -1942,26 +2126,26 @@ export const StudentPortalView: React.FC = () => {
           <>
             {/* 1-CLICK SIBLING PROFILE SWITCHER + COMBINED FAMILY VIEW BAR */}
             {linkedSiblings.length > 1 && (
-              <div className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white rounded-2xl p-3.5 sm:p-4 shadow-md border-2 border-amber-400 no-print space-y-3">
+              <div className="mmps-cashbook-header text-white rounded-2xl p-3.5 sm:p-4 shadow-md border-2 border-[#f5c46b]/80 no-print space-y-3">
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
-                    <div className="w-9 h-9 rounded-xl bg-amber-400 text-slate-950 flex items-center justify-center font-black shrink-0 shadow">
+                    <div className="w-9 h-9 rounded-xl bg-amber-400 text-[#4a1806] flex items-center justify-center font-black shrink-0 shadow">
                       <Users className="w-5 h-5" />
                     </div>
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
-                        <h3 className="text-xs sm:text-sm font-black text-amber-300">
+                        <h3 className="text-xs sm:text-sm font-black text-amber-200">
                           {lang === 'hi'
                             ? `👨‍👩‍👧‍👦 सिंक किए गए भाई-बहन (Synced Siblings) — कुल ${linkedSiblings.length} बच्चे`
                             : `👨‍👩‍👧‍👦 Synced Siblings — ${linkedSiblings.length} Linked Children`}
                         </h3>
-                        <span className="px-2 py-0.5 rounded bg-emerald-400/20 border border-emerald-300/40 text-[10px] font-extrabold text-emerald-200">
+                        <span className="px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/40 text-[10px] font-extrabold text-emerald-100">
                           {lang === 'hi'
                             ? '🔗 एक ही आईडी पर सभी बच्चे सिंक'
                             : '🔗 Unified Family Sync'}
                         </span>
                       </div>
-                      <p className="text-[11px] text-blue-100">
+                      <p className="text-[11px] text-amber-100/90">
                         {lang === 'hi'
                           ? 'सभी बच्चों की संयुक्त स्थिति (Combined) देखें या किसी भी बच्चे पर क्लिक करके अलग-अलग पूरा डैशबोर्ड खोलें:'
                           : 'View Combined Family Status for all children together or click any child to switch individual dashboards:'}
@@ -1973,11 +2157,14 @@ export const StudentPortalView: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setSiblingViewMode('COMBINED')}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer border-2 ${
+                      onClick={() => {
+                        playPortalClick();
+                        setSiblingViewMode('COMBINED');
+                      }}
+                      className={`mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs font-black transition-all cursor-pointer border bg-gradient-to-b ${
                         siblingViewMode === 'COMBINED'
-                          ? 'bg-emerald-400 text-slate-950 border-white shadow-lg'
-                          : 'bg-white/15 hover:bg-white/25 text-white border-white/25'
+                          ? 'from-[#ffe28a] via-[#f59e0b] to-[#c2410c] text-[#3b1506] border-[#fef08a] ring-2 ring-amber-300 shadow-lg'
+                          : 'from-[#34d399] via-[#10b981] to-[#047857] text-white border-[#a7f3d0]/80'
                       }`}
                     >
                       <Layers className="w-3.5 h-3.5" />
@@ -1988,11 +2175,14 @@ export const StudentPortalView: React.FC = () => {
                       </span>
                     </button>
 
-                    <div className="inline-flex items-center rounded-xl bg-black/25 border border-white/20 p-0.5">
+                    <div className="inline-flex items-center rounded-full bg-black/30 border border-amber-300/40 p-0.5">
                       <button
                         type="button"
-                        onClick={() => handleStepSibling(-1)}
-                        className="px-2 py-1 rounded-lg hover:bg-white/15 text-[11px] font-black text-amber-200 cursor-pointer"
+                        onClick={() => {
+                          playPortalClick();
+                          handleStepSibling(-1);
+                        }}
+                        className="mmps-no-3d px-2.5 py-1 rounded-full hover:bg-white/15 text-[11px] font-black text-amber-200 cursor-pointer"
                         title={lang === 'hi' ? 'पिछला बच्चा' : 'Previous Child'}
                       >
                         ◀ {lang === 'hi' ? 'पिछला' : 'Prev'}
@@ -2004,8 +2194,11 @@ export const StudentPortalView: React.FC = () => {
                       </span>
                       <button
                         type="button"
-                        onClick={() => handleStepSibling(1)}
-                        className="px-2 py-1 rounded-lg hover:bg-white/15 text-[11px] font-black text-amber-200 cursor-pointer"
+                        onClick={() => {
+                          playPortalClick();
+                          handleStepSibling(1);
+                        }}
+                        className="mmps-no-3d px-2.5 py-1 rounded-full hover:bg-white/15 text-[11px] font-black text-amber-200 cursor-pointer"
                         title={lang === 'hi' ? 'अगला बच्चा' : 'Next Child'}
                       >
                         {lang === 'hi' ? 'अगला' : 'Next'} ▶
@@ -2014,9 +2207,9 @@ export const StudentPortalView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Individual Child Quick-Switch Pills */}
+                {/* Individual Child Quick-Switch Glossy 3D Pills */}
                 <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/15">
-                  {linkedSiblings.map((sib) => {
+                  {linkedSiblings.map((sib, sibIdx) => {
                     const isSelected =
                       siblingViewMode === 'INDIVIDUAL' && sib.id === currentStudent.id;
                     const sibPhoto = resolveMediaUri(
@@ -2025,33 +2218,36 @@ export const StudentPortalView: React.FC = () => {
                       undefined,
                       sib.id || sib.admissionNo
                     );
+                    const sibPalette =
+                      STUDENT_GLOSSY_MIX_PALETTES[sibIdx % STUDENT_GLOSSY_MIX_PALETTES.length];
                     return (
                       <button
                         key={sib.id}
                         type="button"
                         onClick={() => {
+                          playPortalClick();
                           setSelectedSiblingId(sib.id);
                           setSiblingViewMode('INDIVIDUAL');
                         }}
-                        className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-left transition-all cursor-pointer border-2 ${
+                        className={`mmps-btn-3d-sm mmps-no-3d flex items-center gap-2.5 px-3.5 py-1.5 rounded-full text-left transition-all cursor-pointer border bg-gradient-to-b ${
                           isSelected
-                            ? 'bg-amber-400 text-slate-950 border-white font-black shadow-lg scale-[1.02]'
-                            : 'bg-white/10 hover:bg-white/20 text-white border-white/20 font-bold'
+                            ? 'from-[#ffe28a] via-[#f59e0b] to-[#c2410c] text-[#3b1506] border-[#fef08a] font-black ring-2 ring-amber-300 shadow-lg scale-[1.02]'
+                            : `${sibPalette} font-bold opacity-92 hover:opacity-100`
                         }`}
                       >
                         {sibPhoto ? (
                           <img
                             src={sibPhoto}
                             alt={sib.firstName}
-                            className="w-8 h-8 rounded-full object-cover border border-slate-900/30 bg-white shrink-0"
+                            className="w-7 h-7 rounded-full object-cover border border-white/80 bg-white shrink-0"
                             referrerPolicy="no-referrer"
                           />
                         ) : (
                           <div
-                            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${
+                            className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-black shrink-0 ${
                               isSelected
-                                ? 'bg-[#0B1D51] text-amber-300'
-                                : 'bg-amber-400 text-slate-950'
+                                ? 'bg-[#7a1e14] text-amber-200'
+                                : 'bg-white/20 text-white'
                             }`}
                           >
                             {(sib.firstName || 'S')[0].toUpperCase()}
@@ -2063,7 +2259,7 @@ export const StudentPortalView: React.FC = () => {
                           </div>
                           <div
                             className={`text-[10px] font-mono ${
-                              isSelected ? 'text-slate-800 font-extrabold' : 'text-amber-200'
+                              isSelected ? 'text-[#4a1806] font-extrabold' : 'opacity-90'
                             }`}
                           >
                             {sib.className}-{sib.section} · ID: {sib.admissionNo}
@@ -2089,18 +2285,288 @@ export const StudentPortalView: React.FC = () => {
                 mediaCache={mediaCache}
                 schoolLogo={schoolLogo}
                 onSelectChild={(studentId, targetTab) => {
+                  playPortalClick();
                   setSelectedSiblingId(studentId);
                   setSiblingViewMode('INDIVIDUAL');
                   if (targetTab) {
-                    setActiveTab(targetTab);
-                    setExpandedMenuId(targetTab);
+                    navigateToStudentMenu(targetTab);
                   }
                 }}
               />
             ) : (
               <>
+              {/* ROYAL HERITAGE STUDENT PORTAL WORKSPACE (Exact Income & Expenses Style + 6 Stitched KPIs + Glossy Multi-Color Menus & Sub-Menus) */}
+              <div className="mmps-cashbook-canvas mmps-royal-module-workspace rounded-2xl border border-[#e7d4b3] p-2.5 sm:p-4 space-y-3.5 relative overflow-hidden">
+                {/* Subtle decorative royal sparkles matching Admin/Staff Cashbook & Module Hubs */}
+                <div className="pointer-events-none select-none absolute inset-0 overflow-hidden opacity-15 no-print" aria-hidden="true">
+                  <span className="mmps-coin-float absolute top-20 left-[12%] text-amber-600 font-black text-base">✦</span>
+                  <span className="mmps-coin-float absolute top-36 right-[18%] text-emerald-600 font-black text-base" style={{ animationDelay: '1.6s' }}>✦</span>
+                </div>
+
+                {/* 1. ROYAL HERITAGE HEADER BAR (Identical to Admin/Staff Income & Expenses Modules) */}
+                <div className="mmps-cashbook-header relative z-10 rounded-xl px-3.5 py-2.5 border border-[#f5c46b]/55 shadow-md flex flex-wrap items-center justify-between gap-2.5 text-white no-print">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {activeTab !== 'student_overview' && (
+                      <button
+                        type="button"
+                        onClick={() => navigateToStudentMenu('student_overview', 'main_dashboard')}
+                        className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#fff2bf] text-xs font-black cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5 text-[#7a1e14]" />
+                        <span>{lang === 'hi' ? 'मुख्य डैशबोर्ड' : 'Main Dashboard'}</span>
+                      </button>
+                    )}
+                    <div className="w-10 h-10 rounded-full bg-white p-0.5 border-2 border-amber-300 shadow-sm shrink-0 overflow-hidden">
+                      <img
+                        src={docLogo}
+                        alt="School Crest"
+                        className="w-full h-full rounded-full object-contain"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="font-royal-en text-sm sm:text-base font-black tracking-wide text-amber-100 leading-tight truncate">
+                        {lang === 'hi'
+                          ? activeMainTabMeta?.labelHi || 'छात्र डैशबोर्ड'
+                          : activeMainTabMeta?.labelEn || 'STUDENT PORTAL HUB'}
+                      </h2>
+                      <p className="text-[10.5px] font-semibold text-amber-100/90 truncate">
+                        {currentStudent.firstName} {currentStudent.lastName} ({currentStudent.className}-{currentStudent.section})
+                        {activeSubMenuMeta
+                          ? ` · ${lang === 'hi' ? activeSubMenuMeta.labelHi : activeSubMenuMeta.labelEn}`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <span className="hidden xl:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/25 border border-amber-300/35 text-[11px] font-bold text-amber-50 whitespace-nowrap">
+                      <Calendar className="w-3.5 h-3.5 text-amber-300" />
+                      <span>{lang === 'hi' ? `सत्र: ${activeSession}` : `Session: ${activeSession}`}</span>
+                    </span>
+                    <span className="hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/25 border border-amber-300/35 text-[11px] font-mono font-bold text-amber-50 whitespace-nowrap">
+                      <Clock className="w-3.5 h-3.5 text-amber-300" />
+                      <span>{formattedTodayPill}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        playPortalClick();
+                        if (window.innerWidth < 1024) {
+                          setMobileDrawerOpen((prev) => !prev);
+                        } else {
+                          setSidebarOpen((prev) => !prev);
+                        }
+                      }}
+                      className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-emerald-400 via-emerald-500 to-emerald-700 text-white border border-emerald-200/80 text-[11px] font-black cursor-pointer whitespace-nowrap"
+                    >
+                      <LayoutGrid className="w-3.5 h-3.5" />
+                      <span>{lang === 'hi' ? 'सभी मेनू' : 'All Menus'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2. PERSISTENT 6 STITCHED-BORDER COLORFUL KPI CARDS (Exact Income & Expenses Continuity) */}
+                <div className="relative z-10 grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 no-print">
+                  <button
+                    type="button"
+                    onClick={() => navigateToStudentMenu('student_attendance', 'att_summary')}
+                    className="mmps-stitched-kpi text-center px-2.5 py-2.5 text-white cursor-pointer bg-gradient-to-b from-[#17969e] to-[#0e6b73]"
+                  >
+                    <div className="text-[10.5px] font-bold text-white/90 flex items-center justify-center gap-1 whitespace-nowrap truncate">
+                      <span>📊</span>
+                      <span className="truncate">{lang === 'hi' ? 'उपस्थिति %' : 'Attendance %'}</span>
+                    </div>
+                    <div className="text-sm sm:text-base font-black font-mono tabular-nums tracking-tight mt-0.5 truncate">
+                      {attendanceStats.percentage}%
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToStudentMenu('student_fees', 'fee_receipts')}
+                    className="mmps-stitched-kpi text-center px-2.5 py-2.5 text-white cursor-pointer bg-gradient-to-b from-[#1ca460] to-[#117341]"
+                  >
+                    <div className="text-[10.5px] font-bold text-white/90 flex items-center justify-center gap-1 whitespace-nowrap truncate">
+                      <span>💰</span>
+                      <span className="truncate">{lang === 'hi' ? 'जमा फीस' : 'Paid Fee'}</span>
+                    </div>
+                    <div className="text-sm sm:text-base font-black font-mono tabular-nums tracking-tight mt-0.5 truncate">
+                      {formatCurrency(feeStats.totalPaid)}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToStudentMenu('student_fees', 'fee_ledger')}
+                    className="mmps-stitched-kpi text-center px-2.5 py-2.5 text-white cursor-pointer bg-gradient-to-b from-[#d9365f] to-[#a81c40]"
+                  >
+                    <div className="text-[10.5px] font-bold text-white/90 flex items-center justify-center gap-1 whitespace-nowrap truncate">
+                      <span>⏳</span>
+                      <span className="truncate">{lang === 'hi' ? 'शेष बकाया' : 'Balance Due'}</span>
+                    </div>
+                    <div className="text-sm sm:text-base font-black font-mono tabular-nums tracking-tight mt-0.5 truncate">
+                      {formatCurrency(feeStats.balanceDue)}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToStudentMenu('student_report_card', 'result_marks')}
+                    className="mmps-stitched-kpi text-center px-2.5 py-2.5 text-white cursor-pointer bg-gradient-to-b from-[#8b40c9] to-[#632499]"
+                  >
+                    <div className="text-[10.5px] font-bold text-white/90 flex items-center justify-center gap-1 whitespace-nowrap truncate">
+                      <span>🏆</span>
+                      <span className="truncate">{lang === 'hi' ? 'परीक्षा रिजल्ट' : 'Exam Result'}</span>
+                    </div>
+                    <div className="text-sm sm:text-base font-black font-mono tabular-nums tracking-tight mt-0.5 truncate">
+                      {examData.percentage > 0 ? `${examData.percentage}% (${examData.grade})` : '—'}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => navigateToStudentMenu('student_homework', 'hw_daily')}
+                    className="mmps-stitched-kpi text-center px-2.5 py-2.5 text-white cursor-pointer bg-gradient-to-b from-[#2f66cc] to-[#1c4496]"
+                  >
+                    <div className="text-[10.5px] font-bold text-white/90 flex items-center justify-center gap-1 whitespace-nowrap truncate">
+                      <span>📚</span>
+                      <span className="truncate">{lang === 'hi' ? 'गृहकार्य पूर्ण' : 'Homework'}</span>
+                    </div>
+                    <div className="text-sm sm:text-base font-black font-mono tabular-nums tracking-tight mt-0.5 truncate">
+                      {completedClassHwCount}/{classHomework.length}
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigateToStudentMenu(
+                        studentBusRoute ? 'student_bus_tracking' : 'student_homework',
+                        studentBusRoute ? 'bus_live_map' : 'hw_leave_notice'
+                      )
+                    }
+                    className="mmps-stitched-kpi text-center px-2.5 py-2.5 text-white cursor-pointer bg-gradient-to-b from-[#e0a224] to-[#b57a0d]"
+                  >
+                    <div className="text-[10.5px] font-bold text-white/90 flex items-center justify-center gap-1 whitespace-nowrap truncate">
+                      <span>{studentBusRoute ? '🚌' : '📢'}</span>
+                      <span className="truncate">
+                        {studentBusRoute
+                          ? lang === 'hi'
+                            ? 'लाइव बस रूट'
+                            : 'Live Bus'
+                          : lang === 'hi'
+                          ? 'स्कूल नोटिस'
+                          : 'Notices'}
+                      </span>
+                    </div>
+                    <div className="text-sm sm:text-base font-black font-mono tabular-nums tracking-tight mt-0.5 truncate">
+                      {studentBusRoute ? studentBusRoute.routeName : `${studentNotices.length}`}
+                    </div>
+                  </button>
+                </div>
+
+                {/* 3. MULTI-COLOR MIXED WEBSITE-STYLE 3D GLOSSY MAIN MENU + SUB-MENU RIBBON */}
+                <div className="relative z-10 bg-white/95 border-2 border-[#dfc79c] rounded-2xl p-2.5 sm:p-3 shadow-sm space-y-2.5 no-print">
+                  {/* Main Menu Glossy Mixed-Color Buttons */}
+                  <div className="space-y-1.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-1 border-b border-[#efe0c2]">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="inline-block w-2.5 h-2.5 rotate-45 bg-[#c98412] shrink-0" />
+                        <span className="text-xs sm:text-sm font-black text-[#7a1e14] truncate">
+                          {lang === 'hi'
+                            ? 'छात्र पोर्टल मुख्य मेन्यू (Main Menu Tabs)'
+                            : 'Student Portal Main Menu Tabs'}
+                        </span>
+                      </div>
+                      <span className="text-[10.5px] font-extrabold text-[#9b6a24]">
+                        {lang === 'hi'
+                          ? `${allowedStudentTabs.length} मुख्य मेन्यू · ${activeTabSubMenus.length} उप-मेन्यू`
+                          : `${allowedStudentTabs.length} Menus · ${activeTabSubMenus.length} Sub-Menus`}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      {allowedStudentTabs.map((tab, idx) => {
+                        const Icon = tab.icon;
+                        const isActive = activeTab === tab.id;
+                        const palette =
+                          STUDENT_GLOSSY_MIX_PALETTES[idx % STUDENT_GLOSSY_MIX_PALETTES.length];
+                        return (
+                          <button
+                            key={tab.id}
+                            type="button"
+                            onClick={() => navigateToStudentMenu(tab.id)}
+                            className={`mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b border text-[11px] sm:text-xs font-black cursor-pointer whitespace-nowrap transition-all ${palette} ${
+                              isActive
+                                ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-[#fdf7e9] scale-[1.03] brightness-110'
+                                : 'opacity-90 hover:opacity-100'
+                            }`}
+                          >
+                            <Icon className="w-3.5 h-3.5 shrink-0" />
+                            <span>{lang === 'hi' ? tab.labelHi : tab.labelEn}</span>
+                            {isActive && (
+                              <span
+                                className="w-2 h-2 rounded-full bg-amber-200 ring-2 ring-white/80 shrink-0"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Active Main Menu's Multi-Color Mixed 3D Glossy Sub-Menu Tabs */}
+                  {activeTabSubMenus.length > 0 && (
+                    <div className="pt-2 border-t border-[#efe0c2] space-y-1.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Sparkles className="w-3.5 h-3.5 text-[#c98412] shrink-0" />
+                          <span className="text-[11px] sm:text-xs font-black text-[#7a1e14] truncate">
+                            {lang === 'hi'
+                              ? `${activeMainTabMeta?.labelHi || ''} ▸ सभी उप-मेन्यू टैब (Sub-Menus)`
+                              : `${activeMainTabMeta?.labelEn || ''} ▸ Sub-Menu Tabs`}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {activeTabSubMenus.map((sub, subIdx) => {
+                          const isCurrentSub = activeSubMenuId === sub.id;
+                          const subPalette =
+                            STUDENT_GLOSSY_MIX_PALETTES[
+                              (subIdx + 3) % STUDENT_GLOSSY_MIX_PALETTES.length
+                            ];
+                          return (
+                            <button
+                              key={sub.id}
+                              type="button"
+                              onClick={() => navigateToStudentMenu(activeTab, sub.id)}
+                              className={`mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b border text-[11px] font-black cursor-pointer whitespace-nowrap transition-all ${subPalette} ${
+                                isCurrentSub
+                                  ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-[#fdf7e9] scale-[1.03] brightness-110'
+                                  : 'opacity-90 hover:opacity-100'
+                              }`}
+                            >
+                              <span className="w-1.5 h-1.5 rounded-full bg-white/90 shrink-0" />
+                              <span>{lang === 'hi' ? sub.labelHi : sub.labelEn}</span>
+                              {isCurrentSub && (
+                                <span
+                                  className="w-2 h-2 rounded-full bg-amber-200 ring-2 ring-white/80 shrink-0"
+                                  aria-hidden="true"
+                                />
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 4. ROYAL HERITAGE FRAMED STUDENT WORKSPACE STAGE */}
+                <div className="relative z-10 mmps-module-inner-stage bg-white/90 border-2 border-[#e2caa0] rounded-2xl p-2.5 sm:p-4 shadow-sm space-y-5">
             {/* TOP MAIN PAGE HERO: Left = Student Profile Photo & Complete Profile Info | Right = Official School Notice Board in BOTH Hindi & English */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+            <div id="stu-sub-main_dashboard" className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
               {/* LEFT COLUMN (5 Cols): Student Profile Photo + Complete Profile Information */}
               <div className="lg:col-span-5 bg-gradient-to-br from-[#061236] via-[#0B1D51] to-[#132C7A] text-white rounded-2xl p-5 shadow-lg border-2 border-amber-400/80 flex flex-col justify-between">
                 <div className="space-y-4">
@@ -2321,33 +2787,35 @@ export const StudentPortalView: React.FC = () => {
               </div>
             </div>
 
-            {/* Navigation Bar for Allowed Student Portal Panels */}
-            <div className="bg-white/95 border-2 border-blue-200 rounded-2xl p-2 shadow-xs overflow-x-auto no-print">
-              <div className="flex items-center gap-2 min-w-max">
-                {allowedStudentTabs.map((tab) => {
-                  const Icon = tab.icon;
-                  const isActive = activeTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveTab(tab.id);
-                        setExpandedMenuId(tab.id);
-                      }}
-                      className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-extrabold transition-all cursor-pointer whitespace-nowrap ${
-                        isActive
-                          ? 'bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] text-white shadow-sm'
-                          : 'bg-slate-100 hover:bg-blue-50 text-slate-700'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" />
-                      <span>{lang === 'hi' ? tab.labelHi : tab.labelEn}</span>
-                    </button>
-                  );
-                })}
+            {/* Secondary Multi-Color Glossy Sub-Menu Quick Strip right above Tab Content */}
+            {activeTabSubMenus.length > 0 && (
+              <div className="bg-[#fffdf8] border border-[#e7d4b3] rounded-2xl p-2 shadow-2xs overflow-x-auto no-print">
+                <div className="flex items-center gap-2 min-w-max">
+                  {activeTabSubMenus.map((sub, subIdx) => {
+                    const isSubActive = activeSubMenuId === sub.id;
+                    const palette =
+                      STUDENT_GLOSSY_MIX_PALETTES[
+                        (subIdx + 5) % STUDENT_GLOSSY_MIX_PALETTES.length
+                      ];
+                    return (
+                      <button
+                        key={`quick_${sub.id}`}
+                        type="button"
+                        onClick={() => navigateToStudentMenu(activeTab, sub.id)}
+                        className={`mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-gradient-to-b border text-xs font-black transition-all cursor-pointer whitespace-nowrap ${palette} ${
+                          isSubActive
+                            ? 'ring-2 ring-amber-400 ring-offset-1 scale-[1.02] brightness-110'
+                            : 'opacity-88 hover:opacity-100'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0 opacity-90" />
+                        <span>{lang === 'hi' ? sub.labelHi : sub.labelEn}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* TAB 1: MAIN DASHBOARD (Attendance, Fees, Exam Result, Homework Summary + Menu/Sub-Menu Options + Profile & Digital QR ID Card) */}
             {activeTab === 'student_overview' && (
@@ -2753,103 +3221,147 @@ export const StudentPortalView: React.FC = () => {
                   </div>
                 </div>
 
-                {/* INTERACTIVE STUDENT MENUS & SUB-MENUS EXPLORER GRID */}
-                <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-4 no-print">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-9 h-9 rounded-xl bg-[#0B1D51] text-amber-300 flex items-center justify-center font-black">
-                        <Layers className="w-5 h-5" />
-                      </div>
-                      <div>
-                        <h3 className="text-base font-black text-[#0B1D51]">
-                          {lang === 'hi'
-                            ? '📂 छात्र डैशबोर्ड मेनू एवं सब-मेनू विकल्प (Student Menus & Sub-Menus)'
-                            : '📂 Student Dashboard Menus & Sub-Menu Options'}
-                        </h3>
-                        <p className="text-xs text-slate-600">
-                          {lang === 'hi'
-                            ? 'किसी भी मेनू या उसके सब-मेनू पर क्लिक करके सीधे संबंधित रिकॉर्ड खोलें'
-                            : 'Click on any Menu or Sub-Menu option below to open the section directly'}
-                        </p>
-                      </div>
+                {/* ROYAL HERITAGE INCOME & EXPENSES STYLE STUDENT MENUS & SUB-MENUS EXPLORER HUB */}
+                <div className="mmps-cashbook-canvas border-2 border-[#dfc79c] rounded-2xl p-3.5 sm:p-4 shadow-sm space-y-3.5 no-print">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 flex-1 min-w-0">
+                      <span className="inline-block w-2.5 h-2.5 rotate-45 bg-[#c98412] shrink-0" />
+                      <h3 className="text-sm sm:text-base font-black text-[#7a1e14] truncate">
+                        {lang === 'hi'
+                          ? 'छात्र डैशबोर्ड मेनू एवं सब-मेनू हब (Royal Student Hub)'
+                          : 'Student Dashboard Menus & Sub-Menus Hub'}
+                      </h3>
+                      <div className="h-[2px] flex-1 bg-gradient-to-r from-[#d69f3a]/70 via-[#e8c67d]/50 to-transparent rounded-full hidden sm:block" />
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (window.innerWidth < 1024) {
-                          setMobileDrawerOpen(true);
-                        } else {
-                          setSidebarOpen((prev) => !prev);
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-[#0018A8] text-xs font-extrabold border border-blue-200 cursor-pointer"
-                    >
-                      <Menu className="w-4 h-4" />
-                      <span>
-                        {lang === 'hi' ? 'साइडबार मेनू (☰) टॉगल करें' : 'Toggle Sidebar Menu (☰)'}
-                      </span>
-                    </button>
+
+                    <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+                      <div className="relative flex-1 sm:w-64">
+                        <Search className="w-3.5 h-3.5 text-[#9b6a24] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          type="text"
+                          value={hubSearchQuery}
+                          onChange={(e) => setHubSearchQuery(e.target.value)}
+                          placeholder={
+                            lang === 'hi' ? 'मेन्यू या सब-मेन्यू खोजें...' : 'Search menu or sub-menu...'
+                          }
+                          className="w-full h-8 pl-8 pr-7 rounded-full bg-white/95 border border-[#dbb56b] text-xs font-semibold text-slate-800 placeholder:text-[#9c7b46] focus:outline-none focus:ring-2 focus:ring-amber-400 shadow-xs"
+                        />
+                        {hubSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setHubSearchQuery('')}
+                            className="mmps-no-3d absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playPortalClick();
+                          if (window.innerWidth < 1024) {
+                            setMobileDrawerOpen(true);
+                          } else {
+                            setSidebarOpen((prev) => !prev);
+                          }
+                        }}
+                        className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#9b2615] via-[#7a1e14] to-[#5e1410] text-amber-100 border border-[#f5c46b]/80 text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0"
+                      >
+                        <Menu className="w-3.5 h-3.5 text-amber-300" />
+                        <span>{lang === 'hi' ? 'साइडबार (☰)' : 'Sidebar (☰)'}</span>
+                      </button>
+                    </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {allowedStudentTabs.map((tab) => {
-                      const Icon = tab.icon;
-                      const subMenus = STUDENT_SUB_MENUS[tab.id] || [];
-                      return (
-                        <div
-                          key={tab.id}
-                          className="rounded-xl border-2 border-slate-200 hover:border-blue-400 bg-slate-50/70 p-3.5 flex flex-col justify-between transition-all"
-                        >
-                          <div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5 items-start">
+                    {allowedStudentTabs
+                      .map((tab, tabIdx) => {
+                        const q = hubSearchQuery.trim().toLowerCase();
+                        const allSubs = getAllowedSubMenusForTab(tab.id);
+                        const matchingTab =
+                          !q ||
+                          tab.labelHi.toLowerCase().includes(q) ||
+                          tab.labelEn.toLowerCase().includes(q);
+                        const filteredSubs = matchingTab
+                          ? allSubs
+                          : allSubs.filter(
+                              (s) =>
+                                s.labelHi.toLowerCase().includes(q) ||
+                                s.labelEn.toLowerCase().includes(q)
+                            );
+                        if (!matchingTab && filteredSubs.length === 0) return null;
+                        const Icon = tab.icon;
+                        const navTheme =
+                          STUDENT_MAIN_NAV_THEMES[tab.id] ||
+                          STUDENT_MAIN_NAV_THEMES.student_overview;
+
+                        return (
+                          <section
+                            key={tab.id}
+                            className="bg-white/95 rounded-2xl border border-[#d6c29d] shadow-sm overflow-hidden"
+                          >
                             <button
                               type="button"
-                              onClick={() => {
-                                setActiveTab(tab.id);
-                                setExpandedMenuId(tab.id);
-                              }}
-                              className="w-full flex items-center justify-between gap-2 text-left font-black text-xs sm:text-sm text-[#0B1D51] hover:text-[#0018A8] cursor-pointer pb-2 border-b border-slate-200"
+                              onClick={() => navigateToStudentMenu(tab.id)}
+                              className={`mmps-no-3d w-full ${navTheme.hubHeader} text-white px-3.5 py-2.5 flex items-center justify-between gap-2 border-b-2 border-[#e0b868] cursor-pointer text-left hover:brightness-105 transition-all`}
                             >
                               <div className="flex items-center gap-2 min-w-0">
-                                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-[#0B1D51] to-[#0018A8] text-white flex items-center justify-center shrink-0">
-                                  <Icon className="w-4 h-4" />
-                                </div>
-                                <span className="truncate">
+                                <Sparkles className="w-4 h-4 text-amber-200 shrink-0" />
+                                <h4 className="text-xs sm:text-sm font-extrabold tracking-wide truncate">
                                   {lang === 'hi' ? tab.labelHi : tab.labelEn}
-                                </span>
+                                </h4>
                               </div>
-                              <ArrowRight className="w-4 h-4 text-[#D90429] shrink-0" />
+                              <ChevronRight className="w-4 h-4 text-amber-200 shrink-0" />
                             </button>
 
-                            <div className="mt-2.5 space-y-1.5">
-                              {subMenus.map((sub) => (
-                                <button
-                                  key={sub.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveTab(tab.id);
-                                    setExpandedMenuId(tab.id);
-                                    setActiveSubMenuId(sub.id);
-                                  }}
-                                  className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-white hover:bg-blue-50 border border-slate-200 hover:border-blue-300 text-left text-xs font-bold text-slate-700 hover:text-[#0018A8] cursor-pointer transition-all"
-                                >
-                                  <span className="w-1.5 h-1.5 rounded-full bg-[#D90429] shrink-0" />
-                                  <span className="truncate">
-                                    {lang === 'hi' ? sub.labelHi : sub.labelEn}
-                                  </span>
-                                </button>
-                              ))}
+                            <div className="p-2.5 space-y-2">
+                              {filteredSubs.map((sub, subIdx) => {
+                                const st =
+                                  STUDENT_HUB_TILE_STYLES[
+                                    (tabIdx * 2 + subIdx) % STUDENT_HUB_TILE_STYLES.length
+                                  ];
+                                return (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => navigateToStudentMenu(tab.id, sub.id)}
+                                    className={`mmps-cashbook-tile w-full text-left rounded-xl border-2 ${st.border} ${st.bg} px-3 py-2 flex items-center justify-between gap-2 cursor-pointer`}
+                                  >
+                                    <div className="flex items-center gap-2.5 min-w-0">
+                                      <span
+                                        className={`w-8 h-8 rounded-xl ${st.iconBg} flex items-center justify-center shadow-sm shrink-0`}
+                                      >
+                                        <Icon className="w-4 h-4" />
+                                      </span>
+                                      <div className="min-w-0">
+                                        <div
+                                          className={`text-xs font-extrabold leading-tight truncate ${st.title}`}
+                                        >
+                                          {lang === 'hi' ? sub.labelHi : sub.labelEn}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    <span
+                                      className={`w-6 h-6 rounded-full ${st.arrow} flex items-center justify-center shrink-0`}
+                                    >
+                                      <ChevronRight className="w-3.5 h-3.5" />
+                                    </span>
+                                  </button>
+                                );
+                              })}
                             </div>
-                          </div>
-                        </div>
-                      );
-                    })}
+                          </section>
+                        );
+                      })
+                      .filter(Boolean)}
                   </div>
                 </div>
 
                 {/* Complete Student Profile Details & Printable Digital QR ID Card */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Complete Student Profile Details */}
-                <div className="lg:col-span-7 bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-4">
+                <div id="stu-sub-student_profile" className="lg:col-span-7 bg-white border-2 border-[#dfc79c] rounded-2xl p-5 shadow-xs space-y-4">
                   <div className="flex items-center justify-between border-b border-slate-200 pb-3">
                     <h3 className="text-base font-black text-[#0B1D51]">
                       {lang === 'hi'
@@ -2991,7 +3503,7 @@ export const StudentPortalView: React.FC = () => {
                 </div>
 
                 {/* Printable Digital Student QR ID Card */}
-                <div className="lg:col-span-5 bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs flex flex-col items-center space-y-4">
+                <div id="stu-sub-digital_id_card" className="lg:col-span-5 bg-white border-2 border-[#dfc79c] rounded-2xl p-5 shadow-xs flex flex-col items-center space-y-4">
                   <div className="w-full flex items-center justify-between">
                     <h3 className="text-base font-black text-[#0B1D51]">
                       {lang === 'hi' ? '🪪 डिजिटल छात्र परिचय पत्र' : '🪪 Digital Student ID Card'}
@@ -3005,7 +3517,7 @@ export const StudentPortalView: React.FC = () => {
                             `Student_ID_Card_${currentStudent.admissionNo}`
                           )
                         }
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-bold cursor-pointer"
+                        className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border border-sky-200/80 text-xs font-black cursor-pointer"
                       >
                         <Printer className="w-3.5 h-3.5" />
                         <span>{lang === 'hi' ? 'प्रिंट' : 'Print'}</span>
@@ -3018,7 +3530,7 @@ export const StudentPortalView: React.FC = () => {
                             `Student_ID_Card_${currentStudent.admissionNo}`
                           )
                         }
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+                        className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#34d399] via-[#10b981] to-[#047857] text-white border border-emerald-200/80 text-xs font-black cursor-pointer"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>PDF</span>
@@ -3028,7 +3540,7 @@ export const StudentPortalView: React.FC = () => {
 
                   <div
                     ref={idCardRef}
-                    className="relative w-full max-w-sm bg-white border-2 border-[#0B1D51] rounded-2xl overflow-hidden shadow-md"
+                    className="mmps-print-sheet relative w-full max-w-sm bg-white border-2 border-[#0B1D51] rounded-2xl overflow-hidden shadow-md"
                   >
                     {/* Center Watermark */}
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
@@ -3136,52 +3648,52 @@ export const StudentPortalView: React.FC = () => {
             {/* TAB 2: ATTENDANCE & PERCENTAGE */}
             {activeTab === 'student_attendance' && (
               <div className="space-y-5">
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-                  <div className="bg-white border-2 border-emerald-300 rounded-2xl p-4 text-center">
-                    <span className="text-xs font-bold text-slate-500">
+                <div id="stu-sub-att_summary" className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#1ca460] to-[#117341] text-white p-4 text-center">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi' ? 'कुल उपस्थिति प्रतिशत' : 'Overall Attendance %'}
                     </span>
-                    <div className="text-2xl font-black text-emerald-700 font-mono mt-1">
+                    <div className="text-2xl font-black font-mono tabular-nums mt-1">
                       {attendanceStats.percentage}%
                     </div>
                   </div>
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4 text-center">
-                    <span className="text-xs font-bold text-slate-500">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#2f66cc] to-[#1c4496] text-white p-4 text-center">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi' ? 'कुल कार्य दिवस' : 'Total Working Days'}
                     </span>
-                    <div className="text-2xl font-black text-slate-900 font-mono mt-1">
+                    <div className="text-2xl font-black font-mono tabular-nums mt-1">
                       {attendanceStats.total}
                     </div>
                   </div>
-                  <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 text-center">
-                    <span className="text-xs font-bold text-emerald-800">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#17969e] to-[#0e6b73] text-white p-4 text-center">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi' ? 'उपस्थित (Present)' : 'Present Days'}
                     </span>
-                    <div className="text-2xl font-black text-emerald-700 font-mono mt-1">
+                    <div className="text-2xl font-black font-mono tabular-nums mt-1">
                       {attendanceStats.present + attendanceStats.late}
                     </div>
                   </div>
-                  <div className="bg-rose-50 border border-rose-200 rounded-2xl p-4 text-center">
-                    <span className="text-xs font-bold text-rose-800">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#d9365f] to-[#a81c40] text-white p-4 text-center">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi' ? 'अनुपस्थित (Absent)' : 'Absent Days'}
                     </span>
-                    <div className="text-2xl font-black text-rose-700 font-mono mt-1">
+                    <div className="text-2xl font-black font-mono tabular-nums mt-1">
                       {attendanceStats.absent}
                     </div>
                   </div>
-                  <div className="bg-amber-50 border border-amber-200 rounded-2xl p-4 text-center col-span-2 sm:col-span-1">
-                    <span className="text-xs font-bold text-amber-800">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#e0a224] to-[#b57a0d] text-white p-4 text-center col-span-2 sm:col-span-1">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi' ? 'अवकाश (Leave)' : 'Leave Days'}
                     </span>
-                    <div className="text-2xl font-black text-amber-700 font-mono mt-1">
+                    <div className="text-2xl font-black font-mono tabular-nums mt-1">
                       {attendanceStats.leave}
                     </div>
                   </div>
                 </div>
 
                 {/* Month-wise Attendance Summary */}
-                <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-3">
-                  <h3 className="text-sm font-black text-[#0B1D51]">
+                <div id="stu-sub-att_monthly" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-5 shadow-xs space-y-3">
+                  <h3 className="text-sm font-black text-[#7a1e14]">
                     {lang === 'hi'
                       ? '📅 माह-वार उपस्थिति प्रतिशत विवरण (Month-wise Attendance %)'
                       : '📅 Month-wise Attendance Percentage Breakdown'}
@@ -3243,7 +3755,7 @@ export const StudentPortalView: React.FC = () => {
                 </div>
 
                 {/* Daily Attendance Log */}
-                <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
+                <div id="stu-sub-att_daily" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-5 shadow-xs space-y-3">
                   <h3 className="text-sm font-black text-[#0B1D51]">
                     {lang === 'hi'
                       ? '🕒 दैनिक उपस्थिति रजिस्टर लॉग (Daily Attendance History)'
@@ -3329,53 +3841,53 @@ export const StudentPortalView: React.FC = () => {
             {/* TAB 3: FEE RECORD & OFFICIAL RECEIPTS */}
             {activeTab === 'student_fees' && (
               <div className="space-y-5">
-                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4">
-                    <span className="text-xs font-bold text-slate-500">
+                <div id="stu-sub-fee_ledger" className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#2f66cc] to-[#1c4496] text-white p-4">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi'
                         ? `वार्षिक कक्षा शुल्क (${feeStats.villageName})`
                         : `Annual Fee (${feeStats.villageName})`}
                     </span>
-                    <div className="text-xl font-black text-slate-900 font-mono mt-1">
+                    <div className="text-xl font-black font-mono tabular-nums mt-1">
                       {formatCurrency(feeStats.annualClassFee)}
                     </div>
                     {feeStats.previousDues > 0 && (
-                      <p className="text-[11px] text-amber-700 font-semibold mt-0.5">
+                      <p className="text-[11px] text-amber-200 font-semibold mt-0.5">
                         + पिछला बकाया: {formatCurrency(feeStats.previousDues)}
                       </p>
                     )}
                   </div>
 
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4">
-                    <span className="text-xs font-bold text-slate-500">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#8b40c9] to-[#632499] text-white p-4">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi' ? 'छूट / रियायत (Concession)' : 'Discount / Concession'}
                     </span>
-                    <div className="text-xl font-black text-blue-700 font-mono mt-1">
+                    <div className="text-xl font-black font-mono tabular-nums mt-1">
                       {formatCurrency(feeStats.discount)}
                     </div>
                   </div>
 
-                  <div className="bg-emerald-50 border-2 border-emerald-300 rounded-2xl p-4">
-                    <span className="text-xs font-bold text-emerald-800">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#1ca460] to-[#117341] text-white p-4">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi' ? 'कुल जमा शुल्क (Total Paid)' : 'Total Paid Fee'}
                     </span>
-                    <div className="text-xl font-black text-emerald-700 font-mono mt-1">
+                    <div className="text-xl font-black font-mono tabular-nums mt-1">
                       {formatCurrency(feeStats.totalPaid)}
                     </div>
                   </div>
 
-                  <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4">
-                    <span className="text-xs font-bold text-amber-900">
+                  <div className="mmps-stitched-kpi bg-gradient-to-b from-[#d9365f] to-[#a81c40] text-white p-4">
+                    <span className="text-xs font-bold text-white/90">
                       {lang === 'hi' ? 'वर्तमान शेष बकाया (Balance Due)' : 'Remaining Balance Due'}
                     </span>
-                    <div className="text-xl font-black text-[#D90429] font-mono mt-1">
+                    <div className="text-xl font-black font-mono tabular-nums mt-1">
                       {formatCurrency(feeStats.balanceDue)}
                     </div>
                   </div>
                 </div>
 
                 {/* Receipts Table */}
-                <div className="bg-white border-2 border-blue-200 rounded-2xl p-5 shadow-xs space-y-3">
+                <div id="stu-sub-fee_receipts" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-5 shadow-xs space-y-3">
                   <h3 className="text-sm font-black text-[#0B1D51]">
                     {lang === 'hi'
                       ? '🧾 मेरी जमा फीस रसीदें (My Official Fee Receipts)'
@@ -3453,16 +3965,16 @@ export const StudentPortalView: React.FC = () => {
 
             {/* TAB 4: EXAM ADMIT CARD (प्रवेश पत्र) */}
             {activeTab === 'student_admit_card' && (
-              <div className="space-y-4">
-                <div className="bg-white border-2 border-blue-200 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
+              <div id="stu-sub-admit_view" className="space-y-4">
+                <div id="stu-sub-admit_print" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3 no-print">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <label className="text-xs font-extrabold text-[#0B1D51]">
+                    <label className="text-xs font-extrabold text-[#7a1e14]">
                       {lang === 'hi' ? 'परीक्षा चुनें (Select Exam):' : 'Select Examination:'}
                     </label>
                     <select
                       value={activeExam?.id || ''}
                       onChange={(e) => setSelectedExamId(e.target.value)}
-                      className="h-9 px-3 rounded-xl border border-blue-300 bg-blue-50/60 text-xs font-bold text-[#0B1D51]"
+                      className="h-9 px-3 rounded-full border border-[#dfc79c] bg-[#fdf7e9] text-xs font-bold text-[#0B1D51]"
                     >
                       {studentClassExams.map((ex) => (
                         <option key={ex.id} value={ex.id}>
@@ -3484,7 +3996,7 @@ export const StudentPortalView: React.FC = () => {
                           `Admit_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Exam'}`
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                      className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border border-sky-200/80 text-xs font-black cursor-pointer"
                     >
                       <Printer className="w-4 h-4" />
                       <span>
@@ -3499,7 +4011,7 @@ export const StudentPortalView: React.FC = () => {
                           `Admit_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Exam'}`
                         )
                       }
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                      className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-b from-[#34d399] via-[#10b981] to-[#047857] text-white border border-emerald-200/80 text-xs font-black cursor-pointer"
                     >
                       <Download className="w-4 h-4" />
                       <span>{lang === 'hi' ? 'PDF डाउनलोड' : 'Save PDF'}</span>
@@ -3511,7 +4023,7 @@ export const StudentPortalView: React.FC = () => {
                 <div className="overflow-x-auto">
                   <div
                     ref={admitCardRef}
-                    className="relative overflow-hidden bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[640px]"
+                    className="mmps-print-sheet relative overflow-hidden bg-white border-4 border-double border-[#0B1D51] rounded-2xl p-6 max-w-4xl mx-auto shadow-md space-y-4 min-w-[640px]"
                   >
                     {/* Center Watermark */}
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20 mix-blend-multiply">
@@ -3701,17 +4213,17 @@ export const StudentPortalView: React.FC = () => {
 
             {/* TAB 5: PROGRESS REPORT CARD (प्रगति पत्रक / रिजल्ट) */}
             {activeTab === 'student_report_card' && (
-              <div className="space-y-4">
-                <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3 shadow-2xs no-print">
+              <div id="stu-sub-result_marks" className="space-y-4">
+                <div id="stu-sub-result_print" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-4 space-y-3 shadow-2xs no-print">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <label className="text-xs font-extrabold text-[#0B1D51]">
+                      <label className="text-xs font-extrabold text-[#7a1e14]">
                         {lang === 'hi' ? 'परीक्षा परिणाम चुनें:' : 'Select Exam Result:'}
                       </label>
                       <select
                         value={activeExam?.id || ''}
                         onChange={(e) => setSelectedExamId(e.target.value)}
-                        className="h-9 px-3 rounded-xl border border-slate-300 bg-slate-50 text-xs font-bold text-[#0B1D51]"
+                        className="h-9 px-3 rounded-full border border-[#dfc79c] bg-[#fdf7e9] text-xs font-bold text-[#0B1D51]"
                       >
                         {studentClassExams.map((ex) => (
                           <option key={ex.id} value={ex.id}>
@@ -3733,7 +4245,7 @@ export const StudentPortalView: React.FC = () => {
                             `Report_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Result'}`
                           )
                         }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                        className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border border-sky-200/80 text-xs font-black cursor-pointer"
                       >
                         <Printer className="w-4 h-4" />
                         <span>
@@ -3748,7 +4260,7 @@ export const StudentPortalView: React.FC = () => {
                             `Report_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Result'}`
                           )
                         }
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer shadow-xs"
+                        className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-b from-[#34d399] via-[#10b981] to-[#047857] text-white border border-emerald-200/80 text-xs font-black cursor-pointer"
                       >
                         <Download className="w-4 h-4" />
                         <span>{lang === 'hi' ? 'PDF डाउनलोड' : 'Save PDF'}</span>
@@ -3756,29 +4268,36 @@ export const StudentPortalView: React.FC = () => {
                     </div>
                   </div>
 
-                  {/* 4 Distinct Branded Marksheet Design Switcher */}
-                  <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-600">
+                  {/* 4 Distinct Branded Marksheet Design Switcher (Multi-Color 3D Glossy Tabs) */}
+                  <div className="pt-2.5 border-t border-[#efe0c2] flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#7a1e14]">
                       {lang === 'hi'
                         ? 'मार्कशीट डिज़ाइन / फॉर्मेट चुनें:'
                         : 'Marksheet Design & Format:'}
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {MARKSHEET_DESIGN_OPTIONS.map((opt) => {
+                    <div className="flex flex-wrap items-center gap-2">
+                      {MARKSHEET_DESIGN_OPTIONS.map((opt, optIdx) => {
                         const isSelected = marksheetDesign === opt.id;
+                        const optPalette =
+                          STUDENT_GLOSSY_MIX_PALETTES[
+                            (optIdx + 1) % STUDENT_GLOSSY_MIX_PALETTES.length
+                          ];
                         return (
                           <button
                             key={opt.id}
                             type="button"
-                            onClick={() => setMarksheetDesign(opt.id)}
-                            className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-extrabold border transition-all cursor-pointer ${
+                            onClick={() => {
+                              playPortalClick();
+                              setMarksheetDesign(opt.id);
+                            }}
+                            className={`mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gradient-to-b border text-xs font-black transition-all cursor-pointer ${optPalette} ${
                               isSelected
-                                ? 'bg-[#0B1D51] text-white border-[#0B1D51] shadow-xs'
-                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                ? 'ring-2 ring-amber-400 ring-offset-2 ring-offset-white scale-[1.03] brightness-110'
+                                : 'opacity-85 hover:opacity-100'
                             }`}
                           >
                             <span
-                              className="w-2.5 h-2.5 rounded-xs shrink-0 border border-white/60"
+                              className="w-2.5 h-2.5 rounded-full shrink-0 border border-white/80"
                               style={{ backgroundColor: opt.accentHex }}
                             />
                             <span>{lang === 'hi' ? opt.labelHi : opt.labelEn}</span>
@@ -3791,7 +4310,7 @@ export const StudentPortalView: React.FC = () => {
 
                 {/* Printable Multi-Design School-Branded Marksheet */}
                 <div className="overflow-x-auto pb-2">
-                  <div ref={reportCardRef} className="min-w-[680px]">
+                  <div ref={reportCardRef} className="mmps-print-sheet min-w-[680px]">
                     <MarksheetTemplateRenderer
                       design={marksheetDesign}
                       lang={lang}
@@ -3850,7 +4369,7 @@ export const StudentPortalView: React.FC = () => {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* Left Column: Homework & Timetable */}
                 <div className="lg:col-span-7 space-y-5">
-                  <div className="bg-white border border-blue-200 rounded-2xl p-5 shadow-2xs space-y-4">
+                  <div id="stu-sub-hw_daily" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-5 shadow-2xs space-y-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
                         <BookOpen className="w-4 h-4 text-[#0018A8]" />
@@ -4029,7 +4548,7 @@ export const StudentPortalView: React.FC = () => {
                   )}
 
                   {/* Class Timetable */}
-                  <div className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs space-y-3">
+                  <div id="stu-sub-hw_timetable" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-5 shadow-xs space-y-3">
                     <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
                       <Clock className="w-4 h-4 text-[#D90429]" />
                       <span>
@@ -4074,7 +4593,7 @@ export const StudentPortalView: React.FC = () => {
                 </div>
 
                 {/* Right Column: School Notices & Student Leave Application */}
-                <div className="lg:col-span-5 space-y-5">
+                <div id="stu-sub-hw_leave_notice" className="lg:col-span-5 space-y-5">
                   {/* Notices */}
                   <div className="bg-white border-2 border-amber-300 rounded-2xl p-5 shadow-xs space-y-3">
                     <h3 className="text-sm font-black text-[#0B1D51] flex items-center gap-2">
@@ -4210,16 +4729,21 @@ export const StudentPortalView: React.FC = () => {
 
             {/* TAB 7: LIVE SCHOOL BUS GPS TRACKING */}
             {activeTab === 'student_bus_tracking' && (
-              <StudentBusTrackingTab
-                lang={lang}
-                schoolName={coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}
-                schoolPhone={coreDirectory.settings.phone || coreDirectory.websiteConfig?.whatsappInquiryPhone}
-                routes={coreDirectory.transportRoutes}
-                assignedRoute={studentBusRoute}
-                studentName={`${currentStudent.firstName} ${currentStudent.lastName}`.trim()}
-                studentClass={`${currentStudent.className}-${currentStudent.section}`}
-              />
+              <div id="stu-sub-bus_live_map">
+                <div id="stu-sub-bus_route_stops" />
+                <StudentBusTrackingTab
+                  lang={lang}
+                  schoolName={coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'}
+                  schoolPhone={coreDirectory.settings.phone || coreDirectory.websiteConfig?.whatsappInquiryPhone}
+                  routes={coreDirectory.transportRoutes}
+                  assignedRoute={studentBusRoute}
+                  studentName={`${currentStudent.firstName} ${currentStudent.lastName}`.trim()}
+                  studentClass={`${currentStudent.className}-${currentStudent.section}`}
+                />
+              </div>
             )}
+                </div>
+              </div>
 
             {/* Self-Service Modal for Student Profile Edit / Password Change (Works from ANY Tab) */}
             {accountModalMode !== 'NONE' && (
