@@ -63,6 +63,7 @@ import {
   readFileAsDataUri,
   resolveMediaUri,
 } from '../../lib/mediaUtils';
+import { BrandSizeCustomizerModal } from '../BrandSizeCustomizerModal';
 import { sanitizeMobile10, isValidMobile10 } from '../../lib/validationUtils';
 import { SubTabSelectEventDetail } from '../Layout';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
@@ -157,6 +158,7 @@ export const WebsiteSettingsView: React.FC = () => {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [uploadingCardId, setUploadingCardId] = useState<string | null>(null);
   const [testingMusic, setTestingMusic] = useState<boolean>(false);
+  const [brandSizerOpen, setBrandSizerOpen] = useState<boolean>(false);
 
   useEffect(() => {
     return () => {
@@ -462,6 +464,16 @@ export const WebsiteSettingsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setBrandSizerOpen(true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black cursor-pointer shadow-xs"
+          >
+            <Sliders className="w-3.5 h-3.5" />
+            <span>
+              {lang === 'hi' ? 'स्कूल नाम साइज़ / स्ट्रेच' : 'Brand Size & Stretch'}
+            </span>
+          </button>
           <button
             type="button"
             onClick={handleResetDefaults}
@@ -3570,6 +3582,12 @@ export const WebsiteSettingsView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <BrandSizeCustomizerModal
+        isOpen={brandSizerOpen}
+        onClose={() => setBrandSizerOpen(false)}
+        initialSection="website"
+      />
     </div>
   );
 };

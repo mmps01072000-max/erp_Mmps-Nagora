@@ -187,20 +187,23 @@ export const OfficialSchoolNoticeCard: React.FC<OfficialSchoolNoticeCardProps> =
       {/* Top Official School Notice Letterhead Bar */}
       <div className="relative z-10 bg-gradient-to-r from-[#081742] via-[#0B1D51] to-[#132C78] text-white px-4 py-3 border-b-2 border-amber-400">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-3 flex-1 min-w-0">
             <img
               src={docLogo}
               alt="School Crest"
-              className="w-11 h-11 sm:w-12 sm:h-12 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
+              className="w-14 h-14 sm:w-16 sm:h-16 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs"
               referrerPolicy="no-referrer"
             />
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-xs sm:text-sm font-black tracking-wide text-amber-300 uppercase">
-                  {settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
-                </span>
+            <div className="flex-1 min-w-0 max-w-xl">
+              <div className="bg-white rounded-xl px-2.5 py-1 border border-amber-300 shadow-xs w-full">
+                <img
+                  src={DEFAULT_SCHOOL_CREST}
+                  alt={settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
+                  className="w-full h-11 sm:h-14 object-fill block"
+                  referrerPolicy="no-referrer"
+                />
               </div>
-              <p className="text-[11px] sm:text-xs text-blue-100 font-semibold truncate">
+              <p className="text-[11px] sm:text-xs text-blue-100 font-semibold truncate mt-0.5">
                 मदनी मेमोरियल पब्लिक स्कूल, नगोरा · तहसील बदनावर, जिला धार (म.प्र.)
               </p>
             </div>

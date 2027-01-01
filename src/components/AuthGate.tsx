@@ -33,7 +33,15 @@ import {
   Clock,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
-import { DEFAULT_SCHOOL_CREST, generateId, resolveMediaUri, todayIso } from '../lib/mediaUtils';
+import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
+  DEFAULT_SCHOOL_CREST,
+  generateId,
+  resolveDocumentLogo,
+  resolveMediaUri,
+  todayIso,
+} from '../lib/mediaUtils';
+import { resolveBrandSizing } from '../lib/brandSizingUtils';
 import { SUPER_ADMIN_EMAIL } from '../lib/firebase';
 import { t } from '../lib/i18n';
 import {
@@ -217,6 +225,9 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     mediaCache,
     DEFAULT_SCHOOL_CREST
   );
+  const roundSchoolLogo =
+    resolveDocumentLogo(coreDirectory.settings, mediaCache) || DEFAULT_DOCUMENT_CREST_LOGO;
+  const brandSizing = resolveBrandSizing(coreDirectory.settings);
 
   const publicNotices = useMemo(() => {
     const list = (coreDirectory.notices || []).filter(
@@ -543,7 +554,17 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
         <div className="w-full max-w-md bg-white/95 border-2 border-[#d6c29d] rounded-2xl overflow-hidden text-center shadow-xl">
           <div className="h-2 bg-gradient-to-r from-[#5e1410] via-[#f5c46b] to-[#b54513]" />
           <div className="p-8">
-            <div className="w-64 mx-auto mb-5 p-2.5 bg-[#fffdf8] rounded-xl border-2 border-[#e7d4ae] shadow-xs">
+            <div className="w-16 h-16 mx-auto mb-3 rounded-full p-1 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-md">
+              <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-0.5 overflow-hidden">
+                <img
+                  src={roundSchoolLogo}
+                  alt="School Logo"
+                  className="w-full h-full rounded-full object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            </div>
+            <div className="w-64 mx-auto mb-4 p-2.5 bg-white rounded-xl border-2 border-[#e7d4ae] shadow-xs">
               <img
                 src={schoolLogo}
                 alt="Madani Memorial Public School"
@@ -551,13 +572,10 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 referrerPolicy="no-referrer"
               />
             </div>
-            <div className="w-11 h-11 mx-auto mb-3 rounded-full bg-gradient-to-br from-[#8c1d18] to-[#c95615] border-2 border-[#f5c46b] flex items-center justify-center shadow-md">
-              <RefreshCw className="w-5 h-5 text-amber-200 animate-spin" />
+            <div className="w-10 h-10 mx-auto mb-2.5 rounded-full bg-gradient-to-br from-[#8c1d18] to-[#c95615] border-2 border-[#f5c46b] flex items-center justify-center shadow-md">
+              <RefreshCw className="w-4 h-4 text-amber-200 animate-spin" />
             </div>
-            <h2 className="text-base font-extrabold text-[#7a1e14] font-royal-en">
-              Madani Memorial Public School
-            </h2>
-            <p className="text-xs text-[#6d4c3d] mt-1 font-medium">
+            <p className="text-xs text-[#6d4c3d] mt-1 font-semibold">
               Connecting to school website &amp; ERP portal...
             </p>
           </div>
@@ -620,6 +638,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
             lang={lang}
             setLang={setLang}
             schoolLogo={schoolLogo || DEFAULT_SCHOOL_CREST}
+            roundLogo={roundSchoolLogo}
             displayHeaderTitle={displayHeaderTitle}
             displayHeaderAddress={displayHeaderAddress}
             settings={s}
@@ -796,14 +815,28 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 </div>
               </div>
 
-              {/* Right 5 Cols: Official Crest Showcase Card */}
+              {/* Right 5 Cols: Official Round Crest + Two-Color School Name Showcase Card */}
               <div className="lg:col-span-5 space-y-4">
                 <div className="bg-white text-slate-900 rounded-2xl p-5 shadow-2xl border-3 border-amber-400 space-y-4">
-                  <div className="bg-gradient-to-r from-blue-50 via-white to-rose-50 rounded-xl p-4 border border-slate-200 flex items-center justify-center">
+                  <div className="bg-gradient-to-r from-blue-50 via-white to-rose-50 rounded-xl p-3.5 border border-slate-200 flex items-center justify-center gap-3">
+                    <div className="w-16 h-16 rounded-full p-0.5 bg-gradient-to-b from-amber-300 to-amber-600 shrink-0 shadow-sm">
+                      <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-0.5 overflow-hidden">
+                        <img
+                          src={roundSchoolLogo}
+                          alt={`${schoolTitleEn} Logo`}
+                          className="w-full h-full rounded-full object-contain"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                    </div>
                     <img
                       src={schoolLogo}
                       alt={schoolTitleEn}
-                      className="max-h-28 w-auto object-contain"
+                      style={{
+                        height: '82px',
+                        objectFit: brandSizing.websiteFitMode === 'STRETCH' ? 'fill' : 'contain',
+                      }}
+                      className="w-full min-w-0 flex-1"
                       referrerPolicy="no-referrer"
                     />
                   </div>
@@ -812,9 +845,11 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     <span className="px-2.5 py-0.5 rounded-md bg-[#0B1D51] text-amber-300 text-[10px] font-black uppercase tracking-wider">
                       {webConfig.crestTagline || s.tagLine || 'Knowledge · Character · Excellence'}
                     </span>
-                    <h3 className={`text-lg font-black ${webTheme.sectionHeadingColor}`}>
-                      {displayHeaderTitle}
-                    </h3>
+                    {lang === 'hi' && (
+                      <h3 className={`text-base font-black ${webTheme.sectionHeadingColor}`}>
+                        {displayHeaderTitle}
+                      </h3>
+                    )}
                     <p className="text-xs font-bold text-[#D90429]">{displayHeaderAddress}</p>
                   </div>
 
@@ -1644,12 +1679,22 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
           <footer className={`mt-auto ${webTheme.footerBg} border-t-4 py-6 px-4 sm:px-6 text-xs`}>
             <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <img
-                  src={schoolLogo}
-                  alt={schoolTitleEn}
-                  className="h-9 w-auto rounded bg-white p-1 object-contain"
-                  referrerPolicy="no-referrer"
-                />
+                <div className="w-11 h-11 rounded-full bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs overflow-hidden">
+                  <img
+                    src={roundSchoolLogo}
+                    alt={`${schoolTitleEn} Logo`}
+                    className="w-full h-full rounded-full object-contain"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="bg-white rounded-lg px-2 py-1 border border-amber-300/80 shadow-xs shrink-0">
+                  <img
+                    src={schoolLogo}
+                    alt={schoolTitleEn}
+                    className="h-8 w-auto object-contain"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
                 <div>
                   <div className="font-black text-white">
                     {lang === 'hi' ? webConfig.footerCopyrightHi : webConfig.footerCopyrightEn}
@@ -1783,11 +1828,12 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
               </button>
 
               <div className="hidden lg:flex items-center gap-2 pl-2 border-l border-amber-200/30">
-                <div className="w-7 h-7 rounded-full bg-white/95 border border-[#f5c46b] p-0.5 flex items-center justify-center shadow-xs shrink-0">
+                <div className="w-8 h-8 rounded-full bg-white border border-[#f5c46b] p-0.5 flex items-center justify-center shadow-xs shrink-0 overflow-hidden">
                   <img
-                    src={DEFAULT_SCHOOL_CREST}
-                    alt="School Crest"
-                    className="w-full h-full object-contain"
+                    src={roundSchoolLogo}
+                    alt="School Logo"
+                    className="w-full h-full rounded-full object-contain"
+                    referrerPolicy="no-referrer"
                   />
                 </div>
                 <div className="leading-tight">
@@ -1893,17 +1939,38 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 />
 
                 <div className="relative z-10">
-                  {/* Framed School Logo Plaque with Golden Double Ring */}
-                  <div className="bg-white/95 rounded-2xl p-3.5 mb-5 shadow-lg border-2 border-[#f5c46b] ring-2 ring-[#f5c46b]/30">
-                    <img
-                      src={schoolLogo}
-                      alt="Madani Memorial Public School — Nagora, Badnawar, Dhar (M.P.)"
-                      className="w-full h-22 object-contain"
-                      referrerPolicy="no-referrer"
-                    />
+                  {/* Official Round Crest Logo Seal + Permanent Two-Color School Name Branding Plaque */}
+                  <div className="flex flex-col items-center gap-3 mb-5">
+                    <div className="w-20 h-20 rounded-full p-1 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-lg">
+                      <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-0.5 overflow-hidden">
+                        <img
+                          src={roundSchoolLogo}
+                          alt="School Crest Logo"
+                          className="w-full h-full rounded-full object-contain"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+                    </div>
+
+                    <div
+                      style={{ width: `${brandSizing.loginWidthPct}%` }}
+                      className="bg-white/98 rounded-2xl px-3 py-2.5 shadow-lg border-2 border-[#f5c46b] ring-2 ring-[#f5c46b]/30 max-w-full"
+                    >
+                      <img
+                        src={schoolLogo}
+                        alt="Madani Memorial Public School — Nagora, Badnawar, Dhar (M.P.)"
+                        style={{
+                          width: '100%',
+                          height: `${brandSizing.loginHeightPx}px`,
+                          objectFit: brandSizing.loginFitMode === 'STRETCH' ? 'fill' : 'contain',
+                        }}
+                        className="block"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
                   </div>
 
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#3f0c09]/70 border border-[#f5c46b]/60 text-[11px] font-bold text-amber-200 mb-3">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#3f0c09]/70 border border-[#f5c46b]/60 text-[11px] font-bold text-amber-200 mb-2.5">
                     <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                     <span>
                       {lang === 'hi'
@@ -1912,13 +1979,12 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                     </span>
                   </div>
 
-                  <h1
-                    className={`text-xl sm:text-2xl font-extrabold tracking-tight leading-snug text-amber-50 drop-shadow-xs ${
-                      lang === 'hi' ? 'font-royal-hi' : 'font-royal-en'
-                    }`}
-                  >
-                    {lang === 'hi' ? loginSchoolNameHi : loginSchoolNameEn}
-                  </h1>
+                  <h1 className="sr-only">{lang === 'hi' ? loginSchoolNameHi : loginSchoolNameEn}</h1>
+                  {lang === 'hi' && (
+                    <p className="text-base sm:text-lg font-extrabold tracking-tight leading-snug text-amber-50 drop-shadow-xs font-royal-hi">
+                      {loginSchoolNameHi}
+                    </p>
+                  )}
                   <p className="text-xs sm:text-sm text-amber-100/90 mt-1.5 font-medium flex items-start gap-1.5">
                     <MapPin className="w-4 h-4 text-amber-300 shrink-0 mt-0.5" />
                     <span>
@@ -2524,11 +2590,17 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
         {/* 3. ROYAL HERITAGE FOOTER LINE */}
         <footer className="relative z-10 text-center py-1">
-          <p className="inline-flex flex-wrap items-center justify-center gap-1.5 px-4 py-1.5 rounded-full bg-white/85 border border-[#dfc99e] text-xs text-[#6d4c3d] font-semibold shadow-2xs">
-            <span className="text-[#9b2615] font-black">MADANI MEMORIAL</span>
-            <span className="text-[#b54513] font-black">PUBLIC SCHOOL</span>
+          <div className="inline-flex flex-wrap items-center justify-center gap-2 px-4 py-1.5 rounded-full bg-white/95 border border-[#dfc99e] text-xs text-[#6d4c3d] font-semibold shadow-2xs">
+            <img
+              src={roundSchoolLogo}
+              alt="Logo"
+              className="w-5 h-5 rounded-full object-contain shrink-0"
+              referrerPolicy="no-referrer"
+            />
+            <span className="text-[#D90429] font-black">MADANI MEMORIAL</span>
+            <span className="text-[#0018A8] font-black">PUBLIC SCHOOL</span>
             <span>· Nagora, Badnawar, Dhar (M.P.)</span>
-          </p>
+          </div>
         </footer>
 
         <UserManualPdfModal

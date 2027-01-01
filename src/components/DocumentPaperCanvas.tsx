@@ -7,15 +7,18 @@ import {
   SchoolSettings,
 } from '../types/erp';
 import { DEFAULT_SCHOOL_CREST, formatDateDMY } from '../lib/mediaUtils';
+import { getPaperSizeScaleMultiplier, resolveBrandSizing } from '../lib/brandSizingUtils';
 
 export const DEFAULT_PRINT_STUDIO_CONFIG: PrintStudioConfig = {
   borderStyle: 'ROYAL_DOUBLE',
   headerLayout: 'CENTERED',
   showLogo: true,
   logoSize: 'MD',
-  logoBannerMode: 'BANNER_ONLY',
+  logoBannerMode: 'CREST_AND_BANNER',
   logoZoomPct: 100,
   bannerZoomPct: 100,
+  bannerWidthPct: 100,
+  bannerFitMode: 'STRETCH',
   headerLogoOpacity: 1,
   logoTransparentBlend: true,
   watermarkMode: 'LOGO',
@@ -448,24 +451,28 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
   const affiliation = settings.affiliationNo || 'MP Board Recognized';
   const uDise = settings.uDiseCode || '23240100101';
 
-  // Compute customizable Logo & Banner dimensions (never clipped or stretched)
-  const baseLogoPx = compactMode
-    ? 46
-    : config.logoSize === 'LG'
-    ? 74
-    : config.logoSize === 'SM'
-    ? 48
-    : 60;
+  // Compute customizable Logo & Banner dimensions scaled automatically to each document's paper size
+  const brandSizing = resolveBrandSizing(settings);
+  const paperScale = getPaperSizeScaleMultiplier(config.paperSize, compactMode);
+  const sizeTierMult = config.logoSize === 'LG' ? 1.15 : config.logoSize === 'SM' ? 0.82 : 1.0;
   const logoZoom = Math.min(180, Math.max(40, config.logoZoomPct ?? 100)) / 100;
-  const computedLogoPx = Math.round(baseLogoPx * logoZoom);
+  const computedLogoPx = Math.round(
+    brandSizing.docLogoPx * paperScale.logoMult * sizeTierMult * logoZoom
+  );
 
-  const baseBannerHeightPx = compactMode ? 54 : 82;
-  const bannerZoom = Math.min(160, Math.max(50, config.bannerZoomPct ?? 100)) / 100;
-  const computedBannerHeightPx = Math.round(baseBannerHeightPx * bannerZoom);
+  const bannerZoom = Math.min(180, Math.max(50, config.bannerZoomPct ?? 100)) / 100;
+  const computedBannerHeightPx = Math.round(
+    brandSizing.docHeightPx * paperScale.heightMult * bannerZoom
+  );
+  const computedBannerWidthPct = Math.min(
+    100,
+    Math.max(45, config.bannerWidthPct ?? brandSizing.docWidthPct)
+  );
+  const effectiveBannerFit = config.bannerFitMode || brandSizing.docFitMode;
 
   const headerLogoOpacity = Math.min(1, Math.max(0.15, config.headerLogoOpacity ?? 1));
   const useTransparentBlend = config.logoTransparentBlend !== false;
-  const logoBannerMode = config.logoBannerMode || 'BANNER_ONLY';
+  const logoBannerMode = config.logoBannerMode || 'CREST_AND_BANNER';
 
   const watermarkSizePx = Math.min(
     560,
@@ -505,9 +512,13 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
   const headerMutedTextColor = headerIsGradient
     ? 'rgba(255,255,255,0.82)'
     : '#475569';
+  const rawLogoPath = settings.logoPath || '';
   const bannerImgSrc =
-    config.useUploadedBannerImage !== false && settings.logoPath
-      ? settings.logoPath
+    config.useUploadedBannerImage !== false &&
+    (rawLogoPath.startsWith('data:image/') ||
+      rawLogoPath.startsWith('https://') ||
+      rawLogoPath.startsWith('http://'))
+      ? rawLogoPath
       : DEFAULT_SCHOOL_CREST;
 
   const paperAspectClass =
@@ -631,7 +642,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
 
   // Helper to render Circular Crest Logo without clipping
   const renderCircularCrest = () => {
-    if (!config.showLogo || !logoSrc || logoBannerMode === 'BANNER_ONLY') return null;
+    if (!config.showLogo || !logoSrc) return null;
     return (
       <div
         className={`rounded-full p-1 border-2 shrink-0 flex items-center justify-center ${
@@ -660,32 +671,46 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
 
   // Helper to render the Banner Image or Vector Title without clipping or stretching
   const renderBannerOrTitle = (align: 'center' | 'left' = 'center') => {
-    if (
-      headerIsGradient ||
-      config.headerLayout === 'ROYAL_BANNER_TEXT' ||
-      logoBannerMode === 'CREST_AND_TEXT' ||
-      logoBannerMode === 'DUAL_CREST_TEXT'
-    ) {
+    if (logoBannerMode === 'CREST_AND_TEXT' || logoBannerMode === 'DUAL_CREST_TEXT') {
       return renderVectorSchoolTitle(align);
     }
     return (
-      <div className="min-w-0 flex-1 flex flex-col items-center justify-center">
-        <img
-          src={bannerImgSrc}
-          alt={schoolName}
-          style={{
-            height: `${computedBannerHeightPx}px`,
-            opacity: headerLogoOpacity,
-          }}
-          className={`w-full max-w-full object-contain ${
-            useTransparentBlend
-              ? 'mix-blend-multiply bg-transparent'
-              : 'bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-2xs'
-          }`}
-          referrerPolicy="no-referrer"
-        />
+      <div
+        className={`min-w-0 flex-1 flex flex-col justify-center ${
+          align === 'center' ? 'items-center' : 'items-start'
+        }`}
+      >
+        <div
+          style={{ width: `${computedBannerWidthPct}%` }}
+          className={
+            headerIsGradient
+              ? 'flex items-center justify-center bg-white/98 px-3 py-1.5 rounded-xl border border-amber-300 shadow-xs max-w-full'
+              : 'flex items-center justify-center max-w-full'
+          }
+        >
+          <img
+            src={bannerImgSrc}
+            alt={schoolName}
+            style={{
+              width: '100%',
+              height: `${computedBannerHeightPx}px`,
+              objectFit: effectiveBannerFit === 'STRETCH' ? 'fill' : 'contain',
+              opacity: headerLogoOpacity,
+            }}
+            className={`block ${
+              !headerIsGradient && useTransparentBlend
+                ? 'mix-blend-multiply bg-transparent'
+                : !headerIsGradient
+                ? 'bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-2xs'
+                : ''
+            }`}
+            referrerPolicy="no-referrer"
+          />
+        </div>
         <p
-          className="text-[10.5px] sm:text-xs font-semibold mt-1 text-center leading-tight"
+          className={`text-[10.5px] sm:text-xs font-semibold mt-1 leading-tight ${
+            align === 'center' ? 'text-center' : 'text-left'
+          }`}
           style={{ color: headerMutedTextColor }}
         >
           {schoolAddress}

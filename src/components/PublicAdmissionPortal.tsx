@@ -2,7 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { CheckCircle2, Send, Printer, ArrowLeft, MessageCircle, GraduationCap } from 'lucide-react';
 import { db, SCHOOL_ID } from '../lib/firebase';
-import { DEFAULT_SCHOOL_CREST, generateId, todayIso } from '../lib/mediaUtils';
+import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
+  DEFAULT_SCHOOL_CREST,
+  generateId,
+  todayIso,
+} from '../lib/mediaUtils';
 import { AdmissionRequest, RouteFeeGroup, SchoolClass } from '../types/erp';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { DEFAULT_CORE_DIRECTORY, DEFAULT_STUDENTS_DATA } from '../context/ErpContext';
@@ -290,13 +295,25 @@ export const PublicAdmissionPortal: React.FC<PublicAdmissionPortalProps> = ({ on
         {/* School Brand Header Card */}
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
           <div className="h-2 bg-gradient-to-r from-[#D90429] via-[#7B0D69] to-[#0018A8]" />
-          <div className="p-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200">
-            <img
-              src={DEFAULT_SCHOOL_CREST}
-              alt="Madani Memorial Public School"
-              className="h-20 w-auto object-contain"
-              referrerPolicy="no-referrer"
-            />
+          <div className="p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4 border-b border-slate-200">
+            <div className="flex items-center gap-3.5 flex-1 min-w-0 w-full">
+              <div className="w-18 h-18 sm:w-22 sm:h-22 rounded-full p-1 bg-gradient-to-b from-amber-300 via-amber-400 to-amber-600 shadow-md shrink-0">
+                <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-0.5 overflow-hidden">
+                  <img
+                    src={DEFAULT_DOCUMENT_CREST_LOGO}
+                    alt="Madani Memorial Public School Logo"
+                    className="w-full h-full rounded-full object-contain"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+              </div>
+              <img
+                src={DEFAULT_SCHOOL_CREST}
+                alt="Madani Memorial Public School"
+                className="flex-1 min-w-0 w-full h-20 sm:h-24 object-fill"
+                referrerPolicy="no-referrer"
+              />
+            </div>
             <div className="text-center sm:text-right">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-red-50 border border-red-200 text-[#D90429] text-xs font-extrabold">
                 <GraduationCap className="w-3.5 h-3.5" />

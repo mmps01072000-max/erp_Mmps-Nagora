@@ -58,7 +58,13 @@ import {
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import { ActiveTab } from '../types/erp';
-import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
+import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
+  DEFAULT_SCHOOL_CREST,
+  resolveDocumentLogo,
+  resolveMediaUri,
+} from '../lib/mediaUtils';
+import { resolveBrandSizing } from '../lib/brandSizingUtils';
 import { isSubTabAllowedForRole } from '../lib/permissionsUtils';
 import { DisplayViewMode } from '../lib/viewModeUtils';
 
@@ -1096,6 +1102,9 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
     mediaCache,
     DEFAULT_SCHOOL_CREST
   );
+  const roundLogoSrc =
+    resolveDocumentLogo(coreDirectory.settings, mediaCache) || DEFAULT_DOCUMENT_CREST_LOGO;
+  const brandSizing = resolveBrandSizing(coreDirectory.settings);
 
   const handleFeatureClick = (item: AzFeatureItem) => {
     if (item.action === 'OPEN_MANUAL') {
@@ -1316,17 +1325,19 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
         </div>
       </div>
 
-      {/* Compact Attractive School Header: M-Logo + Bold 2-Color School Name */}
+      {/* Official Round Crest Logo + Permanent Two-Color School Name Branding Header */}
       <header className={`shrink-0 bg-gradient-to-r from-white via-blue-50/75 to-rose-50/75 border-b border-blue-200/80 shadow-xs ${isMobileView ? 'px-2.5 py-1.5' : 'px-3 sm:px-6 py-2 sm:py-2.5'}`}>
         <div className={`${isMobileView ? 'w-full' : 'max-w-[1520px] mx-auto'} flex flex-row items-center justify-center gap-2.5 sm:gap-4`}>
-          {/* M-Wala Official School Logo Framed Cleanly */}
-          <div className="shrink-0 bg-white rounded-xl px-2 py-1 border-2 border-amber-400/80 shadow-sm flex items-center justify-center">
-            <img
-              src={mBannerLogoSrc}
-              alt={schoolName}
-              className={`${isMobileView ? 'h-9 max-w-[105px]' : 'h-8 sm:h-11 md:h-12 max-w-[115px] sm:max-w-[210px]'} w-auto object-contain`}
-              referrerPolicy="no-referrer"
-            />
+          {/* Official Round Crest Logo */}
+          <div className={`shrink-0 rounded-full p-0.5 bg-gradient-to-b from-amber-300 via-amber-400 to-amber-600 shadow-sm ${isMobileView ? 'w-11 h-11' : 'w-12 h-12 sm:w-14 sm:h-14'}`}>
+            <div className="w-full h-full rounded-full bg-white flex items-center justify-center overflow-hidden">
+              <img
+                src={roundLogoSrc}
+                alt={`${schoolName} Logo`}
+                className="w-full h-full rounded-full object-contain"
+                referrerPolicy="no-referrer"
+              />
+            </div>
           </div>
 
           {/* Subtle Vertical Gold-Navy Divider */}
@@ -1334,13 +1345,28 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
             <div className="hidden sm:block w-[2px] h-10 rounded-full bg-gradient-to-b from-[#0018A8] via-[#F59E0B] to-[#D90429] shrink-0" />
           )}
 
-          {/* Bold Two-Color School Name + Compact Address & Session Line */}
-          <div className="text-left min-w-0">
-            <h1 className={`font-['Plus_Jakarta_Sans'] font-black tracking-tight leading-tight uppercase truncate ${isMobileView ? 'text-[15px]' : 'text-sm sm:text-2xl md:text-3xl'}`}>
-              <span className="text-[#0018A8] drop-shadow-2xs">{schoolPart1}</span>{' '}
-              <span className="text-[#D90429] drop-shadow-2xs">{schoolPart2}</span>
+          {/* Permanent Full-Width Two-Color School Name Branding + Compact Address & Session Line */}
+          <div className="text-left flex-1 min-w-0 max-w-3xl">
+            <h1 className="sr-only">
+              {schoolPart1} {schoolPart2}
             </h1>
-            <p className={`mt-0.5 font-semibold text-slate-600 flex flex-wrap items-center gap-x-1.5 ${isMobileView ? 'text-[10.5px]' : 'text-[10px] sm:text-xs'}`}>
+            <div
+              style={{ width: `${brandSizing.dashboardWidthPct}%` }}
+              className="bg-white rounded-xl px-2.5 py-1 border border-amber-300/90 shadow-2xs max-w-full"
+            >
+              <img
+                src={mBannerLogoSrc}
+                alt={schoolName}
+                style={{
+                  width: '100%',
+                  height: isMobileView ? '44px' : `clamp(48px, 5.5vw, ${brandSizing.dashboardHeightPx}px)`,
+                  objectFit: brandSizing.dashboardFitMode === 'STRETCH' ? 'fill' : 'contain',
+                }}
+                className="block"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <p className={`mt-0.5 font-semibold text-slate-600 flex flex-wrap items-center gap-x-1.5 ${isMobileView ? 'text-[10px]' : 'text-[10px] sm:text-xs'}`}>
               <span className="truncate">{schoolAddress}</span>
               <span className="text-amber-500">·</span>
               <span className="text-[#0B1D51] font-bold whitespace-nowrap">

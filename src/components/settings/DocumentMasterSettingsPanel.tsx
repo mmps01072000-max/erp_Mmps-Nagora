@@ -68,6 +68,7 @@ import {
 } from '../CustomDocumentRenderers';
 import { PRO_DOC_FONT_OPTIONS } from '../../lib/documentStudioDefaults';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { BrandSizeCustomizerModal } from '../BrandSizeCustomizerModal';
 import { AccentTone, ColorToggleRow, SettingsSectionCard } from './SettingsUiPrimitives';
 
 type DocSettingsSubTab =
@@ -282,6 +283,7 @@ export const DocumentMasterSettingsPanel: React.FC<DocumentMasterSettingsPanelPr
   const [newColLabelEn, setNewColLabelEn] = useState('');
   const [newColLabelHi, setNewColLabelHi] = useState('');
   const [uploadingField, setUploadingField] = useState<string | null>(null);
+  const [brandSizerOpen, setBrandSizerOpen] = useState<boolean>(false);
 
   const previewRef = useRef<HTMLDivElement>(null);
 
@@ -967,17 +969,78 @@ export const DocumentMasterSettingsPanel: React.FC<DocumentMasterSettingsPanelPr
                     </div>
                     <div>
                       <label className="flex justify-between text-[11px] font-bold text-slate-700 mb-1">
-                        <span>{lang === 'hi' ? 'बैनर ऊँचाई' : 'Banner Height'}</span>
+                        <span>{lang === 'hi' ? 'बैनर ऊँचाई (Height)' : 'Banner Height'}</span>
                         <span className="font-mono text-indigo-700">{mergedPrint.bannerZoomPct ?? 100}%</span>
                       </label>
                       <input
                         type="range"
                         min={60}
-                        max={150}
+                        max={180}
                         value={mergedPrint.bannerZoomPct ?? 100}
                         onChange={(e) => onUpdatePrintConfig({ bannerZoomPct: Number(e.target.value) })}
                         className="w-full accent-indigo-600"
                       />
+                    </div>
+                  </div>
+
+                  {/* Full-Page Width Stretch % + Stretch Fit Mode + Live Drag-to-Stretch Modal */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-slate-200/80 items-end">
+                    <div>
+                      <label className="flex justify-between text-[11px] font-bold text-slate-700 mb-1">
+                        <span>{lang === 'hi' ? 'नाम चौड़ाई स्ट्रेच (Width %)' : 'Name Banner Width %'}</span>
+                        <span className="font-mono text-rose-700">{mergedPrint.bannerWidthPct ?? 100}%</span>
+                      </label>
+                      <input
+                        type="range"
+                        min={45}
+                        max={100}
+                        value={mergedPrint.bannerWidthPct ?? 100}
+                        onChange={(e) => onUpdatePrintConfig({ bannerWidthPct: Number(e.target.value) })}
+                        className="w-full accent-rose-600"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-700 block mb-1">
+                        {lang === 'hi' ? 'स्ट्रेच मोड (Stretch Mode)' : 'Banner Stretch Mode'}
+                      </label>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onUpdatePrintConfig({ bannerFitMode: 'STRETCH' })}
+                          className={`py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer ${
+                            (mergedPrint.bannerFitMode || 'STRETCH') === 'STRETCH'
+                              ? 'bg-emerald-600 text-white border-emerald-700'
+                              : 'bg-white text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          {lang === 'hi' ? '↔ पूरा स्ट्रेच' : '↔ Stretch'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onUpdatePrintConfig({ bannerFitMode: 'CONTAIN' })}
+                          className={`py-1.5 px-2 rounded-lg text-[10.5px] font-black border cursor-pointer ${
+                            mergedPrint.bannerFitMode === 'CONTAIN'
+                              ? 'bg-indigo-600 text-white border-indigo-700'
+                              : 'bg-white text-slate-700 border-slate-300'
+                          }`}
+                        >
+                          {lang === 'hi' ? '⬜ फिट (Fit)' : '⬜ Fit Ratio'}
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setBrandSizerOpen(true)}
+                        className="w-full py-2 px-3 rounded-xl bg-gradient-to-r from-[#9b2615] to-[#b54513] hover:opacity-95 text-amber-100 border border-amber-300/80 text-[11px] font-black inline-flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                        <span>
+                          {lang === 'hi'
+                            ? 'लाइव ड्रैग व स्ट्रेच एडिटर'
+                            : 'Live Drag & Stretch Studio'}
+                        </span>
+                      </button>
                     </div>
                   </div>
 
@@ -2620,6 +2683,12 @@ export const DocumentMasterSettingsPanel: React.FC<DocumentMasterSettingsPanelPr
           </div>
         )}
       </div>
+
+      <BrandSizeCustomizerModal
+        isOpen={brandSizerOpen}
+        onClose={() => setBrandSizerOpen(false)}
+        initialSection="documents"
+      />
     </div>
   );
 };

@@ -47,6 +47,13 @@ import {
   RoyalColorTone,
   RoyalHubTile,
 } from '../lib/royalModuleHubs';
+import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
+  DEFAULT_SCHOOL_CREST,
+  resolveDocumentLogo,
+  resolveMediaUri,
+} from '../lib/mediaUtils';
+import { resolveBrandSizing } from '../lib/brandSizingUtils';
 
 const KPI_GRADIENTS: Record<string, string> = {
   teal: 'bg-gradient-to-b from-[#17969e] to-[#0e6b73]',
@@ -198,7 +205,15 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
     academicOps,
     accessControl,
     schoolsRegistry,
+    mediaCache,
   } = useErp();
+
+  const roundLogoSrc =
+    resolveDocumentLogo(coreDirectory.settings, mediaCache) || DEFAULT_DOCUMENT_CREST_LOGO;
+  const brandNameBannerSrc =
+    resolveMediaUri(coreDirectory.settings.logoPath, mediaCache, DEFAULT_SCHOOL_CREST) ||
+    DEFAULT_SCHOOL_CREST;
+  const brandSizing = resolveBrandSizing(coreDirectory.settings);
 
   // Track the currently active sub-tab so the multi-color glossy sub-menu ribbon highlights it accurately
   const [activeSubTab, setActiveSubTab] = useState<string>(() => {
@@ -439,9 +454,27 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
               <span>{lang === 'hi' ? hubConfig.centerTitleHi : hubConfig.centerTitleEn}</span>
             </button>
 
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="hidden sm:flex w-8 h-8 rounded-lg bg-gradient-to-br from-amber-300 to-amber-500 text-[#5e1410] items-center justify-center shadow-inner shrink-0 border border-amber-100">
-                <LayoutGrid className="w-4 h-4" />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-10 h-10 rounded-full bg-white p-0.5 border-2 border-amber-300 shadow-sm shrink-0 overflow-hidden">
+                <img
+                  src={roundLogoSrc}
+                  alt="School Logo"
+                  className="w-full h-full rounded-full object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <div className="hidden md:flex bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-xs shrink-0">
+                <img
+                  src={brandNameBannerSrc}
+                  alt={schoolName}
+                  style={{
+                    width: `${brandSizing.headerBarWidthPx}px`,
+                    height: `${brandSizing.headerBarHeightPx}px`,
+                    objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
+                  }}
+                  className="block max-w-[280px]"
+                  referrerPolicy="no-referrer"
+                />
               </div>
               <div className="min-w-0">
                 <h1 className="font-royal-en text-sm sm:text-base font-black tracking-wide text-amber-100 leading-tight truncate">
@@ -449,10 +482,8 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
                 </h1>
                 <p className="text-[10.5px] font-semibold text-amber-100/90 truncate">
                   {activeTileMeta
-                    ? `${lang === 'hi' ? activeTileMeta.titleHi : activeTileMeta.titleEn} · ${schoolName}`
-                    : lang === 'hi'
-                    ? `आपका ${schoolName} प्रबंधन प्रणाली`
-                    : `${schoolName} · ${hubConfig.headerTitleHi}`}
+                    ? `${lang === 'hi' ? activeTileMeta.titleHi : activeTileMeta.titleEn} · ${hubConfig.headerTitleHi}`
+                    : hubConfig.headerTitleHi}
                 </p>
               </div>
             </div>
@@ -641,17 +672,33 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
           </button>
 
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-300 to-amber-500 text-[#5e1410] flex items-center justify-center shadow-inner shrink-0 border border-amber-100">
-              <LayoutGrid className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-full bg-white p-0.5 border-2 border-amber-300 shadow-sm shrink-0 overflow-hidden">
+              <img
+                src={roundLogoSrc}
+                alt="School Logo"
+                className="w-full h-full rounded-full object-contain"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <div className="hidden md:flex bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-xs shrink-0">
+              <img
+                src={brandNameBannerSrc}
+                alt={schoolName}
+                style={{
+                  width: `${brandSizing.headerBarWidthPx}px`,
+                  height: `${brandSizing.headerBarHeightPx}px`,
+                  objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
+                }}
+                className="block max-w-[280px]"
+                referrerPolicy="no-referrer"
+              />
             </div>
             <div className="min-w-0">
               <h1 className="font-royal-en text-base sm:text-lg font-black tracking-wide text-amber-100 leading-tight truncate">
                 {hubConfig.headerTitleEn}
               </h1>
               <p className="text-[11px] font-semibold text-amber-100/90 truncate">
-                {lang === 'hi'
-                  ? `आपका ${schoolName} प्रबंधन प्रणाली`
-                  : `${schoolName} · ${hubConfig.headerTitleHi}`}
+                {hubConfig.headerTitleHi}
               </p>
             </div>
           </div>

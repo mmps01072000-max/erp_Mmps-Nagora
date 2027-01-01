@@ -13,16 +13,19 @@ function getInlineLogo(): string | undefined {
 }
 
 /**
- * Horizontal M-Banner Logo with School Name used on Website, Login Page & Dashboard/Sidebar.
+ * Horizontal Two-Color School Name Branding Banner ("MADANI MEMORIAL" Red / "PUBLIC SCHOOL" Blue + Flaming M).
+ * Permanent School Name Branding across Website, Login, ERP Header, Dashboard, Modules, Portals & Documents.
  * Embedded as base64 data URI so it always loads offline, in print windows, and on mmpsnagora.in.
  */
 export const DEFAULT_SCHOOL_CREST = getInlineLogo() || EMBEDDED_BANNER_LOGO;
+export const SCHOOL_BRAND_NAME_BANNER = DEFAULT_SCHOOL_CREST;
 
 /**
  * Circular Gold & Navy School Crest Logo ("MADANI MEMORIAL PUBLIC SCHOOL, Add. Nagora, Dhar, 454001")
- * compulsory on all official school documents, fee receipts, ID cards, admit cards, report cards & certificates.
+ * Permanent Round Logo used in every circular/square logo slot across Website, Login, ERP, Modules & Documents.
  */
 export const DEFAULT_DOCUMENT_CREST_LOGO = EMBEDDED_DOCUMENT_CREST_LOGO;
+export const SCHOOL_ROUND_LOGO = DEFAULT_DOCUMENT_CREST_LOGO;
 
 export function resolveMediaUri(
   uri: string | undefined | null,

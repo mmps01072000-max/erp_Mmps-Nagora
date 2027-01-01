@@ -42,11 +42,14 @@ import { websiteSoundEngine } from '../lib/websiteSoundEngine';
 import { PWAInstallButton } from './PWAControls';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { LiveCalendarWatch } from './LiveCalendarWatch';
+import { DEFAULT_DOCUMENT_CREST_LOGO } from '../lib/mediaUtils';
+import { resolveBrandSizing } from '../lib/brandSizingUtils';
 
 export interface PublicWebsiteShowcaseProps {
   lang: 'en' | 'hi';
   setLang: (lang: 'en' | 'hi') => void;
   schoolLogo: string;
+  roundLogo?: string;
   displayHeaderTitle: string;
   displayHeaderAddress: string;
   settings: SchoolSettings;
@@ -109,6 +112,7 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
   lang,
   setLang,
   schoolLogo,
+  roundLogo = DEFAULT_DOCUMENT_CREST_LOGO,
   displayHeaderTitle,
   displayHeaderAddress,
   settings,
@@ -120,6 +124,7 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
   onOpenManuals,
   onNavigateSection,
 }) => {
+  const brandSizing = useMemo(() => resolveBrandSizing(settings), [settings]);
   const [musicOn, setMusicOn] = useState<boolean>(() => websiteSoundEngine.isMusicPlaying());
   const [sfxOn, setSfxOn] = useState<boolean>(() => websiteSoundEngine.isSfxEnabled());
   const [carouselPaused, setCarouselPaused] = useState<boolean>(false);
@@ -422,14 +427,20 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
 
           <div className="relative max-w-7xl mx-auto px-4 sm:px-6 pt-5 pb-6">
             <div className="flex flex-col lg:flex-row items-center justify-between gap-5">
-              {/* Left Ornamental Institutional Emblem */}
-              <div className="hidden lg:flex flex-col items-center justify-center shrink-0 w-36">
-                <div className="w-28 h-28 rounded-full p-1.5 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-2xl">
-                  <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-2 border-2 border-red-900/20 overflow-hidden">
+              {/* Left Ornamental Institutional Round Crest Logo */}
+              <div className="hidden lg:flex flex-col items-center justify-center shrink-0">
+                <div
+                  style={{
+                    width: `${brandSizing.websiteLogoPx}px`,
+                    height: `${brandSizing.websiteLogoPx}px`,
+                  }}
+                  className="rounded-full p-1.5 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-2xl"
+                >
+                  <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-1 border-2 border-red-900/20 overflow-hidden">
                     <img
-                      src={schoolLogo}
-                      alt={displayHeaderTitle}
-                      className="w-full h-full object-contain"
+                      src={roundLogo}
+                      alt={`${displayHeaderTitle} Logo`}
+                      className="w-full h-full rounded-full object-contain"
                       referrerPolicy="no-referrer"
                     />
                   </div>
@@ -441,22 +452,22 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
                 </span>
               </div>
 
-              {/* Center Majestic School Identity + Editable Tactile 3D Action Buttons */}
-              <div className="flex-1 text-center space-y-3 min-w-0">
+              {/* Center Majestic Two-Color School Name Branding (Full-Width Stretched to Page Size) */}
+              <div className="flex-1 w-full text-center space-y-3 min-w-0">
                 <div className="flex lg:hidden justify-center">
                   <div className="w-20 h-20 rounded-full p-1 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shadow-xl">
-                    <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-1.5">
+                    <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-0.5 overflow-hidden">
                       <img
-                        src={schoolLogo}
-                        alt={displayHeaderTitle}
-                        className="w-full h-full object-contain"
+                        src={roundLogo}
+                        alt={`${displayHeaderTitle} Logo`}
+                        className="w-full h-full rounded-full object-contain"
                         referrerPolicy="no-referrer"
                       />
                     </div>
                   </div>
                 </div>
 
-                <div className="space-y-1">
+                <div className="space-y-2 w-full">
                   <p className="text-xs sm:text-sm font-bold text-amber-200 tracking-wide">
                     {lang === 'hi'
                       ? webConfig.royalMottoHi ||
@@ -466,14 +477,31 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
                         'Knowledge · Character · Modern Digital Education'}
                   </p>
 
-                  <h1
-                    className={`${
-                      lang === 'hi' ? 'font-royal-hi' : 'font-royal-en'
-                    } text-2xl sm:text-4xl lg:text-[42px] font-extrabold leading-tight tracking-tight text-white drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)]`}
-                    style={{ textWrap: 'balance' }}
-                  >
-                    {displayHeaderTitle}
-                  </h1>
+                  {/* Permanent Full-Page Responsive Stretched Two-Color School Name Branding Plaque */}
+                  <h1 className="sr-only">{displayHeaderTitle}</h1>
+                  <div className="w-full flex justify-center">
+                    <div
+                      style={{ width: `${brandSizing.websiteWidthPct}%` }}
+                      className="bg-white/98 rounded-2xl px-3 sm:px-5 py-2 sm:py-2.5 border-2 border-amber-300 shadow-[0_10px_28px_rgba(0,0,0,0.38)] ring-2 ring-amber-400/35 max-w-full"
+                    >
+                      <img
+                        src={schoolLogo}
+                        alt={displayHeaderTitle}
+                        style={{
+                          width: '100%',
+                          height: `clamp(64px, 10.5vw, ${brandSizing.websiteHeightPx}px)`,
+                          objectFit: brandSizing.websiteFitMode === 'STRETCH' ? 'fill' : 'contain',
+                        }}
+                        className="block"
+                        referrerPolicy="no-referrer"
+                      />
+                    </div>
+                  </div>
+                  {lang === 'hi' && (
+                    <p className="font-royal-hi text-sm sm:text-base font-extrabold text-amber-100 drop-shadow-xs">
+                      {displayHeaderTitle}
+                    </p>
+                  )}
 
                   <p className="text-xs sm:text-sm font-semibold text-amber-100/95 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
                     <span className="inline-flex items-center gap-1">

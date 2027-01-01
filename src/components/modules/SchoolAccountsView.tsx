@@ -43,12 +43,15 @@ import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { ActiveTab, ExpenseRecord, SchoolIncomeRecord } from '../../types/erp';
 import {
+  DEFAULT_SCHOOL_CREST,
   formatCurrency,
   formatDateDMY,
   generateId,
   resolveDocumentLogo,
+  resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
+import { resolveBrandSizing } from '../../lib/brandSizingUtils';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { getSalaryInstallments } from '../../lib/salaryCalcUtils';
@@ -177,6 +180,10 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
   const schoolName = coreDirectory.settings.schoolName || 'Madani Memorial Public School';
   const schoolAddress = coreDirectory.settings.address || 'Nagora, Badnawar, Dhar (M.P.)';
   const logoSrc = resolveDocumentLogo(coreDirectory.settings, mediaCache);
+  const brandNameBannerSrc =
+    resolveMediaUri(coreDirectory.settings.logoPath, mediaCache, DEFAULT_SCHOOL_CREST) ||
+    DEFAULT_SCHOOL_CREST;
+  const brandSizing = resolveBrandSizing(coreDirectory.settings);
 
   const allowedAccountSubTabs = useMemo<AccountsSubTab[]>(() => {
     const all: AccountsSubTab[] = ['passbook', 'income', 'expense', 'monthly'];
@@ -1352,8 +1359,26 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
           </button>
 
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-gradient-to-br from-amber-300 to-amber-500 text-[#5e1410] flex items-center justify-center shadow-inner shrink-0 border border-amber-100">
-              <Wallet className="w-5 h-5" />
+            <div className="w-10 h-10 rounded-full bg-white p-0.5 border-2 border-amber-300 shadow-sm shrink-0 overflow-hidden">
+              <img
+                src={logoSrc}
+                alt="School Logo"
+                className="w-full h-full rounded-full object-contain"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+            <div className="hidden md:flex bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-xs shrink-0">
+              <img
+                src={brandNameBannerSrc}
+                alt={schoolName}
+                style={{
+                  width: `${brandSizing.headerBarWidthPx}px`,
+                  height: `${brandSizing.headerBarHeightPx}px`,
+                  objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
+                }}
+                className="block max-w-[280px]"
+                referrerPolicy="no-referrer"
+              />
             </div>
             <div className="min-w-0">
               <h1 className="font-royal-en text-base sm:text-lg font-black tracking-wide text-amber-100 leading-tight truncate">
@@ -1361,8 +1386,8 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
               </h1>
               <p className="text-[11px] font-semibold text-amber-100/90 truncate">
                 {lang === 'hi'
-                  ? `आपका ${schoolName} प्रबंधन प्रणाली`
-                  : `${schoolName} · Financial Accounting Suite`}
+                  ? 'आय एवं व्यय लेखांकन केंद्र'
+                  : 'Financial Accounting & Cashbook Suite'}
               </p>
             </div>
           </div>
@@ -2493,11 +2518,30 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
               {/* MAIN PRINTABLE LEDGER / ANALYTICS CONTENT */}
               <div ref={printRef} className="space-y-4">
                 <div className="hidden print:flex items-center justify-between border-b-2 border-slate-900 pb-3 mb-3">
-                  <div className="flex items-center gap-3">
-                    {logoSrc && <img src={logoSrc} alt="Logo" className="w-14 h-14 object-contain" />}
-                    <div>
-                      <div className="text-lg font-black text-slate-900">{schoolName}</div>
-                      <div className="text-xs text-slate-600">{schoolAddress}</div>
+                  <div className="flex items-center gap-3 flex-1 min-w-0">
+                    {logoSrc && (
+                      <img
+                        src={logoSrc}
+                        alt="Logo"
+                        style={{
+                          width: `${brandSizing.docLogoPx}px`,
+                          height: `${brandSizing.docLogoPx}px`,
+                        }}
+                        className="rounded-full object-contain border-2 border-amber-500 p-0.5 shrink-0"
+                      />
+                    )}
+                    <div className="flex-1 min-w-0">
+                      <img
+                        src={brandNameBannerSrc}
+                        alt={schoolName}
+                        style={{
+                          width: `${brandSizing.docWidthPct}%`,
+                          height: `${Math.round(brandSizing.docHeightPx * 0.82)}px`,
+                          objectFit: brandSizing.docFitMode === 'STRETCH' ? 'fill' : 'contain',
+                        }}
+                        className="block"
+                      />
+                      <div className="text-xs text-slate-600 mt-0.5">{schoolAddress}</div>
                     </div>
                   </div>
                   <div className="text-right text-xs">

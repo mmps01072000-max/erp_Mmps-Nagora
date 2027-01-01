@@ -33,12 +33,15 @@ import {
 import { useErp } from '../../context/ErpContext';
 import { ActiveTab, Notice, Student } from '../../types/erp';
 import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
   generateId,
+  resolveDocumentLogo,
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
+import { resolveBrandSizing } from '../../lib/brandSizingUtils';
 import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { printElementWithStyles } from '../../lib/printUtils';
@@ -268,6 +271,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
   const logoSrc =
     resolveMediaUri(coreDirectory.settings.logoPath, mediaCache, DEFAULT_SCHOOL_CREST) ||
     DEFAULT_SCHOOL_CREST;
+  const roundLogoSrc =
+    resolveDocumentLogo(coreDirectory.settings, mediaCache) || DEFAULT_DOCUMENT_CREST_LOGO;
+  const brandSizing = resolveBrandSizing(coreDirectory.settings);
 
   const greeting = useMemo(() => {
     const hr = new Date().getHours();
@@ -1127,17 +1133,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       <div className="mmps-cashbook-header rounded-2xl overflow-hidden border border-[#f5c46b]/55 text-white shadow-md">
         <div className="h-1 bg-gradient-to-r from-amber-300 via-yellow-100 to-amber-400" />
         <div className="p-4 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-          {/* Left: Official Crest + Greeting + School Identity */}
-          <div className="flex flex-col sm:flex-row sm:items-center gap-3.5">
-            <div className="bg-white rounded-xl p-1.5 shrink-0 self-start sm:self-auto shadow-md border-2 border-amber-300">
-              <img
-                src={logoSrc}
-                alt="Madani Memorial Public School — Nagora, Badnawar, Dhar - MP"
-                className="h-13 w-auto max-w-[200px] object-contain"
-                referrerPolicy="no-referrer"
-              />
+          {/* Left: Official Round Crest Logo + Stretched Two-Color School Name Branding */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-3.5 flex-1 min-w-0">
+            <div className="w-18 h-18 sm:w-22 sm:h-22 rounded-full p-1 bg-gradient-to-b from-amber-200 via-amber-400 to-amber-600 shrink-0 self-start sm:self-auto shadow-lg">
+              <div className="w-full h-full rounded-full bg-white flex items-center justify-center p-0.5 overflow-hidden">
+                <img
+                  src={roundLogoSrc}
+                  alt="Madani Memorial Public School Logo"
+                  className="w-full h-full rounded-full object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
             </div>
-            <div>
+            <div className="flex-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs text-amber-100 font-semibold">
                 <span>{greeting}</span>
                 <span aria-hidden="true">·</span>
@@ -1156,10 +1164,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   </>
                 )}
               </div>
-              <h1 className="font-royal-en text-xl sm:text-2xl font-black tracking-wide text-amber-50 mt-1 drop-shadow-xs">
+              <h1 className="sr-only">
                 {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
               </h1>
-              <p className="text-xs text-amber-100/90 mt-0.5 font-medium">
+              <div
+                style={{ width: `${brandSizing.dashboardWidthPct}%` }}
+                className="bg-white/98 rounded-xl px-3 py-1.5 mt-1.5 border-2 border-amber-300 shadow-md max-w-full"
+              >
+                <img
+                  src={logoSrc}
+                  alt={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                  style={{
+                    width: '100%',
+                    height: `clamp(48px, 6.2vw, ${brandSizing.dashboardHeightPx}px)`,
+                    objectFit: brandSizing.dashboardFitMode === 'STRETCH' ? 'fill' : 'contain',
+                  }}
+                  className="block"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <p className="text-xs text-amber-100/90 mt-1 font-medium">
                 {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar'},{' '}
                 {coreDirectory.settings.district || 'Dhar'} ({coreDirectory.settings.state || 'M.P.'}) ·{' '}
                 {coreDirectory.settings.affiliationBoard || 'MPBSE / CBSE'}
@@ -2871,13 +2895,25 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
       <div className="hidden">
         <div ref={dailySummaryPrintRef} className="p-8 bg-white text-slate-900 font-sans">
           <div className="flex items-center justify-between border-b-2 border-[#0B1D51] pb-4 mb-5">
-            <div className="flex items-center gap-4">
-              <img src={logoSrc} alt="MMPS Logo" className="h-14 object-contain" />
-              <div>
-                <h1 className="text-xl font-extrabold text-[#0B1D51]">
-                  MADANI MEMORIAL PUBLIC SCHOOL
-                </h1>
-                <p className="text-xs text-slate-600">
+            <div className="flex items-center gap-3.5 flex-1 min-w-0">
+              <img
+                src={roundLogoSrc}
+                alt="MMPS Round Logo"
+                style={{ width: `${brandSizing.docLogoPx}px`, height: `${brandSizing.docLogoPx}px` }}
+                className="rounded-full object-contain border-2 border-amber-500 p-0.5 shrink-0"
+              />
+              <div className="flex-1 min-w-0">
+                <img
+                  src={logoSrc}
+                  alt="MADANI MEMORIAL PUBLIC SCHOOL"
+                  style={{
+                    width: `${brandSizing.docWidthPct}%`,
+                    height: `${Math.round(brandSizing.docHeightPx * 0.85)}px`,
+                    objectFit: brandSizing.docFitMode === 'STRETCH' ? 'fill' : 'contain',
+                  }}
+                  className="block"
+                />
+                <p className="text-xs text-slate-600 mt-0.5">
                   Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) · Session {activeSession}
                 </p>
               </div>

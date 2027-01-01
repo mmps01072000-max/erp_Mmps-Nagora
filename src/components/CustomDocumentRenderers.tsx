@@ -284,10 +284,11 @@ function renderDocumentHeader(
   compact = false,
   subMeta?: HeaderSubMeta
 ) {
-  // Recommended 2-Color Logo + School Name Banner mode (no circular crest in header — rounded logo stays ONLY as center watermark)
+  // Permanent Official Dual-Brand Header: Round Crest Logo + Stretched Full-Width Two-Color School Name Branding
   if (design.headerLayout === 'BANNER_2COLOR') {
     const bannerSrc = design.customLogoUrl || headerBannerUrl || DEFAULT_SCHOOL_CREST;
-    const bannerHeight = design.bannerHeightPx || (compact ? 38 : 74);
+    const bannerHeight = design.bannerHeightPx || (compact ? 40 : 82);
+    const crestSize = compact ? 40 : 72;
     const blendTransparent = design.bannerTransparentBlend !== false;
 
     return (
@@ -305,20 +306,49 @@ function renderDocumentHeader(
           justifyContent: 'center',
           position: 'relative',
           zIndex: 2,
+          width: '100%',
         }}
       >
         {design.showLogo && bannerSrc && (
-          <img
-            src={bannerSrc}
-            alt={design.schoolNameEn || 'School Banner'}
+          <div
             style={{
-              height: `${bannerHeight}px`,
-              maxWidth: '100%',
-              objectFit: 'contain',
-              display: 'block',
-              mixBlendMode: blendTransparent ? 'multiply' : 'normal',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: compact ? '6px' : '12px',
+              width: '100%',
             }}
-          />
+          >
+            {roundedCrestUrl && (
+              <img
+                src={roundedCrestUrl}
+                alt="School Logo"
+                style={{
+                  width: `${crestSize}px`,
+                  height: `${crestSize}px`,
+                  borderRadius: '50%',
+                  objectFit: 'contain',
+                  backgroundColor: '#FFFFFF',
+                  border: `1.5px solid ${design.accentColor}`,
+                  padding: compact ? '1px' : '2px',
+                  flexShrink: 0,
+                }}
+              />
+            )}
+            <img
+              src={bannerSrc}
+              alt={design.schoolNameEn || 'School Banner'}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                width: '100%',
+                height: `${bannerHeight}px`,
+                objectFit: 'fill',
+                display: 'block',
+                mixBlendMode: blendTransparent ? 'multiply' : 'normal',
+              }}
+            />
+          </div>
         )}
         {renderBelowNameMetaLines(design, compact, subMeta)}
       </div>
@@ -326,6 +356,7 @@ function renderDocumentHeader(
   }
 
   const crestSrc = design.customLogoUrl || roundedCrestUrl;
+  const brandBannerSrc = headerBannerUrl || DEFAULT_SCHOOL_CREST;
   const logoEl =
     design.showLogo && crestSrc ? (
       <img
@@ -336,8 +367,8 @@ function renderDocumentHeader(
           height: `${design.logoSize}px`,
           objectFit: 'contain',
           backgroundColor: '#FFFFFF',
-          borderRadius: '8px',
-          padding: compact ? '2px' : '4px',
+          borderRadius: '50%',
+          padding: compact ? '2px' : '3px',
           border: `1.5px solid ${design.accentColor}`,
           flexShrink: 0,
         }}
@@ -346,19 +377,29 @@ function renderDocumentHeader(
 
   const schoolHeading = (
     <div style={{ flex: 1, minWidth: 0, textAlign: design.headerLayout === 'LEFT_LOGO' ? 'left' : 'center' }}>
-      {(design.docLang === 'EN' || design.docLang === 'BILINGUAL') && (
-        <div
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#FFFFFF',
+          borderRadius: '8px',
+          padding: compact ? '2px 5px' : '4px 8px',
+          border: `1px solid ${design.accentColor}`,
+          width: '100%',
+        }}
+      >
+        <img
+          src={brandBannerSrc}
+          alt={design.schoolNameEn || 'Madani Memorial Public School'}
           style={{
-            fontSize: `${design.headingFontSize}px`,
-            fontWeight: 900,
-            color: design.headerTextColor,
-            lineHeight: 1.18,
-            letterSpacing: '0.02em',
+            width: '100%',
+            height: `${compact ? 34 : 64}px`,
+            objectFit: 'fill',
+            display: 'block',
           }}
-        >
-          {design.schoolNameEn}
-        </div>
-      )}
+        />
+      </div>
       {(design.docLang === 'HI' || design.docLang === 'BILINGUAL') && design.schoolNameHi && (
         <div
           style={{

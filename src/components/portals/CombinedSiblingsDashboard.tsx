@@ -23,9 +23,11 @@ import {
   StudentsDataPayload,
 } from '../../types/erp';
 import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
   formatDateDMY,
+  resolveDocumentLogo,
   resolveMediaUri,
 } from '../../lib/mediaUtils';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS, isSundayOrHoliday } from '../../lib/academicAutoGenerators';
@@ -352,12 +354,26 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
         <div className="bg-gradient-to-br from-[#061236] via-[#0B1D51] to-[#132C7A] text-white rounded-2xl p-5 shadow-lg border-2 border-amber-400">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
-              <img
-                src={schoolLogo || DEFAULT_SCHOOL_CREST}
-                alt="School Logo"
-                className="w-12 h-12 rounded-xl object-contain bg-white p-1 border-2 border-amber-400 shrink-0"
-              />
+              <div className="w-14 h-14 rounded-full bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-md overflow-hidden">
+                <img
+                  src={
+                    resolveDocumentLogo(coreDirectory.settings, mediaCache) ||
+                    DEFAULT_DOCUMENT_CREST_LOGO
+                  }
+                  alt="School Logo"
+                  className="w-full h-full rounded-full object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
               <div>
+                <div className="inline-flex bg-white rounded-lg px-2 py-0.5 border border-amber-300 shadow-xs mb-1.5">
+                  <img
+                    src={schoolLogo || DEFAULT_SCHOOL_CREST}
+                    alt="Madani Memorial Public School"
+                    className="h-7 w-auto object-contain"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-black uppercase">
                     {lang === 'hi'

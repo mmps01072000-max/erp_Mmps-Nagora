@@ -1579,27 +1579,35 @@ export const StudentPortalView: React.FC = () => {
             </button>
           </div>
 
-          <div className="bg-white rounded-xl p-1 border-2 border-amber-400 shadow-2xs shrink-0">
+          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white p-0.5 border-2 border-amber-400 shadow-2xs shrink-0 overflow-hidden">
             <img
-              src={schoolLogo}
-              alt="Madani Memorial Public School"
-              className="h-8 sm:h-9 w-auto object-contain"
+              src={docLogo}
+              alt="Madani Memorial Public School Logo"
+              className="w-full h-full rounded-full object-contain"
               referrerPolicy="no-referrer"
             />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <h1 className="text-xs sm:text-sm font-black tracking-tight text-[#0B1D51] truncate">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="sr-only">
                 {lang === 'hi'
                   ? 'मदनी मेमोरियल पब्लिक स्कूल — छात्र पोर्टल'
                   : 'MADANI MEMORIAL PUBLIC SCHOOL — STUDENT PORTAL'}
               </h1>
+              <div className="bg-white rounded-lg px-2 py-0.5 border border-amber-300 shadow-2xs shrink-0">
+                <img
+                  src={schoolLogo}
+                  alt="Madani Memorial Public School"
+                  className="h-9 sm:h-11 w-[200px] sm:w-[270px] object-fill block"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-gradient-to-r from-[#0018A8] to-[#D90429] text-white text-[10px] font-extrabold shrink-0">
                 <GraduationCap className="w-3 h-3" />
                 <span>{lang === 'hi' ? 'छात्र पोर्टल' : 'Student Portal'}</span>
               </span>
             </div>
-            <p className="text-[10px] sm:text-[11px] text-slate-600 font-semibold truncate">
+            <p className="text-[10px] sm:text-[11px] text-slate-600 font-semibold truncate mt-0.5">
               {coreDirectory.settings.address}, {coreDirectory.settings.district} (M.P.)
             </p>
           </div>

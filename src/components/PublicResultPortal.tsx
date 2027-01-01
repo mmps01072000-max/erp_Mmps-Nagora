@@ -744,22 +744,29 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
       {/* Board-Style Official School Header */}
       <header className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white shadow-lg border-b-4 border-amber-400">
         <div className="max-w-5xl mx-auto px-4 py-4 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-center gap-3.5 flex-1 min-w-0">
             <img
               src={docLogo}
-              alt={schoolName}
-              className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-white object-contain border-2 border-amber-400 p-1 shadow-md shrink-0"
+              alt={`${schoolName} Logo`}
+              className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-white object-contain border-2 border-amber-400 p-0.5 shadow-md shrink-0"
+              referrerPolicy="no-referrer"
             />
-            <div>
+            <div className="flex-1 min-w-0 max-w-2xl">
               <span className="inline-block px-2 py-0.5 rounded bg-amber-400 text-[#0B1D51] text-[10px] font-black uppercase tracking-wider mb-1">
                 {lang === 'hi'
                   ? config.portalHeadingHi || 'आधिकारिक ऑनलाइन परीक्षा परिणाम पोर्टल'
                   : config.portalHeadingEn || 'Official Online Examination Result Portal'}
               </span>
-              <h1 className="text-lg sm:text-2xl font-black tracking-tight leading-tight">
-                {schoolName}
-              </h1>
-              <p className="text-[11px] sm:text-xs text-blue-100 font-semibold">
+              <h1 className="sr-only">{schoolName}</h1>
+              <div className="bg-white rounded-xl px-3 py-1.5 border border-amber-300 shadow-xs w-full">
+                <img
+                  src={DEFAULT_SCHOOL_CREST}
+                  alt={schoolName}
+                  className="w-full h-14 sm:h-18 object-fill block"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <p className="text-[11px] sm:text-xs text-blue-100 font-semibold mt-1">
                 {schoolAddress}
                 {udiseCode ? ` · U-DISE: ${udiseCode}` : ''}
                 {affiliation ? ` · ${affiliation}` : ''}

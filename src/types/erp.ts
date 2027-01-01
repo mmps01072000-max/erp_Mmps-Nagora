@@ -9,6 +9,28 @@ export type ModuleId =
   | 'academic_ops'
   | 'access_control';
 
+export type BrandFitMode = 'STRETCH' | 'CONTAIN';
+
+export interface SchoolBrandSizingConfig {
+  websiteWidthPct?: number;
+  websiteHeightPx?: number;
+  websiteFitMode?: BrandFitMode;
+  websiteLogoPx?: number;
+  dashboardWidthPct?: number;
+  dashboardHeightPx?: number;
+  dashboardFitMode?: BrandFitMode;
+  loginWidthPct?: number;
+  loginHeightPx?: number;
+  loginFitMode?: BrandFitMode;
+  headerBarWidthPx?: number;
+  headerBarHeightPx?: number;
+  headerBarFitMode?: BrandFitMode;
+  docWidthPct?: number;
+  docHeightPx?: number;
+  docFitMode?: BrandFitMode;
+  docLogoPx?: number;
+}
+
 export interface SchoolSettings {
   schoolName: string;
   tagLine: string;
@@ -30,6 +52,8 @@ export interface SchoolSettings {
   principalSealPath?: string;
   /** Optional manually uploaded Principal Signature image (blank for manual hand-signing if not uploaded) */
   principalSignaturePath?: string;
+  /** Customizable responsive & stretch dimensions for the 2-color school name banner & round crest across Website, ERP & Documents */
+  brandSizing?: SchoolBrandSizingConfig;
 }
 
 export interface AcademicSession {
@@ -1359,7 +1383,9 @@ export interface PrintStudioConfig {
   logoSize: 'SM' | 'MD' | 'LG';
   logoBannerMode?: DocumentLogoBannerMode;
   logoZoomPct?: number; // 50 to 160 (default 100)
-  bannerZoomPct?: number; // 60 to 150 (default 100)
+  bannerZoomPct?: number; // 60 to 180 (default 115)
+  bannerWidthPct?: number; // 50 to 100 (default 100)
+  bannerFitMode?: BrandFitMode; // 'STRETCH' | 'CONTAIN' (default 'STRETCH')
   headerLogoOpacity?: number; // 0.20 to 1.00 (default 1.0)
   logoTransparentBlend?: boolean; // true = mix-blend-multiply so white background disappears
   watermarkMode: DocumentWatermarkMode;

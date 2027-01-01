@@ -47,7 +47,14 @@ import { StorageQuotaMode, useErp } from '../context/ErpContext';
 import { SCHOOL_ID } from '../lib/firebase';
 import { isBusTelemetryLive, subscribeLiveBusTracking } from '../lib/busTrackingSync';
 import { ActiveTab, ErpSystemThemeId, LiveWatchStyleId } from '../types/erp';
-import { DEFAULT_SCHOOL_CREST, resolveMediaUri } from '../lib/mediaUtils';
+import {
+  DEFAULT_DOCUMENT_CREST_LOGO,
+  DEFAULT_SCHOOL_CREST,
+  resolveDocumentLogo,
+  resolveMediaUri,
+} from '../lib/mediaUtils';
+import { resolveBrandSizing } from '../lib/brandSizingUtils';
+import { BrandSizeCustomizerModal } from './BrandSizeCustomizerModal';
 import { ERP_SYSTEM_THEMES, getMergedWebsiteConfig } from '../lib/websiteThemeUtils';
 import { resolveErpMasterSettings } from '../lib/erpMasterSettingsUtils';
 import { t } from '../lib/i18n';
@@ -489,6 +496,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
       return false;
     }
   });
+  const [brandSizerOpen, setBrandSizerOpen] = useState(false);
   const [allFeaturesOpen, setAllFeaturesOpen] = useState<boolean>(() => {
     try {
       return localStorage.getItem('mmps_launch_az_home_v1') === 'true';
@@ -792,6 +800,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     mediaCache,
     DEFAULT_SCHOOL_CREST
   );
+  const roundLogoSrc =
+    resolveDocumentLogo(coreDirectory.settings, mediaCache) || DEFAULT_DOCUMENT_CREST_LOGO;
+  const brandSizing = resolveBrandSizing(coreDirectory.settings);
 
   // Resolve logged-in User's photo & Login ID for the Top Header Bar
   const matchedTeacherForPhoto = coreDirectory.teachers.find(
@@ -804,7 +815,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
   const userPhotoSrc = resolveMediaUri(
     member?.photoUrl || matchedTeacherForPhoto?.photoUrl || user?.photoURL,
     mediaCache,
-    userRole === 'SUPER_ADMIN' ? logoSrc : undefined,
+    userRole === 'SUPER_ADMIN' ? roundLogoSrc : undefined,
     matchedTeacherForPhoto?.id ||
       matchedTeacherForPhoto?.loginUsername ||
       matchedTeacherForPhoto?.employeeId ||
@@ -967,13 +978,26 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         {/* Top Rainbow / Royal Accent Strip */}
         <div className="h-2 shrink-0 bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8]" />
 
-        {/* Official Uploaded School Logo & Name Banner inside Crisp White Header Card */}
+        {/* Official Round Crest Logo + Two-Color School Name Branding Card */}
         <div className="p-3 border-b border-white/15 bg-white/5 flex items-center gap-2 shrink-0">
-          <div className="flex-1 bg-gradient-to-r from-white via-blue-50/40 to-white rounded-xl p-1.5 shadow-md border-2 border-amber-400/70">
+          <div className="flex-1 bg-white rounded-xl p-1.5 shadow-md border-2 border-amber-400/80 flex items-center gap-1.5 min-w-0">
+            <div className="w-10 h-10 rounded-full p-0.5 bg-gradient-to-b from-amber-300 to-amber-500 shrink-0 shadow-xs">
+              <div className="w-full h-full rounded-full bg-white flex items-center justify-center overflow-hidden">
+                <img
+                  src={roundLogoSrc}
+                  alt="School Logo"
+                  className="w-full h-full rounded-full object-contain"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+            </div>
             <img
               src={logoSrc}
               alt="Madani Memorial Public School — Nagora, Badnawar, Dhar (MP)"
-              className="w-full h-12 object-contain"
+              style={{
+                objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
+              }}
+              className="flex-1 min-w-0 h-12"
               referrerPolicy="no-referrer"
             />
           </div>
@@ -1284,12 +1308,49 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 </span>
               </button>
 
-              <div className="flex items-center gap-1.5 text-xs sm:text-sm font-extrabold tracking-tight truncate">
-                <span className="text-[#D90429] truncate">
-                  {currentSchoolTenant?.schoolName ||
-                    coreDirectory.settings.schoolName ||
-                    'MADANI MEMORIAL PUBLIC SCHOOL'}
-                </span>
+              <div className="flex items-center gap-1.5 min-w-0 shrink">
+                <div className="w-9 h-9 rounded-full bg-white border-2 border-amber-400 p-0.5 shadow-xs shrink-0 overflow-hidden">
+                  <img
+                    src={roundLogoSrc}
+                    alt="School Logo"
+                    className="w-full h-full rounded-full object-contain"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-2xs shrink-0">
+                  <img
+                    src={logoSrc}
+                    alt={
+                      currentSchoolTenant?.schoolName ||
+                      coreDirectory.settings.schoolName ||
+                      'MADANI MEMORIAL PUBLIC SCHOOL'
+                    }
+                    style={{
+                      width: `${brandSizing.headerBarWidthPx}px`,
+                      height: `${brandSizing.headerBarHeightPx}px`,
+                      objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
+                    }}
+                    className="block max-w-[165px] sm:max-w-[340px]"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
+                  <button
+                    type="button"
+                    onClick={() => setBrandSizerOpen(true)}
+                    title={
+                      lang === 'hi'
+                        ? 'स्कूल नाम और लोगो की साइज़ / स्ट्रेच बदलें (वेबसाइट, डैशबोर्ड व डॉक्यूमेंट्स)'
+                        : 'Resize & Stretch School Name Branding (Website, Dashboard & Documents)'
+                    }
+                    className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-gradient-to-b from-amber-200 via-amber-300 to-amber-500 text-[#4a1806] border border-amber-500/80 text-[10px] font-black shadow-2xs hover:brightness-105 cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    <SlidersHorizontal className="w-3 h-3 shrink-0" />
+                    <span className="hidden xl:inline">
+                      {lang === 'hi' ? 'साइज़ / स्ट्रेच' : 'Brand Size'}
+                    </span>
+                  </button>
+                )}
               </div>
 
               {isMasterOwner && (
@@ -2330,6 +2391,18 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         forwardLabel={nextStepLabel}
         displayViewMode={displayViewMode}
         onChangeDisplayViewMode={handleChangeDisplayViewMode}
+      />
+
+      <BrandSizeCustomizerModal
+        isOpen={brandSizerOpen}
+        onClose={() => setBrandSizerOpen(false)}
+        initialSection={
+          activeTab === 'documents'
+            ? 'documents'
+            : activeTab === 'website'
+            ? 'website'
+            : 'dashboard'
+        }
       />
     </div>
   );

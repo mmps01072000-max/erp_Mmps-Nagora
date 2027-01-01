@@ -183,14 +183,19 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
               />
             </div>
 
-            <div className="flex-1 text-center space-y-1">
-              <p className="text-[11px] font-bold tracking-[0.22em] text-amber-300 uppercase">
+            <div className="flex-1 text-center space-y-1.5 min-w-0">
+              <p className="text-[10.5px] font-bold tracking-[0.2em] text-amber-300 uppercase">
                 Recognised by Madhya Pradesh Board of Secondary Education
               </p>
-              <h1 className="text-2xl sm:text-[28px] font-black tracking-wide leading-tight text-white font-serif">
-                {schoolNameEn}
-              </h1>
-              <p className="text-sm sm:text-base font-extrabold text-amber-200 tracking-wide">
+              <div className="w-full bg-white rounded-xl px-3 py-1.5 border-2 border-[#EAB308] shadow-sm">
+                <img
+                  src={DEFAULT_SCHOOL_CREST}
+                  alt={schoolNameEn}
+                  className="w-full h-18 sm:h-20 object-fill block"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <p className="text-xs sm:text-sm font-extrabold text-amber-200 tracking-wide">
                 {schoolNameHi}
               </p>
               <p className="text-[11px] text-blue-100 font-semibold">
@@ -473,12 +478,15 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
               className="w-20 h-20 rounded-full object-contain border-2 border-[#8E0B24] bg-white p-1 shadow-xs shrink-0"
               referrerPolicy="no-referrer"
             />
-            <div className="text-center flex-1">
-              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#8E0B24] font-serif leading-tight">
-                {schoolNameEn}
-              </h1>
-              <p className="text-base font-extrabold text-[#0B1D51] mt-0.5">{schoolNameHi}</p>
-              <p className="text-[11px] font-semibold text-stone-600 mt-1">
+            <div className="text-center flex-1 min-w-0">
+              <img
+                src={DEFAULT_SCHOOL_CREST}
+                alt={schoolNameEn}
+                className="w-full h-18 sm:h-22 object-fill block mx-auto"
+                referrerPolicy="no-referrer"
+              />
+              <p className="text-sm font-extrabold text-[#0B1D51] mt-0.5">{schoolNameHi}</p>
+              <p className="text-[11px] font-semibold text-stone-600 mt-0.5">
                 {data.schoolAddress}
                 {data.udiseCode ? ` · U-DISE: ${data.udiseCode}` : ''}
                 {data.affiliation ? ` · ${data.affiliation}` : ''}
@@ -684,14 +692,19 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
                 className="w-18 h-18 rounded-full bg-white p-1 border-2 border-emerald-300 object-contain shrink-0"
                 referrerPolicy="no-referrer"
               />
-              <div>
+              <div className="flex-1 min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-200">
                   Official Academic Transcript · {data.session}
                 </p>
-                <h1 className="text-2xl font-black tracking-tight text-white leading-tight mt-0.5">
-                  {schoolNameEn}
-                </h1>
-                <p className="text-sm font-bold text-emerald-100">{schoolNameHi}</p>
+                <div className="w-full bg-white rounded-xl px-2.5 py-1 border border-emerald-300 shadow-xs mt-1">
+                  <img
+                    src={DEFAULT_SCHOOL_CREST}
+                    alt={schoolNameEn}
+                    className="w-full h-14 sm:h-16 object-fill block"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <p className="text-xs font-bold text-emerald-100 mt-1">{schoolNameHi}</p>
                 <p className="text-[11px] text-emerald-200/90 mt-0.5">
                   {data.schoolAddress}
                   {data.udiseCode ? ` · U-DISE ${data.udiseCode}` : ''}
@@ -875,7 +888,7 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
           <img
             src={DEFAULT_SCHOOL_CREST}
             alt={schoolNameEn}
-            className="h-20 w-full max-w-[540px] object-contain"
+            className="h-22 w-full object-fill block"
             referrerPolicy="no-referrer"
           />
           <p className="text-xs font-extrabold text-[#0B1D51]">{schoolNameHi}</p>
