@@ -1169,7 +1169,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </h1>
               <div
                 style={{ width: `${brandSizing.dashboardWidthPct}%` }}
-                className="bg-white/98 rounded-xl px-3 py-1.5 mt-1.5 border-2 border-amber-300 shadow-md max-w-full"
+                className="relative bg-white/98 rounded-xl px-3 py-1.5 mt-1.5 border-2 border-amber-300 shadow-md max-w-full"
               >
                 <img
                   src={logoSrc}
@@ -1183,12 +1183,33 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                   referrerPolicy="no-referrer"
                 />
               </div>
-              <p className="text-xs text-amber-100/90 mt-1 font-medium">
-                {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar'},{' '}
-                {coreDirectory.settings.district || 'Dhar'} ({coreDirectory.settings.state || 'M.P.'}) ·{' '}
-                {coreDirectory.settings.affiliationBoard || 'MPBSE / CBSE'}
-                {coreDirectory.settings.uDiseCode ? ` · UDISE: ${coreDirectory.settings.uDiseCode}` : ''}
-              </p>
+              <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                <p className="text-xs text-amber-100/90 font-medium">
+                  {coreDirectory.settings.address || 'Nagora, Tehsil Badnawar'},{' '}
+                  {coreDirectory.settings.district || 'Dhar'} ({coreDirectory.settings.state || 'M.P.'}) ·{' '}
+                  {coreDirectory.settings.affiliationBoard || 'MPBSE / CBSE'}
+                  {coreDirectory.settings.uDiseCode ? ` · UDISE: ${coreDirectory.settings.uDiseCode}` : ''}
+                </p>
+                {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      window.dispatchEvent(
+                        new CustomEvent('mmps_open_brand_sizer', {
+                          detail: { section: 'dashboard' },
+                        })
+                      )
+                    }
+                    className="mmps-btn-3d-sm inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#fff2bf] text-[10.5px] font-black cursor-pointer whitespace-nowrap"
+                  >
+                    <span>
+                      {lang === 'hi'
+                        ? '↔ नाम साइज़ / स्ट्रेच बदलें'
+                        : '↔ Resize / Stretch Name'}
+                    </span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
 

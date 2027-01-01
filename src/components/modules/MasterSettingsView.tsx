@@ -577,6 +577,20 @@ export const MasterSettingsView: React.FC = () => {
 
           <button
             type="button"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent('mmps_open_brand_sizer', {
+                  detail: { section: 'website' },
+                })
+              )
+            }
+            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#d99116] text-xs font-black shadow-xs cursor-pointer whitespace-nowrap"
+          >
+            <span>{lang === 'hi' ? '↔ साइज़ / स्ट्रेच' : '↔ Size & Stretch'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => void handleSaveAllToCloud()}
             disabled={savingCloud}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-gradient-to-r from-indigo-600 via-purple-600 to-rose-600 hover:opacity-95 text-white text-xs font-extrabold shadow-xs cursor-pointer whitespace-nowrap disabled:opacity-60"

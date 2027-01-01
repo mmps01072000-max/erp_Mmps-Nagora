@@ -497,6 +497,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     }
   });
   const [brandSizerOpen, setBrandSizerOpen] = useState(false);
+  const [brandSizerSection, setBrandSizerSection] = useState<
+    'website' | 'dashboard' | 'login' | 'documents'
+  >('website');
   const [allFeaturesOpen, setAllFeaturesOpen] = useState<boolean>(() => {
     try {
       return localStorage.getItem('mmps_launch_az_home_v1') === 'true';
@@ -795,6 +798,27 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     return () => window.removeEventListener('popstate', onPopState);
   }, [setActiveTab]);
 
+  useEffect(() => {
+    const onOpenBrandSizer = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ section?: 'website' | 'dashboard' | 'login' | 'documents' }>)
+        .detail;
+      if (detail?.section) {
+        setBrandSizerSection(detail.section);
+      } else {
+        setBrandSizerSection(
+          activeTab === 'documents'
+            ? 'documents'
+            : activeTab === 'website'
+            ? 'website'
+            : 'dashboard'
+        );
+      }
+      setBrandSizerOpen(true);
+    };
+    window.addEventListener('mmps_open_brand_sizer', onOpenBrandSizer);
+    return () => window.removeEventListener('mmps_open_brand_sizer', onOpenBrandSizer);
+  }, [activeTab]);
+
   const logoSrc = resolveMediaUri(
     coreDirectory.settings.logoPath,
     mediaCache,
@@ -1016,6 +1040,35 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
         {/* Dedicated Independent Sidebar Scroll Area with Sub-Menus */}
         <nav className="flex-1 min-h-0 px-2.5 py-3 space-y-1.5 overflow-y-auto overscroll-contain">
+          {/* 1-Click Live School Name Size & Stretch Button for Admin */}
+          {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
+            <button
+              type="button"
+              onClick={() => {
+                setMobileNavOpen(false);
+                setBrandSizerSection(
+                  activeTab === 'documents'
+                    ? 'documents'
+                    : activeTab === 'website'
+                    ? 'website'
+                    : 'website'
+                );
+                setBrandSizerOpen(true);
+              }}
+              className="mmps-btn-3d-sm w-full flex items-center justify-between gap-2 px-3 py-2 mb-1.5 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] text-xs font-black border border-[#fff2bf] transition-all cursor-pointer shadow-sm"
+            >
+              <span className="flex items-center gap-1.5 min-w-0">
+                <SlidersHorizontal className="w-3.5 h-3.5 text-[#7a1e14] shrink-0" />
+                <span className="truncate">
+                  {lang === 'hi' ? '↔ नाम साइज़ / स्ट्रेच' : '↔ Size & Stretch'}
+                </span>
+              </span>
+              <span className="text-[9.5px] font-black px-1.5 py-0.5 rounded-full bg-[#7a1e14] text-amber-200 shrink-0">
+                LIVE
+              </span>
+            </button>
+          )}
+
           {/* 1-Click Full-Screen A–Z All Features Launchpad Button */}
           <button
             type="button"
@@ -1337,18 +1390,25 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
                   <button
                     type="button"
-                    onClick={() => setBrandSizerOpen(true)}
+                    onClick={() => {
+                      setBrandSizerSection(
+                        activeTab === 'documents'
+                          ? 'documents'
+                          : activeTab === 'website'
+                          ? 'website'
+                          : 'dashboard'
+                      );
+                      setBrandSizerOpen(true);
+                    }}
                     title={
                       lang === 'hi'
                         ? 'स्कूल नाम और लोगो की साइज़ / स्ट्रेच बदलें (वेबसाइट, डैशबोर्ड व डॉक्यूमेंट्स)'
                         : 'Resize & Stretch School Name Branding (Website, Dashboard & Documents)'
                     }
-                    className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-gradient-to-b from-amber-200 via-amber-300 to-amber-500 text-[#4a1806] border border-amber-500/80 text-[10px] font-black shadow-2xs hover:brightness-105 cursor-pointer whitespace-nowrap shrink-0"
+                    className="mmps-btn-3d-sm inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#fff2bf] text-[10.5px] font-black shadow-xs hover:brightness-105 cursor-pointer whitespace-nowrap shrink-0"
                   >
-                    <SlidersHorizontal className="w-3 h-3 shrink-0" />
-                    <span className="hidden xl:inline">
-                      {lang === 'hi' ? 'साइज़ / स्ट्रेच' : 'Brand Size'}
-                    </span>
+                    <SlidersHorizontal className="w-3 h-3 text-[#7a1e14] shrink-0" />
+                    <span>{lang === 'hi' ? 'साइज़ / स्ट्रेच' : 'Size / Stretch'}</span>
                   </button>
                 )}
               </div>
@@ -2396,13 +2456,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
       <BrandSizeCustomizerModal
         isOpen={brandSizerOpen}
         onClose={() => setBrandSizerOpen(false)}
-        initialSection={
-          activeTab === 'documents'
-            ? 'documents'
-            : activeTab === 'website'
-            ? 'website'
-            : 'dashboard'
-        }
+        initialSection={brandSizerSection}
       />
     </div>
   );

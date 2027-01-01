@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   FileText,
@@ -43,6 +43,12 @@ export const BrandSizeCustomizerModal: React.FC<BrandSizeCustomizerModalProps> =
   const [section, setSection] = useState<SectionTab>(initialSection);
   const [savedFlash, setSavedFlash] = useState(false);
   const previewContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setSection(initialSection);
+    }
+  }, [isOpen, initialSection]);
 
   if (!isOpen) return null;
 

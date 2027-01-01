@@ -2567,6 +2567,21 @@ export const DocumentsView: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent('mmps_open_brand_sizer', {
+                  detail: { section: 'documents' },
+                })
+              )
+            }
+            className="mmps-btn-3d-sm inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#fff2bf] text-xs font-black cursor-pointer shadow-sm whitespace-nowrap"
+          >
+            <span>
+              {lang === 'hi' ? '↔ नाम साइज़ / स्ट्रेच (Size & Stretch)' : '↔ Name Size & Stretch'}
+            </span>
+          </button>
           <div className="flex items-center gap-2 bg-white/15 border border-white/25 rounded-xl px-2.5 py-1.5">
             <img
               src={logoSrc}
