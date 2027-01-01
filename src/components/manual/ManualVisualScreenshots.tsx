@@ -1,8 +1,10 @@
 import React from 'react';
 import {
+  Bus,
   Camera,
   Check,
   CheckCircle2,
+  Clock,
   Copy,
   FileSpreadsheet,
   FileText,
@@ -10,11 +12,15 @@ import {
   IndianRupee,
   KeyRound,
   Lock,
+  MapPin,
+  Moon,
+  Move,
   Printer,
   QrCode,
   Search,
   ShieldCheck,
   Smartphone,
+  Sun,
   Upload,
   User,
   Users,
@@ -917,6 +923,240 @@ export const ShotStudentExamsAndHomework: React.FC = () => (
         <div>• साप्ताहिक कक्षा Timetable</div>
         <div className="bg-emerald-50 border border-emerald-200 rounded px-1.5 py-0.5 font-bold text-emerald-900">
           • ऑनलाइन अवकाश (Leave) भेजें
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+/**
+ * New Visual Screen A: Day/Dark Mode, Movable Live Calendar Watch & Mobile PWA Install
+ */
+export const ShotSmartUiAndMobileApp: React.FC<{ role: ManualRole; schoolName: string }> = ({
+  role,
+  schoolName,
+}) => (
+  <div className="grid grid-cols-12 gap-2.5">
+    {/* Left: Day/Dark Mode + Movable Watch */}
+    <div className="col-span-7 rounded-xl border border-slate-300 bg-white overflow-hidden shadow-xs">
+      <div className="bg-slate-900 text-white px-2.5 py-1.5 text-[8.5px] font-extrabold flex items-center justify-between">
+        <span className="inline-flex items-center gap-1">
+          <Moon className="w-3 h-3 text-amber-300" />
+          <span>Day / Dark Mode &amp; Movable Live Calendar Watch</span>
+        </span>
+        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 border border-slate-700 text-[7.5px] text-amber-200">
+          <Sun className="w-2.5 h-2.5" /> Day / Dark
+        </span>
+      </div>
+      <div className="p-2.5 bg-slate-50 space-y-2">
+        <div className="grid grid-cols-2 gap-2">
+          <div className="rounded-lg border border-slate-200 bg-white p-2 space-y-1">
+            <div className="flex items-center gap-1 text-[8px] font-black text-[#0B1D51]">
+              <CalloutPin num={1} className="w-3.5 h-3.5 text-[7.5px]" />
+              <span>Day / Dark Mode टॉगल</span>
+            </div>
+            <div className="flex items-center gap-1 text-[7.5px]">
+              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 font-bold border border-amber-300">
+                ☀️ Day Mode
+              </span>
+              <span className="px-1.5 py-0.5 rounded bg-slate-900 text-amber-200 font-bold">
+                🌙 Dark Mode
+              </span>
+            </div>
+            <div className="text-[7px] text-slate-600 leading-tight">
+              प्रिंट दस्तावेज़ (A4 Sheet) हमेशा साफ सफ़ेद पेज में ही प्रिंट होते हैं।
+            </div>
+          </div>
+
+          <div className="rounded-lg border border-blue-200 bg-blue-50/50 p-2 space-y-1">
+            <div className="flex items-center gap-1 text-[8px] font-black text-[#0018A8]">
+              <CalloutPin num={2} className="w-3.5 h-3.5 text-[7.5px]" />
+              <span>Movable Live Watch</span>
+            </div>
+            <div className="rounded bg-white border border-blue-300 px-1.5 py-1 flex items-center justify-between text-[7.5px]">
+              <span className="inline-flex items-center gap-1 font-mono font-black text-[#0B1D51]">
+                <Move className="w-2.5 h-2.5 text-[#D90429]" />
+                10:15:42 AM
+              </span>
+              <span className="text-[6.5px] font-bold text-slate-500">Drag · Lock · Cal</span>
+            </div>
+            <div className="text-[7px] text-slate-600 leading-tight">
+              माउस/टच से कहीं भी खाली जगह पर सेट, लॉक या मिनीमाइज़ करें।
+            </div>
+          </div>
+        </div>
+        {role === 'ADMIN' && (
+          <div className="rounded-lg border border-indigo-200 bg-white px-2 py-1.5 flex items-center justify-between text-[7.5px]">
+            <span className="font-bold text-[#0B1D51]">
+              Sidebar में <strong>Logo Size / Stretch Slider</strong> से स्कूल नाम व लोगो का साइज बड़ा-छोटा करें
+            </span>
+            <span className="font-mono font-black text-[#0018A8]">80% — 160%</span>
+          </div>
+        )}
+      </div>
+    </div>
+
+    {/* Right: Mobile App Install (PWA / Android TWA) */}
+    <div className="col-span-5 rounded-xl border border-emerald-300 bg-white overflow-hidden shadow-xs flex flex-col">
+      <div className="bg-[#047857] text-white px-2.5 py-1.5 text-[8.5px] font-extrabold flex items-center gap-1.5">
+        <Smartphone className="w-3.5 h-3.5 text-amber-300" />
+        <span>Mobile App (Android &amp; iPhone)</span>
+      </div>
+      <div className="p-2.5 bg-emerald-50/40 space-y-1.5 text-[7.5px] text-slate-700 flex-1">
+        <div className="flex items-center gap-1.5 bg-white border border-emerald-200 rounded-lg p-1.5">
+          <CalloutPin num={3} className="w-4 h-4 text-[8px]" />
+          <div className="leading-tight">
+            <div className="font-black text-slate-900">Chrome → ⋮ → Install App</div>
+            <div className="text-[7px] text-slate-600">
+              {schoolName} आइकन होम स्क्रीन पर सेव करें
+            </div>
+          </div>
+        </div>
+        <div className="bg-white border border-slate-200 rounded-lg p-1.5 leading-tight">
+          <div className="font-bold text-[#0B1D51]">Android Play Store App (TWA):</div>
+          <div className="text-[7px] text-slate-600">
+            Package: <span className="font-mono font-bold">in.mmpsnagora.www.twa</span> · हर वेब अपडेट अपने-आप ऐप में सिंक!
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+);
+
+/**
+ * New Visual Screen B: Live Bus GPS Tracking (Driver + Admin + Parent/Student)
+ */
+export const ShotLiveBusGpsScreen: React.FC<{ role: ManualRole }> = ({ role }) => (
+  <div className="grid grid-cols-12 gap-2.5">
+    <div className="col-span-7 rounded-xl border border-amber-300 bg-white overflow-hidden shadow-xs">
+      <div className="bg-[#B45309] text-white px-2.5 py-1.5 text-[8.5px] font-extrabold flex items-center justify-between">
+        <span className="inline-flex items-center gap-1">
+          <Bus className="w-3.5 h-3.5 text-amber-200" />
+          <span>लाइव स्कूल बस GPS ट्रैकिंग मैप (Real-Time Location)</span>
+        </span>
+        <span className="font-mono text-[7.5px] text-amber-100">GPS LIVE · 5s Sync</span>
+      </div>
+      <div className="p-2.5 bg-amber-50/40 space-y-1.5">
+        <div className="rounded-lg border border-amber-200 bg-white p-2 flex items-center justify-between gap-2 text-[7.5px]">
+          <div className="flex items-center gap-1.5">
+            <span className="w-6 h-6 rounded-full bg-amber-100 text-amber-800 flex items-center justify-center shrink-0">
+              <MapPin className="w-3.5 h-3.5" />
+            </span>
+            <div>
+              <div className="font-black text-slate-900">Bus #01 · Nagora — Badnawar Route</div>
+              <div className="text-slate-600">Driver: राजू पाटीदार · 98260-XXXXX · Speed: 32 km/h</div>
+            </div>
+          </div>
+          <span className="px-2 py-0.5 rounded bg-emerald-600 text-white font-bold shrink-0">
+            On Route ✓
+          </span>
+        </div>
+        <div className="grid grid-cols-3 gap-1.5 text-center text-[7.5px]">
+          <div className="bg-white border border-slate-200 rounded p-1">
+            <div className="text-slate-500">अगला स्टॉप</div>
+            <div className="font-bold text-[#0B1D51]">नगोरा चौराहा</div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded p-1">
+            <div className="text-slate-500">अनुमानित समय</div>
+            <div className="font-mono font-black text-emerald-700">~6 मिनट</div>
+          </div>
+          <div className="bg-white border border-slate-200 rounded p-1">
+            <div className="text-slate-500">दिशा / लिंक</div>
+            <div className="font-mono font-bold text-[#0018A8]">
+              {role === 'ADMIN' ? '?portal=bus_driver' : 'Tab 7 · Live Map'}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div className="col-span-5 rounded-xl border border-blue-300 bg-white overflow-hidden shadow-xs flex flex-col">
+      <div className="bg-[#0B1D51] text-white px-2.5 py-1.5 text-[8.5px] font-extrabold flex items-center gap-1.5">
+        <Clock className="w-3.5 h-3.5 text-amber-300" />
+        <span>
+          {role === 'ADMIN'
+            ? 'ड्राइवर GPS पोर्टल कैसे चलाएं?'
+            : 'अभिभावक बस कैसे ट्रैक करें?'}
+        </span>
+      </div>
+      <div className="p-2.5 text-[7.5px] text-slate-700 space-y-1 flex-1 leading-snug">
+        {role === 'ADMIN' ? (
+          <>
+            <div><strong>1.</strong> Operations → Transport में वाहन व ड्राइवर नंबर जोड़ें।</div>
+            <div><strong>2.</strong> ड्राइवर को <span className="font-mono font-bold">/?portal=bus_driver</span> लिंक WhatsApp करें।</div>
+            <div><strong>3.</strong> ड्राइवर मोबाइल में GPS ON कर <strong>Start Trip</strong> दबाएगा → Admin व Parents मैप पर लाइव बस देखेंगे।</div>
+          </>
+        ) : (
+          <>
+            <div><strong>1.</strong> Student Portal के बाएँ मेनू में <strong>Tab 7: लाइव बस ट्रैकिंग</strong> खोलें।</div>
+            <div><strong>2.</strong> अपनी स्कूल बस चुनते ही Google Map पर बस की ताज़ा लोकेशन, स्पीड व स्टॉप दिखेंगे।</div>
+            <div><strong>3.</strong> आप सीधे <strong>Call Driver</strong> बटन से ड्राइवर को कॉल भी कर सकते हैं।</div>
+          </>
+        )}
+      </div>
+    </div>
+  </div>
+);
+
+/**
+ * New Visual Screen C: Multi-Printing Engine (1/2/4/6/8-Up A4) & Income/Expense Financial Dashboard
+ */
+export const ShotMultiPrintAndFinanceScreen: React.FC = () => (
+  <div className="grid grid-cols-12 gap-2.5">
+    <div className="col-span-6 rounded-xl border border-indigo-300 bg-white overflow-hidden shadow-xs">
+      <div className="bg-[#0018A8] text-white px-2.5 py-1.5 text-[8.5px] font-extrabold flex items-center justify-between">
+        <span className="inline-flex items-center gap-1">
+          <Printer className="w-3.5 h-3.5 text-amber-300" />
+          <span>Multi-Printing Engine (1 से 8 प्रति A4 पेज)</span>
+        </span>
+        <span className="font-mono text-[7.5px] text-amber-200">Cut Lines ✓</span>
+      </div>
+      <div className="p-2.5 bg-slate-50 space-y-1.5 text-[7.5px]">
+        <div className="flex flex-wrap gap-1 font-mono font-black">
+          {['1 / Page', '2 / Page', '4 / Page', '6 / Page', '8 / Page'].map((mode, idx) => (
+            <span
+              key={mode}
+              className={`px-1.5 py-0.5 rounded border ${
+                idx === 2
+                  ? 'bg-[#D90429] text-white border-[#D90429]'
+                  : 'bg-white text-slate-700 border-slate-300'
+              }`}
+            >
+              {mode}
+            </span>
+          ))}
+        </div>
+        <div className="text-slate-700 leading-snug">
+          <strong>Student/Staff ID Cards, Admit Cards, Fee Demand Slips, Receipts</strong> व <strong>Reports</strong> को 1 क्लिक में एक ही A4 पेज पर 2, 4, 6 या 8 कॉपी (कैंची की कट-लाइन सहित) प्रिंट या PDF सेव करें — कागज़ व समय दोनों की भारी बचत!
+        </div>
+      </div>
+    </div>
+
+    <div className="col-span-6 rounded-xl border border-emerald-300 bg-white overflow-hidden shadow-xs">
+      <div className="bg-emerald-800 text-white px-2.5 py-1.5 text-[8.5px] font-extrabold flex items-center justify-between">
+        <span className="inline-flex items-center gap-1">
+          <IndianRupee className="w-3.5 h-3.5 text-amber-300" />
+          <span>Income &amp; Expenses Financial Dashboard</span>
+        </span>
+        <span className="font-mono text-[7.5px] text-emerald-200">Glossy Sub-Menus</span>
+      </div>
+      <div className="p-2.5 bg-emerald-50/40 space-y-1.5 text-[7.5px]">
+        <div className="grid grid-cols-3 gap-1 text-center font-mono">
+          <div className="bg-white border border-emerald-200 rounded p-1">
+            <div className="text-[6.5px] text-slate-500">कुल आय (Income)</div>
+            <div className="font-black text-emerald-700">₹12,45,000</div>
+          </div>
+          <div className="bg-white border border-rose-200 rounded p-1">
+            <div className="text-[6.5px] text-slate-500">कुल व्यय (Expense)</div>
+            <div className="font-black text-rose-700">₹7,82,400</div>
+          </div>
+          <div className="bg-white border border-blue-200 rounded p-1">
+            <div className="text-[6.5px] text-slate-500">शुद्ध बचत (Net)</div>
+            <div className="font-black text-[#0018A8]">₹4,62,600</div>
+          </div>
+        </div>
+        <div className="text-slate-700 leading-snug">
+          डबल-साइडेड कैशबुक, ट्रायल बैलेंस, वाउचर, आय-व्यय ग्राफ़ व मल्टी-प्रिंट रिपोर्ट्स — सभी मॉड्यूल में रंगीन ग्लॉसी सब-मेनू टैब्स के साथ।
         </div>
       </div>
     </div>

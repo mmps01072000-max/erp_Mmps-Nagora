@@ -19,8 +19,10 @@ import {
   CheckBullet,
   ManualRole,
   ShotCopyPasteChrome,
+  ShotLiveBusGpsScreen,
   ShotPasswordChange,
   ShotProfileAndPhoto,
+  ShotSmartUiAndMobileApp,
   ShotStudentAttendanceAndFees,
   ShotStudentExamsAndHomework,
   ShotTeacherAcademicModules,
@@ -50,31 +52,31 @@ const ROLE_META: Record<
   }
 > = {
   ADMIN: {
-    titleHi: 'Admin / Principal संपूर्ण यूज़र मैनुअल',
-    titleEn: 'Admin & Principal Complete User Manual',
-    fileName: 'MMPS_Admin_Complete_User_Manual_Hindi_English',
-    subtitleHi: 'वेबसाइट लिंक, Chrome लॉगिन, स्कूल प्रोफ़ाइल, फोटो/लोगो, PIN सुरक्षा एवं सभी 17 ERP मॉड्यूल्स व हर सब-मेनू की संपूर्ण A-to-Z गाइड',
+    titleHi: 'Super Admin / Principal संपूर्ण यूज़र मैनुअल',
+    titleEn: 'Super Admin & Principal Complete User Manual',
+    fileName: 'MMPS_SuperAdmin_Complete_User_Manual_Hindi_English',
+    subtitleHi: 'सभी 21 मॉड्यूल्स, मल्टी-प्रिंटिंग, लाइव बस GPS, Day/Dark Mode, Movable Watch, Android Play Store ऐप व होस्टिंग माइग्रेशन की A-to-Z गाइड',
     badgeBg: 'bg-[#0B1D51] text-white',
     headerGradient: 'from-[#0B1D51] via-[#0018A8] to-[#D90429]',
-    totalPages: 12,
+    totalPages: 14,
   },
   TEACHER: {
-    titleHi: 'Teacher / Staff यूज़र मैनुअल',
-    titleEn: 'Teacher & Staff User Manual',
-    fileName: 'MMPS_Teacher_User_Manual_Hindi_English',
-    subtitleHi: 'वेबसाइट लिंक, Chrome लॉगिन, प्रोफ़ाइल एडिट, फोटो व पासवर्ड बदलाव, मासिक उपस्थिति, अवकाश व सभी मॉड्यूल्स गाइड',
+    titleHi: 'Teacher / Staff संपूर्ण यूज़र मैनुअल',
+    titleEn: 'Teacher & Staff Complete User Manual',
+    fileName: 'MMPS_Teacher_Staff_User_Manual_Hindi_English',
+    subtitleHi: 'मोबाइल ऐप इंस्टॉल, लॉगिन, प्रोफ़ाइल व पासवर्ड, मासिक उपस्थिति, अवकाश, वेतन पर्ची, छात्र हाजिरी, गृहकार्य, अंक प्रविष्टि, Dark Mode व Live Watch गाइड',
     badgeBg: 'bg-[#047857] text-white',
     headerGradient: 'from-[#064E3B] via-[#047857] to-[#0D9488]',
-    totalPages: 3,
+    totalPages: 4,
   },
   STUDENT: {
-    titleHi: 'Student & Parent यूज़र मैनुअल',
-    titleEn: 'Student & Parent User Manual',
+    titleHi: 'Student & Parent संपूर्ण यूज़र मैनुअल',
+    titleEn: 'Student & Parent Complete User Manual',
     fileName: 'MMPS_Student_Parent_User_Manual_Hindi_English',
-    subtitleHi: 'वेबसाइट लिंक, Chrome लॉगिन, छात्र प्रोफ़ाइल व फोटो बदलाव, पासवर्ड बदलें, उपस्थिति, फीस रसीद, एडमिट/रिपोर्ट कार्ड व गृहकार्य गाइड',
+    subtitleHi: 'मोबाइल ऐप इंस्टॉल, लॉगिन, प्रोफ़ाइल व QR ID कार्ड, उपस्थिति, फीस रसीद, एडमिट/रिपोर्ट कार्ड, गृहकार्य, लाइव बस GPS ट्रैकिंग, भाई-बहन स्विच व Dark Mode गाइड',
     badgeBg: 'bg-[#0018A8] text-white',
     headerGradient: 'from-[#0B1D51] via-[#1D4ED8] to-[#0284C7]',
-    totalPages: 3,
+    totalPages: 4,
   },
 };
 
@@ -359,10 +361,10 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                   <Icon className="w-3.5 h-3.5" />
                   <span>
                     {r === 'ADMIN'
-                      ? '1. Admin Complete Manual (12 Pages)'
+                      ? '1. Super Admin Manual (14 Pages)'
                       : r === 'TEACHER'
-                      ? '2. Teacher Manual (3 Pages)'
-                      : '3. Student / Parent Manual (3 Pages)'}
+                      ? '2. Teacher / Staff Manual (4 Pages)'
+                      : '3. Student / Parent Manual (4 Pages)'}
                   </span>
                 </button>
               );
@@ -660,24 +662,27 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                 </ul>
               </div>
 
-              {/* Helpful Security Note Box + Admin 17-Module Quick Index */}
+              {/* Helpful Security Note Box + Admin 21-Module Quick Index */}
               {activeRole === 'ADMIN' ? (
                 <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-2.5 space-y-1.5">
                   <div className="text-[10px] font-black text-[#0B1D51]">
-                    विषय-सूची (Complete 17-Module Admin Manual Index — Page 3 से Page 12):
+                    विषय-सूची (Complete 21-Module Super Admin Manual Index — Page 3 से Page 14):
                   </div>
                   <div className="grid grid-cols-3 gap-x-3 gap-y-0.5 text-[8.5px] font-bold text-slate-800">
-                    <span>• Page 3: 1. Dashboard & 2. Smart Hub</span>
+                    <span>• Page 3: 1. Dashboard &amp; 2. Smart Hub</span>
                     <span>• Page 4: 3. Students (All 8 Tabs)</span>
-                    <span>• Page 5: 4. Attendance & Auto 75–90%</span>
-                    <span>• Page 6: 5. Finance & 6. Passbook</span>
-                    <span>• Page 7: 7. Exams & Report Cards</span>
-                    <span>• Page 8: 8. Faculty & 9. Academics</span>
+                    <span>• Page 5: 4. Attendance &amp; Auto 75–90%</span>
+                    <span>• Page 6: 5. Finance &amp; 6. Passbook</span>
+                    <span>• Page 7: 7. Exams &amp; Report Cards</span>
+                    <span>• Page 8: 8. Faculty &amp; 9. Academics</span>
                     <span>• Page 9: 10. Operations (6 Tabs)</span>
                     <span>• Page 10: 11. Pro Documents (8 Tabs)</span>
-                    <span>• Page 11: 12. MP Govt & 13. Reports</span>
+                    <span>• Page 11: 12. MP Govt &amp; 13. Reports</span>
+                    <span className="col-span-3">
+                      • Page 12: 14. Website Settings, 15. FB/Instagram Ads Promotion, 16. Admin Center Permissions &amp; 17. Multi-School Backup
+                    </span>
                     <span className="col-span-3 text-[#0018A8]">
-                      • Page 12: 14. Website Settings, 15. FB/Instagram Ads Promotion, 16. Admin Center Permissions & 17. Multi-School Backup
+                      • Page 13–14: 18. Multi-Printing &amp; Finance Dashboard, 19. Live Bus GPS Tracking, 20. Day/Dark Mode &amp; Movable Watch, 21. Android Play Store App &amp; Hosting Migration
                     </span>
                   </div>
                 </div>
@@ -693,6 +698,7 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                ============================================================== */}
             {activeRole === 'ADMIN' && (
               <AdminManualCompletePages
+                schoolName={schoolName}
                 renderPageShell={({ pageNum, totalPages, sectionTitle, children }) => (
                   <ManualPageShell
                     key={`admin_p_${pageNum}`}
@@ -713,9 +719,10 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
             )}
 
             {activeRole === 'TEACHER' && (
+              <>
               <ManualPageShell
                 pageNum={3}
-                totalPages={3}
+                totalPages={4}
                 role="TEACHER"
                 sectionTitle="Step 6–7: Attendance, Leave & All Modules"
                 schoolName={schoolName}
@@ -776,12 +783,82 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                   </div>
                 </div>
               </ManualPageShell>
+
+              {/* TEACHER PAGE 4: Deep Classroom Workflow, Mobile App, Dark Mode & Movable Watch */}
+              <ManualPageShell
+                pageNum={4}
+                totalPages={4}
+                role="TEACHER"
+                sectionTitle="Step 8–9: Deep Classroom Modules, Mobile App & Smart UI"
+                schoolName={schoolName}
+                schoolAddress={schoolAddress}
+                schoolPhone={schoolPhone}
+                schoolLogo={schoolLogo}
+                websiteUrl={websiteUrl}
+              >
+                <div className="space-y-3">
+                  <div className="border-b border-slate-200 pb-1">
+                    <h2 className="text-[13px] font-black text-[#0B1D51]">
+                      चरण 8: मोबाइल ऐप (PWA) इंस्टॉल, Day/Dark Mode एवं Movable Live Calendar Watch
+                    </h2>
+                  </div>
+
+                  <ShotSmartUiAndMobileApp role="TEACHER" schoolName={schoolName} />
+
+                  <div className="border-b border-slate-200 pb-1 pt-1">
+                    <h2 className="text-[13px] font-black text-[#0B1D51]">
+                      चरण 9: कक्षा के सभी मॉड्यूल्स का विस्तृत स्टेप-बाय-स्टेप उपयोग (All Staff Workflows)
+                    </h2>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5 space-y-1">
+                      <div className="text-[10px] font-black text-emerald-900">
+                        1. छात्र दैनिक उपस्थिति (Student Attendance)
+                      </div>
+                      <p className="text-[9px] text-slate-700 leading-snug">
+                        बाएँ मेनू से <strong>Attendance</strong> खोलें → कक्षा व तारीख चुनें → हर छात्र के आगे <strong>P / A / L</strong> मार्क करें (या एक क्लिक में Mark All Present कर केवल अनुपस्थित चुनें) → <strong>Save Attendance</strong> दबाएं।
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-2.5 space-y-1">
+                      <div className="text-[10px] font-black text-[#0018A8]">
+                        2. गृहकार्य व सिलेबस (Homework &amp; Syllabus)
+                      </div>
+                      <p className="text-[9px] text-slate-700 leading-snug">
+                        <strong>Academics → Homework</strong> में कक्षा, विषय व विवरण लिखें, फोटो/PDF/Word फ़ाइल संलग्न कर <strong>Publish</strong> करें — यह तुरंत सभी छात्रों के Student Portal पर पहुँच जाएगा।
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-2.5 space-y-1">
+                      <div className="text-[10px] font-black text-purple-900">
+                        3. परीक्षा अंक प्रविष्टि व प्रश्न-पत्र (Exams &amp; Marks)
+                      </div>
+                      <p className="text-[9px] text-slate-700 leading-snug">
+                        <strong>Exams → Marks Entry</strong> में परीक्षा व कक्षा चुनकर विषयवार अंक भरें → सिस्टम अपने-आप कुल योग, प्रतिशत, ग्रेड व रैंक निकालकर रिपोर्ट कार्ड तैयार कर देगा।
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 space-y-1">
+                      <div className="text-[10px] font-black text-amber-950">
+                        4. स्मार्ट UI व मोबाइल ऐप टिप्स (Staff Pro Tips)
+                      </div>
+                      <p className="text-[9px] text-slate-700 leading-snug">
+                        ऊपर बार से <strong>Day / Dark Mode</strong> बदलें, <strong>Live Calendar Watch</strong> को ड्रैग कर खाली जगह पर लॉक करें और Chrome के <strong>Install App</strong> से सीधे होम स्क्रीन से पोर्टल चलाएं।
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-2.5 text-[9.5px] text-emerald-950 leading-snug">
+                    <strong>दैनिक शिक्षक रूटीन:</strong> सुबह कक्षा की उपस्थिति सेव करें → दोपहर में विषयवार गृहकार्य अपलोड करें → अपनी मासिक उपस्थिति, समय-सारणी व वेतन पर्ची (अनुमत होने पर) डैशबोर्ड पर देखें → शाम को सुरक्षित Logout करें।
+                  </div>
+                </div>
+              </ManualPageShell>
+              </>
             )}
 
             {activeRole === 'STUDENT' && (
+              <>
               <ManualPageShell
                 pageNum={3}
-                totalPages={3}
+                totalPages={4}
                 role="STUDENT"
                 sectionTitle="Step 6–7: Attendance, Fees, Exams & Homework"
                 schoolName={schoolName}
@@ -793,7 +870,7 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                 <div className="space-y-3">
                   <div className="border-b border-slate-200 pb-1">
                     <h2 className="text-[13.5px] font-black text-[#0B1D51]">
-                      चरण 6: उपस्थिति (Attendance %) एवं फीस खाता व रसीद प्रिंट (Fees & Receipts)
+                      चरण 6: उपस्थिति (Attendance %) एवं फीस खाता व रसीद प्रिंट (Fees &amp; Receipts)
                     </h2>
                   </div>
 
@@ -804,7 +881,7 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                       <strong>Tab 2 — उपस्थिति व प्रतिशत (%):</strong> यहाँ छात्र की कुल उपस्थिति (Present), अनुपस्थिति (Absent), कुल प्रतिशत (%) तथा <strong>मासिक (Month-wise) व तारीखवार दैनिक रजिस्टर</strong> देख सकते हैं।
                     </CheckBullet>
                     <CheckBullet>
-                      <strong>Tab 3 — फीस खाता व रसीदें (Fees & Receipts):</strong> कुल वार्षिक फीस, अब तक जमा राशि और शेष बकाया (Pending Dues) स्पष्ट दिखता है। किसी भी जमा रसीद पर क्लिक कर <strong>Print / PDF डाउनलोड</strong> करें — रसीद के नीचे <strong>भुगतान नोट / पूरा हिसाब</strong> भी दिखेगा।
+                      <strong>Tab 3 — फीस खाता व रसीदें (Fees &amp; Receipts):</strong> कुल वार्षिक फीस, अब तक जमा राशि और शेष बकाया (Pending Dues) स्पष्ट दिखता है। किसी भी जमा रसीद पर क्लिक कर <strong>Print / PDF डाउनलोड</strong> करें — रसीद के नीचे <strong>भुगतान नोट / पूरा हिसाब</strong> भी दिखेगा।
                     </CheckBullet>
                   </ul>
 
@@ -819,7 +896,7 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                   <div className="grid grid-cols-2 gap-2.5">
                     <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-1">
                       <div className="text-[10.5px] font-black text-[#6D28D9]">
-                        Tab 4 व 5: परीक्षा प्रवेश पत्र व प्रगति पत्रक (Admit & Report Card)
+                        Tab 4 व 5: परीक्षा प्रवेश पत्र व प्रगति पत्रक (Admit &amp; Report Card)
                       </div>
                       <p className="text-[9.5px] text-slate-700 leading-snug">
                         <strong>Tab 4 (Admit Card):</strong> आगामी परीक्षा की तारीख, समय-सारणी और फोटो सहित प्रवेश पत्र 1 क्लिक में <strong>PDF डाउनलोड/प्रिंट</strong> करें। <strong>Tab 5 (Report Card):</strong> परीक्षा परिणाम, विषयवार अंक, ग्रेड व रैंक देखें।
@@ -836,6 +913,54 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                   </div>
                 </div>
               </ManualPageShell>
+
+              {/* STUDENT & PARENT PAGE 4: Live Bus GPS Tracking, Siblings Hub, Mobile App & Smart UI */}
+              <ManualPageShell
+                pageNum={4}
+                totalPages={4}
+                role="STUDENT"
+                sectionTitle="Step 8–9: Live Bus GPS, Mobile App & Smart Tools"
+                schoolName={schoolName}
+                schoolAddress={schoolAddress}
+                schoolPhone={schoolPhone}
+                schoolLogo={schoolLogo}
+                websiteUrl={websiteUrl}
+              >
+                <div className="space-y-3">
+                  <div className="border-b border-slate-200 pb-1">
+                    <h2 className="text-[13px] font-black text-[#0B1D51]">
+                      चरण 8: Tab 7 — लाइव स्कूल बस GPS ट्रैकिंग (Live Bus Tracking on Map)
+                    </h2>
+                  </div>
+
+                  <ShotLiveBusGpsScreen role="STUDENT" />
+
+                  <div className="border-b border-slate-200 pb-1 pt-1">
+                    <h2 className="text-[13px] font-black text-[#0B1D51]">
+                      चरण 9: मोबाइल ऐप इंस्टॉल, Day/Dark Mode, Movable Watch व परिवार डैशबोर्ड
+                    </h2>
+                  </div>
+
+                  <ShotSmartUiAndMobileApp role="STUDENT" schoolName={schoolName} />
+
+                  <ul className="space-y-1.5">
+                    <CheckBullet>
+                      <strong>मोबाइल में School App इंस्टॉल करें:</strong> Android Chrome में <strong>⋮ → Install App / Add to Home screen</strong> (या iPhone Safari में <strong>Share → Add to Home Screen</strong>) दबाएं — अब हर बार लिंक खोजे बिना 1 टच में पोर्टल खुलेगा।
+                    </CheckBullet>
+                    <CheckBullet>
+                      <strong>Day / Dark Mode और Movable Live Watch:</strong> ऊपर हेडर से कभी भी <strong>Day / Dark Mode</strong> चुनें। स्क्रीन पर दिखने वाली <strong>Live Calendar Watch</strong> को उंगली/माउस से किसी भी खाली जगह पर ड्रैग कर सेट, लॉक या मिनीमाइज़ कर सकते हैं।
+                    </CheckBullet>
+                    <CheckBullet>
+                      <strong>रंगीन ग्लॉसी सब-मेनू व परिवार (Siblings) डैशबोर्ड:</strong> हर मुख्य टैब के अंदर रंगीन ग्लॉसी सब-मेनू बटन दिए गए हैं। एक ही मोबाइल नंबर से जुड़े सभी भाई-बहनों की फीस, हाजिरी व रिजल्ट एक साथ <strong>Combined Family Dashboard</strong> में देखें।
+                    </CheckBullet>
+                  </ul>
+
+                  <div className="rounded-xl border border-blue-300 bg-blue-50 p-2.5 text-[9.5px] text-[#0B1D51] leading-snug">
+                    <strong>अभिभावक सहायता (Parent Helpline):</strong> किसी भी लॉगिन, पासवर्ड रीसेट, फीस रसीद या बस रूट सहायता के लिए स्कूल कार्यालय ({schoolPhone || 'School Office'}) से संपर्क करें।
+                  </div>
+                </div>
+              </ManualPageShell>
+              </>
             )}
           </div>
         </div>

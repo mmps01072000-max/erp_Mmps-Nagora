@@ -17,6 +17,7 @@ interface SetupMigrationGuidePanelProps {
   adminEmail: string;
   defaultOpen?: boolean;
   openTrigger?: number;
+  onOpenUserManual?: () => void;
 }
 
 type GuideSectionId =
@@ -25,6 +26,7 @@ type GuideSectionId =
   | 'hostinger_zip'
   | 'domain_ssl'
   | 'firebase_console'
+  | 'android_app'
   | 'checklist';
 
 const GUIDE_TABS: Array<{ id: GuideSectionId; label: string }> = [
@@ -33,8 +35,23 @@ const GUIDE_TABS: Array<{ id: GuideSectionId; label: string }> = [
   { id: 'hostinger_zip', label: '3. ZIP → Hostinger (hPanel/cPanel)' },
   { id: 'domain_ssl', label: '4. नया डोमेन व SSL' },
   { id: 'firebase_console', label: '5. Firebase Console व Maps' },
-  { id: 'checklist', label: '6. फाइनल चेकलिस्ट' },
+  { id: 'android_app', label: '6. Android App व Play Store' },
+  { id: 'checklist', label: '7. फाइनल चेकलिस्ट' },
 ];
+
+const ASSETLINKS_JSON = `[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "in.mmpsnagora.www.twa",
+      "sha256_cert_fingerprints": [
+        "1C:59:D7:DD:4A:81:3C:2E:2D:FC:9E:EF:C4:C8:70:0D:F9:1F:72:FD:09:22:5D:EF:E7:57:98:00:C8:D0:C4:33",
+        "PLAY_CONSOLE_APP_SIGNING_SHA256_यहाँ_जोड़ें"
+      ]
+    }
+  }
+]`;
 
 const ENV_TEMPLATE = `VITE_GOOGLE_MAPS_API_KEY=आपकी_गूगल_मैप्स_की
 APP_URL=https://आपका-नया-डोमेन.in`;
@@ -194,13 +211,51 @@ function buildPrintableGuideHtml(schoolName: string, adminEmail: string): string
       </ol>
 
       <h2 style="font-size:15px;font-weight:800;color:#0B1D51;margin:16px 0 8px;border-bottom:1px solid #cbd5e1;padding-bottom:4px;">
-        भाग 6: लाइव होने के बाद की जाँच सूची (Final Verification Checklist)
+        भाग 6: Android मोबाइल ऐप (Chrome PWA व Google Play Store अपलोड गाइड)
+      </h2>
+      <div style="margin-bottom:8px;">
+        <strong>A. बिना Play Store के मोबाइल में App की तरह उपयोग (Chrome / Safari PWA):</strong>
+        <ul style="margin:4px 0 0 18px;padding:0;">
+          <li><strong>Android (Google Chrome):</strong> अपना लाइव डोमेन (<code>https://www.mmpsnagora.in</code>) खोलें → ऊपर दाएँ <strong>⋮ (3 Dots) → Install app / Add to Home screen</strong> दबाएँ। स्कूल के लोगो वाला फुल-स्क्रीन ऐप होम स्क्रीन पर जुड़ जाएगा।</li>
+          <li><strong>iPhone (Safari):</strong> लाइव डोमेन खोलें → नीचे <strong>Share (⬆️) → Add to Home Screen → Add</strong> दबाएँ।</li>
+          <li><strong>बस ड्राइवर GPS शॉर्टकट:</strong> ड्राइवर के मोबाइल पर <code>https://www.mmpsnagora.in/?portal=bus_driver</code> खोलकर Home Screen पर Add कर दें।</li>
+        </ul>
+      </div>
+      <div style="margin-bottom:8px;">
+        <strong>B. PWABuilder से Android .APK और Play Store .AAB फ़ाइल बनाना:</strong>
+        <ol style="margin:4px 0 0 18px;padding:0;">
+          <li><strong>https://www.pwabuilder.com</strong> खोलें → अपना लाइव <code>https://</code> डोमेन डालें और <strong>Start</strong> दबाएँ।</li>
+          <li>रिपोर्ट कार्ड में <strong>Package for Stores → Android (Google Play) → Generate Package</strong> पर क्लिक करें।</li>
+          <li><strong>Package ID:</strong> <code>in.mmpsnagora.www.twa</code> (या नए डोमेन का रिवर्स नाम), <strong>App Name:</strong> <code>${safeSchool} ERP</code>, <strong>Host:</strong> आपका डोमेन, <strong>Start URL:</strong> <code>/</code>, <strong>Signing key:</strong> New चुनें → <strong>Download Package</strong> दबाएँ।</li>
+          <li>डाउनलोड हुई ZIP में 4 ज़रूरी चीज़ें मिलेंगी: <code>.aab</code> (Play Store के लिए), <code>.apk</code> (सीधे फोन में टेस्ट करने हेतु), <code>assetlinks.json</code> (URL बार हटाने हेतु) और <code>signing.keystore</code> + पासवर्ड (इसे हमेशा सुरक्षित रखें!)।</li>
+        </ol>
+      </div>
+      <div style="margin-bottom:8px;">
+        <strong>C. URL पट्टी हटाने के लिए <code>public/.well-known/assetlinks.json</code> सेटअप:</strong>
+        <pre style="background:#f8fafc;border:1px solid #cbd5e1;padding:8px 10px;border-radius:6px;font-family:'JetBrains Mono',monospace;font-size:10px;white-space:pre-wrap;margin:4px 0 0;">${escapeHtml(ASSETLINKS_JSON)}</pre>
+      </div>
+      <div style="margin-bottom:12px;">
+        <strong>D. Google Play Console पर ऐप अपलोड व पब्लिश करने के 8 स्टेप्स:</strong>
+        <ol style="margin:4px 0 0 18px;padding:0;">
+          <li><strong>play.google.com/console</strong> पर Developer Account बनाएँ (एक बार $25 फीस + पहचान सत्यापन)।</li>
+          <li><strong>Create app</strong> → App Name, Default Language, App/Free चुनें → Create।</li>
+          <li><strong>Main Store Listing:</strong> Short/Full Description, <strong>512×512 PNG App Icon</strong> (<code>public/pwa-512x512.png</code>), <strong>1024×500 Feature Graphic</strong> और कम से कम 2–4 मोबाइल स्क्रीनशॉट्स अपलोड करें।</li>
+          <li><strong>App Content:</strong> Privacy Policy URL, Content Rating (Everyone), Target Audience और Data Safety फॉर्म भरें।</li>
+          <li><strong>Closed Testing (पर्सनल अकाउंट हेतु):</strong> कम से कम <strong>12 टेस्टर्स (Gmail ID)</strong> जोड़कर 14 दिन टेस्टिंग पूरी करें और <code>.aab</code> अपलोड करें।</li>
+          <li><strong>Play App Signing SHA-256 जोड़ें:</strong> Play Console → <strong>Test and release → Setup → App signing</strong> से <strong>SHA-256 certificate fingerprint</strong> कॉपी करके अपने प्रोजेक्ट की <code>public/.well-known/assetlinks.json</code> फ़ाइल में जोड़कर वेबसाइट दोबारा Deploy करें (इससे Play Store ऐप बिना ब्राउज़र पट्टी के 100% नेटिव खुलेगा)।</li>
+          <li><strong>Production Release:</strong> Production → Create new release → अपनी <code>.aab</code> फ़ाइल अपलोड कर <strong>Send for review</strong> दबाएँ।</li>
+          <li><strong>ऑटो-अपडेट लाभ:</strong> एक बार Play Store पर लाइव होने के बाद, जब भी आप वेबसाइट/ERP में कोई नया फ़ीचर या बदलाव करेंगे, वह <strong>बिना दोबारा .aab अपलोड किए</strong> सभी छात्रों, स्टाफ व अभिभावकों के Android ऐप में अपने-आप अपडेट हो जाएगा!</li>
+        </ol>
+      </div>
+
+      <h2 style="font-size:15px;font-weight:800;color:#0B1D51;margin:16px 0 8px;border-bottom:1px solid #cbd5e1;padding-bottom:4px;">
+        भाग 7: लाइव होने के बाद की जाँच सूची (Final Verification Checklist)
       </h2>
       <ul style="margin:4px 0 0 18px;padding:0;">
         <li>[ ] नए डोमेन पर <code>https://</code> (ताले का निशान 🔒) सही से दिख रहा है।</li>
         <li>[ ] लॉगिन स्क्रीन पर स्कूल का नाम व लोगो सही खुल रहा है।</li>
         <li>[ ] Super Admin लॉगिन के बाद Firebase का पूरा पुराना डेटा (छात्र, स्टाफ, फीस) अपने-आप लोड हो गया है।</li>
-        <li>[ ] मोबाइल Chrome में <strong>Install App / Add to Home Screen</strong> सही काम कर रहा है।</li>
+        <li>[ ] मोबाइल Chrome में <strong>Install App / Add to Home Screen</strong> व <code>/.well-known/assetlinks.json</code> सही काम कर रहे हैं।</li>
         <li>[ ] ड्राइवर बस ट्रैकिंग लिंक व लाइव मैप सही से खुल रहे हैं।</li>
       </ul>
     </div>
@@ -212,6 +267,7 @@ export const SetupMigrationGuidePanel: React.FC<SetupMigrationGuidePanelProps> =
   adminEmail,
   defaultOpen = false,
   openTrigger = 0,
+  onOpenUserManual,
 }) => {
   const [isExpanded, setIsExpanded] = useState(defaultOpen);
   const [activeSection, setActiveSection] = useState<GuideSectionId>('proforma');
@@ -320,6 +376,16 @@ export const SetupMigrationGuidePanel: React.FC<SetupMigrationGuidePanelProps> =
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {onOpenUserManual && (
+            <button
+              type="button"
+              onClick={onOpenUserManual}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D90429] hover:bg-rose-700 text-white text-xs font-bold cursor-pointer transition-colors whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>3-यूज़र मैनुअल (PDF)</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={handlePrintPdfGuide}
@@ -649,7 +715,98 @@ export const SetupMigrationGuidePanel: React.FC<SetupMigrationGuidePanelProps> =
             </div>
           )}
 
-          {/* Section 6: Final Checklist */}
+          {/* Section 6: Android App (PWA & Google Play Store) */}
+          {activeSection === 'android_app' && (
+            <div className="space-y-5 text-xs text-slate-700 dark:text-slate-300 leading-relaxed">
+              {/* Part A: Instant Mobile PWA Install */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    A. Android मोबाइल (Chrome PWA — तुरंत ₹0 में)
+                  </h3>
+                  <ol className="list-decimal list-inside space-y-1">
+                    <li>मोबाइल के <strong>Google Chrome</strong> में अपना लाइव डोमेन (<code className="font-mono">https://www.mmpsnagora.in</code>) खोलें।</li>
+                    <li>ऊपर दाईं ओर <strong>⋮ (3 Dots)</strong> दबाएँ → <strong>Install app</strong> या <strong>Add to Home screen</strong> चुनें।</li>
+                    <li>स्कूल लोगो वाला असली फुल-स्क्रीन ऐप मोबाइल की होम स्क्रीन पर जुड़ जाएगा।</li>
+                  </ol>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    B. iPhone / iOS (Safari PWA) व बस ड्राइवर
+                  </h3>
+                  <ul className="list-disc list-inside space-y-1">
+                    <li><strong>iPhone:</strong> Safari में वेबसाइट खोलें → नीचे <strong>Share (⬆️)</strong> → <strong>Add to Home Screen → Add</strong>।</li>
+                    <li><strong>बस ड्राइवर GPS शॉर्टकट:</strong> ड्राइवर के फोन में <code className="font-mono">/?portal=bus_driver</code> लिंक खोलकर Home Screen पर Add कर दें।</li>
+                  </ul>
+                </div>
+
+                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    C. ऑटो-अपडेट का बड़ा फायदा (TWA)
+                  </h3>
+                  <p>
+                    चूँकि आपका Android ऐप <strong>Trusted Web Activity (TWA)</strong> है, इसलिए भविष्य में जब भी आप वेबसाइट/ERP में कोई नया फ़ीचर या डिज़ाइन जोड़ेंगे, वह <strong>बिना Play Store पर दोबारा .aab अपलोड किए</strong> सभी छात्रों, स्टाफ व अभिभावकों के मोबाइल ऐप में अपने-आप अपडेट हो जाएगा!
+                  </p>
+                </div>
+              </div>
+
+              {/* Part B & C: PWABuilder + assetlinks.json */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    चरण 1: PWABuilder से Android .AAB और .APK बनाना
+                  </h3>
+                  <ol className="list-decimal list-inside space-y-1.5">
+                    <li>कंप्यूटर में <strong>https://www.pwabuilder.com</strong> खोलें → अपना लाइव <strong><code className="font-mono">https://</code></strong> डोमेन लिखें → <strong>Start</strong> दबाएँ।</li>
+                    <li>रिपोर्ट खुलने पर <strong>Package for Stores → Android (Google Play) → Generate Package</strong> पर क्लिक करें।</li>
+                    <li>ये विवरण भरें:
+                      <ul className="list-disc list-inside ml-4 mt-1 space-y-0.5">
+                        <li><strong>Package ID:</strong> <code className="font-mono">in.mmpsnagora.www.twa</code> (या नए डोमेन का रिवर्स नाम)</li>
+                        <li><strong>App Name:</strong> <code className="font-mono">{schoolName} ERP</code></li>
+                        <li><strong>Host / Start URL:</strong> आपका डोमेन व <code className="font-mono">/</code></li>
+                        <li><strong>Signing Key:</strong> <strong>New</strong> चुनें और पासवर्ड नोट कर लें।</li>
+                      </ul>
+                    </li>
+                    <li><strong>Download Package</strong> दबाएँ। मिली ZIP में <strong><code className="font-mono">.aab</code></strong> (Play Store हेतु), <strong><code className="font-mono">.apk</code></strong> (सीधे फोन में इंस्टॉल/टेस्ट हेतु), <strong><code className="font-mono">assetlinks.json</code></strong> और <strong><code className="font-mono">signing.keystore</code></strong> (इसे हमेशा सुरक्षित रखें!) मिलेंगे।</li>
+                  </ol>
+                </div>
+
+                <div className="space-y-3">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    चरण 2: URL पट्टी हटाना (<code className="font-mono">public/.well-known/assetlinks.json</code>)
+                  </h3>
+                  <p>
+                    Android ऐप खोलने पर ऊपर ब्राउज़र की URL पट्टी न दिखे (100% नेटिव फुल-स्क्रीन ऐप लगे), इसके लिए नीचे वाली फ़ाइल आपकी वेबसाइट पर <strong><code className="font-mono">https://आपका-डोमेन/.well-known/assetlinks.json</code></strong> पर लाइव होनी चाहिए। यह पहले से आपके प्रोजेक्ट में तैयार है — Play Store पर अपलोड के बाद बस Play App Signing की SHA-256 जोड़कर दोबारा Deploy कर दें:
+                  </p>
+                  {renderCodeBlock(
+                    'assetlinks',
+                    'public/.well-known/assetlinks.json (Package ID व SHA-256)',
+                    ASSETLINKS_JSON
+                  )}
+                </div>
+              </div>
+
+              {/* Part D: Google Play Console Upload */}
+              <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2.5">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  चरण 3: Google Play Store (Play Console) पर ऐप अपलोड व पब्लिश करने की पूरी प्रक्रिया
+                </h3>
+                <ol className="list-decimal list-inside grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2">
+                  <li><strong>Developer Account:</strong> <strong>play.google.com/console</strong> पर Google Play Developer Account बनाएँ (एक बार $25 फीस + ID सत्यापन)।</li>
+                  <li><strong>Create App:</strong> डैशबोर्ड पर <strong>Create app</strong> दबाएँ → App Name, Default Language, App &amp; Free चुनकर Create करें।</li>
+                  <li><strong>Store Listing ग्राफिक्स:</strong> Short/Full Description, <strong>512×512 PNG App Icon</strong> (<code className="font-mono">public/pwa-512x512.png</code>), <strong>1024×500 Feature Graphic</strong> और 2–4 मोबाइल स्क्रीनशॉट्स अपलोड करें।</li>
+                  <li><strong>App Content &amp; Privacy:</strong> Privacy Policy URL, Content Rating (Everyone), Target Audience और Data Safety फॉर्म पूरा करें।</li>
+                  <li><strong>Closed Testing (पर्सनल अकाउंट):</strong> कम से कम <strong>12 टेस्टर्स (Gmail IDs)</strong> जोड़कर अपनी <code className="font-mono">.aab</code> फ़ाइल अपलोड करें और 14 दिन की टेस्टिंग पूरी करें।</li>
+                  <li><strong>Play App Signing SHA-256:</strong> Play Console → <strong>Test and release → Setup → App signing</strong> से <strong>SHA-256 fingerprint</strong> कॉपी करें → <code className="font-mono">public/.well-known/assetlinks.json</code> में जोड़कर वेबसाइट दोबारा Deploy करें।</li>
+                  <li><strong>Production Release:</strong> Production → <strong>Create new release</strong> → अपनी <strong><code className="font-mono">.aab</code></strong> फ़ाइल अपलोड करें → Release notes लिखकर <strong>Save → Next → Send for review</strong> दबाएँ।</li>
+                  <li><strong>Play Store पर लाइव:</strong> Google के रिव्यू (लगभग 2–5 दिन) के बाद आपका स्कूल ERP ऐप आधिकारिक रूप से <strong>Google Play Store</strong> पर सर्च और डाउनलोड के लिए लाइव हो जाएगा!</li>
+                </ol>
+              </div>
+            </div>
+          )}
+
+          {/* Section 7: Final Checklist */}
           {activeSection === 'checklist' && (
             <div className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">

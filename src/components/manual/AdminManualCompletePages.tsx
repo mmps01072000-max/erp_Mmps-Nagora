@@ -4,6 +4,7 @@ import {
   BookOpen,
   Briefcase,
   Building2,
+  Bus,
   Calendar,
   CalendarCheck,
   FileSpreadsheet,
@@ -17,11 +18,17 @@ import {
   QrCode,
   Share2,
   ShieldCheck,
+  Smartphone,
   Sparkles,
   Users,
   Wallet,
 } from 'lucide-react';
-import { CheckBullet } from './ManualVisualScreenshots';
+import {
+  CheckBullet,
+  ShotLiveBusGpsScreen,
+  ShotMultiPrintAndFinanceScreen,
+  ShotSmartUiAndMobileApp,
+} from './ManualVisualScreenshots';
 
 export interface AdminManualShellProps {
   pageNum: number;
@@ -31,6 +38,7 @@ export interface AdminManualShellProps {
 }
 
 interface AdminManualCompletePagesProps {
+  schoolName: string;
   renderPageShell: (props: AdminManualShellProps) => React.ReactNode;
 }
 
@@ -79,9 +87,10 @@ const SubTabCard: React.FC<{
 );
 
 export const AdminManualCompletePages: React.FC<AdminManualCompletePagesProps> = ({
+  schoolName,
   renderPageShell,
 }) => {
-  const TOTAL = 12;
+  const TOTAL = 14;
 
   return (
     <>
@@ -1080,6 +1089,141 @@ export const AdminManualCompletePages: React.FC<AdminManualCompletePagesProps> =
                 </p>
               </div>
               <Calendar className="w-8 h-8 text-emerald-700 shrink-0" />
+            </div>
+          </div>
+        ),
+      })}
+
+      {/* ====================================================================
+          PAGE 13: MULTI-PRINTING ENGINE, INCOME/EXPENSE DASHBOARD & LIVE BUS GPS
+         ==================================================================== */}
+      {renderPageShell({
+        pageNum: 13,
+        totalPages: TOTAL,
+        sectionTitle: 'Module 18–19: Multi-Printing, Finance & Live Bus GPS',
+        children: (
+          <div className="space-y-3.5">
+            {/* Multi-Printing & Financial Dashboard */}
+            <div className="space-y-2">
+              <ModuleHeading
+                num="18"
+                titleHi="मल्टी-प्रिंटिंग इंजन (1 से 8 प्रति A4 पेज) व आय-व्यय फाइनेंस डैशबोर्ड"
+                titleEn="Multi-Up Printing for ID Cards, Admit Cards, Demand Slips, Receipts & Financial Performance Reports"
+                accentBg="bg-[#0018A8]"
+                icon={<Printer className="w-3.5 h-3.5" />}
+              />
+
+              <ShotMultiPrintAndFinanceScreen />
+
+              <div className="grid grid-cols-2 gap-2">
+                <SubTabCard
+                  code="18.1"
+                  title="ID Card, Admit Card व Demand Slip मल्टी-प्रिंट"
+                  steps="किसी भी प्रिंट प्रीव्यू में ऊपर दिए 1/2/4/6/8 प्रति पेज विकल्प को चुनें → Orientation (Portrait/Landscape) व Cut Lines सेट करें → एक ही A4 पेपर पर कई छात्रों के कार्ड/स्लिप एकदम सटीक साइज में प्रिंट या PDF सेव करें।"
+                  tone="border-blue-200 bg-blue-50/50"
+                />
+                <SubTabCard
+                  code="18.2"
+                  title="Income & Expense Dashboard + ग्लॉसी रंगीन सब-मेनू"
+                  steps="Accounts मॉड्यूल में आय-व्यय ग्राफ़, डबल-साइडेड कैशबुक, वाउचर व ट्रायल बैलेंस की रंगीन रिपोर्ट प्रिंट करें। हर मुख्य मेनू के अंदर रंगीन ग्लॉसी सब-मेनू टैब्स से काम बेहद तेज़ होता है।"
+                  tone="border-emerald-200 bg-emerald-50/50"
+                />
+              </div>
+            </div>
+
+            {/* Live Bus GPS Tracking */}
+            <div className="space-y-2 pt-1">
+              <ModuleHeading
+                num="19"
+                titleHi="लाइव स्कूल बस GPS ट्रैकिंग प्रणाली (Admin + Driver + Parents)"
+                titleEn="Real-Time School Bus GPS Tracker — Driver Mobile Link, Route Monitoring & Parent Live Map"
+                accentBg="bg-[#B45309]"
+                icon={<Bus className="w-3.5 h-3.5" />}
+              />
+
+              <ShotLiveBusGpsScreen role="ADMIN" />
+
+              <ul className="space-y-1">
+                <CheckBullet>
+                  <strong>वाहन व रूट सेटअप:</strong> <strong>Operations → Transport</strong> में बस नंबर, रूट, स्टॉप नाम और ड्राइवर का मोबाइल नंबर दर्ज करें।
+                </CheckBullet>
+                <CheckBullet>
+                  <strong>ड्राइवर मोबाइल GPS लिंक:</strong> ड्राइवर को सीधे <code className="font-mono font-bold">/?portal=bus_driver</code> लिंक भेजें। ड्राइवर मोबाइल में GPS चालू कर <strong>Start Trip</strong> दबाएगा — हर कुछ सेकंड में बस की सटीक लोकेशन व स्पीड क्लाउड पर अपडेट होगी।
+                </CheckBullet>
+                <CheckBullet>
+                  <strong>Admin व Parents लाइव मैप:</strong> स्कूल Admin एक स्क्रीन पर सभी बसों को और अभिभावक अपने Student Portal (Tab 7) में अपने बच्चे की बस को Google Map पर लाइव देख सकते हैं।
+                </CheckBullet>
+              </ul>
+            </div>
+          </div>
+        ),
+      })}
+
+      {/* ====================================================================
+          PAGE 14: SMART UI CONTROLS, ANDROID PLAY STORE APP & MIGRATION GUIDE
+         ==================================================================== */}
+      {renderPageShell({
+        pageNum: 14,
+        totalPages: TOTAL,
+        sectionTitle: 'Module 20: Smart UI, Android App & Hosting Migration',
+        children: (
+          <div className="space-y-3.5">
+            {/* Smart UI + Mobile App */}
+            <div className="space-y-2">
+              <ModuleHeading
+                num="20"
+                titleHi="Day / Dark Mode, Movable Live Watch, ब्रांडिंग कंट्रोल व Android मोबाइल ऐप"
+                titleEn="Theme Switcher, Draggable Calendar Watch, Logo Stretch Slider, PWA & Google Play Store TWA"
+                accentBg="bg-[#047857]"
+                icon={<Smartphone className="w-3.5 h-3.5" />}
+              />
+
+              <ShotSmartUiAndMobileApp role="ADMIN" schoolName={schoolName} />
+
+              <div className="grid grid-cols-2 gap-2">
+                <SubTabCard
+                  code="20.1"
+                  title="Day / Dark Mode व Movable Live Calendar Watch"
+                  steps="टॉप बार में 1 क्लिक से Day या Dark Mode बदलें (A4 प्रिंट हमेशा सफ़ेद पेज में रहेंगे)। Live Calendar Watch को माउस/टच से स्क्रीन की किसी भी खाली जगह पर ड्रैग, लॉक, मिनीमाइज़ या रीसेट करें — यह Admin, Staff व Students सभी लॉगिन पर दिखती है।"
+                  tone="border-slate-300 bg-slate-50"
+                />
+                <SubTabCard
+                  code="20.2"
+                  title="Logo Size / Stretch व Super Admin School Selector"
+                  steps="बाएँ Sidebar मेनू के अंदर Logo Size / Stretch कंट्रोल से स्कूल नाम व लोगो का साइज सेट करें। मल्टी-स्कूल स्विच करने का School Selector अब Super Admin Control Center और Login Screen पर उपलब्ध है।"
+                  tone="border-indigo-200 bg-indigo-50/50"
+                />
+              </div>
+            </div>
+
+            {/* Android App Play Store & Cloud Migration */}
+            <div className="space-y-2 pt-1">
+              <ModuleHeading
+                num="21"
+                titleHi="Android App (Play Store अपलोड) व नई होस्टिंग/डोमेन माइग्रेशन सारांश"
+                titleEn="PWABuilder (.AAB/.APK), Digital Asset Links, Play Console & GitHub/Hostinger/Firebase Setup"
+                accentBg="bg-[#D90429]"
+                icon={<Globe className="w-3.5 h-3.5" />}
+              />
+
+              <div className="grid grid-cols-2 gap-2">
+                <SubTabCard
+                  code="21.1"
+                  title="Android Play Store App (PWABuilder + TWA)"
+                  steps="pwabuilder.com पर अपना https:// डोमेन डालकर Package ID (in.mmpsnagora.www.twa) से .aab व .apk डाउनलोड करें → Google Play Console में 512×512 Icon, 1024×500 Graphic व Privacy Policy के साथ अपलोड करें → Play App Signing SHA-256 को public/.well-known/assetlinks.json में जोड़ दें। हर वेब अपडेट ऐप में अपने-आप सिंक होगा!"
+                  tone="border-emerald-200 bg-emerald-50/50"
+                />
+                <SubTabCard
+                  code="21.2"
+                  title="GitHub, ZIP Backup, Hostinger व Firebase सेटअप"
+                  steps="Super Admin Control Center के अंदर 'Setup & Migration Guide' सेक्शन में GitHub → Netlify/Vercel/Render, ZIP → Hostinger (public_html + .htaccess), DNS/SSL और Firebase Authorized Domains की संपूर्ण कॉपी-पेस्ट गाइड व PDF डाउनलोड बटन हमेशा उपलब्ध है।"
+                  tone="border-amber-200 bg-amber-50/60"
+                />
+              </div>
+
+              <div className="rounded-xl border-2 border-[#0B1D51]/30 bg-blue-50/70 p-2.5 text-[9.5px] text-slate-800 leading-snug">
+                <strong>लाइफटाइम डेटा व कोड सुरक्षा के 3 सुनहरे नियम:</strong> ① हर बड़े बदलाव के बाद <strong>Push to GitHub</strong> करें व <strong>ZIP Backup</strong> सेव रखें। ② साप्ताहिक <strong>PC Backup (.JSON)</strong> डाउनलोड करें। ③ नया डोमेन जोड़ने पर <strong>Firebase Console → Authentication → Authorized Domains</strong> में उस डोमेन को जोड़ना कभी न भूलें।
+              </div>
             </div>
           </div>
         ),

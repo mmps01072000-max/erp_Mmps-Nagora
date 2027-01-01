@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers, Eye, EyeOff, IndianRupee, Database, Zap, Building2, BookOpen } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { SetupMigrationGuidePanel } from './SetupMigrationGuidePanel';
+import { UserManualPdfModal } from '../manual/UserManualPdfModal';
 import {
   ActiveTab,
   DEFAULT_PORTAL_PASSWORD,
@@ -140,6 +141,7 @@ export const AdminCenterView: React.FC = () => {
   const [showSyncConfirm, setShowSyncConfirm] = useState(false);
   const [credSyncNotice, setCredSyncNotice] = useState<string | null>(null);
   const [guideOpenTrigger, setGuideOpenTrigger] = useState(0);
+  const [userManualModalOpen, setUserManualModalOpen] = useState(false);
 
   const isSuperAdmin = userRole === 'SUPER_ADMIN';
   const portalPerms: PortalSelfServicePermissions = {
@@ -824,11 +826,12 @@ export const AdminCenterView: React.FC = () => {
         </div>
       </div>
 
-      {/* 0.35 Permanent ERP Setup & Migration Handbook (GitHub, ZIP, Hostinger, Domain, Firebase) */}
+      {/* 0.35 Permanent ERP Setup & Migration Handbook (GitHub, ZIP, Hostinger, Domain, Firebase, Android Play Store) */}
       <SetupMigrationGuidePanel
         schoolName={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
         adminEmail={SUPER_ADMIN_EMAIL}
         openTrigger={guideOpenTrigger}
+        onOpenUserManual={() => setUserManualModalOpen(true)}
       />
 
       {/* 0.4 ⚡ Instant 0.2s Row-Level PostgreSQL Engine (Zero-Conflict Multi-Staff Sync) */}
@@ -2686,6 +2689,12 @@ export const AdminCenterView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      <UserManualPdfModal
+        isOpen={userManualModalOpen}
+        onClose={() => setUserManualModalOpen(false)}
+        initialRole="ADMIN"
+      />
     </div>
   );
 };
