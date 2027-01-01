@@ -727,7 +727,7 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
   const schoolName = coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora';
 
   return (
-    <div className="min-h-screen bg-slate-100 text-slate-900 pb-10">
+    <div className="min-h-screen bg-slate-100 text-slate-900 pb-10 notranslate" translate="no">
       {/* Header */}
       <header className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0F766E] text-white px-4 py-4 shadow-md sticky top-0 z-30">
         <div className="max-w-3xl mx-auto flex items-center justify-between gap-3">
@@ -1089,20 +1089,21 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
                   {/* Big Start / Stop GPS Button */}
                   {!isBroadcasting ? (
                     <button
+                      key="driver-gps-start-btn"
                       type="button"
                       onClick={() => void handleStartTrip()}
                       className="w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:brightness-105 text-white text-base font-black shadow-lg inline-flex items-center justify-center gap-2 cursor-pointer"
                     >
                       <Play className="w-5 h-5 fill-white" />
                       <span>
-                        🚌{' '}
                         {myBusRoutes.length > 1 && currentRoundIndex >= 0
-                          ? `राउंड ${currentRoundIndex + 1} लाइव GPS शुरू करें`
-                          : 'लाइव GPS शुरू करें (Start Live Trip)'}
+                          ? `🚌 राउंड ${currentRoundIndex + 1} लाइव GPS शुरू करें`
+                          : '🚌 लाइव GPS शुरू करें (Start Live Trip)'}
                       </span>
                     </button>
                   ) : (
                     <button
+                      key="driver-gps-stop-btn"
                       type="button"
                       onClick={() => void handleStopTrip()}
                       className="w-full py-4 rounded-2xl bg-gradient-to-r from-rose-600 to-red-700 hover:brightness-105 text-white text-base font-black shadow-lg inline-flex items-center justify-center gap-2 cursor-pointer"
@@ -1138,7 +1139,7 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
                     <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-bold flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-1.5">
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                        {gpsStatusMsg}
+                        <span>{gpsStatusMsg}</span>
                       </span>
                       {lastPublishedMs > 0 && (
                         <span className="font-mono text-[11px] text-emerald-700 shrink-0">
@@ -1177,11 +1178,13 @@ export const DriverBusTrackerPortal: React.FC<DriverBusTrackerPortalProps> = ({
                       >
                         <span className="inline-flex items-center gap-1.5">
                           <Signal className="w-3.5 h-3.5 shrink-0" />
-                          {(livePosition.accuracyMeters || 999) <= 25
-                            ? '🟢 सटीक सैटेलाइट GPS लॉक (High Accuracy)'
-                            : (livePosition.accuracyMeters || 999) <= 80
-                            ? '🟡 मध्यम GPS सिग्नल — खुले स्थान पर और सटीक होगा'
-                            : '🟠 कमज़ोर मोबाइल टावर सिग्नल — हाई-एक्यूरेसी GPS चालू रखें'}
+                          <span>
+                            {(livePosition.accuracyMeters || 999) <= 25
+                              ? '🟢 सटीक सैटेलाइट GPS लॉक (High Accuracy)'
+                              : (livePosition.accuracyMeters || 999) <= 80
+                              ? '🟡 मध्यम GPS सिग्नल — खुले स्थान पर और सटीक होगा'
+                              : '🟠 कमज़ोर मोबाइल टावर सिग्नल — हाई-एक्यूरेसी GPS चालू रखें'}
+                          </span>
                         </span>
                         <span className="font-mono font-black shrink-0">
                           ±{livePosition.accuracyMeters || 0}m

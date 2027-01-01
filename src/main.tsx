@@ -3,6 +3,43 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 
+// Prevent React NotFoundError ("Failed to execute 'removeChild' / 'insertBefore' on 'Node'")
+// caused when mobile Chrome Auto-Translate, browser extensions, or map overlays wrap/move DOM nodes.
+if (typeof Node === 'function' && Node.prototype) {
+  const proto = Node.prototype as Node & { __mmpsDomGuardApplied?: boolean };
+  if (!proto.__mmpsDomGuardApplied) {
+    proto.__mmpsDomGuardApplied = true;
+    const originalRemoveChild = Node.prototype.removeChild;
+    Node.prototype.removeChild = function <T extends Node>(this: Node, child: T): T {
+      if (child && child.parentNode !== this) {
+        if (console) {
+          console.warn('Ignored detached removeChild (likely browser translate/overlay):', child);
+        }
+        return child;
+      }
+      return originalRemoveChild.call(this, child) as T;
+    };
+
+    const originalInsertBefore = Node.prototype.insertBefore;
+    Node.prototype.insertBefore = function <T extends Node>(
+      this: Node,
+      newNode: T,
+      referenceNode: Node | null
+    ): T {
+      if (referenceNode && referenceNode.parentNode !== this) {
+        if (console) {
+          console.warn(
+            'Ignored detached insertBefore (likely browser translate/overlay):',
+            referenceNode
+          );
+        }
+        return newNode;
+      }
+      return originalInsertBefore.call(this, newNode, referenceNode) as T;
+    };
+  }
+}
+
 // Google Maps Platform Tier-1 Quota & Auth Failure Detection
 if (typeof window !== 'undefined') {
   (window as unknown as { gm_authFailure?: () => void }).gm_authFailure = () => {

@@ -3707,6 +3707,20 @@ export const ExamsView: React.FC = () => {
               ? 3
               : 1
           }
+          toolbar={
+            printReport.mode === 'BULK_ADMIT_CARDS' || printReport.mode === 'ADMIT_CARD' ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-amber-300 text-xs font-extrabold text-[#0B1D51]">
+                <span>
+                  🎫 प्रवेश-पत्र Multi-Print मोड — ऊपर से <strong>1/A4, 2/A4, 3/A4, 4/A4 या 6/A4</strong> चुनें (✂ कैंची कटलाइन ऑटोमैटिक)।
+                </span>
+                <span className="text-[#D90429] font-mono">
+                  {printReport.mode === 'BULK_ADMIT_CARDS'
+                    ? `${examStudents.length} Admit Cards Ready`
+                    : 'Single Admit Card (Auto-Repeats for Multi-Print)'}
+                </span>
+              </div>
+            ) : undefined
+          }
           items={
               printReport.mode === 'BULK_ADMIT_CARDS'
               ? examStudents.map((stu) => (

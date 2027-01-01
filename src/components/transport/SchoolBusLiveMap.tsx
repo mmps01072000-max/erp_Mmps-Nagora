@@ -345,7 +345,13 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
     }
   }, [pinMode]);
 
-  const busList = useMemo(() => Object.values(buses), [buses]);
+  const busList = useMemo(
+    () =>
+      Object.values(buses).filter(
+        (b) => b && Number.isFinite(Number(b.lat)) && Number.isFinite(Number(b.lng))
+      ),
+    [buses]
+  );
   const selectedBus = selectedRouteId ? buses[selectedRouteId] || null : null;
   const activeRouteObj = useMemo(
     () => routes.find((r) => r.id === selectedRouteId) || null,
@@ -829,6 +835,49 @@ const InnerBusMap: React.FC<InnerMapContentProps> = ({
   );
 };
 
+class MapErrorBoundary extends React.Component<
+  { children: React.ReactNode; lang: 'hi' | 'en'; heightClass: string },
+  { hasError: boolean }
+> {
+  constructor(props: { children: React.ReactNode; lang: 'hi' | 'en'; heightClass: string }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error) {
+    console.warn('SchoolBusLiveMap recovered from error:', error);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div
+          className={`${this.props.heightClass} w-full rounded-2xl bg-amber-50 border border-amber-200 flex flex-col items-center justify-center p-5 text-center space-y-2`}
+        >
+          <AlertTriangle className="w-7 h-7 text-amber-600" />
+          <p className="text-xs font-bold text-amber-950">
+            {this.props.lang === 'hi'
+              ? 'मैप प्रीव्यू अस्थायी रूप से रीसेट हुआ — आपकी लाइव GPS ट्रैकिंग चालू है।'
+              : 'Map preview reset temporarily — live GPS tracking continues uninterrupted.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => this.setState({ hasError: false })}
+            className="px-3.5 py-1.5 rounded-lg bg-[#0B1D51] text-white text-xs font-bold cursor-pointer"
+          >
+            {this.props.lang === 'hi' ? 'मैप पुनः लोड करें' : 'Reload Map'}
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export const SchoolBusLiveMap: React.FC<SchoolBusLiveMapProps> = ({
   lang = 'hi',
   routes,
@@ -866,29 +915,31 @@ export const SchoolBusLiveMap: React.FC<SchoolBusLiveMapProps> = ({
   }
 
   return (
-    <div className={`${heightClass} w-full`}>
-      <APIProvider
-        apiKey={GOOGLE_MAPS_API_KEY}
-        libraries={['marker', 'places', 'maps']}
-        language={lang === 'hi' ? 'hi' : 'en'}
-        region="IN"
-      >
-        <InnerBusMap
-          lang={lang}
-          routes={routes}
-          buses={buses}
-          schoolLocation={schoolLocation}
-          selectedRouteId={selectedRouteId}
-          onSelectRoute={onSelectRoute}
-          viewerLocation={viewerLocation}
-          pinMode={pinMode}
-          pinModeHint={pinModeHint}
-          draftPin={draftPin}
-          focusNonce={focusNonce}
-          onMapPickLocation={onMapPickLocation}
-          showSearchBar={showSearchBar}
-        />
-      </APIProvider>
+    <div className={`${heightClass} w-full notranslate`} translate="no">
+      <MapErrorBoundary lang={lang} heightClass={heightClass}>
+        <APIProvider
+          apiKey={GOOGLE_MAPS_API_KEY}
+          libraries={['marker', 'places', 'maps']}
+          language={lang === 'hi' ? 'hi' : 'en'}
+          region="IN"
+        >
+          <InnerBusMap
+            lang={lang}
+            routes={routes}
+            buses={buses}
+            schoolLocation={schoolLocation}
+            selectedRouteId={selectedRouteId}
+            onSelectRoute={onSelectRoute}
+            viewerLocation={viewerLocation}
+            pinMode={pinMode}
+            pinModeHint={pinModeHint}
+            draftPin={draftPin}
+            focusNonce={focusNonce}
+            onMapPickLocation={onMapPickLocation}
+            showSearchBar={showSearchBar}
+          />
+        </APIProvider>
+      </MapErrorBoundary>
     </div>
   );
 };

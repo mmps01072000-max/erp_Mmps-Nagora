@@ -52,17 +52,26 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boole
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
-          <div className="max-w-md w-full bg-white border border-red-200 rounded-xl p-6 space-y-3">
-            <h2 className="text-base font-bold text-slate-900">Application Error</h2>
+        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 notranslate" translate="no">
+          <div className="max-w-md w-full bg-white border border-red-200 rounded-xl p-6 space-y-3 shadow-sm">
+            <h2 className="text-base font-bold text-slate-900">एप्लीकेशन एरर (Application Error)</h2>
             <p className="text-xs text-red-700 font-mono break-all">{this.state.message}</p>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="px-4 py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer"
-            >
-              Reload Application
-            </button>
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => this.setState({ hasError: false, message: '' })}
+                className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold cursor-pointer"
+              >
+                पुनः प्रयास करें (Retry)
+              </button>
+              <button
+                type="button"
+                onClick={() => window.location.reload()}
+                className="px-4 py-2 rounded-lg bg-[#0F2744] text-white text-xs font-semibold cursor-pointer"
+              >
+                एप्लीकेशन रीलोड करें
+              </button>
+            </div>
           </div>
         </div>
       );

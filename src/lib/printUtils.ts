@@ -2,7 +2,7 @@ import { toJpeg } from 'html-to-image';
 import { jsPDF } from 'jspdf';
 
 export type PrintOrientation = 'PORTRAIT' | 'LANDSCAPE';
-export type PrintPerPage = 1 | 2 | 3 | 4;
+export type PrintPerPage = 1 | 2 | 3 | 4 | 6 | 8 | 9 | 10;
 export type PrintFontScale = 'NORMAL' | 'LARGE' | 'XLARGE';
 export type PrintMarginPreset = 'TIGHT' | 'STANDARD' | 'WIDE';
 
@@ -191,23 +191,33 @@ export function getMultiUpGridMeta(
     }
   }
 
-  // perPage === 4 -> 2×2 Quad Grid on 1 A4 Sheet (4 equal quarters of A4 covering 100% width)
-  const slotW = Number(((usableW - gapMm) / 2).toFixed(1));
-  const slotH = Number(((usableH - gapMm) / 2).toFixed(1));
+  // perPage === 4, 6, 8, 9, or 10 -> Precision Multi-Up Grid on 1 A4 Sheet
+  const gridMap: Record<4 | 6 | 8 | 9 | 10, { cols: number; rows: number; canvasWPortrait: number; canvasWLandscape: number }> = {
+    4: { cols: 2, rows: 2, canvasWPortrait: 620, canvasWLandscape: 720 },
+    6: { cols: isLandscape ? 3 : 2, rows: isLandscape ? 2 : 3, canvasWPortrait: 540, canvasWLandscape: 560 },
+    8: { cols: isLandscape ? 4 : 2, rows: isLandscape ? 2 : 4, canvasWPortrait: 520, canvasWLandscape: 500 },
+    9: { cols: 3, rows: 3, canvasWPortrait: 480, canvasWLandscape: 520 },
+    10: { cols: isLandscape ? 5 : 2, rows: isLandscape ? 2 : 5, canvasWPortrait: 500, canvasWLandscape: 470 },
+  };
+  const chosen = gridMap[perPage as 4 | 6 | 8 | 9 | 10] || gridMap[4];
+  const denseGapMm = perPage >= 6 ? Math.max(2, gapMm - 0.5) : gapMm;
+  const denseGapPx = perPage >= 6 ? Math.max(8, gapPx - 2) : gapPx;
+  const slotW = Number(((usableW - denseGapMm * (chosen.cols - 1)) / chosen.cols).toFixed(1));
+  const slotH = Number(((usableH - denseGapMm * (chosen.rows - 1)) / chosen.rows).toFixed(1));
   return {
-    columns: 2,
-    rows: 2,
-    gapPx,
+    columns: chosen.cols,
+    rows: chosen.rows,
+    gapPx: denseGapPx,
     marginMm,
-    gapMm,
+    gapMm: denseGapMm,
     pageSizeCss,
     pageWidthMm,
     pageHeightMm,
     slotWidthMm: slotW,
     slotHeightMm: slotH,
-    gridLabelEn: `2×2 Full-Width Quad A4 ${isLandscape ? 'Landscape' : 'Portrait'} Grid`,
-    gridLabelHi: `पूरे A4 पर 2×2 बराबर 4 कार्ड (${slotW}×${slotH}mm प्रत्येक)`,
-    cardCanvasWidthPx: Math.round((isLandscape ? 720 : 620) * fontWidthFactor),
+    gridLabelEn: `${chosen.cols}×${chosen.rows} Multi-Print A4 ${isLandscape ? 'Landscape' : 'Portrait'} (${perPage}/A4)`,
+    gridLabelHi: `पूरे A4 पर ${chosen.cols}×${chosen.rows} बराबर ${perPage} कार्ड (${slotW}×${slotH}mm प्रत्येक)`,
+    cardCanvasWidthPx: Math.round((isLandscape ? chosen.canvasWLandscape : chosen.canvasWPortrait) * fontWidthFactor),
   };
 }
 
@@ -420,19 +430,25 @@ export function getPdfPageSlots(
     }
   }
 
-  // perPage === 4 -> 2×2 Quad Grid on 1 A4 page (Portrait or Landscape) covering 100% width & height
-  const slotW = (usableW - gap) / 2;
-  const slotH = (usableH - gap) / 2;
-  return {
-    pageW,
-    pageH,
-    slots: [
-      { x: margin, y: margin, w: slotW, h: slotH },
-      { x: margin + slotW + gap, y: margin, w: slotW, h: slotH },
-      { x: margin, y: margin + slotH + gap, w: slotW, h: slotH },
-      { x: margin + slotW + gap, y: margin + slotH + gap, w: slotW, h: slotH },
-    ],
-  };
+  // perPage === 4, 6, 8, 9, 10 -> Exact multi-up slots using grid meta
+  const gridMeta = getMultiUpGridMeta(orientation, perPage, 'LARGE', marginPreset);
+  const cols = gridMeta.columns;
+  const rows = gridMeta.rows;
+  const g = gridMeta.gapMm;
+  const slotW = (usableW - g * (cols - 1)) / cols;
+  const slotH = (usableH - g * (rows - 1)) / rows;
+  const slots: PdfSlotRect[] = [];
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      slots.push({
+        x: margin + c * (slotW + g),
+        y: margin + r * (slotH + g),
+        w: slotW,
+        h: slotH,
+      });
+    }
+  }
+  return { pageW, pageH, slots };
 }
 
 /**
@@ -682,45 +698,68 @@ async function buildA4PdfAndSheetImages(
     }
   };
 
-  const drawCutLinesOnPdfAndCanvas = (ctx: CanvasRenderingContext2D | null) => {
+  const drawCutLinesOnPdfAndCanvas = (ctx: CanvasRenderingContext2D | null, drawnCount: number = slots.length) => {
     if (perPage <= 1 || !showCutLines) return;
-    pdf.setDrawColor(148, 163, 184);
-    pdf.setLineWidth(0.25);
+    const count = Math.min(Math.max(1, drawnCount), slots.length);
+    pdf.setDrawColor(127, 140, 141);
+    pdf.setLineWidth(0.28);
+    if (typeof (pdf as unknown as { setLineDashPattern?: (p: number[], ph: number) => void }).setLineDashPattern === 'function') {
+      (pdf as unknown as { setLineDashPattern: (p: number[], ph: number) => void }).setLineDashPattern([1.6, 1.2], 0);
+    }
 
     if (ctx) {
       ctx.save();
-      ctx.strokeStyle = '#94A3B8';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#7f8c8d';
+      ctx.lineWidth = 1.4;
       ctx.setLineDash([7, 5]);
     }
 
-    const drawLineBoth = (x1: number, y1: number, x2: number, y2: number) => {
-      pdf.line(x1, y1, x2, y2);
+    const padMm = perPage >= 6 ? 0.9 : 1.1;
+    for (let i = 0; i < count; i++) {
+      const s = slots[i];
+      const rx = Math.max(1, s.x - padMm);
+      const ry = Math.max(1, s.y - padMm);
+      const rw = Math.min(pageW - rx - 1, s.w + padMm * 2);
+      const rh = Math.min(pageH - ry - 1, s.h + padMm * 2);
+
+      // Draw crisp rounded dashed cut-box around each card (just like studio multi-print sheet)
+      pdf.roundedRect(rx, ry, rw, rh, 2, 2, 'S');
+
       if (ctx) {
         ctx.beginPath();
-        ctx.moveTo(x1 * canvasScale, y1 * canvasScale);
-        ctx.lineTo(x2 * canvasScale, y2 * canvasScale);
+        const xPx = rx * canvasScale;
+        const yPx = ry * canvasScale;
+        const wPx = rw * canvasScale;
+        const hPx = rh * canvasScale;
+        const rad = 8;
+        ctx.moveTo(xPx + rad, yPx);
+        ctx.lineTo(xPx + wPx - rad, yPx);
+        ctx.quadraticCurveTo(xPx + wPx, yPx, xPx + wPx, yPx + rad);
+        ctx.lineTo(xPx + wPx, yPx + hPx - rad);
+        ctx.quadraticCurveTo(xPx + wPx, yPx + hPx, xPx + wPx - rad, yPx + hPx);
+        ctx.lineTo(xPx + rad, yPx + hPx);
+        ctx.quadraticCurveTo(xPx, yPx + hPx, xPx, yPx + hPx - rad);
+        ctx.lineTo(xPx, yPx + rad);
+        ctx.quadraticCurveTo(xPx, yPx, xPx + rad, yPx);
+        ctx.closePath();
         ctx.stroke();
-      }
-    };
 
-    if (perPage === 2) {
-      if (isLandscape) {
-        drawLineBoth(pageW / 2, 3, pageW / 2, pageH - 3);
-      } else {
-        drawLineBoth(3, pageH / 2, pageW - 3, pageH / 2);
+        // Draw crisp scissors badge sitting on top-left dashed cutline
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(xPx + 14, yPx - 8, 22, 16);
+        ctx.fillStyle = '#475569';
+        ctx.font = 'bold 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('✂', xPx + 25, yPx + 1);
+        ctx.restore();
       }
-    } else if (perPage === 3) {
-      if (isLandscape) {
-        drawLineBoth(pageW / 3, 3, pageW / 3, pageH - 3);
-        drawLineBoth((pageW * 2) / 3, 3, (pageW * 2) / 3, pageH - 3);
-      } else {
-        drawLineBoth(3, pageH / 3, pageW - 3, pageH / 3);
-        drawLineBoth(3, (pageH * 2) / 3, pageW - 3, (pageH * 2) / 3);
-      }
-    } else if (perPage === 4) {
-      drawLineBoth(pageW / 2, 3, pageW / 2, pageH - 3);
-      drawLineBoth(3, pageH / 2, pageW - 3, pageH / 2);
+    }
+
+    if (typeof (pdf as unknown as { setLineDashPattern?: (p: number[], ph: number) => void }).setLineDashPattern === 'function') {
+      (pdf as unknown as { setLineDashPattern: (p: number[], ph: number) => void }).setLineDashPattern([], 0);
     }
 
     if (ctx) {
@@ -757,15 +796,19 @@ async function buildA4PdfAndSheetImages(
         : (Array.from(sheetEl.querySelectorAll('.mmps-multi-up-cell')) as HTMLElement[]);
 
       if (multiCells.length > 0) {
-        for (let cIdx = 0; cIdx < Math.min(multiCells.length, slots.length); cIdx++) {
+        const drawnSlots = Math.min(multiCells.length, slots.length);
+        for (let cIdx = 0; cIdx < drawnSlots; cIdx++) {
           const cell = multiCells[cIdx];
-          const cardTarget = (cell.firstElementChild as HTMLElement) || cell;
+          const cardTarget =
+            (cell.querySelector('[data-card-content="true"]') as HTMLElement) ||
+            (cell.firstElementChild as HTMLElement) ||
+            cell;
           const captured = await getCachedCapture(cardTarget, meta.cardCanvasWidthPx);
 
           drawImageInPdfSlot(pdf, captured, slots[cIdx], perPage, slotFitMode, zoomPct);
           await drawSlotOnCanvas(ctx, captured, slots[cIdx]);
         }
-        drawCutLinesOnPdfAndCanvas(ctx);
+        drawCutLinesOnPdfAndCanvas(ctx, drawnSlots);
       } else {
         const singleSlot = getPdfPageSlots(orientation, 1, marginPreset).slots[0];
         const captured = await getCachedCapture(sheetEl, meta.cardCanvasWidthPx);
@@ -1141,13 +1184,13 @@ export function openHtmlPrintPreviewModal(
                 </button>
               </div>
 
-              <!-- Per Page Selector -->
-              <div style="display: inline-flex; align-items: center; background: rgba(2,6,23,0.4); border: 1px solid rgba(255,255,255,0.25); border-radius: 10px; padding: 3px; gap: 4px;">
+              <!-- Per Page Selector (1 to 10 Multi-Print per A4) -->
+              <div style="display: inline-flex; flex-wrap: wrap; align-items: center; background: rgba(2,6,23,0.4); border: 1px solid rgba(255,255,255,0.25); border-radius: 10px; padding: 3px; gap: 3px;">
                 <span style="font-size: 10px; font-weight: 800; color: #FDE68A; padding: 0 6px;">1 A4 पर प्रिंट:</span>
-                ${([1, 2, 3, 4] as PrintPerPage[])
+                ${([1, 2, 3, 4, 6, 8, 9, 10] as PrintPerPage[])
                   .map(
                     (num) => `
-                  <button type="button" data-perpage="${num}" style="padding: 4px 9px; border-radius: 7px; border: none; font-size: 11px; font-weight: 900; cursor: pointer; background: ${
+                  <button type="button" data-perpage="${num}" style="padding: 4px 8px; border-radius: 7px; border: none; font-size: 11px; font-weight: 900; cursor: pointer; background: ${
                       currentPerPage === num ? '#ffffff' : 'transparent'
                     }; color: ${currentPerPage === num ? '#0B1D51' : '#ffffff'};">
                     ${num} / A4

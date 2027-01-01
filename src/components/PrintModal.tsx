@@ -79,6 +79,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const [logoTransparentBlend, setLogoTransparentBlend] = useState<boolean>(true);
   const [fontOverride, setFontOverride] = useState<'DEFAULT' | 'SERIF' | 'SANS' | 'CALLIGRAPHY' | 'MONO'>('DEFAULT');
   const [slotFitMode, setSlotFitMode] = useState<'PROPORTIONAL' | 'FILL_SLOT'>('PROPORTIONAL');
+  const [repeatEachCopy, setRepeatEachCopy] = useState<1 | 2 | 3 | 6>(1);
   const [activeSheetFilter, setActiveSheetFilter] = useState<'ALL' | number>('ALL');
   const [isSavingPdf, setIsSavingPdf] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
@@ -90,11 +91,17 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const meta = getMultiUpGridMeta(orientation, perPage, fontScale, marginPreset);
 
   // Build the array of cards to arrange on A4 pages:
-  // - If `items` (bulk or single card list) is passed, chunk those items by `perPage` (1, 2, 3, or 4 per A4 page).
-  // - If a single `children` document is passed, repeat it `perPage` times on 1 A4 page.
+  // - If `items` (bulk list) is passed, repeat each item `repeatEachCopy` times (1x default, or 2x/3x/6x for sticker/ID sheets) and chunk by `perPage` (1,2,3,4,6,8,9,10).
+  // - If a single `children` document is passed, repeat it `perPage` times on 1 A4 page (e.g., 6/A4 = 6 identical cards with scissor cutlines!).
   const effectiveItems: React.ReactNode[] =
     items && items.length > 0
-      ? items
+      ? repeatEachCopy === 1
+        ? items
+        : items.flatMap((node, idx) =>
+            Array.from({ length: repeatEachCopy }, (_, copyIdx) => (
+              <React.Fragment key={`item_${idx}_copy_${copyIdx}`}>{node}</React.Fragment>
+            ))
+          )
       : children
       ? Array.from({ length: perPage }, (_, idx) => (
           <React.Fragment key={`copy_${idx}`}>{children}</React.Fragment>
@@ -255,14 +262,39 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         </span>
       );
     }
-    return (
-      <span className="inline-grid grid-cols-2 grid-rows-2 gap-[1.5px] w-4 h-4 p-0.5 border border-current rounded-[2px]">
-        <span className={`rounded-[1px] ${boxColor}`} />
-        <span className={`rounded-[1px] ${boxColor}`} />
-        <span className={`rounded-[1px] ${boxColor}`} />
-        <span className={`rounded-[1px] ${boxColor}`} />
-      </span>
-    );
+    if (num === 4) {
+      return (
+        <span className="inline-grid grid-cols-2 grid-rows-2 gap-[1.5px] w-4 h-4 p-0.5 border border-current rounded-[2px]">
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
+          <span className={`rounded-[1px] ${boxColor}`} />
+        </span>
+      );
+    }
+    if (num === 6) {
+      return (
+        <span
+          className={`inline-grid ${
+            orient === 'LANDSCAPE' ? 'grid-cols-3 grid-rows-2 w-4 h-3.5' : 'grid-cols-2 grid-rows-3 w-3.5 h-4'
+          } gap-[1px] p-[1.5px] border border-current rounded-[2px]`}
+        >
+          {Array.from({ length: 6 }).map((_, i) => (
+            <span key={i} className={`rounded-[0.5px] ${boxColor}`} />
+          ))}
+        </span>
+      );
+    }
+    if (num === 8 || num === 9 || num === 10) {
+      return (
+        <span className="inline-grid grid-cols-3 grid-rows-3 gap-[1px] w-4 h-4 p-[1.5px] border border-current rounded-[2px]">
+          {Array.from({ length: 9 }).map((_, i) => (
+            <span key={i} className={`rounded-[0.5px] ${boxColor}`} />
+          ))}
+        </span>
+      );
+    }
+    return null;
   };
 
   const sheetPaddingPx =
@@ -320,28 +352,28 @@ export const PrintModal: React.FC<PrintModalProps> = ({
               ))}
             </div>
 
-            {/* 2. Documents per A4 Page Toggle: 1, 2, 3, or 4 */}
-            <div className="inline-flex items-center bg-slate-950/45 border border-white/25 rounded-xl p-1 gap-1">
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-200 px-1.5">
+            {/* 2. Documents per A4 Page Toggle: 1, 2, 3, 4, 6, 8, 9, or 10 */}
+            <div className="inline-flex flex-wrap items-center bg-slate-950/45 border border-white/25 rounded-xl p-1 gap-1">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-200 px-1.5 whitespace-nowrap">
                 <LayoutGrid className="w-3 h-3 text-amber-300" />
-                <span>1 A4 पर डॉक्यूमेंट:</span>
+                <span>Multi-Print / A4:</span>
               </span>
-              {([1, 2, 3, 4] as PrintPerPage[]).map((num) => {
+              {([1, 2, 3, 4, 6, 8, 9, 10] as PrintPerPage[]).map((num) => {
                 const active = perPage === num;
                 return (
                   <button
                     key={num}
                     type="button"
                     onClick={() => setPerPage(num)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all ${
+                    className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition-all whitespace-nowrap ${
                       active
-                        ? 'bg-white text-[#0B1D51] shadow-xs'
+                        ? 'bg-white text-[#0B1D51] shadow-xs ring-2 ring-amber-300'
                         : 'text-white/90 hover:bg-white/15'
                     }`}
-                    title={`Print ${num} document(s) on 1 single A4 page`}
+                    title={`Print ${num} cards/documents on 1 single A4 page`}
                   >
                     {renderMiniGridIcon(num, orientation, active)}
-                    <span>{num} / A4</span>
+                    <span>{num}/A4</span>
                   </button>
                 );
               })}
@@ -453,8 +485,32 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                 }`}
               >
                 <Scissors className="w-3.5 h-3.5 text-[#D90429]" />
-                <span>Cut Lines: {showCutLines ? 'ON (कैंची लाइन)' : 'OFF'}</span>
+                <span>Cut Lines: {showCutLines ? 'ON (कैंची बॉर्डर)' : 'OFF'}</span>
               </button>
+            )}
+
+            {/* Repeat Each Card Multiplier (Bulk Mode: 1x, 2x, 3x, or 6x copies per person) */}
+            {items && items.length > 0 && (
+              <div className="inline-flex items-center gap-1 bg-white border border-emerald-300 rounded-xl p-1">
+                <span className="text-[11px] font-extrabold text-emerald-900 px-1.5 whitespace-nowrap">
+                  प्रत्येक की कॉपी:
+                </span>
+                {([1, 2, 3, 6] as const).map((cnt) => (
+                  <button
+                    key={cnt}
+                    type="button"
+                    onClick={() => setRepeatEachCopy(cnt)}
+                    className={`px-2 py-1 rounded-lg text-[11px] font-black cursor-pointer transition ${
+                      repeatEachCopy === cnt
+                        ? 'bg-emerald-700 text-white'
+                        : 'text-slate-700 hover:bg-emerald-50'
+                    }`}
+                    title={`Repeat each card ${cnt} time(s)`}
+                  >
+                    ×{cnt}
+                  </button>
+                ))}
+              </div>
             )}
 
             {/* Aspect Ratio Lock vs Full-Slot Fill Toggle */}
@@ -768,27 +824,19 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                     </span>
                   </div>
 
-                  {/* Automatic CSS Grid Container for 1, 2, 3, or 4 Documents per A4 Page */}
+                  {/* Automatic CSS Grid Container for 1, 2, 3, 4, 6, 8, 9, or 10 Documents per A4 Page */}
                   <div
                     className="relative w-full"
                     style={{
                       display: 'grid',
                       gridTemplateColumns: `repeat(${meta.columns}, minmax(0, 1fr))`,
-                      gap: `${meta.gapPx}px`,
+                      gap: `${showCutLines && perPage > 1 ? Math.max(12, meta.gapPx) : meta.gapPx}px`,
                       width: '100%',
                       alignItems: 'stretch',
                     }}
                   >
                     {pageCards.map((cardNode, cellIdx) => {
-                      const showRightCutGuide =
-                        showCutLines &&
-                        ((meta.columns === 2 && cellIdx % 2 === 0) ||
-                          (meta.columns === 3 && cellIdx % 3 !== 2));
-                      const showBottomCutGuide =
-                        showCutLines &&
-                        ((meta.columns === 1 && cellIdx < pageCards.length - 1) ||
-                          (meta.columns === 2 && cellIdx < 2 && pageCards.length > 2));
-
+                      const showCutBox = showCutLines && perPage > 1;
                       return (
                         <div
                           key={`cell_${pageIdx}_${cellIdx}`}
@@ -798,21 +846,27 @@ export const PrintModal: React.FC<PrintModalProps> = ({
                             boxSizing: 'border-box',
                             breakInside: 'avoid',
                             pageBreakInside: 'avoid',
-                            ...(showRightCutGuide
+                            ...(showCutBox
                               ? {
-                                  paddingRight: `${Math.round(meta.gapPx / 2)}px`,
-                                  borderRight: '1.5px dashed #94A3B8',
-                                }
-                              : {}),
-                            ...(showBottomCutGuide
-                              ? {
-                                  paddingBottom: `${Math.round(meta.gapPx / 2)}px`,
-                                  borderBottom: '1.5px dashed #94A3B8',
+                                  padding: perPage >= 6 ? '6px' : '8px',
+                                  border: '1.5px dashed #7f8c8d',
+                                  borderRadius: '10px',
+                                  backgroundColor: '#ffffff',
                                 }
                               : {}),
                           }}
                         >
-                          {cardNode}
+                          {showCutBox && (
+                            <span
+                              aria-hidden="true"
+                              className="no-print absolute -top-2.5 left-3.5 px-1 bg-white text-slate-600 text-[12px] leading-none font-bold select-none"
+                            >
+                              ✂
+                            </span>
+                          )}
+                          <div data-card-content="true" className="w-full h-full">
+                            {cardNode}
+                          </div>
                         </div>
                       );
                     })}

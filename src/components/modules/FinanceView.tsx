@@ -51,6 +51,7 @@ import {
   PrintOrientation,
   PrintPerPage,
 } from '../../lib/printUtils';
+import { PrintModal } from '../PrintModal';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import {
   resolveDocumentLogo,
@@ -346,6 +347,7 @@ export const FinanceView: React.FC = () => {
   const [receiptOrientation, setReceiptOrientation] = useState<PrintOrientation>('PORTRAIT');
   const [receiptPerPage, setReceiptPerPage] = useState<PrintPerPage>(1);
   const [bulkDemandQueueOpen, setBulkDemandQueueOpen] = useState(false);
+  const [bulkDemandPrintOpen, setBulkDemandPrintOpen] = useState(false);
   const [sentDemandIds, setSentDemandIds] = useState<Record<string, boolean>>({});
 
   // Ensure we always have the 5 core village categories (Nagora, Palwada, Badagara, Nogawa, Babarda) + any user-added ones
@@ -3404,20 +3406,20 @@ export const FinanceView: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-bold text-[#D90429]">1 A4 पर प्रिंट:</span>
-            <div className="inline-flex rounded-lg border border-rose-200 bg-rose-50/50 p-0.5">
-              {([1, 2, 3, 4] as PrintPerPage[]).map((num) => (
+            <span className="text-[11px] font-bold text-[#D90429]">Multi-Print / A4:</span>
+            <div className="inline-flex flex-wrap rounded-lg border border-rose-200 bg-rose-50/50 p-0.5 gap-0.5">
+              {([1, 2, 3, 4, 6, 8] as PrintPerPage[]).map((num) => (
                 <button
                   key={num}
                   type="button"
                   onClick={() => setReceiptPerPage(num)}
-                  className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold cursor-pointer transition ${
+                  className={`px-2 py-1 rounded-md text-[11px] font-extrabold cursor-pointer transition ${
                     receiptPerPage === num
                       ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white'
                       : 'text-slate-700 hover:bg-white'
                   }`}
                 >
-                  {num === 2 ? '2 / A4 (Office + Student Copy)' : `${num} / A4`}
+                  {num === 2 ? '2/A4 (Office+Student)' : `${num}/A4`}
                 </button>
               ))}
             </div>
@@ -5089,6 +5091,20 @@ export const FinanceView: React.FC = () => {
                   className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 text-xs"
                 />
               </div>
+
+              <button
+                type="button"
+                onClick={() => setBulkDemandPrintOpen(true)}
+                disabled={filteredDuesLedger.filter((i) => i.pendingTotal > 0).length === 0}
+                className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#D90429] hover:brightness-110 disabled:opacity-50 text-white text-xs font-black inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <Printer className="w-3.5 h-3.5 text-amber-300" />
+                <span>
+                  {lang === 'hi'
+                    ? `बल्क Demand Slips Multi-Print (${filteredDuesLedger.filter((i) => i.pendingTotal > 0).length})`
+                    : `Bulk Demand Slips Multi-Print (${filteredDuesLedger.filter((i) => i.pendingTotal > 0).length})`}
+                </span>
+              </button>
 
               <button
                 type="button"
@@ -7416,6 +7432,100 @@ export const FinanceView: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Bulk Fee Demand Slips Multi-Print Modal (1, 2, 3, 4, 6, 8, 9, 10 / A4 with ✂ Scissor Cutlines) */}
+      {bulkDemandPrintOpen && (() => {
+        const defaulters = filteredDuesLedger.filter((item) => item.pendingTotal > 0);
+        const s = coreDirectory.settings;
+        const docLogo = resolveDocumentLogo(s, mediaCache);
+        const issueDateStr = formatDateDMY(new Date().toISOString().slice(0, 10));
+        return (
+          <PrintModal
+            title={`Bulk Fee Demand Slips (${defaulters.length} Students · ${filterClass === 'ALL' ? 'All Classes' : filterClass})`}
+            onClose={() => setBulkDemandPrintOpen(false)}
+            defaultPerPage={4}
+            toolbar={
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-amber-300 text-xs font-extrabold text-[#0B1D51]">
+                <span>
+                  📄 कुल {defaulters.length} बकाया शुल्क डिमांड स्लिप तैयार हैं — ऊपर से <strong>2/A4, 4/A4, 6/A4 या 8/A4</strong> चुनें (✂ कैंची कटलाइन ऑटोमैटिक)।
+                </span>
+                <span className="text-[#D90429] font-mono">
+                  Total Pending: ₹{defaulters.reduce((sum, x) => sum + x.pendingTotal, 0).toLocaleString('en-IN')}
+                </span>
+              </div>
+            }
+            items={defaulters.map((l) => {
+              const st = l.student;
+              return (
+                <div
+                  key={st.id}
+                  className="relative rounded-xl border-2 border-[#7f1316] bg-[#fffdf8] p-2.5 space-y-1.5 text-[10.5px] break-inside-avoid overflow-hidden"
+                >
+                  <div className="flex items-center justify-between gap-2 bg-gradient-to-r from-[#6f0c10] via-[#8b1116] to-[#6f0c10] text-white rounded-lg px-2 py-1 border-b border-amber-400">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <img
+                        src={docLogo}
+                        alt="Crest"
+                        className="w-7 h-7 rounded-full bg-white p-0.5 object-contain shrink-0"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="min-w-0">
+                        <div className="text-[10.5px] font-black text-amber-300 truncate uppercase leading-tight">
+                          {s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                        </div>
+                        <div className="text-[8px] font-semibold text-amber-100 truncate">
+                          FEE DEMAND SLIP ({s.activeAcademicYear}) · Ph: {s.phone || ''}
+                        </div>
+                      </div>
+                    </div>
+                    <span className="font-mono text-[9px] font-black bg-amber-300 text-[#5e1410] px-1.5 py-0.5 rounded shrink-0">
+                      {issueDateStr}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 font-bold text-slate-800 border-b border-dashed border-slate-300 pb-1">
+                    <span className="truncate">
+                      Student: <strong className="text-[#0B1D51] uppercase">{st.firstName} {st.lastName}</strong>
+                    </span>
+                    <span className="px-1.5 py-0.5 rounded bg-rose-100 text-[#8b1116] font-black text-[9.5px] shrink-0">
+                      {st.className}-{st.section}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-700">
+                    <span className="truncate">
+                      Father: <strong>{st.fatherName || '—'}</strong> · {l.villageCategory}
+                    </span>
+                    <span className="font-mono font-bold shrink-0">Mob: {st.guardianPhone || '—'}</span>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1 text-center font-mono text-[9.5px] pt-0.5">
+                    <div className="bg-blue-50 border border-blue-200 rounded p-1">
+                      <span className="block text-[8px] text-blue-700 font-sans font-bold">Annual+Old</span>
+                      <strong className="text-[#0B1D51]">₹{(l.classAnnualFee + l.lastDues).toLocaleString('en-IN')}</strong>
+                    </div>
+                    <div className="bg-amber-50 border border-amber-200 rounded p-1">
+                      <span className="block text-[8px] text-amber-800 font-sans font-bold">Discount</span>
+                      <strong className="text-amber-900">₹{(l.concessionDiscount + l.fixedDiscount + l.receiptDiscountsTotal).toLocaleString('en-IN')}</strong>
+                    </div>
+                    <div className="bg-emerald-50 border border-emerald-200 rounded p-1">
+                      <span className="block text-[8px] text-emerald-700 font-sans font-bold">Paid</span>
+                      <strong className="text-emerald-800">₹{l.totalPaid.toLocaleString('en-IN')}</strong>
+                    </div>
+                    <div className="bg-rose-100 border border-rose-300 rounded p-1">
+                      <span className="block text-[8px] text-rose-800 font-sans font-black">NET DUE</span>
+                      <strong className="text-[#D90429] text-[10.5px]">₹{l.pendingTotal.toLocaleString('en-IN')}</strong>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1 text-[9px] text-slate-700 font-bold border-t border-slate-200">
+                    <span>कृपया बकाया शुल्क शीघ्र कार्यालय में जमा कराएँ।</span>
+                    <span className="text-[#0B1D51] font-black shrink-0">Principal / Office</span>
+                  </div>
+                </div>
+              );
+            })}
+          />
+        );
+      })()}
     </div>
   );
 };

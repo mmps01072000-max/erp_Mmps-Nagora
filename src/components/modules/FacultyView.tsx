@@ -18,7 +18,9 @@ import {
   FileSpreadsheet,
   Eye,
   EyeOff,
+  CreditCard,
 } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
 import {
   CombinedClassGroup,
@@ -27,7 +29,14 @@ import {
   TeacherClassAssignment,
   TeachingDayScope,
 } from '../../types/erp';
-import { formatCurrency, generateId, resolveMediaUri, todayIso } from '../../lib/mediaUtils';
+import {
+  DEFAULT_SCHOOL_CREST,
+  formatCurrency,
+  generateId,
+  resolveDocumentLogo,
+  resolveMediaUri,
+  todayIso,
+} from '../../lib/mediaUtils';
 import {
   sanitizeMobile10,
   isValidMobile10,
@@ -45,6 +54,7 @@ import {
 import { t } from '../../lib/i18n';
 import { getPayoutStatusMeta, isWithinCoolingOffWindow } from '../../lib/payoutSecurityUtils';
 import { AdminPayoutVerifyModal } from '../AdminPayoutVerifyModal';
+import { PrintModal } from '../PrintModal';
 import {
   exportAllTeachersTimetableExcel,
   printAllTeachersTimetable,
@@ -65,6 +75,7 @@ const DEFAULT_PERIOD_TIMES: Record<number, { start: string; end: string }> = {
 export const FacultyView: React.FC = () => {
   const {
     lang,
+    activeSession,
     coreDirectory,
     academicOps,
     mediaCache,
@@ -73,6 +84,16 @@ export const FacultyView: React.FC = () => {
     updateAccessControl,
     uploadMediaPhoto,
   } = useErp();
+
+  const [staffIdPrintMode, setStaffIdPrintMode] = useState<
+    | null
+    | { type: 'SINGLE'; teacher: Teacher }
+    | { type: 'BULK'; teachers: Teacher[] }
+  >(null);
+  const [staffIdTheme, setStaffIdTheme] = useState<
+    'CLASSIC_MAROON' | 'ROYAL_BLUE' | 'EMERALD_GOLD' | 'PURPLE_GOLD'
+  >('CLASSIC_MAROON');
+  const schoolLogo = resolveDocumentLogo(coreDirectory.settings, mediaCache);
 
   const combinedGroups = academicOps.combinedClassGroups || [];
   const sortByClassOrder = (list: string[]) => {
@@ -740,6 +761,24 @@ export const FacultyView: React.FC = () => {
               <button
                 type="button"
                 onClick={() =>
+                  setStaffIdPrintMode({
+                    type: 'BULK',
+                    teachers: coreDirectory.teachers,
+                  })
+                }
+                title="सभी स्टाफ / शिक्षकों के QR ID कार्ड मल्टी-प्रिंट (1, 2, 4, 6, 8, 9, 10 प्रति A4 पेज)"
+                className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer shadow-sm"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>
+                  {lang === 'hi'
+                    ? `स्टाफ ID कार्ड Multi-Print (${coreDirectory.teachers.length})`
+                    : `Bulk Staff ID Cards (${coreDirectory.teachers.length})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
                   printAllTeachersTimetable(
                     coreDirectory.teachers,
                     academicOps.timetableEntries,
@@ -1042,6 +1081,15 @@ export const FacultyView: React.FC = () => {
                                 {tch.classSubjectAssignments.length}
                               </span>
                             )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setStaffIdPrintMode({ type: 'SINGLE', teacher: tch })}
+                            title="स्टाफ QR ID कार्ड प्रिंट (1, 2, 4, 6, 8 प्रति A4 पेज)"
+                            className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-[#8f1d1d] hover:bg-[#731414] text-amber-100 text-[11px] font-extrabold cursor-pointer shadow-xs"
+                          >
+                            <CreditCard className="w-3.5 h-3.5" />
+                            <span>ID Card</span>
                           </button>
                           <button
                             type="button"
@@ -2027,6 +2075,222 @@ export const FacultyView: React.FC = () => {
           onActionDone={(msg) => setNoticeText(msg)}
         />
       )}
+
+      {/* ===================================================================
+          SINGLE & BULK STAFF QR ID CARDS MULTI-PRINT MODAL (1–10 / A4 + ✂)
+          =================================================================== */}
+      {staffIdPrintMode && (() => {
+        const renderStaffIdCard = (tch: Teacher) => {
+          const photo = resolveMediaUri(tch.photoUrl, mediaCache, '');
+          const s = coreDirectory.settings;
+          if (staffIdTheme === 'CLASSIC_MAROON') {
+            return (
+              <div
+                key={tch.id}
+                className="relative rounded-xl overflow-hidden border-2 border-[#7f1316] bg-[#fffdf8] shadow-xs break-inside-avoid"
+              >
+                {/* Watermark */}
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                  <img
+                    src={schoolLogo}
+                    alt=""
+                    className="w-28 h-28 rounded-full object-contain opacity-[0.07]"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                {/* Maroon Header Bar */}
+                <div className="relative z-10 bg-gradient-to-r from-[#6f0c10] via-[#8b1116] to-[#6f0c10] text-white px-2.5 py-1.5 flex items-center gap-2 border-b-2 border-amber-400">
+                  <img
+                    src={schoolLogo}
+                    alt="School Crest"
+                    className="w-10 h-10 rounded-full bg-white p-0.5 border border-amber-300 object-contain shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="min-w-0 flex-1 text-center">
+                    <div className="text-[12px] font-black text-amber-300 leading-tight truncate uppercase">
+                      {s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                    </div>
+                    <div className="text-[8.5px] font-bold text-amber-100/95 truncate">
+                      {s.affiliationNo ? `Affiliated: ${s.affiliationNo} | ` : ''}UDISE: {s.uDiseCode || '232101'} · STAFF ID ({activeSession})
+                    </div>
+                    <div className="text-[8px] font-semibold text-white/90 truncate">
+                      {s.address || 'Nagora, Teh. Badnawar, Dist. Dhar (M.P.)'} · Ph: {s.phone || ''}
+                    </div>
+                  </div>
+                </div>
+                {/* Body */}
+                <div className="relative z-10 px-2.5 py-2 flex items-center gap-2.5">
+                  <div className="w-16 h-20 rounded-lg border-2 border-[#b45309] overflow-hidden bg-white shrink-0 flex items-center justify-center shadow-2xs">
+                    {photo ? (
+                      <img src={photo} alt={tch.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      <span className="text-xl font-black text-[#8b1116]">{tch.name[0]}</span>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 text-[10.5px] space-y-0.5">
+                    <div className="flex items-baseline gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                      <span className="font-bold text-[#8b1116] shrink-0">Name:</span>
+                      <span className="font-black text-slate-900 uppercase truncate">{tch.name}</span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 border-b border-dashed border-slate-300 pb-0.5">
+                      <span className="truncate">
+                        <strong className="text-[#8b1116]">Post:</strong>{' '}
+                        <strong className="text-slate-900">{tch.designation || 'Teacher'}</strong>
+                      </span>
+                      <span className="font-mono text-[9.5px] font-bold text-[#0B1D51] shrink-0">
+                        ID: {tch.employeeId || tch.id.slice(-5).toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="flex items-baseline gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                      <span className="font-bold text-[#8b1116] shrink-0">Subject:</span>
+                      <span className="font-bold text-slate-800 truncate">{tch.subjects?.length ? tch.subjects.join(', ') : 'All Subjects'}</span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-1">
+                      <span className="font-mono font-bold text-slate-900">
+                        <strong className="text-[#8b1116] font-sans">Mob:</strong> {tch.phone || '—'}
+                      </span>
+                      {tch.qualification && (
+                        <span className="text-[9px] font-bold text-slate-600 truncate">{tch.qualification}</span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="p-1 bg-white border border-slate-300 rounded-md shrink-0">
+                    <QRCodeSVG value={`MMPS-STAFF:${tch.employeeId || tch.id}:${tch.name}`} size={46} />
+                  </div>
+                </div>
+                {/* Gold Footer */}
+                <div className="relative z-10 bg-gradient-to-r from-[#facc15] via-[#fbbf24] to-[#f59e0b] text-[#5e1410] text-center py-0.5 px-2 text-[8.5px] font-black tracking-wide uppercase">
+                  OFFICIAL STAFF IDENTITY CARD · {s.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
+                </div>
+              </div>
+            );
+          }
+
+          const borderCls =
+            staffIdTheme === 'EMERALD_GOLD'
+              ? 'border-emerald-800 doc-guilloche-emerald'
+              : staffIdTheme === 'PURPLE_GOLD'
+              ? 'border-purple-900 doc-guilloche-gold'
+              : 'border-[#0018A8] doc-guilloche-blue';
+          const ribbonCls =
+            staffIdTheme === 'EMERALD_GOLD'
+              ? 'bg-gradient-to-r from-emerald-700 via-amber-400 to-teal-800'
+              : staffIdTheme === 'PURPLE_GOLD'
+              ? 'bg-gradient-to-r from-purple-900 via-amber-400 to-rose-700'
+              : 'bg-gradient-to-r from-[#D90429] via-[#F59E0B] to-[#0018A8]';
+
+          return (
+            <div
+              key={tch.id}
+              className={`relative rounded-2xl overflow-hidden break-inside-avoid border-[2.5px] shadow-xs ${borderCls}`}
+              style={{ boxShadow: 'inset 0 0 0 2px #FFFDF7, inset 0 0 0 3.5px #F59E0B' }}
+            >
+              <div className={`relative z-10 h-1.5 ${ribbonCls}`} />
+              <div className="relative z-10 bg-white/95 px-2.5 py-1.5 border-b border-amber-300 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0 flex-1">
+                  <img
+                    src={schoolLogo}
+                    alt="School Crest"
+                    className="h-9 w-9 rounded-full object-contain border border-amber-400 bg-white p-0.5 shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                  <img
+                    src={DEFAULT_SCHOOL_CREST}
+                    alt={s.schoolName || 'Madani Memorial Public School'}
+                    className="h-10 w-full max-w-[230px] object-contain object-left mix-blend-multiply"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <span className="px-2 py-0.5 rounded bg-[#0B1D51] text-amber-200 text-[9px] font-black uppercase shrink-0">
+                  STAFF · {activeSession}
+                </span>
+              </div>
+              <div className="p-2.5 flex items-center gap-3">
+                <div className="w-15 h-19 rounded-lg border-2 border-[#D90429] ring-1 ring-amber-400 overflow-hidden shrink-0 bg-white flex items-center justify-center">
+                  {photo ? (
+                    <img src={photo} alt={tch.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                  ) : (
+                    <span className="text-base font-black text-[#0018A8]">{tch.name[0]}</span>
+                  )}
+                </div>
+                <div className="min-w-0 flex-1 text-[11px] space-y-0.5">
+                  <p className="font-black text-[#0B1D51] truncate uppercase">{tch.name}</p>
+                  <p className="font-extrabold text-[#D90429] truncate">
+                    {tch.designation || 'Faculty'} · <span className="text-[#0018A8]">{tch.subjects?.length ? tch.subjects.join(', ') : 'General'}</span>
+                  </p>
+                  <p className="font-mono font-bold text-slate-800 text-[10px]">
+                    Emp ID: {tch.employeeId || tch.id.slice(-5).toUpperCase()}
+                  </p>
+                  <p className="font-mono font-bold text-slate-800 text-[10px]">Mob: {tch.phone || '—'}</p>
+                  <p className="text-[9px] text-slate-600 truncate">
+                    Qual: <strong>{tch.qualification || '—'}</strong> · Join: {tch.joiningDate || '—'}
+                  </p>
+                </div>
+                <div className="p-1 bg-white border border-[#0018A8] rounded-lg shrink-0">
+                  <QRCodeSVG value={`MMPS-STAFF:${tch.employeeId || tch.id}:${tch.name}`} size={46} />
+                </div>
+              </div>
+              <div className="bg-[#0B1D51] text-amber-200 text-center py-0.5 px-2 text-[8px] font-bold">
+                Official Faculty &amp; Staff Identity Card · {s.schoolName || 'Madani Memorial Public School, Nagora'}
+              </div>
+            </div>
+          );
+        };
+
+        const themeToolbar = (
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-blue-200">
+            <span className="text-xs font-extrabold text-[#0B1D51]">
+              {staffIdPrintMode.type === 'BULK'
+                ? `Printing ${staffIdPrintMode.teachers.length} Staff QR ID Cards (Select 1, 2, 3, 4, 6, 8, 9, or 10 / A4 above with ✂ Cut Lines)`
+                : `Single Staff ID Card — Select 2/A4, 4/A4, 6/A4, or 8/A4 above to print multiple copies with ✂ Cut Lines`}
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['CLASSIC_MAROON', 'Classic Maroon (Sticker / 6-Up)'],
+                  ['ROYAL_BLUE', 'Royal Blue & Crimson'],
+                  ['EMERALD_GOLD', 'Emerald & Gold'],
+                  ['PURPLE_GOLD', 'Purple & Gold'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setStaffIdTheme(key)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer border ${
+                    staffIdTheme === key
+                      ? 'bg-[#8b1116] text-amber-100 border-[#8b1116]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+
+        return staffIdPrintMode.type === 'BULK' ? (
+          <PrintModal
+            title={`Bulk Staff QR ID Cards (${staffIdPrintMode.teachers.length} Members)`}
+            onClose={() => setStaffIdPrintMode(null)}
+            defaultPerPage={6}
+            toolbar={themeToolbar}
+            items={staffIdPrintMode.teachers.map((tch) => renderStaffIdCard(tch))}
+          />
+        ) : (
+          <PrintModal
+            title={`Staff QR ID Card — ${staffIdPrintMode.teacher.name}`}
+            onClose={() => setStaffIdPrintMode(null)}
+            defaultPerPage={6}
+            whatsappPhone={staffIdPrintMode.teacher.phone}
+            studentName={staffIdPrintMode.teacher.name}
+            toolbar={themeToolbar}
+          >
+            {renderStaffIdCard(staffIdPrintMode.teacher)}
+          </PrintModal>
+        );
+      })()}
     </div>
   );
 };

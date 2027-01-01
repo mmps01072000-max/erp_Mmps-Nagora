@@ -74,10 +74,12 @@ import {
   TwoSidedCashbookView,
   VoucherPrintStudioView,
 } from './CashbookSubViews';
+import { FinancialPerformanceDashboard } from './FinancialPerformanceDashboard';
 
 type AccountsSubTab = 'passbook' | 'income' | 'expense' | 'monthly';
 type CashbookPanel =
   | 'hub'
+  | 'analytics'
   | 'passbook'
   | 'two_sided'
   | 'income'
@@ -1101,6 +1103,20 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
 
   const col2Items: HubTileItem[] = [
     {
+      id: 'financial_performance_overview',
+      titleHi: 'त्वरित वित्तीय प्रदर्शन अवलोकन',
+      titleEn: 'Financial Performance Dashboard',
+      subtitle: '(8 KPIs, Charts, Health Gauge & Guide)',
+      icon: BarChart3,
+      borderClass: 'border-[#17365d]',
+      bgClass: 'bg-gradient-to-r from-[#eef5ff] via-white to-[#d6e7ff]',
+      iconBgClass: 'bg-[#17365d] text-amber-300',
+      titleColorClass: 'text-[#0f2744]',
+      arrowClass: 'bg-[#17365d] text-amber-300',
+      keywords: 'analytics performance overview dashboard chart gauge report त्वरित वित्तीय प्रदर्शन अवलोकन',
+      onClick: () => openPanel('analytics'),
+    },
+    {
       id: 'cashbook_overview',
       titleHi: 'कैशबुक डैशबोर्ड',
       titleEn: 'Cashbook Passbook',
@@ -1294,6 +1310,7 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
 
   const panelTitleMap: Record<CashbookPanel, { hi: string; en: string }> = {
     hub: { hi: 'लेखांकन केंद्र (Cashbook Hub)', en: 'Accounting Hub' },
+    analytics: { hi: 'त्वरित वित्तीय प्रदर्शन अवलोकन (Performance Dashboard)', en: 'Quick Financial Performance Overview' },
     passbook: { hi: 'कैशबुक डैशबोर्ड व संपूर्ण A-Z पासबुक', en: 'Cashbook Overview & A-Z Passbook' },
     two_sided: { hi: 'दोतरफा कैशबुक लेजर (प्राप्ति | भुगतान खाता)', en: 'Two-Sided Cashbook Ledger' },
     income: { hi: 'आय लेजर (All Receipts Register)', en: 'Income Ledger (Receipt List)' },
@@ -1393,11 +1410,24 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
           </div>
         </div>
 
-        {/* Right Header Controls: Greeting, Session, Date, HI/EN Switch */}
+        {/* Right Header Controls: Performance Analytics CTA, Session, Date, HI/EN Switch */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <span className="hidden xl:inline-flex items-center px-3 py-1 rounded-full bg-[#6d1b10]/75 border border-amber-300/35 text-[11px] font-bold text-amber-100 whitespace-nowrap">
-            {lang === 'hi' ? 'नमस्कार जी · स्वागत' : 'Welcome · Accounts'}
-          </span>
+          <button
+            type="button"
+            onClick={() => openPanel(activePanel === 'analytics' ? 'hub' : 'analytics')}
+            className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border border-[#bae6fd]/85 text-[11px] font-black cursor-pointer whitespace-nowrap shadow-sm"
+          >
+            <BarChart3 className="w-3.5 h-3.5 text-amber-300" />
+            <span>
+              {activePanel === 'analytics'
+                ? lang === 'hi'
+                  ? 'कैशबुक हब देखें'
+                  : 'Cashbook Hub'
+                : lang === 'hi'
+                ? 'त्वरित प्रदर्शन अवलोकन'
+                : 'Performance Analytics'}
+            </span>
+          </button>
 
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/25 border border-amber-300/35 text-[11px] font-bold text-amber-50 whitespace-nowrap">
             <Calendar className="w-3.5 h-3.5 text-amber-300" />
@@ -1932,11 +1962,20 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
 
             {/* COLUMN 4: त्वरित झलक (Quick Glance — Maroon Header) */}
             <section className="bg-white/95 rounded-2xl border border-[#d6c29d] shadow-sm overflow-hidden flex flex-col">
-              <div className="bg-gradient-to-r from-[#78171c] to-[#9e262c] text-white px-3.5 py-2.5 flex items-center gap-2 border-b-2 border-[#e0b868]">
-                <Gauge className="w-4 h-4 text-amber-200 shrink-0" />
-                <h3 className="text-xs sm:text-sm font-extrabold tracking-wide">
-                  {lang === 'hi' ? 'त्वरित झलक' : 'Quick Glance'}
-                </h3>
+              <div className="bg-gradient-to-r from-[#78171c] to-[#9e262c] text-white px-3.5 py-2.5 flex items-center justify-between gap-2 border-b-2 border-[#e0b868]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Gauge className="w-4 h-4 text-amber-200 shrink-0" />
+                  <h3 className="text-xs sm:text-sm font-extrabold tracking-wide truncate">
+                    {lang === 'hi' ? 'त्वरित झलक' : 'Quick Glance'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openPanel('analytics')}
+                  className="px-2 py-0.5 rounded-full bg-amber-300 hover:bg-amber-200 text-[#5e1410] text-[10px] font-black cursor-pointer whitespace-nowrap shrink-0 transition"
+                >
+                  {lang === 'hi' ? 'पूरा अवलोकन →' : 'Full View →'}
+                </button>
               </div>
 
               <div className="p-3 space-y-3">
@@ -2189,6 +2228,7 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
             <div className="pt-2 border-t border-[#efe0c2] flex items-center gap-1.5 flex-wrap">
               {(
                 [
+                  { id: 'analytics', hi: 'प्रदर्शन अवलोकन (Charts)', en: 'Analytics', cls: 'from-[#1e3a8a] via-[#172554] to-[#0f172a] text-amber-200 border-amber-300/85' },
                   { id: 'passbook', hi: 'A-Z पासबुक', en: 'Passbook', cls: 'from-[#fde047] via-[#f59e0b] to-[#b45309] text-[#3b1506] border-[#fef08a]' },
                   { id: 'two_sided', hi: 'दोतरफा लेजर', en: 'Two-Sided', cls: 'from-[#2dd4bf] via-[#0d9488] to-[#115e59] text-white border-[#99f6e4]/85' },
                   { id: 'income', hi: 'आय लेजर', en: 'Income', cls: 'from-[#34d399] via-[#10b981] to-[#047857] text-white border-[#a7f3d0]/85' },
@@ -2228,6 +2268,22 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
           </div>
 
           {/* Dedicated Sub-Views */}
+          {activePanel === 'analytics' && (
+            <FinancialPerformanceDashboard
+              lang={lang}
+              schoolName={schoolName}
+              activeSession={activeSession}
+              entries={allChronologicalEntries}
+              extras={extras}
+              onBackToHub={() => openPanel('hub')}
+              onOpenDetailedLedger={() => openPanel('passbook')}
+              onOpenVoucher={(entryId) => {
+                setSelectedVoucherId(entryId);
+                openPanel('voucher_print');
+              }}
+            />
+          )}
+
           {activePanel === 'contra' && (
             <ContraVoucherView
               lang={lang}

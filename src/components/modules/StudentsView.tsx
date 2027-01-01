@@ -2162,7 +2162,7 @@ export const StudentsView: React.FC = () => {
   };
 
   const [idCardColorTheme, setIdCardColorTheme] = useState<
-    'ROYAL_BLUE' | 'EMERALD_GOLD' | 'PURPLE_GOLD'
+    'ROYAL_BLUE' | 'EMERALD_GOLD' | 'PURPLE_GOLD' | 'CLASSIC_MAROON'
   >('ROYAL_BLUE');
 
   const schoolLogo = resolveDocumentLogo(coreDirectory.settings, mediaCache);
@@ -6376,31 +6376,125 @@ export const StudentsView: React.FC = () => {
           studentName={`${printMode.student.firstName} ${printMode.student.lastName}`}
           whatsappText={`🪪 *Student QR Identity Card — Madani Memorial Public School, Nagora*\n\nप्रिय अभिभावक *${printMode.student.fatherName || 'जी'}*,\nआपके पाल्य *${printMode.student.firstName} ${printMode.student.lastName}* (कक्षा: *${printMode.student.className}-${printMode.student.section}*, Adm No: *${printMode.student.admissionNo}*) का डिजिटल आईडी कार्ड तैयार है।`}
           toolbar={
-            <div className="flex flex-wrap items-center justify-center gap-2 bg-white p-2.5 rounded-xl border border-blue-200">
-              <span className="text-xs font-extrabold text-[#0B1D51]">ID Card Color Design:</span>
-              {(
-                [
-                  ['ROYAL_BLUE', 'Royal Blue & Crimson'],
-                  ['EMERALD_GOLD', 'Emerald & Royal Gold'],
-                  ['PURPLE_GOLD', 'Royal Purple & Gold'],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setIdCardColorTheme(key)}
-                  className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer border ${
-                    idCardColorTheme === key
-                      ? 'bg-[#0B1D51] text-white border-[#0B1D51]'
-                      : 'bg-slate-50 text-slate-700 border-slate-200'
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-2.5 rounded-xl border border-blue-200">
+              <span className="text-xs font-extrabold text-[#0B1D51]">
+                ID Card Design (ऊपर से 1, 2, 4, 6, 8, 9 या 10 / A4 चुनकर Multi-Print करें):
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['CLASSIC_MAROON', 'Classic Maroon (6-Up Sticker Style)'],
+                    ['ROYAL_BLUE', 'Royal Blue & Crimson'],
+                    ['EMERALD_GOLD', 'Emerald & Royal Gold'],
+                    ['PURPLE_GOLD', 'Royal Purple & Gold'],
+                  ] as const
+                ).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setIdCardColorTheme(key)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold cursor-pointer border ${
+                      idCardColorTheme === key
+                        ? 'bg-[#0B1D51] text-white border-[#0B1D51]'
+                        : 'bg-slate-50 text-slate-700 border-slate-200'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           }
         >
+          {idCardColorTheme === 'CLASSIC_MAROON' ? (
+            <div className="relative rounded-xl overflow-hidden border-2 border-[#7f1316] bg-[#fffdf8] shadow-xs w-full">
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                <img
+                  src={schoolLogo}
+                  alt=""
+                  className="w-28 h-28 rounded-full object-contain opacity-[0.07]"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <div className="relative z-10 bg-gradient-to-r from-[#6f0c10] via-[#8b1116] to-[#6f0c10] text-white px-2.5 py-1.5 flex items-center gap-2 border-b-2 border-amber-400">
+                <img
+                  src={schoolLogo}
+                  alt="MMPS Crest"
+                  className="w-10 h-10 rounded-full bg-white p-0.5 border border-amber-300 object-contain shrink-0"
+                  referrerPolicy="no-referrer"
+                />
+                <div className="min-w-0 flex-1 text-center">
+                  <div className="text-[12.5px] font-black text-amber-300 leading-tight truncate uppercase">
+                    {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                  </div>
+                  <div className="text-[8.5px] font-bold text-amber-100/95 truncate">
+                    {coreDirectory.settings.affiliationNo ? `Affiliated: ${coreDirectory.settings.affiliationNo} | ` : ''}UDISE: {coreDirectory.settings.uDiseCode || '232101'}
+                  </div>
+                  <div className="text-[8px] font-semibold text-white/90 truncate">
+                    {coreDirectory.settings.address || 'Nagora, Teh. Badnawar, Dist. Dhar (M.P.)'} · Ph: {coreDirectory.settings.phone || ''}
+                  </div>
+                </div>
+              </div>
+              <div className="relative z-10 px-2.5 py-2 flex items-center gap-2.5">
+                <div className="w-16 h-20 rounded-lg border-2 border-[#b45309] overflow-hidden bg-white shrink-0 flex items-center justify-center">
+                  {resolveMediaUri(printMode.student.photoUrl, mediaCache) ? (
+                    <img
+                      src={resolveMediaUri(printMode.student.photoUrl, mediaCache)}
+                      alt={printMode.student.firstName}
+                      className="w-full h-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  ) : (
+                    <span className="text-xl font-black text-[#8b1116]">{printMode.student.firstName[0]}</span>
+                  )}
+                </div>
+                <div className="flex-1 min-w-0 text-[10.5px] space-y-0.5">
+                  <div className="flex items-baseline gap-1.5 border-b border-dashed border-slate-300 pb-0.5">
+                    <span className="font-bold text-[#8b1116] shrink-0">Name:</span>
+                    <span className="font-black text-slate-900 uppercase truncate">
+                      {printMode.student.firstName} {printMode.student.lastName}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2 border-b border-dashed border-slate-300 pb-0.5">
+                    <span>
+                      <strong className="text-[#8b1116]">Class:</strong>{' '}
+                      <strong className="text-slate-900">{printMode.student.className}</strong>
+                    </span>
+                    <span>
+                      <strong className="text-[#8b1116]">Sec:</strong>{' '}
+                      <strong className="text-slate-900">{printMode.student.section || 'A'}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-1.5 border-b border-dashed border-slate-300 pb-0.5">
+                    <span className="font-bold text-[#8b1116] shrink-0">Father:</span>
+                    <span className="font-bold text-slate-900 truncate">{printMode.student.fatherName || '—'}</span>
+                  </div>
+                  <div className="flex items-baseline justify-between gap-2 border-b border-dashed border-slate-300 pb-0.5">
+                    <span>
+                      <strong className="text-[#8b1116]">Roll No:</strong>{' '}
+                      <strong className="font-mono text-slate-900">{printMode.student.rollNo || printMode.student.admissionNo}</strong>
+                    </span>
+                    <span>
+                      <strong className="text-[#8b1116]">DOB:</strong>{' '}
+                      <strong className="font-mono text-slate-900">{formatDateDMY(printMode.student.dob)}</strong>
+                    </span>
+                  </div>
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="font-bold text-[#8b1116] shrink-0">Subject / Mob:</span>
+                    <span className="font-mono font-bold text-slate-700 truncate">
+                      {printMode.student.guardianPhone || '__________________'}
+                    </span>
+                  </div>
+                </div>
+                <div className="p-1 bg-white border border-slate-300 rounded-md shrink-0">
+                  <QRCodeSVG value={printMode.student.qrCodeToken || printMode.student.id} size={48} />
+                </div>
+              </div>
+              <div className="relative z-10 bg-gradient-to-r from-[#facc15] via-[#fbbf24] to-[#f59e0b] text-[#5e1410] text-center py-0.5 px-2 text-[8.5px] font-black tracking-wide uppercase">
+                STUDENT IDENTITY CARD ({printMode.student.academicYear || activeSession}) · {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
+              </div>
+            </div>
+          ) : (
           <div className="flex justify-center py-3">
             <div
               className={`w-[350px] rounded-2xl overflow-hidden shadow-lg border-[3px] relative ${
@@ -6545,6 +6639,7 @@ export const StudentsView: React.FC = () => {
               </div>
             </div>
           </div>
+          )}
         </PrintModal>
       )}
 
@@ -6552,15 +6647,16 @@ export const StudentsView: React.FC = () => {
         <PrintModal
           title={`Royal Bulk QR ID Cards (${printMode.students.length} Students)`}
           onClose={() => setPrintMode(null)}
-          defaultPerPage={4}
+          defaultPerPage={6}
           toolbar={
             <div className="flex flex-wrap items-center justify-between gap-2 bg-white p-3 rounded-xl border border-blue-200">
               <span className="text-xs font-extrabold text-[#0B1D51]">
-                Printing {printMode.students.length} Designer PVC Student ID Cards (Choose 1, 2, 3, or 4 per A4 Page above)
+                Printing {printMode.students.length} Student ID Cards (Choose 1, 2, 3, 4, 6, 8, 9, or 10 / A4 with ✂ Cut Lines above)
               </span>
-              <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
                 {(
                   [
+                    ['CLASSIC_MAROON', 'Classic Maroon (6-Up Sticker)'],
                     ['ROYAL_BLUE', 'Royal Blue & Crimson'],
                     ['EMERALD_GOLD', 'Emerald & Gold'],
                     ['PURPLE_GOLD', 'Purple & Gold'],
@@ -6582,7 +6678,78 @@ export const StudentsView: React.FC = () => {
               </div>
             </div>
           }
-          items={printMode.students.map((st) => (
+          items={printMode.students.map((st) =>
+            idCardColorTheme === 'CLASSIC_MAROON' ? (
+              <div
+                key={st.id}
+                className="relative rounded-xl overflow-hidden border-2 border-[#7f1316] bg-[#fffdf8] shadow-xs break-inside-avoid"
+              >
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                  <img
+                    src={schoolLogo}
+                    alt=""
+                    className="w-24 h-24 rounded-full object-contain opacity-[0.07]"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+                <div className="relative z-10 bg-gradient-to-r from-[#6f0c10] via-[#8b1116] to-[#6f0c10] text-white px-2.5 py-1.5 flex items-center gap-2 border-b-2 border-amber-400">
+                  <img
+                    src={schoolLogo}
+                    alt="MMPS Crest"
+                    className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300 object-contain shrink-0"
+                    referrerPolicy="no-referrer"
+                  />
+                  <div className="min-w-0 flex-1 text-center">
+                    <div className="text-[11.5px] font-black text-amber-300 leading-tight truncate uppercase">
+                      {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                    </div>
+                    <div className="text-[8px] font-bold text-amber-100/95 truncate">
+                      {coreDirectory.settings.affiliationNo ? `Affiliated: ${coreDirectory.settings.affiliationNo} | ` : ''}UDISE: {coreDirectory.settings.uDiseCode || '232101'}
+                    </div>
+                    <div className="text-[7.5px] font-semibold text-white/90 truncate">
+                      {coreDirectory.settings.address || 'Nagora, Teh. Badnawar, Dist. Dhar (M.P.)'} · Ph: {coreDirectory.settings.phone || ''}
+                    </div>
+                  </div>
+                </div>
+                <div className="relative z-10 px-2.5 py-2 flex items-center gap-2.5">
+                  <div className="w-15 h-19 rounded-lg border-2 border-[#b45309] overflow-hidden bg-white shrink-0 flex items-center justify-center">
+                    {resolveMediaUri(st.photoUrl, mediaCache) ? (
+                      <img src={resolveMediaUri(st.photoUrl, mediaCache)} alt={st.firstName} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                    ) : (
+                      <span className="text-base font-black text-[#8b1116]">{st.firstName[0]}</span>
+                    )}
+                  </div>
+                  <div className="flex-1 min-w-0 text-[10px] space-y-0.5">
+                    <div className="flex items-baseline gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                      <span className="font-bold text-[#8b1116] shrink-0">Name:</span>
+                      <span className="font-black text-slate-900 uppercase truncate">{st.firstName} {st.lastName}</span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-2 border-b border-dashed border-slate-300 pb-0.5">
+                      <span><strong className="text-[#8b1116]">Class:</strong> <strong className="text-slate-900">{st.className}</strong></span>
+                      <span><strong className="text-[#8b1116]">Sec:</strong> <strong className="text-slate-900">{st.section || 'A'}</strong></span>
+                    </div>
+                    <div className="flex items-baseline gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                      <span className="font-bold text-[#8b1116] shrink-0">Father:</span>
+                      <span className="font-bold text-slate-900 truncate">{st.fatherName || '—'}</span>
+                    </div>
+                    <div className="flex items-baseline justify-between gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                      <span><strong className="text-[#8b1116]">Roll:</strong> <strong className="font-mono text-slate-900">{st.rollNo || st.admissionNo}</strong></span>
+                      <span><strong className="text-[#8b1116]">DOB:</strong> <strong className="font-mono text-slate-900">{formatDateDMY(st.dob)}</strong></span>
+                    </div>
+                    <div className="flex items-baseline gap-1">
+                      <span className="font-bold text-[#8b1116] shrink-0">Mob:</span>
+                      <span className="font-mono font-bold text-slate-800 truncate">{st.guardianPhone || '—'}</span>
+                    </div>
+                  </div>
+                  <div className="p-1 bg-white border border-slate-300 rounded-md shrink-0">
+                    <QRCodeSVG value={st.qrCodeToken || st.id} size={44} />
+                  </div>
+                </div>
+                <div className="relative z-10 bg-gradient-to-r from-[#facc15] via-[#fbbf24] to-[#f59e0b] text-[#5e1410] text-center py-0.5 px-2 text-[8px] font-black tracking-wide uppercase">
+                  {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'} · {st.academicYear || activeSession}
+                </div>
+              </div>
+            ) : (
             <div
               key={st.id}
               className={`relative rounded-2xl overflow-hidden break-inside-avoid border-[2.5px] shadow-xs ${
@@ -6660,7 +6827,8 @@ export const StudentsView: React.FC = () => {
                 Madani Memorial Public School, Nagora (Badnawar, Dhar - M.P.)
               </div>
             </div>
-          ))}
+            )
+          )}
         />
       )}
 

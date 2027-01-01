@@ -220,6 +220,8 @@ const BUILTIN_TEMPLATES: BuiltinTemplateMeta[] = [
 
 type BulkFormatId =
   | 'BULK_ID_CARDS'
+  | 'BULK_NOTEBOOK_SLIPS'
+  | 'BULK_STAFF_ID_CARDS'
   | 'BULK_ATTENDANCE_REGISTER'
   | 'BULK_CLASS_ROSTER'
   | 'BULK_FEE_SLIPS'
@@ -825,6 +827,8 @@ export const DocumentsView: React.FC = () => {
   const handlePrintBulkDocument = () => {
     const bulkLabels: Record<BulkFormatId, string> = {
       BULK_ID_CARDS: 'Bulk Student QR ID Cards Sheet',
+      BULK_NOTEBOOK_SLIPS: 'Bulk Student Maroon Sticker / Notebook Cards',
+      BULK_STAFF_ID_CARDS: 'Bulk Staff / Faculty QR ID Cards Sheet',
       BULK_ATTENDANCE_REGISTER: `Attendance Register (${bulkMonthLabel})`,
       BULK_CLASS_ROSTER: 'Class Student Roster & Marks Sheet',
       BULK_FEE_SLIPS: 'Bulk Fee Demand Slips',
@@ -858,6 +862,8 @@ export const DocumentsView: React.FC = () => {
   const handleSaveBulkPdf = async () => {
     const bulkLabels: Record<BulkFormatId, string> = {
       BULK_ID_CARDS: 'Bulk Student QR ID Cards Sheet',
+      BULK_NOTEBOOK_SLIPS: 'Bulk Student Maroon Sticker / Notebook Cards',
+      BULK_STAFF_ID_CARDS: 'Bulk Staff / Faculty QR ID Cards Sheet',
       BULK_ATTENDANCE_REGISTER: `Attendance Register (${bulkMonthLabel})`,
       BULK_CLASS_ROSTER: 'Class Student Roster & Marks Sheet',
       BULK_FEE_SLIPS: 'Bulk Fee Demand Slips',
@@ -2438,6 +2444,180 @@ export const DocumentsView: React.FC = () => {
       );
     }
 
+    if (bulkFormat === 'BULK_NOTEBOOK_SLIPS') {
+      const slipPages = chunkItemsForPages(bulkStudents, bulkPerPage);
+      return (
+        <div className="space-y-6">
+          {slipPages.map((pageStudents, pageIdx) => (
+            <div
+              key={pageIdx}
+              data-precomposed-sheet="true"
+              className={`mmps-a4-page-sheet bg-white rounded-xl border border-slate-300 p-4 shadow-sm ${
+                pageIdx < slipPages.length - 1 ? 'mmps-page-break' : ''
+              }`}
+            >
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${bulkGridMeta.columns}, minmax(0, 1fr))`,
+                  gap: '14px',
+                }}
+              >
+                {pageStudents.map((s) => {
+                  const photo = resolveMediaUri(s.photoUrl, mediaCache, '');
+                  return (
+                    <div
+                      key={s.id}
+                      className="relative p-1.5 rounded-xl border-[1.5px] border-dashed border-slate-400 bg-white break-inside-avoid"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-2.5 left-3 px-1 bg-white text-slate-600 text-xs font-bold leading-none"
+                      >
+                        ✂
+                      </span>
+                      <div className="relative rounded-xl overflow-hidden border-2 border-[#7f1316] bg-[#fffdf8]">
+                        <div className="bg-gradient-to-r from-[#6f0c10] via-[#8b1116] to-[#6f0c10] text-white px-2.5 py-1.5 flex items-center gap-2 border-b-2 border-amber-400">
+                          <img src={logoSrc} alt="Crest" className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300 object-contain shrink-0" referrerPolicy="no-referrer" />
+                          <div className="min-w-0 flex-1 text-center">
+                            <div className="text-[11.5px] font-black text-amber-300 leading-tight truncate uppercase">
+                              {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                            </div>
+                            <div className="text-[8px] font-bold text-amber-100/95 truncate">
+                              {coreDirectory.settings.affiliationNo ? `Affiliated: ${coreDirectory.settings.affiliationNo} | ` : ''}UDISE: {coreDirectory.settings.uDiseCode || '232101'}
+                            </div>
+                            <div className="text-[7.5px] font-semibold text-white/90 truncate">
+                              {coreDirectory.settings.address || 'Nagora, Badnawar, Dhar (M.P.)'} · Ph: {coreDirectory.settings.phone || ''}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="px-2.5 py-2 flex items-center gap-2.5">
+                          <div className="w-15 h-19 rounded-lg border-2 border-[#b45309] overflow-hidden bg-white shrink-0 flex items-center justify-center">
+                            {photo ? (
+                              <img src={photo} alt={s.firstName} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                            ) : (
+                              <span className="text-base font-black text-[#8b1116]">{s.firstName[0]}</span>
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0 text-[10px] space-y-0.5">
+                            <div className="border-b border-dashed border-slate-300 pb-0.5 truncate">
+                              <strong className="text-[#8b1116]">Name:</strong>{' '}
+                              <strong className="text-slate-900 uppercase">{s.firstName} {s.lastName}</strong>
+                            </div>
+                            <div className="flex justify-between gap-2 border-b border-dashed border-slate-300 pb-0.5">
+                              <span><strong className="text-[#8b1116]">Class:</strong> {s.className}</span>
+                              <span><strong className="text-[#8b1116]">Sec:</strong> {s.section || 'A'}</span>
+                            </div>
+                            <div className="border-b border-dashed border-slate-300 pb-0.5 truncate">
+                              <strong className="text-[#8b1116]">Father:</strong> {s.fatherName || '—'}
+                            </div>
+                            <div className="flex justify-between gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                              <span><strong className="text-[#8b1116]">Roll:</strong> <span className="font-mono">{s.rollNo || s.admissionNo}</span></span>
+                              <span><strong className="text-[#8b1116]">DOB:</strong> <span className="font-mono">{formatDateDMY(s.dob)}</span></span>
+                            </div>
+                            <div className="flex items-baseline gap-1">
+                              <strong className="text-[#8b1116]">Subject:</strong>
+                              <span className="flex-1 border-b border-slate-500 h-2.5" />
+                            </div>
+                          </div>
+                          <div className="p-1 bg-white border border-slate-300 rounded-md shrink-0">
+                            <QRCodeSVG value={s.qrCodeToken || s.admissionNo || s.id} size={42} />
+                          </div>
+                        </div>
+                        <div className="bg-gradient-to-r from-[#facc15] via-[#fbbf24] to-[#f59e0b] text-[#5e1410] text-center py-0.5 px-2 text-[8px] font-black uppercase">
+                          {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'} · {activeSession}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
+    if (bulkFormat === 'BULK_STAFF_ID_CARDS') {
+      const staffPages = chunkItemsForPages(coreDirectory.teachers, bulkPerPage);
+      return (
+        <div className="space-y-6">
+          {staffPages.map((pageTeachers, pageIdx) => (
+            <div
+              key={pageIdx}
+              data-precomposed-sheet="true"
+              className={`mmps-a4-page-sheet bg-white rounded-xl border border-slate-300 p-4 shadow-sm ${
+                pageIdx < staffPages.length - 1 ? 'mmps-page-break' : ''
+              }`}
+            >
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: `repeat(${bulkGridMeta.columns}, minmax(0, 1fr))`,
+                  gap: '14px',
+                }}
+              >
+                {pageTeachers.map((tch) => {
+                  const photo = resolveMediaUri(tch.photoUrl, mediaCache, '');
+                  return (
+                    <div
+                      key={tch.id}
+                      className="relative p-1.5 rounded-xl border-[1.5px] border-dashed border-slate-400 bg-white break-inside-avoid"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="absolute -top-2.5 left-3 px-1 bg-white text-slate-600 text-xs font-bold leading-none"
+                      >
+                        ✂
+                      </span>
+                      <div className="relative rounded-xl overflow-hidden border-2 border-[#7f1316] bg-[#fffdf8]">
+                        <div className="bg-gradient-to-r from-[#6f0c10] via-[#8b1116] to-[#6f0c10] text-white px-2.5 py-1.5 flex items-center gap-2 border-b-2 border-amber-400">
+                          <img src={logoSrc} alt="Crest" className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300 object-contain shrink-0" referrerPolicy="no-referrer" />
+                          <div className="min-w-0 flex-1 text-center">
+                            <div className="text-[11.5px] font-black text-amber-300 leading-tight truncate uppercase">
+                              {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                            </div>
+                            <div className="text-[8px] font-bold text-amber-100/95 truncate">
+                              STAFF IDENTITY CARD ({activeSession}) · UDISE: {coreDirectory.settings.uDiseCode || '232101'}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="px-2.5 py-2 flex items-center gap-2.5">
+                          <div className="w-15 h-19 rounded-lg border-2 border-[#b45309] overflow-hidden bg-white shrink-0 flex items-center justify-center">
+                            {photo ? (
+                              <img src={photo} alt={tch.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                            ) : (
+                              <span className="text-base font-black text-[#8b1116]">{tch.name[0]}</span>
+                            )}
+                          </div>
+                          <div className="flex-1 min-w-0 text-[10px] space-y-0.5">
+                            <div className="font-black text-slate-900 uppercase truncate border-b border-dashed border-slate-300 pb-0.5">
+                              {tch.name}
+                            </div>
+                            <div className="font-bold text-[#8b1116] truncate">Post: <strong className="text-slate-900">{tch.designation || 'Faculty'}</strong></div>
+                            <div className="font-bold text-slate-700 truncate">Subject: {tch.subjects?.length ? tch.subjects.join(', ') : 'General'}</div>
+                            <div className="font-mono font-bold text-slate-800">
+                              ID: {tch.employeeId || tch.id.slice(-5).toUpperCase()} · Mob: {tch.phone || '—'}
+                            </div>
+                          </div>
+                          <div className="p-1 bg-white border border-slate-300 rounded-md shrink-0">
+                            <QRCodeSVG value={`MMPS-STAFF:${tch.employeeId || tch.id}:${tch.name}`} size={42} />
+                          </div>
+                        </div>
+                        <div className="bg-gradient-to-r from-[#facc15] via-[#fbbf24] to-[#f59e0b] text-[#5e1410] text-center py-0.5 px-2 text-[8px] font-black uppercase">
+                          OFFICIAL STAFF ID · {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      );
+    }
+
     // BULK_GATE_PASS
     const gatePages = chunkItemsForPages(bulkStudents, bulkPerPage);
     return (
@@ -3524,21 +3704,21 @@ export const DocumentsView: React.FC = () => {
 
                 <div className="flex items-center gap-1.5">
                   <span className="text-[11px] font-extrabold text-[#D90429]">
-                    1 A4 पर प्रिंट (Per A4):
+                    Multi-Print / A4:
                   </span>
-                  <div className="inline-flex rounded-lg border border-rose-200 bg-rose-50/50 p-0.5">
-                    {([1, 2, 3, 4] as PrintPerPage[]).map((num) => (
+                  <div className="inline-flex flex-wrap rounded-lg border border-rose-200 bg-rose-50/50 p-0.5 gap-0.5">
+                    {([1, 2, 3, 4, 6, 8, 9, 10] as PrintPerPage[]).map((num) => (
                       <button
                         key={num}
                         type="button"
                         onClick={() => setStudioPerPage(num)}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-extrabold cursor-pointer transition ${
+                        className={`px-2 py-1 rounded-md text-[11px] font-extrabold cursor-pointer transition ${
                           studioPerPage === num
                             ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white shadow-2xs'
                             : 'text-slate-700 hover:bg-white'
                         }`}
                       >
-                        {num} / A4
+                        {num}/A4
                       </button>
                     ))}
                   </div>
@@ -4308,7 +4488,9 @@ export const DocumentsView: React.FC = () => {
                 onChange={(e) => setBulkFormat(e.target.value as BulkFormatId)}
                 className="w-full h-9 px-2.5 text-xs font-semibold border border-slate-200 rounded-lg bg-white"
               >
-                <option value="BULK_ID_CARDS">Bulk Student QR ID Cards Sheet</option>
+                <option value="BULK_ID_CARDS">Bulk Student QR ID Cards Sheet (Multi-Print)</option>
+                <option value="BULK_NOTEBOOK_SLIPS">Bulk Student Maroon Sticker / Notebook Labels (6/A4)</option>
+                <option value="BULK_STAFF_ID_CARDS">Bulk Staff / Faculty QR ID Cards Sheet (6/A4)</option>
                 <option value="BULK_ATTENDANCE_REGISTER">
                   Monthly Attendance Register (1–31 Days · Landscape)
                 </option>
@@ -4316,10 +4498,10 @@ export const DocumentsView: React.FC = () => {
                   Class Directory & Marks Entry Sheet
                 </option>
                 <option value="BULK_FEE_SLIPS">
-                  Bulk Fee Demand Reminder Slips (4 per page)
+                  Bulk Fee Demand Reminder Slips (Multi-Print 2/4/6/8 per A4)
                 </option>
                 <option value="BULK_GATE_PASS">
-                  Bulk Student Gate Pass / Leave Slips
+                  Bulk Student Gate Pass / Leave Slips (Multi-Print)
                 </option>
               </select>
             </div>
@@ -4428,25 +4610,27 @@ export const DocumentsView: React.FC = () => {
             )}
 
             {(bulkFormat === 'BULK_ID_CARDS' ||
+              bulkFormat === 'BULK_NOTEBOOK_SLIPS' ||
+              bulkFormat === 'BULK_STAFF_ID_CARDS' ||
               bulkFormat === 'BULK_FEE_SLIPS' ||
               bulkFormat === 'BULK_GATE_PASS') && (
               <div>
                 <label className="block text-[11px] font-bold text-[#D90429] mb-1">
-                  1 A4 पर कार्ड (Cards / A4)
+                  Multi-Print / A4 (1 A4 पर कार्ड)
                 </label>
-                <div className="inline-flex h-9 items-center rounded-lg border border-rose-200 bg-rose-50/40 p-0.5">
-                  {([1, 2, 3, 4] as PrintPerPage[]).map((num) => (
+                <div className="inline-flex flex-wrap min-h-9 items-center rounded-lg border border-rose-200 bg-rose-50/40 p-0.5 gap-0.5">
+                  {([1, 2, 3, 4, 6, 8, 9, 10] as PrintPerPage[]).map((num) => (
                     <button
                       key={num}
                       type="button"
                       onClick={() => setBulkPerPage(num)}
-                      className={`px-2.5 h-7 rounded-md text-xs font-extrabold cursor-pointer ${
+                      className={`px-2 h-7 rounded-md text-xs font-extrabold cursor-pointer ${
                         bulkPerPage === num
                           ? 'bg-gradient-to-r from-[#D90429] to-[#0018A8] text-white'
                           : 'text-slate-700 hover:bg-white'
                       }`}
                     >
-                      {num} / A4
+                      {num}/A4
                     </button>
                   ))}
                 </div>
@@ -4457,11 +4641,11 @@ export const DocumentsView: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setShowBulkModal(true)}
-                disabled={bulkStudents.length === 0}
+                disabled={bulkFormat === 'BULK_STAFF_ID_CARDS' ? coreDirectory.teachers.length === 0 : bulkStudents.length === 0}
                 className="h-9 px-3.5 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] disabled:opacity-50 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shadow-xs"
               >
                 <Maximize2 className="w-3.5 h-3.5 text-amber-300" />
-                <span>A4 Print Preview Modal (1/2/3/4 per A4)</span>
+                <span>Multi-Print A4 Modal (1–10 / A4 + ✂)</span>
               </button>
             )}
             {erpMasterSettings.documents.buttons.showPrintButton && (
@@ -5266,6 +5450,120 @@ export const DocumentsView: React.FC = () => {
                     </div>
                   </div>
                 ))
+              : bulkFormat === 'BULK_NOTEBOOK_SLIPS'
+              ? bulkStudents.map((s) => {
+                  const photo = resolveMediaUri(s.photoUrl, mediaCache, '');
+                  return (
+                    <div
+                      key={s.id}
+                      className="relative rounded-xl overflow-hidden border-2 border-[#7f1316] bg-[#fffdf8] shadow-xs break-inside-avoid"
+                    >
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-0">
+                        <img src={logoSrc} alt="" className="w-24 h-24 rounded-full object-contain opacity-[0.07]" referrerPolicy="no-referrer" />
+                      </div>
+                      <div className="relative z-10 bg-gradient-to-r from-[#6f0c10] via-[#8b1116] to-[#6f0c10] text-white px-2.5 py-1.5 flex items-center gap-2 border-b-2 border-amber-400">
+                        <img src={logoSrc} alt="Crest" className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300 object-contain shrink-0" referrerPolicy="no-referrer" />
+                        <div className="min-w-0 flex-1 text-center">
+                          <div className="text-[11.5px] font-black text-amber-300 leading-tight truncate uppercase">
+                            {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                          </div>
+                          <div className="text-[8px] font-bold text-amber-100/95 truncate">
+                            {coreDirectory.settings.affiliationNo ? `Affiliated: ${coreDirectory.settings.affiliationNo} | ` : ''}UDISE: {coreDirectory.settings.uDiseCode || '232101'}
+                          </div>
+                          <div className="text-[7.5px] font-semibold text-white/90 truncate">
+                            {coreDirectory.settings.address || 'Nagora, Badnawar, Dhar (M.P.)'} · Ph: {coreDirectory.settings.phone || ''}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="relative z-10 px-2.5 py-2 flex items-center gap-2.5">
+                        <div className="w-15 h-19 rounded-lg border-2 border-[#b45309] overflow-hidden bg-white shrink-0 flex items-center justify-center">
+                          {photo ? (
+                            <img src={photo} alt={s.firstName} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                          ) : (
+                            <span className="text-base font-black text-[#8b1116]">{s.firstName[0]}</span>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0 text-[10px] space-y-0.5">
+                          <div className="flex items-baseline gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                            <span className="font-bold text-[#8b1116] shrink-0">Name:</span>
+                            <span className="font-black text-slate-900 uppercase truncate">{s.firstName} {s.lastName}</span>
+                          </div>
+                          <div className="flex items-baseline justify-between gap-2 border-b border-dashed border-slate-300 pb-0.5">
+                            <span><strong className="text-[#8b1116]">Class:</strong> <strong className="text-slate-900">{s.className}</strong></span>
+                            <span><strong className="text-[#8b1116]">Sec:</strong> <strong className="text-slate-900">{s.section || 'A'}</strong></span>
+                          </div>
+                          <div className="flex items-baseline gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                            <span className="font-bold text-[#8b1116] shrink-0">Father:</span>
+                            <span className="font-bold text-slate-900 truncate">{s.fatherName || '—'}</span>
+                          </div>
+                          <div className="flex items-baseline justify-between gap-1 border-b border-dashed border-slate-300 pb-0.5">
+                            <span><strong className="text-[#8b1116]">Roll No:</strong> <strong className="font-mono text-slate-900">{s.rollNo || s.admissionNo}</strong></span>
+                            <span><strong className="text-[#8b1116]">DOB:</strong> <strong className="font-mono text-slate-900">{formatDateDMY(s.dob)}</strong></span>
+                          </div>
+                          <div className="flex items-baseline gap-1">
+                            <span className="font-bold text-[#8b1116] shrink-0">Subject:</span>
+                            <span className="flex-1 border-b border-slate-500 h-2.5" />
+                          </div>
+                        </div>
+                        <div className="p-1 bg-white border border-slate-300 rounded-md shrink-0">
+                          <QRCodeSVG value={s.qrCodeToken || s.admissionNo || s.id} size={44} />
+                        </div>
+                      </div>
+                      <div className="relative z-10 bg-gradient-to-r from-[#facc15] via-[#fbbf24] to-[#f59e0b] text-[#5e1410] text-center py-0.5 px-2 text-[8px] font-black tracking-wide uppercase">
+                        {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'} · {activeSession}
+                      </div>
+                    </div>
+                  );
+                })
+              : bulkFormat === 'BULK_STAFF_ID_CARDS'
+              ? coreDirectory.teachers.map((tch) => {
+                  const photo = resolveMediaUri(tch.photoUrl, mediaCache, '');
+                  return (
+                    <div
+                      key={tch.id}
+                      className="relative rounded-xl overflow-hidden border-2 border-[#7f1316] bg-[#fffdf8] shadow-xs break-inside-avoid"
+                    >
+                      <div className="relative z-10 bg-gradient-to-r from-[#6f0c10] via-[#8b1116] to-[#6f0c10] text-white px-2.5 py-1.5 flex items-center gap-2 border-b-2 border-amber-400">
+                        <img src={logoSrc} alt="Crest" className="w-9 h-9 rounded-full bg-white p-0.5 border border-amber-300 object-contain shrink-0" referrerPolicy="no-referrer" />
+                        <div className="min-w-0 flex-1 text-center">
+                          <div className="text-[11.5px] font-black text-amber-300 leading-tight truncate uppercase">
+                            {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
+                          </div>
+                          <div className="text-[8px] font-bold text-amber-100/95 truncate">
+                            STAFF IDENTITY CARD ({activeSession}) · UDISE: {coreDirectory.settings.uDiseCode || '232101'}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="relative z-10 px-2.5 py-2 flex items-center gap-2.5">
+                        <div className="w-15 h-19 rounded-lg border-2 border-[#b45309] overflow-hidden bg-white shrink-0 flex items-center justify-center">
+                          {photo ? (
+                            <img src={photo} alt={tch.name} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                          ) : (
+                            <span className="text-base font-black text-[#8b1116]">{tch.name[0]}</span>
+                          )}
+                        </div>
+                        <div className="flex-1 min-w-0 text-[10px] space-y-0.5">
+                          <div className="font-black text-slate-900 uppercase truncate border-b border-dashed border-slate-300 pb-0.5">
+                            {tch.name}
+                          </div>
+                          <div className="font-bold text-[#8b1116] truncate">
+                            Post: <strong className="text-slate-900">{tch.designation || 'Faculty'}</strong>
+                          </div>
+                          <div className="font-bold text-slate-700 truncate">Subject: {tch.subjects?.length ? tch.subjects.join(', ') : 'General'}</div>
+                          <div className="font-mono font-bold text-slate-800">
+                            ID: {tch.employeeId || tch.id.slice(-5).toUpperCase()} · Mob: {tch.phone || '—'}
+                          </div>
+                        </div>
+                        <div className="p-1 bg-white border border-slate-300 rounded-md shrink-0">
+                          <QRCodeSVG value={`MMPS-STAFF:${tch.employeeId || tch.id}:${tch.name}`} size={44} />
+                        </div>
+                      </div>
+                      <div className="relative z-10 bg-gradient-to-r from-[#facc15] via-[#fbbf24] to-[#f59e0b] text-[#5e1410] text-center py-0.5 px-2 text-[8px] font-black tracking-wide uppercase">
+                        OFFICIAL STAFF ID · {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
+                      </div>
+                    </div>
+                  );
+                })
               : undefined
           }
         >
