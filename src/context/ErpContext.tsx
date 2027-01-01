@@ -655,8 +655,63 @@ async function readBestLocalModuleBackup<T>(
 const activeIdbWrites = new Set<Promise<unknown>>();
 
 async function flushAllIndexedDbWrites(): Promise<void> {
+  flushPendingLocalStorageMirrors();
   if (activeIdbWrites.size === 0) return;
   await Promise.allSettled(Array.from(activeIdbWrites));
+}
+
+const pendingLocalStorageMirrors = new Map<
+  string,
+  { data: unknown; updatedAtMs: number; pendingCloudWrite: boolean }
+>();
+let localStorageMirrorScheduled = false;
+
+function writeSingleLocalStorageMirror(
+  lsKey: string,
+  payload: { data: unknown; updatedAtMs: number; pendingCloudWrite: boolean }
+): void {
+  try {
+    const serializedData = JSON.stringify(payload.data);
+    if (serializedData.length <= LOCAL_STORAGE_MAX_MODULE_CHARS) {
+      // Single-pass serialization (eliminates expensive double JSON.stringify on multi-MB modules)
+      const entryJson = `{"updatedAtMs":${payload.updatedAtMs},"pendingCloudWrite":${
+        payload.pendingCloudWrite ? 'true' : 'false'
+      },"data":${serializedData}}`;
+      localStorage.setItem(lsKey, entryJson);
+    } else {
+      const metaStub: LocalModuleBackup<unknown> = {
+        updatedAtMs: payload.updatedAtMs,
+        pendingCloudWrite: payload.pendingCloudWrite,
+        storedInIndexedDbOnly: true,
+      };
+      localStorage.setItem(lsKey, JSON.stringify(metaStub));
+    }
+  } catch {
+    try {
+      const metaStub: LocalModuleBackup<unknown> = {
+        updatedAtMs: payload.updatedAtMs,
+        pendingCloudWrite: payload.pendingCloudWrite,
+        storedInIndexedDbOnly: true,
+      };
+      localStorage.setItem(lsKey, JSON.stringify(metaStub));
+    } catch {
+      // Ignore if browser storage is restricted
+    }
+  }
+}
+
+function flushPendingLocalStorageMirrors(): void {
+  localStorageMirrorScheduled = false;
+  if (pendingLocalStorageMirrors.size === 0) return;
+  const entries = Array.from(pendingLocalStorageMirrors.entries());
+  pendingLocalStorageMirrors.clear();
+  for (const [lsKey, payload] of entries) {
+    writeSingleLocalStorageMirror(lsKey, payload);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingLocalStorageMirrors);
 }
 
 function saveLocalModuleBackup<T>(
@@ -667,8 +722,7 @@ function saveLocalModuleBackup<T>(
   updatedAtMs: number = Date.now()
 ): void {
   const cleanId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
-  // Always persist full payload to Unlimited IndexedDB (supports GBs with zero 5MB browser cap)
-  // Track in-flight IndexedDB promise so signOut() can await completion before leaving the session.
+  // Always persist full payload to Unlimited IndexedDB immediately (async, zero main-thread UI freeze)
   const idbPromise = saveModuleToIndexedDb(
     moduleId,
     data,
@@ -679,37 +733,21 @@ function saveLocalModuleBackup<T>(
     activeIdbWrites.delete(idbPromise);
   });
   activeIdbWrites.add(idbPromise);
+
+  // Coalesce & defer localStorage mirror to browser idle frame so rapid saves feel instant (0ms UI jank)
   const lsKey = getLocalModuleBackupKey(moduleId, cleanId);
-  try {
-    const serializedData = JSON.stringify(data);
-    if (serializedData.length <= LOCAL_STORAGE_MAX_MODULE_CHARS) {
-      const entry: LocalModuleBackup<T> = {
-        updatedAtMs,
-        pendingCloudWrite,
-        data,
-      };
-      localStorage.setItem(lsKey, JSON.stringify(entry));
+  pendingLocalStorageMirrors.set(lsKey, { data, updatedAtMs, pendingCloudWrite });
+  if (!localStorageMirrorScheduled) {
+    localStorageMirrorScheduled = true;
+    const ric = (
+      window as unknown as {
+        requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      }
+    ).requestIdleCallback;
+    if (typeof ric === 'function') {
+      ric(() => flushPendingLocalStorageMirrors(), { timeout: 600 });
     } else {
-      // Oversized module (e.g. multi-MB academic_ops): keep lightweight metadata stub in localStorage
-      // so localStorage never hits 5MB quota and never blocks students_data / finance_data / login session
-      const metaStub: LocalModuleBackup<T> = {
-        updatedAtMs,
-        pendingCloudWrite,
-        storedInIndexedDbOnly: true,
-      };
-      localStorage.setItem(lsKey, JSON.stringify(metaStub));
-    }
-  } catch {
-    // If localStorage hits 5MB browser limit, clear oversized stub and rely on Unlimited IndexedDB
-    try {
-      const metaStub: LocalModuleBackup<T> = {
-        updatedAtMs,
-        pendingCloudWrite,
-        storedInIndexedDbOnly: true,
-      };
-      localStorage.setItem(lsKey, JSON.stringify(metaStub));
-    } catch {
-      // Ignore if browser storage is restricted
+      setTimeout(() => flushPendingLocalStorageMirrors(), 30);
     }
   }
 }

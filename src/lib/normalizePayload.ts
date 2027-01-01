@@ -707,7 +707,19 @@ export function normalizeFinanceData(
     recordedBy: obj.recordedBy ? String(obj.recordedBy) : undefined,
   }));
 
-  return stripUndefinedDeep({ feeRecords, feeStructures, expenses, salaries, incomeRecords });
+  const rawExtras =
+    raw.cashbookExtras && typeof raw.cashbookExtras === 'object'
+      ? raw.cashbookExtras
+      : undefined;
+
+  return stripUndefinedDeep({
+    feeRecords,
+    feeStructures,
+    expenses,
+    salaries,
+    incomeRecords,
+    ...(rawExtras ? { cashbookExtras: rawExtras } : {}),
+  });
 }
 
 export function normalizeAcademicOps(

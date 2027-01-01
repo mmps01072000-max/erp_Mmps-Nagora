@@ -1,3 +1,5 @@
+import type { CashbookExtrasState } from '../lib/cashbookExtras';
+
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'STUDENT' | 'ACCOUNTANT' | 'CLERK';
 
 export type Language = 'en' | 'hi';
@@ -914,6 +916,7 @@ export interface FinanceDataPayload {
   expenses: ExpenseRecord[];
   salaries: SalaryRecord[];
   incomeRecords?: SchoolIncomeRecord[];
+  cashbookExtras?: CashbookExtrasState;
 }
 
 export interface Exam {

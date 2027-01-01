@@ -201,16 +201,54 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
   useReportActiveSubTab('accounts', subTab);
 
   // Extras state (Contra, Credit Bills/Assets, Loans, Custom Heads, Payment Accounts)
-  const [extras, setExtras] = useState<CashbookExtrasState>(() => loadCashbookExtras(schoolKey));
+  // Synced to Supabase/Cloud via financeData.cashbookExtras + cached locally for instant offline load
+  const [extras, setExtras] = useState<CashbookExtrasState>(() =>
+    financeData.cashbookExtras || loadCashbookExtras(schoolKey)
+  );
+  const migratedLocalExtrasRef = useRef<string>('');
 
   useEffect(() => {
-    setExtras(loadCashbookExtras(schoolKey));
-  }, [schoolKey]);
+    const cloudExtras = financeData.cashbookExtras;
+    const localExtras = loadCashbookExtras(schoolKey);
+    const hasCloud =
+      Boolean(cloudExtras) &&
+      ((cloudExtras?.contraVouchers?.length || 0) > 0 ||
+        (cloudExtras?.creditBillsAssets?.length || 0) > 0 ||
+        (cloudExtras?.loans?.length || 0) > 0 ||
+        (cloudExtras?.customIncomeHeads?.length || 0) > 0 ||
+        (cloudExtras?.customExpenseCategories?.length || 0) > 0 ||
+        (cloudExtras?.paymentAccounts?.length || 0) > 0);
+    const hasLocalCustom =
+      localExtras.contraVouchers.length > 0 ||
+      localExtras.creditBillsAssets.length > 0 ||
+      localExtras.loans.length > 0 ||
+      localExtras.customIncomeHeads.length > 0 ||
+      localExtras.customExpenseCategories.length > 0 ||
+      localExtras.paymentAccounts.some((a) => a.openingBalance !== 0 || Boolean(a.accountNumber));
+
+    if (hasCloud && cloudExtras) {
+      setExtras(cloudExtras);
+      saveCashbookExtras(schoolKey, cloudExtras);
+    } else if (hasLocalCustom && migratedLocalExtrasRef.current !== schoolKey) {
+      migratedLocalExtrasRef.current = schoolKey;
+      setExtras(localExtras);
+      updateFinanceData((prev) => ({
+        ...prev,
+        cashbookExtras: localExtras,
+      }));
+    } else {
+      setExtras(localExtras);
+    }
+  }, [schoolKey, financeData.cashbookExtras]);
 
   const updateExtras = (updater: (prev: CashbookExtrasState) => CashbookExtrasState) => {
     setExtras((prev) => {
       const next = updater(prev);
       saveCashbookExtras(schoolKey, next);
+      updateFinanceData((finPrev) => ({
+        ...finPrev,
+        cashbookExtras: next,
+      }));
       return next;
     });
   };

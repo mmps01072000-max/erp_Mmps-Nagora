@@ -495,7 +495,9 @@ export function detectFinanceRowFastPath(
   const salariesChanged = prev.salaries !== next.salaries;
   const expensesChanged = prev.expenses !== next.expenses;
   const incomeChanged = prev.incomeRecords !== next.incomeRecords;
-  const otherFieldsChanged = prev.feeStructures !== next.feeStructures;
+  const otherFieldsChanged =
+    prev.feeStructures !== next.feeStructures ||
+    prev.cashbookExtras !== next.cashbookExtras;
 
   return { feesChanged, salariesChanged, expensesChanged, incomeChanged, otherFieldsChanged };
 }

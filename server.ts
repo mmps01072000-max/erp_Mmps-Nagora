@@ -2,6 +2,7 @@ import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import zlib from 'zlib';
 import { createServer as createViteServer } from 'vite';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -209,7 +210,7 @@ async function startServer() {
         ? primaryDb
         : ensureDatabaseFile(requestedSchoolId);
 
-    res.json({
+    const payloadJson = JSON.stringify({
       ok: true,
       schoolId: requestedSchoolId,
       androidSyncDisabled: true,
@@ -220,6 +221,16 @@ async function startServer() {
       authorizedEmails: dbData.authorizedEmails,
       schoolsRegistry,
     });
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    if (acceptEnc.includes('gzip') && payloadJson.length > 1024) {
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.send(zlib.gzipSync(payloadJson));
+      return;
+    }
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.send(payloadJson);
   });
 
   // 2) Save single module or full modules bundle to the requested school's isolated Website Server Database
@@ -481,7 +492,74 @@ ${jsContent}
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(distPath));
+    // Zero-cost in-memory Gzip cache for hashed JS/CSS/HTML bundles (cuts mobile 4G download by ~70%)
+    const gzipCache = new Map<string, { mtimeMs: number; buf: Buffer; mime: string }>();
+    const COMPRESSIBLE_MIMES: Record<string, string> = {
+      '.js': 'application/javascript; charset=utf-8',
+      '.mjs': 'application/javascript; charset=utf-8',
+      '.css': 'text/css; charset=utf-8',
+      '.html': 'text/html; charset=utf-8',
+      '.svg': 'image/svg+xml',
+      '.json': 'application/json; charset=utf-8',
+      '.webmanifest': 'application/manifest+json; charset=utf-8',
+    };
+
+    app.use((req, res, next) => {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        next();
+        return;
+      }
+      const acceptEnc = String(req.headers['accept-encoding'] || '');
+      if (!acceptEnc.includes('gzip')) {
+        next();
+        return;
+      }
+      const urlPath = decodeURIComponent((req.path || '/').split('?')[0]);
+      const ext = path.extname(urlPath).toLowerCase();
+      const mime = COMPRESSIBLE_MIMES[ext];
+      if (!mime) {
+        next();
+        return;
+      }
+      const filePath = path.resolve(distPath, `.${urlPath}`);
+      if (!filePath.startsWith(distPath + path.sep) || !fs.existsSync(filePath)) {
+        next();
+        return;
+      }
+      try {
+        const stat = fs.statSync(filePath);
+        if (!stat.isFile() || stat.size < 1024) {
+          next();
+          return;
+        }
+        let cached = gzipCache.get(filePath);
+        if (!cached || cached.mtimeMs !== stat.mtimeMs) {
+          const raw = fs.readFileSync(filePath);
+          cached = { mtimeMs: stat.mtimeMs, buf: zlib.gzipSync(raw, { level: 6 }), mime };
+          gzipCache.set(filePath, cached);
+        }
+        res.setHeader('Content-Type', cached.mime);
+        res.setHeader('Content-Encoding', 'gzip');
+        res.setHeader('Vary', 'Accept-Encoding');
+        if (urlPath.startsWith('/assets/')) {
+          res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+        res.send(cached.buf);
+      } catch {
+        next();
+      }
+    });
+
+    app.use(
+      express.static(distPath, {
+        maxAge: '7d',
+        setHeaders: (res, filePath) => {
+          if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+          }
+        },
+      })
+    );
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));
     });
