@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers, Eye, EyeOff, IndianRupee, Database, Zap } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers, Eye, EyeOff, IndianRupee, Database, Zap, Building2 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import {
   ActiveTab,
@@ -60,6 +60,10 @@ const STUDENT_PANEL_PERMISSIONS = [
 export const AdminCenterView: React.FC = () => {
   const {
     userRole,
+    activeSchoolId,
+    schoolsRegistry,
+    switchActiveSchool,
+    isMasterOwner,
     coreDirectory,
     studentsData,
     financeData,
@@ -659,15 +663,41 @@ export const AdminCenterView: React.FC = () => {
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleForceSync}
-          disabled={syncingNow}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shadow-sm"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
-          <span>{syncingNow ? 'Pushing All Modules...' : 'Force Full Sync'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Active School Selector (Moved from ERP Top Bar into Super Admin Module) */}
+          {(isMasterOwner || schoolsRegistry.length >= 1) && (
+            <div className="inline-flex items-center gap-2 bg-white/15 border border-amber-300/60 rounded-xl px-3 py-1.5 backdrop-blur-xs">
+              <Building2 className="w-4 h-4 text-amber-300 shrink-0" />
+              <div className="flex flex-col leading-tight">
+                <span className="text-[9.5px] font-bold text-amber-200 uppercase tracking-wider">
+                  सक्रिय विद्यालय (Select School)
+                </span>
+                <select
+                  value={activeSchoolId}
+                  onChange={(e) => void switchActiveSchool(e.target.value)}
+                  aria-label="Switch Active School"
+                  className="text-xs font-extrabold text-white bg-transparent focus:outline-none cursor-pointer max-w-[230px] truncate [&>option]:text-slate-900"
+                >
+                  {schoolsRegistry.map((sch, idx) => (
+                    <option key={sch.id} value={sch.id}>
+                      #{idx + 1} {sch.schoolName} ({sch.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={handleForceSync}
+            disabled={syncingNow}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shadow-sm"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
+            <span>{syncingNow ? 'Pushing All Modules...' : 'Force Full Sync'}</span>
+          </button>
+        </div>
       </div>
 
       {/* 0. LIVE HTTPS DOMAIN & AUTO-UPDATE CONNECTOR */}

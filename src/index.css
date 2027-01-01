@@ -1,10 +1,17 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     --font-display: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, sans-serif;
     --font-body: "DM Sans", "Noto Sans Devanagari", system-ui, sans-serif;
     --font-mono: "JetBrains Mono", ui-monospace, monospace;
+    --erp-dark-canvas: #090f1d;
+    --erp-dark-surface: #111b2e;
+    --erp-dark-surface-alt: #17233b;
+    --erp-dark-border: #263654;
+    --erp-dark-text: #f1f5f9;
+    --erp-dark-muted: #94a3b8;
   }
 
   html, body {
@@ -553,6 +560,173 @@
 .mmps-page-break {
   page-break-after: always;
   break-after: page;
+}
+
+/* ============================================================================
+   ERP DAY / DARK MODE — Clean High-Contrast Dark Surfaces
+   Strictly excludes printable A4 sheets, brand logo boxes, & colored CTA pills.
+   ============================================================================ */
+.dark body {
+  background-color: var(--erp-dark-canvas);
+  color: var(--erp-dark-text);
+  color-scheme: dark;
+}
+
+.dark .mmps-royal-erp-shell {
+  background: radial-gradient(circle at 12% 10%, rgba(30, 58, 138, 0.22) 0%, transparent 45%),
+    radial-gradient(circle at 88% 85%, rgba(15, 118, 110, 0.16) 0%, transparent 45%),
+    var(--erp-dark-canvas);
+  color: var(--erp-dark-text);
+  letter-spacing: 0.008em;
+}
+
+.dark .mmps-royal-erp-shell .mmps-cashbook-canvas,
+.dark .mmps-royal-erp-shell.mmps-cashbook-canvas {
+  background-color: #0b1324;
+  background-image:
+    radial-gradient(circle at 24px 24px, rgba(251, 191, 36, 0.06) 1.5px, transparent 1.5px);
+  background-size: 48px 48px;
+}
+
+/* Primary light cards & panels inside ERP modules (never print sheets or logo badges) */
+.dark .mmps-royal-erp-shell :where(div, section, article, form, aside, main, nav, ul, li, details).bg-white:not(.mmps-print-sheet):not(.mmps-a4-page-sheet):not(.mmps-keep-light):not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  background-color: var(--erp-dark-surface);
+  border-color: var(--erp-dark-border);
+  color: var(--erp-dark-text);
+}
+
+.dark .mmps-royal-erp-shell :where(div, section, article, form, tr, th, td, label, span).bg-slate-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, form, tr, th, td, label, span).bg-gray-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, form, tr, th, td, label, span).bg-slate-100:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, form, tr, th, td, label, span).bg-zinc-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, form, tr, th, td, label, span).bg-\[\#fffdf8\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, form, tr, th, td, label, span).bg-\[\#fdf7e9\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, form, tr, th, td, label, span).bg-\[\#fff8e6\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, form, tr, th, td, label, span).bg-\[\#fffcf5\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  background-color: var(--erp-dark-surface-alt);
+  border-color: var(--erp-dark-border);
+  color: var(--erp-dark-text);
+}
+
+/* Soft pastel tint boxes in dark mode */
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-blue-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-sky-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-indigo-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  background-color: rgba(30, 58, 138, 0.28);
+  border-color: rgba(96, 165, 250, 0.32);
+  color: #e2e8f0;
+}
+
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-emerald-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-teal-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-green-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  background-color: rgba(6, 78, 59, 0.34);
+  border-color: rgba(52, 211, 153, 0.32);
+  color: #d1fae5;
+}
+
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-amber-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-yellow-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-orange-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  background-color: rgba(120, 53, 15, 0.32);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fef3c7;
+}
+
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-rose-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-red-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-purple-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, article, td, tr).bg-violet-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  background-color: rgba(127, 29, 29, 0.3);
+  border-color: rgba(251, 113, 133, 0.34);
+  color: #ffe4e6;
+}
+
+/* Text contrast inside dark ERP shell (excluding print sheets & keep-light zones) */
+.dark .mmps-royal-erp-shell :where(h1, h2, h3, h4, p, span, td, th, label, div, a, strong).text-slate-900:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(h1, h2, h3, h4, p, span, td, th, label, div, a, strong).text-slate-800:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(h1, h2, h3, h4, p, span, td, th, label, div, a, strong).text-gray-900:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(h1, h2, h3, h4, p, span, td, th, label, div, a, strong).text-\[\#0B1D51\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(h1, h2, h3, h4, p, span, td, th, label, div, a, strong).text-\[\#0F2744\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(h1, h2, h3, h4, p, span, td, th, label, div, a, strong).text-\[\#4a1806\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(h1, h2, h3, h4, p, span, td, th, label, div, a, strong).text-\[\#5e1410\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(h1, h2, h3, h4, p, span, td, th, label, div, a, strong).text-\[\#7a1e14\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  color: #f1f5f9;
+}
+
+.dark .mmps-royal-erp-shell :where(p, span, td, th, label, div, a).text-slate-700:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(p, span, td, th, label, div, a).text-slate-600:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(p, span, td, th, label, div, a).text-slate-500:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(p, span, td, th, label, div, a).text-gray-600:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  color: #cbd5e1;
+}
+
+.dark .mmps-royal-erp-shell :where(span, a, div, strong, select, input).text-\[\#0018A8\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-blue-900:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-blue-800:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-indigo-900:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  color: #93c5fd;
+}
+
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-emerald-900:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-emerald-800:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-emerald-700:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  color: #6ee7b7;
+}
+
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-amber-950:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-amber-900:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-amber-800:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  color: #fcd34d;
+}
+
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-rose-800:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-red-800:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-red-700:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(span, a, div, strong).text-\[\#D90429\]:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  color: #fda4af;
+}
+
+/* Inputs, selects, textareas & tables in dark mode */
+.dark .mmps-royal-erp-shell :where(input, select, textarea):not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  background-color: #0f172a;
+  color: #f8fafc;
+  border-color: #334155;
+}
+
+.dark .mmps-royal-erp-shell option {
+  background-color: #0f172a;
+  color: #f8fafc;
+}
+
+.dark .mmps-royal-erp-shell :where(div, section, table, td, th, tr).border-slate-200:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, table, td, th, tr).border-slate-300:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell :where(div, section, table, td, th, tr).border-slate-100:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  border-color: var(--erp-dark-border);
+}
+
+.dark .mmps-royal-module-workspace table:not(.mmps-print-sheet table):not(.mmps-a4-page-sheet table) thead th {
+  background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+  color: #fde68a;
+  border-bottom: 2px solid #334155;
+}
+
+.dark .mmps-royal-erp-shell table:not(.mmps-print-sheet table):not(.mmps-a4-page-sheet table) tbody tr:hover {
+  background-color: rgba(51, 65, 85, 0.35);
+}
+
+.dark .mmps-royal-erp-shell button.bg-white:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell button.bg-slate-100:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *),
+.dark .mmps-royal-erp-shell button.bg-slate-50:not(.mmps-print-sheet *):not(.mmps-a4-page-sheet *):not(.mmps-keep-light *) {
+  background-color: #1e293b;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+
+/* Keep brand logos and printable sheets bright & crisp even in dark mode */
+.dark .mmps-keep-light {
+  background-color: #ffffff;
+  color: #0f172a;
 }
 
 @media print {

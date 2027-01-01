@@ -30,12 +30,14 @@ import {
   Megaphone,
   Menu,
   MessageCircle,
+  Moon,
   Phone,
   Printer,
   Search,
   Send,
   ShieldCheck,
   Sparkles,
+  Sun,
   User as UserIcon,
   Users,
   Video,
@@ -43,6 +45,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
+import { useErpColorMode } from '../../lib/themeModeUtils';
 import { DEFAULT_PORTAL_PASSWORD, DEFAULT_PORTAL_PERMISSIONS } from '../../types/erp';
 import {
   isValidAadhaar12,
@@ -380,6 +383,8 @@ export const StudentPortalView: React.FC = () => {
     syncStatus,
     reconnectAndPullSync,
   } = useErp();
+
+  const { isDark, toggleColorMode } = useErpColorMode();
 
   const idCardRef = useRef<HTMLDivElement>(null);
   const admitCardRef = useRef<HTMLDivElement>(null);
@@ -1675,7 +1680,7 @@ export const StudentPortalView: React.FC = () => {
       <div className="h-2 shrink-0 bg-gradient-to-r from-[#5e1410] via-[#f5c46b] to-[#c95615] no-print" />
 
       {/* Top Student Portal Header Bar Locked Inside Visible Screen: 3-Line Menu Toggle + Session + Language + User Photo, Role, ID & Logout */}
-      <header className="w-full max-w-full bg-white/95 backdrop-blur-md border-b-2 border-[#dfc79c] px-2.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm shrink-0 z-30 no-print overflow-x-hidden">
+      <header className="w-full max-w-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b-2 border-[#dfc79c] dark:border-slate-700 px-2.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2 shadow-sm shrink-0 z-30 no-print overflow-x-hidden">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           {/* 3-Line Hamburger Menu Button (मेनू व सब-मेनू टॉगल) */}
           <button
@@ -1743,7 +1748,7 @@ export const StudentPortalView: React.FC = () => {
             </button>
           </div>
 
-          <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white p-0.5 border-2 border-amber-400 shadow-2xs shrink-0 overflow-hidden">
+          <div className="mmps-keep-light w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-white p-0.5 border-2 border-amber-400 shadow-2xs shrink-0 overflow-hidden">
             <img
               src={docLogo}
               alt="Madani Memorial Public School Logo"
@@ -1758,7 +1763,7 @@ export const StudentPortalView: React.FC = () => {
                   ? 'मदनी मेमोरियल पब्लिक स्कूल — छात्र पोर्टल'
                   : 'MADANI MEMORIAL PUBLIC SCHOOL — STUDENT PORTAL'}
               </h1>
-              <div className="bg-white rounded-lg px-2 py-0.5 border border-amber-300 shadow-2xs shrink-0">
+              <div className="mmps-keep-light bg-white rounded-lg px-2 py-0.5 border border-amber-300 shadow-2xs shrink-0">
                 <img
                   src={schoolLogo}
                   alt="Madani Memorial Public School"
@@ -1838,20 +1843,46 @@ export const StudentPortalView: React.FC = () => {
             </button>
           </div>
 
+          {/* Day / Dark Mode Toggle for Student Portal */}
           <button
             type="button"
             onClick={() => {
               playPortalClick();
-              setManualModalOpen(true);
+              toggleColorMode();
             }}
-            className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#fff2bf] text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0"
+            title={
+              isDark
+                ? lang === 'hi'
+                  ? 'डे मोड (Light Mode) चालू करें'
+                  : 'Switch to Day Mode'
+                : lang === 'hi'
+                ? 'डार्क मोड (Dark Mode) चालू करें'
+                : 'Switch to Dark Mode'
+            }
+            className={`mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0 transition-all ${
+              isDark
+                ? 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border-amber-200'
+                : 'bg-gradient-to-b from-slate-700 via-slate-800 to-slate-950 text-amber-300 border-slate-500'
+            }`}
           >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>{lang === 'hi' ? 'यूज़र गाइड (PDF)' : 'User Manual (PDF)'}</span>
+            {isDark ? (
+              <Sun className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <Moon className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>
+              {isDark
+                ? lang === 'hi'
+                  ? 'डे मोड'
+                  : 'Day'
+                : lang === 'hi'
+                ? 'डार्क मोड'
+                : 'Dark'}
+            </span>
           </button>
 
           {/* User Photo + Name + Role + Login ID + Top Logout Button */}
-          <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-[#fff8e6] via-white to-[#fdf2f4] border-2 border-[#dfc79c] rounded-full px-2 py-1 shadow-2xs shrink-0 max-w-full">
+          <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-[#fff8e6] via-white to-[#fdf2f4] dark:from-slate-800 dark:via-slate-900 dark:to-slate-800 border-2 border-[#dfc79c] dark:border-slate-700 rounded-full px-2 py-1 shadow-2xs shrink-0 max-w-full">
             {studentPhoto ? (
               <img
                 src={studentPhoto}
@@ -2062,19 +2093,8 @@ export const StudentPortalView: React.FC = () => {
             })}
           </nav>
 
-          {/* Sidebar Footer Quick Manual & Logout */}
+          {/* Sidebar Footer Logout */}
           <div className="p-3 border-t border-white/15 bg-black/25 space-y-2">
-            <button
-              type="button"
-              onClick={() => {
-                playPortalClick();
-                setManualModalOpen(true);
-              }}
-              className="mmps-btn-3d-sm mmps-no-3d w-full py-2 px-3 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF गाइड)' : 'User Manual (PDF Guide)'}</span>
-            </button>
             <button
               type="button"
               onClick={signOut}

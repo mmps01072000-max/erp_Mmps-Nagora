@@ -42,11 +42,13 @@ import {
   SlidersHorizontal,
   Settings,
   Bus,
+  Sun,
+  Moon,
 } from 'lucide-react';
-import { StorageQuotaMode, useErp } from '../context/ErpContext';
+import { useErp } from '../context/ErpContext';
 import { SCHOOL_ID } from '../lib/firebase';
 import { isBusTelemetryLive, subscribeLiveBusTracking } from '../lib/busTrackingSync';
-import { ActiveTab, ErpSystemThemeId, LiveWatchStyleId } from '../types/erp';
+import { ActiveTab, ErpSystemThemeId } from '../types/erp';
 import {
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
@@ -74,10 +76,10 @@ import {
   isLikelyPhoneHardware,
   subscribeDisplayViewMode,
 } from '../lib/viewModeUtils';
+import { useErpColorMode } from '../lib/themeModeUtils';
 import { PWAInstallButton } from './PWAControls';
 import { UserManualPdfModal } from './manual/UserManualPdfModal';
 import { AllFeaturesFullScreen } from './AllFeaturesFullScreen';
-import { LiveCalendarWatch } from './LiveCalendarWatch';
 import { websiteSoundEngine } from '../lib/websiteSoundEngine';
 
 export { dispatchModuleSubTab };
@@ -247,8 +249,8 @@ const MODULE_VISUAL_THEMES: Record<
     iconBadgeBg: 'bg-rose-500/20 text-rose-200',
     topBannerGradient: 'from-[#0B1D51] via-[#0018A8] to-[#D90429]',
     accentBorder: 'border-blue-200/90',
-    badgeLabelEn: 'Executive Command Center',
-    badgeLabelHi: 'मुख्य कमांड डैशबोर्ड',
+    badgeLabelEn: 'Dashboard',
+    badgeLabelHi: 'मुख्य डैशबोर्ड',
   },
   smart_hub: {
     bgCanvas: 'bg-gradient-to-br from-amber-100/80 via-indigo-50/75 to-emerald-100/75',
@@ -447,6 +449,8 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
     forceFullSync,
     signOut,
   } = useErp();
+
+  const { isDark, toggleColorMode } = useErpColorMode();
 
   const [erpTheme, setErpTheme] = useState<ErpSystemThemeId>(() => {
     const saved =
@@ -1004,9 +1008,9 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
 
         {/* Official Round Crest Logo + Two-Color School Name Branding Card */}
         <div className="p-3 border-b border-white/15 bg-white/5 flex items-center gap-2 shrink-0">
-          <div className="flex-1 bg-white rounded-xl p-1.5 shadow-md border-2 border-amber-400/80 flex items-center gap-1.5 min-w-0">
+          <div className="mmps-keep-light flex-1 bg-white rounded-xl p-1.5 shadow-md border-2 border-amber-400/80 flex items-center gap-1.5 min-w-0">
             <div className="w-10 h-10 rounded-full p-0.5 bg-gradient-to-b from-amber-300 to-amber-500 shrink-0 shadow-xs">
-              <div className="w-full h-full rounded-full bg-white flex items-center justify-center overflow-hidden">
+              <div className="mmps-keep-light w-full h-full rounded-full bg-white flex items-center justify-center overflow-hidden">
                 <img
                   src={roundLogoSrc}
                   alt="School Logo"
@@ -1240,14 +1244,6 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         </nav>
 
         <div className="p-3 border-t border-white/10 text-xs text-blue-200 space-y-2 bg-black/25 shrink-0">
-          <button
-            type="button"
-            onClick={() => setManualModalOpen(true)}
-            className="mmps-btn-3d-sm w-full flex items-center justify-center gap-2 px-3 py-2 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-xs font-black transition-all cursor-pointer whitespace-nowrap"
-          >
-            <BookOpen className="w-3.5 h-3.5 shrink-0" />
-            <span>{lang === 'hi' ? 'यूज़र मैनुअल (PDF गाइड)' : 'User Manuals (PDF)'}</span>
-          </button>
           <PWAInstallButton lang={lang} variant="sidebar" />
           <div className="px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10 flex items-center justify-between gap-2">
             <span className="truncate font-semibold text-amber-300">
@@ -1274,7 +1270,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
         />
 
         {/* Top Header Bar — Strictly Fitted Inside Visible Screen (No Horizontal Scroll Required) */}
-        <header className="w-full max-w-full bg-[#fffdf8]/95 backdrop-blur-md border-b-2 border-[#e3c380] px-2.5 sm:px-4 py-1.5 flex flex-col gap-1.5 shrink-0 shadow-xs no-print overflow-x-hidden">
+        <header className="w-full max-w-full bg-[#fffdf8]/95 dark:bg-slate-900/95 backdrop-blur-md border-b-2 border-[#e3c380] dark:border-slate-700 px-2.5 sm:px-4 py-1.5 flex flex-col gap-1.5 shrink-0 shadow-xs no-print overflow-x-hidden">
           {/* ROW 1 (Primary Always-Visible Bar): Menu/School Title + Session + Language + User Photo/Role/ID/Logout */}
           <div className="w-full flex flex-wrap items-center justify-between gap-2">
             {/* Left: 3-Line Hamburger Menu Button (All Screens) + School Name + Current Module Badge */}
@@ -1362,7 +1358,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               </button>
 
               <div className="flex items-center gap-1.5 min-w-0 shrink">
-                <div className="w-9 h-9 rounded-full bg-white border-2 border-amber-400 p-0.5 shadow-xs shrink-0 overflow-hidden">
+                <div className="mmps-keep-light w-9 h-9 rounded-full bg-white border-2 border-amber-400 p-0.5 shadow-xs shrink-0 overflow-hidden">
                   <img
                     src={roundLogoSrc}
                     alt="School Logo"
@@ -1370,7 +1366,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     referrerPolicy="no-referrer"
                   />
                 </div>
-                <div className="bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-2xs shrink-0">
+                <div className="mmps-keep-light bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-2xs shrink-0">
                   <img
                     src={logoSrc}
                     alt={
@@ -1387,55 +1383,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     referrerPolicy="no-referrer"
                   />
                 </div>
-                {(userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBrandSizerSection(
-                        activeTab === 'documents'
-                          ? 'documents'
-                          : activeTab === 'website'
-                          ? 'website'
-                          : 'dashboard'
-                      );
-                      setBrandSizerOpen(true);
-                    }}
-                    title={
-                      lang === 'hi'
-                        ? 'स्कूल नाम और लोगो की साइज़ / स्ट्रेच बदलें (वेबसाइट, डैशबोर्ड व डॉक्यूमेंट्स)'
-                        : 'Resize & Stretch School Name Branding (Website, Dashboard & Documents)'
-                    }
-                    className="mmps-btn-3d-sm inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-b from-[#ffe28a] via-[#f7c04a] to-[#d99116] text-[#4a1806] border border-[#fff2bf] text-[10.5px] font-black shadow-xs hover:brightness-105 cursor-pointer whitespace-nowrap shrink-0"
-                  >
-                    <SlidersHorizontal className="w-3 h-3 text-[#7a1e14] shrink-0" />
-                    <span>{lang === 'hi' ? 'साइज़ / स्ट्रेच' : 'Size / Stretch'}</span>
-                  </button>
-                )}
               </div>
-
-              {isMasterOwner && (
-                <div className="hidden sm:inline-flex items-center gap-1 bg-amber-50 border border-amber-300 rounded-lg px-2 py-0.5 shrink-0">
-                  <Building2 className="w-3.5 h-3.5 text-[#D90429]" />
-                  <select
-                    value={activeSchoolId}
-                    onChange={(e) => switchActiveSchool(e.target.value)}
-                    title={lang === 'hi' ? 'सक्रिय विद्यालय बदलें' : 'Switch Active School'}
-                    className="text-[11px] font-extrabold text-[#0B1D51] bg-transparent focus:outline-none cursor-pointer max-w-[160px] truncate"
-                  >
-                    {schoolsRegistry.map((sch, idx) => (
-                      <option key={sch.id} value={sch.id}>
-                        #{idx + 1} {sch.schoolName} ({sch.code})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              <span
-                className={`hidden md:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-extrabold text-white bg-gradient-to-r ${resolvedTopBarGradient} whitespace-nowrap shrink-0`}
-              >
-                {lang === 'hi' ? currentModuleTheme.badgeLabelHi : currentModuleTheme.badgeLabelEn}
-              </span>
             </div>
 
             {/* Right (Always Visible on Main Screen): Academic Session + Language + User Profile & Logout */}
@@ -1480,16 +1428,51 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 )}
               </div>
 
+              {/* ERP Day / Dark Mode Toggle */}
+              <button
+                type="button"
+                onClick={toggleColorMode}
+                title={
+                  isDark
+                    ? lang === 'hi'
+                      ? 'डे मोड (Light Mode) चालू करें'
+                      : 'Switch to Day (Light) Mode'
+                    : lang === 'hi'
+                    ? 'डार्क मोड (Dark Mode) चालू करें'
+                    : 'Switch to Dark Mode'
+                }
+                className={`mmps-btn-3d-sm inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-black cursor-pointer whitespace-nowrap shrink-0 transition-all ${
+                  isDark
+                    ? 'bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border-amber-200'
+                    : 'bg-gradient-to-b from-slate-700 via-slate-800 to-slate-950 text-amber-300 border-slate-500'
+                }`}
+              >
+                {isDark ? (
+                  <Sun className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Moon className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {isDark
+                    ? lang === 'hi'
+                      ? 'डे मोड'
+                      : 'Day'
+                    : lang === 'hi'
+                    ? 'डार्क मोड'
+                    : 'Dark'}
+                </span>
+              </button>
+
               {/* Bilingual Language Toggle */}
               {erpMasterSettings.ui.showHeaderLanguageToggle && (
-                <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 border border-slate-200 rounded-lg shrink-0">
+                <div className="flex items-center gap-0.5 p-0.5 bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg shrink-0">
                   <button
                     type="button"
                     onClick={() => setLang('en')}
-                    className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`mmps-no-3d px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       lang === 'en'
                         ? 'bg-[#0018A8] text-white shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     English
@@ -1497,10 +1480,10 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   <button
                     type="button"
                     onClick={() => setLang('hi')}
-                    className={`px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                    className={`mmps-no-3d px-2 py-1 text-[11px] sm:text-xs font-extrabold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
                       lang === 'hi'
                         ? 'bg-[#D90429] text-white shadow-2xs'
-                        : 'text-slate-600 hover:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
                     हिन्दी
@@ -1509,7 +1492,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
               )}
 
               {/* Top Main Screen User Profile Badge: Photo + Name + Role + Login ID + Logout Button */}
-              <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-blue-50 via-white to-rose-50 border-2 border-blue-200 rounded-xl px-2 py-1 shadow-2xs shrink-0 max-w-full">
+              <div className="flex items-center gap-1.5 sm:gap-2 bg-gradient-to-r from-blue-50 via-white to-rose-50 dark:from-slate-800 dark:via-slate-900 dark:to-slate-800 border-2 border-blue-200 dark:border-slate-700 rounded-xl px-2 py-1 shadow-2xs shrink-0 max-w-full">
                 {userPhotoSrc ? (
                   <img
                     src={userPhotoSrc}
@@ -1639,42 +1622,6 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 </button>
               </div>
 
-              {/* Live Continuous Calendar & Watch inside ERP Header (Switchable Multi-Style) */}
-              {(() => {
-                const clockCfg = getMergedWebsiteConfig(
-                  coreDirectory.websiteConfig,
-                  coreDirectory.settings.activeAcademicYear || activeSession
-                );
-                if (clockCfg.showErpClock === false) return null;
-                return (
-                  <div className="shrink-0">
-                    <LiveCalendarWatch
-                      styleId={clockCfg.erpClockStyle || 'LED_DIGITAL'}
-                      lang={lang}
-                      use24Hour={Boolean(clockCfg.clockUse24Hour)}
-                      showSeconds={clockCfg.clockShowSeconds !== false}
-                      compact
-                      allowQuickCycle
-                      onCycleStyle={(nextStyle: LiveWatchStyleId) => {
-                        if (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') {
-                          updateCoreDirectory((prev) => ({
-                            ...prev,
-                            websiteConfig: {
-                              ...getMergedWebsiteConfig(
-                                prev.websiteConfig,
-                                prev.settings.activeAcademicYear || activeSession
-                              ),
-                              erpClockStyle: nextStyle,
-                              updatedAt: new Date().toISOString(),
-                            },
-                          }));
-                        }
-                      }}
-                    />
-                  </div>
-                );
-              })()}
-
               {/* Compact 1-Tap Tools Expand Button in Mobile View so Header Never Eats Screen Space */}
               {displayViewMode === 'mobile' && (
                 <button
@@ -1683,7 +1630,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-extrabold cursor-pointer whitespace-nowrap ml-auto ${
                     mobileToolsOpen
                       ? 'bg-[#0B1D51] text-white border-[#0B1D51]'
-                      : 'bg-slate-100 text-slate-700 border-slate-300'
+                      : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-slate-300 dark:border-slate-700'
                   }`}
                 >
                   <SlidersHorizontal className="w-3 h-3 shrink-0" />
@@ -1697,76 +1644,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                 displayViewMode === 'mobile' && !mobileToolsOpen ? 'hidden' : 'flex'
               } items-center gap-1.5 flex-wrap`}
             >
-              {/* Storage Mode + 1-Click PC Backup / Restore (Super Admin & Admin) */}
-              {erpMasterSettings.ui.showHeaderBackupButton &&
-                (userRole === 'SUPER_ADMIN' || userRole === 'ADMIN') && (
-                <div className="flex items-center gap-1 bg-emerald-50 border border-emerald-300 px-1.5 py-0.5 rounded-md">
-                  <HardDrive className="w-3 h-3 text-emerald-700 shrink-0" />
-                  <select
-                    value={storageMode}
-                    onChange={(e) => setStorageMode(e.target.value as StorageQuotaMode)}
-                    aria-label="Storage Quota Mode"
-                    className="text-[10px] font-extrabold text-emerald-950 bg-transparent focus:outline-none cursor-pointer max-w-[130px] sm:max-w-[185px]"
-                  >
-                    <option value="HYBRID_SAVER">⚡ Smart Quota-Saver (क्लाउड + लोकल)</option>
-                    <option value="LOCAL_UNLIMITED">💻 100% Local Unlimited DB</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      downloadFullPcBackup();
-                      setBackupNotice(
-                        lang === 'hi'
-                          ? '✅ पूरे स्कूल का डेटा आपके कंप्यूटर में डाउनलोड हो गया है!'
-                          : '✅ Full School ERP Backup downloaded to your computer!'
-                      );
-                      setTimeout(() => setBackupNotice(null), 5000);
-                    }}
-                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-700 hover:bg-emerald-800 text-white text-[10px] font-bold cursor-pointer"
-                  >
-                    <Download className="w-2.5 h-2.5" />
-                    <span>{lang === 'hi' ? 'PC बैकअप' : 'Backup'}</span>
-                  </button>
-                  <label className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500 hover:bg-amber-600 text-slate-950 text-[10px] font-bold cursor-pointer">
-                    <Upload className="w-2.5 h-2.5" />
-                    <span>{lang === 'hi' ? 'रीस्टोर' : 'Restore'}</span>
-                    <input
-                      type="file"
-                      accept=".json,application/json"
-                      className="hidden"
-                      onChange={async (e) => {
-                        const file = e.target.files?.[0];
-                        e.target.value = '';
-                        if (!file) return;
-                        const ok = await restoreFullPcBackup(file);
-                        setBackupNotice(
-                          ok
-                            ? lang === 'hi'
-                              ? '✅ कंप्यूटर बैकअप सफलतापूर्वक रीस्टोर हो गया!'
-                              : '✅ PC Backup restored successfully!'
-                            : lang === 'hi'
-                            ? '⚠️ बैकअप फ़ाइल मान्य नहीं है।'
-                            : '⚠️ Invalid backup file.'
-                        );
-                        setTimeout(() => setBackupNotice(null), 5000);
-                      }}
-                    />
-                  </label>
-                </div>
-              )}
-
               <PWAInstallButton lang={lang} compact />
-
-              <button
-                type="button"
-                onClick={() => setManualModalOpen(true)}
-                className="mmps-btn-3d-sm inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-amber-300 via-amber-400 to-orange-500 text-slate-950 border border-yellow-200 text-[10px] font-black cursor-pointer whitespace-nowrap"
-              >
-                <BookOpen className="w-3 h-3 shrink-0" />
-                <span>
-                  {lang === 'hi' ? 'यूज़र मैनुअल (PDF)' : 'User Manuals (PDF)'}
-                </span>
-              </button>
 
               {canAccessLiveBusGps && (
                 <button
@@ -1809,20 +1687,6 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     <span>{lang === 'hi' ? '🔔 स्कूल घंटी' : '🔔 School Bell'}</span>
                   </button>
                 )}
-
-              {/* Quick 1-Click Open Website Settings & Theme Studio Button (Only if permitted) */}
-              {allowedTabs.includes('website') && (
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('website')}
-                  className="mmps-btn-3d-sm inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-fuchsia-500 via-pink-600 to-purple-900 text-white border border-fuchsia-200/80 text-[10px] font-black cursor-pointer whitespace-nowrap"
-                >
-                  <Globe className="w-3 h-3 text-amber-200 shrink-0" />
-                  <span>
-                    {lang === 'hi' ? '🌐 वेबसाइट सेटिंग व थीम्स' : '🌐 Website Settings & Themes'}
-                  </span>
-                </button>
-              )}
 
               {/* Quick 1-Click Unified Master Settings Shortcut */}
               {allowedTabs.includes('settings') && (

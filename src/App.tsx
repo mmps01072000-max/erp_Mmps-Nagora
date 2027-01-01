@@ -30,9 +30,11 @@ import { OfflineIndicator } from './components/PWAControls';
 import { SchoolBellRunner } from './components/SchoolBellRunner';
 import { InstantSaveBanner } from './components/InstantSaveBanner';
 import { RoyalModuleLauncher } from './components/RoyalModuleLauncher';
-import { ActiveTab } from './types/erp';
+import { FloatingDraggableLiveWatch } from './components/LiveCalendarWatch';
+import { ActiveTab, LiveWatchStyleId } from './types/erp';
 import { getBrowserRouteSegments } from './lib/routeUtils';
 import { getAllowedTabsForRole } from './lib/permissionsUtils';
+import { getMergedWebsiteConfig } from './lib/websiteThemeUtils';
 import { loadDriverDeviceProfile, saveDriverDeviceProfile } from './lib/busTrackingSync';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
@@ -103,7 +105,14 @@ const VALID_ACTIVE_TABS: ActiveTab[] = [
 ];
 
 function ErpWorkspace() {
-  const { userRole, accessControl } = useErp();
+  const {
+    userRole,
+    accessControl,
+    lang,
+    activeSession,
+    coreDirectory,
+    updateCoreDirectory,
+  } = useErp();
   const [activeTab, setActiveTab] = useState<ActiveTab>(() => {
     const segs = getBrowserRouteSegments();
     if (
@@ -125,11 +134,44 @@ function ErpWorkspace() {
     }
   }, [userRole, allowedTabs, activeTab]);
 
+  const clockCfg = getMergedWebsiteConfig(
+    coreDirectory.websiteConfig,
+    coreDirectory.settings.activeAcademicYear || activeSession
+  );
+
+  const movableLiveWatchNode =
+    clockCfg.showErpClock !== false ? (
+      <FloatingDraggableLiveWatch
+        styleId={clockCfg.erpClockStyle || 'LED_DIGITAL'}
+        lang={lang}
+        use24Hour={Boolean(clockCfg.clockUse24Hour)}
+        showSeconds={clockCfg.clockShowSeconds !== false}
+        onPersistSchoolStyle={
+          userRole === 'SUPER_ADMIN' || userRole === 'ADMIN'
+            ? (nextStyle: LiveWatchStyleId) => {
+                updateCoreDirectory((prev) => ({
+                  ...prev,
+                  websiteConfig: {
+                    ...getMergedWebsiteConfig(
+                      prev.websiteConfig,
+                      prev.settings.activeAcademicYear || activeSession
+                    ),
+                    erpClockStyle: nextStyle,
+                    updatedAt: new Date().toISOString(),
+                  },
+                }));
+              }
+            : undefined
+        }
+      />
+    ) : null;
+
   // Dedicated Student Portal for Student / Parent Logins
   if (userRole === 'STUDENT') {
     return (
       <>
         <StudentPortalView />
+        {movableLiveWatchNode}
         <InstantSaveBanner />
       </>
     );
@@ -233,6 +275,7 @@ function ErpWorkspace() {
           </RoyalModuleLauncher>
         )}
       </Layout>
+      {movableLiveWatchNode}
       <SchoolBellRunner />
       <InstantSaveBanner />
     </>

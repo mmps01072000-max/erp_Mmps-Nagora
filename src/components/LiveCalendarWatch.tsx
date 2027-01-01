@@ -1,5 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, Clock, Sparkles, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Lock,
+  Maximize2,
+  Minimize2,
+  Move,
+  RotateCcw,
+  Sparkles,
+  Unlock,
+  X,
+} from 'lucide-react';
 import { LiveWatchStyleId } from '../types/erp';
 
 export interface LiveWatchStyleOption {
@@ -106,6 +119,10 @@ export const LiveCalendarWatch: React.FC<LiveCalendarWatchProps> = ({
   const [now, setNow] = useState<Date>(() => new Date());
   const [localStyleOverride, setLocalStyleOverride] = useState<LiveWatchStyleId | null>(null);
   const [calendarOpen, setCalendarOpen] = useState<boolean>(false);
+  const [popoverAlign, setPopoverAlign] = useState<{ openUp: boolean; alignLeft: boolean }>({
+    openUp: false,
+    alignLeft: false,
+  });
   const [calMonth, setCalMonth] = useState<number>(() => new Date().getMonth());
   const [calYear, setCalYear] = useState<number>(() => new Date().getFullYear());
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -171,6 +188,13 @@ export const LiveCalendarWatch: React.FC<LiveCalendarWatchProps> = ({
 
   const handleToggleCalendar = () => {
     if (disableCalendarPopover) return;
+    if (!calendarOpen && containerRef.current && typeof window !== 'undefined') {
+      const rect = containerRef.current.getBoundingClientRect();
+      setPopoverAlign({
+        openUp: rect.bottom + 310 > window.innerHeight && rect.top > 280,
+        alignLeft: rect.left < window.innerWidth / 2,
+      });
+    }
     setCalMonth(now.getMonth());
     setCalYear(now.getFullYear());
     setCalendarOpen((prev) => !prev);
@@ -485,9 +509,13 @@ export const LiveCalendarWatch: React.FC<LiveCalendarWatchProps> = ({
         </button>
       )}
 
-      {/* Interactive Live Monthly Calendar Popover */}
+      {/* Interactive Live Monthly Calendar Popover (Auto-Aligns Within Viewport) */}
       {calendarOpen && (
-        <div className="absolute right-0 top-full mt-2 z-50 w-72 rounded-2xl bg-white text-slate-900 border-2 border-[#0B1D51] shadow-2xl overflow-hidden">
+        <div
+          className={`absolute z-50 w-72 rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border-2 border-[#0B1D51] dark:border-amber-400/70 shadow-2xl overflow-hidden ${
+            popoverAlign.openUp ? 'bottom-full mb-2' : 'top-full mt-2'
+          } ${popoverAlign.alignLeft ? 'left-0' : 'right-0'}`}
+        >
           <div className="bg-gradient-to-r from-[#0B1D51] via-[#132C7A] to-[#D90429] text-white px-3.5 py-2.5 flex items-center justify-between">
             <div>
               <div className="text-xs font-black text-amber-300">
@@ -511,7 +539,7 @@ export const LiveCalendarWatch: React.FC<LiveCalendarWatchProps> = ({
               <button
                 type="button"
                 onClick={() => shiftMonth(-1)}
-                className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
@@ -521,22 +549,22 @@ export const LiveCalendarWatch: React.FC<LiveCalendarWatchProps> = ({
                   setCalMonth(now.getMonth());
                   setCalYear(now.getFullYear());
                 }}
-                className="px-2.5 py-0.5 rounded-md bg-amber-100 text-amber-900 text-[11px] font-black cursor-pointer"
+                className="px-2.5 py-0.5 rounded-md bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-200 text-[11px] font-black cursor-pointer"
               >
                 {lang === 'hi' ? 'आज (Today)' : 'Today'}
               </button>
               <button
                 type="button"
                 onClick={() => shiftMonth(1)}
-                className="p-1 rounded-lg bg-slate-100 hover:bg-slate-200 cursor-pointer"
+                className="p-1 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-black text-slate-500">
+            <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-black text-slate-500 dark:text-slate-400">
               {(lang === 'hi' ? HI_SHORT_DAYS : EN_SHORT_DAYS).map((d, i) => (
-                <div key={d} className={i === 0 ? 'text-red-600' : ''}>
+                <div key={d} className={i === 0 ? 'text-red-600 dark:text-rose-400' : ''}>
                   {d}
                 </div>
               ))}
@@ -559,8 +587,8 @@ export const LiveCalendarWatch: React.FC<LiveCalendarWatchProps> = ({
                       isToday
                         ? 'bg-[#D90429] text-white font-black ring-2 ring-amber-400 shadow-xs'
                         : isSunday
-                        ? 'text-red-600 bg-rose-50/70'
-                        : 'text-slate-800 hover:bg-slate-100'
+                        ? 'text-red-600 dark:text-rose-400 bg-rose-50/70 dark:bg-rose-950/40'
+                        : 'text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800'
                     }`}
                   >
                     {day}
@@ -574,3 +602,312 @@ export const LiveCalendarWatch: React.FC<LiveCalendarWatchProps> = ({
     </div>
   );
 };
+
+// ============================================================================
+// Floating Draggable / Movable Live Calendar Watch (Shown Across ALL Logins)
+// ============================================================================
+const FLOATING_WATCH_STORAGE_KEY = 'mmps_floating_watch_pos_v1';
+const LOCAL_WATCH_STYLE_KEY = 'mmps_local_watch_style_v1';
+
+interface SavedFloatingWatchState {
+  x: number;
+  y: number;
+  locked: boolean;
+  minimized: boolean;
+}
+
+export interface FloatingDraggableLiveWatchProps {
+  styleId: LiveWatchStyleId;
+  lang: 'en' | 'hi';
+  use24Hour?: boolean;
+  showSeconds?: boolean;
+  onPersistSchoolStyle?: (nextStyle: LiveWatchStyleId) => void;
+}
+
+export const FloatingDraggableLiveWatch: React.FC<FloatingDraggableLiveWatchProps> = ({
+  styleId,
+  lang,
+  use24Hour = false,
+  showSeconds = true,
+  onPersistSchoolStyle,
+}) => {
+  const widgetRef = useRef<HTMLDivElement | null>(null);
+  const dragMetaRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    originX: number;
+    originY: number;
+    moved: boolean;
+  } | null>(null);
+
+  const getDefaultPos = useCallback((): { x: number; y: number } => {
+    if (typeof window === 'undefined') return { x: 24, y: 80 };
+    const w = Math.min(285, window.innerWidth - 20);
+    return {
+      x: Math.max(12, window.innerWidth - w - 18),
+      y: Math.max(12, window.innerHeight - 66),
+    };
+  }, []);
+
+  const [pos, setPos] = useState<{ x: number; y: number }>(() => {
+    if (typeof window === 'undefined') return { x: 24, y: 80 };
+    try {
+      const raw = window.localStorage.getItem(FLOATING_WATCH_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SavedFloatingWatchState>;
+        if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+          return {
+            x: Math.max(8, Math.min(parsed.x, window.innerWidth - 110)),
+            y: Math.max(8, Math.min(parsed.y, window.innerHeight - 54)),
+          };
+        }
+      }
+    } catch {
+      // Ignore storage error
+    }
+    return getDefaultPos();
+  });
+
+  const [locked, setLocked] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const raw = window.localStorage.getItem(FLOATING_WATCH_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SavedFloatingWatchState>;
+        return Boolean(parsed.locked);
+      }
+    } catch {
+      // Ignore
+    }
+    return false;
+  });
+
+  const [minimized, setMinimized] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const raw = window.localStorage.getItem(FLOATING_WATCH_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<SavedFloatingWatchState>;
+        return Boolean(parsed.minimized);
+      }
+    } catch {
+      // Ignore
+    }
+    return false;
+  });
+
+  const [isDragging, setIsDragging] = useState(false);
+  const [userLocalStyle, setUserLocalStyle] = useState<LiveWatchStyleId | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const saved = window.localStorage.getItem(LOCAL_WATCH_STYLE_KEY) as LiveWatchStyleId | null;
+      if (saved && LIVE_WATCH_STYLE_OPTIONS.some((o) => o.id === saved)) return saved;
+    } catch {
+      // Ignore
+    }
+    return null;
+  });
+
+  const effectiveStyleId: LiveWatchStyleId = userLocalStyle || styleId || 'LED_DIGITAL';
+
+  const clampToViewport = useCallback((nextX: number, nextY: number) => {
+    if (typeof window === 'undefined') return { x: nextX, y: nextY };
+    const rect = widgetRef.current?.getBoundingClientRect();
+    const width = rect?.width || 250;
+    const height = rect?.height || 50;
+    const maxX = Math.max(8, window.innerWidth - width - 8);
+    const maxY = Math.max(8, window.innerHeight - height - 8);
+    return {
+      x: Math.max(8, Math.min(nextX, maxX)),
+      y: Math.max(8, Math.min(nextY, maxY)),
+    };
+  }, []);
+
+  // Persist position/lock/minimized state
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    try {
+      const payload: SavedFloatingWatchState = { x: pos.x, y: pos.y, locked, minimized };
+      window.localStorage.setItem(FLOATING_WATCH_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore
+    }
+  }, [pos, locked, minimized]);
+
+  // Keep inside viewport on screen resize or mobile rotation
+  useEffect(() => {
+    const onResize = () => {
+      setPos((prev) => clampToViewport(prev.x, prev.y));
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, [clampToViewport]);
+
+  const handleDragPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (locked) return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragMetaRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      originX: pos.x,
+      originY: pos.y,
+      moved: false,
+    };
+    setIsDragging(true);
+  };
+
+  const handleDragPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const meta = dragMetaRef.current;
+    if (!meta || !meta.active || meta.pointerId !== e.pointerId) return;
+    const dx = e.clientX - meta.startClientX;
+    const dy = e.clientY - meta.startClientY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) {
+      meta.moved = true;
+    }
+    const clamped = clampToViewport(meta.originX + dx, meta.originY + dy);
+    setPos(clamped);
+  };
+
+  const handleDragPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    const meta = dragMetaRef.current;
+    if (!meta || meta.pointerId !== e.pointerId) return;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    dragMetaRef.current = null;
+    setIsDragging(false);
+  };
+
+  const handleResetPos = () => {
+    const def = getDefaultPos();
+    setPos(clampToViewport(def.x, def.y));
+  };
+
+  const handleCycleWatchStyle = (nextStyle: LiveWatchStyleId) => {
+    setUserLocalStyle(nextStyle);
+    try {
+      window.localStorage.setItem(LOCAL_WATCH_STYLE_KEY, nextStyle);
+    } catch {
+      // Ignore
+    }
+    if (onPersistSchoolStyle) {
+      onPersistSchoolStyle(nextStyle);
+    }
+  };
+
+  return (
+    <div
+      ref={widgetRef}
+      style={{
+        transform: `translate3d(${Math.round(pos.x)}px, ${Math.round(pos.y)}px, 0)`,
+      }}
+      className={`fixed top-0 left-0 z-40 no-print select-none ${
+        isDragging ? 'opacity-95 shadow-2xl scale-[1.02]' : 'shadow-lg'
+      } rounded-2xl bg-white/92 dark:bg-slate-900/92 backdrop-blur-md border border-amber-400/80 dark:border-amber-400/60 p-1 flex items-center gap-1 transition-shadow`}
+    >
+      {/* Dedicated Drag / Move Handle (Mouse & Touch) */}
+      <button
+        type="button"
+        onPointerDown={handleDragPointerDown}
+        onPointerMove={handleDragPointerMove}
+        onPointerUp={handleDragPointerUp}
+        onPointerCancel={handleDragPointerUp}
+        title={
+          locked
+            ? lang === 'hi'
+              ? 'घड़ी लॉक है — खिसकाने के लिए पहले अनलॉक करें'
+              : 'Watch is locked — unlock to move'
+            : lang === 'hi'
+            ? 'पकड़कर स्क्रीन पर कहीं भी खाली जगह पर ले जाएँ (Drag to Move)'
+            : 'Drag & Move Watch to any empty space on screen'
+        }
+        style={{ touchAction: 'none' }}
+        className={`mmps-no-3d inline-flex items-center justify-center w-6 h-8 rounded-xl border transition-colors shrink-0 ${
+          locked
+            ? 'bg-slate-100 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-400 cursor-not-allowed'
+            : isDragging
+            ? 'bg-amber-400 border-amber-500 text-slate-950 cursor-grabbing'
+            : 'bg-amber-50 dark:bg-slate-800 border-amber-300/80 dark:border-slate-600 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-slate-700 cursor-grab'
+        }`}
+        aria-label={lang === 'hi' ? 'घड़ी खिसकाएँ' : 'Drag to move live watch'}
+      >
+        <Move className="w-3.5 h-3.5" />
+      </button>
+
+      {minimized ? (
+        <button
+          type="button"
+          onClick={() => setMinimized(false)}
+          title={lang === 'hi' ? 'लाइव कैलेंडर घड़ी खोलें' : 'Expand Live Calendar Watch'}
+          className="mmps-no-3d inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-[#0B1D51] text-amber-300 text-[11px] font-black cursor-pointer"
+        >
+          <Clock className="w-3.5 h-3.5" />
+          <span>{lang === 'hi' ? 'घड़ी' : 'Watch'}</span>
+          <Maximize2 className="w-3 h-3 text-white/80" />
+        </button>
+      ) : (
+        <>
+          <LiveCalendarWatch
+            styleId={effectiveStyleId}
+            lang={lang}
+            use24Hour={use24Hour}
+            showSeconds={showSeconds}
+            compact
+            allowQuickCycle
+            onCycleStyle={handleCycleWatchStyle}
+          />
+
+          <div className="flex flex-col gap-0.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setLocked((prev) => !prev)}
+              title={
+                locked
+                  ? lang === 'hi'
+                    ? 'अनलॉक करें (घड़ी मूव करने के लिए)'
+                    : 'Unlock Watch Position'
+                  : lang === 'hi'
+                  ? 'इस जगह पर लॉक / पिन करें'
+                  : 'Lock / Pin Watch Here'
+              }
+              className={`mmps-no-3d p-1 rounded-md border text-[10px] cursor-pointer transition-colors ${
+                locked
+                  ? 'bg-emerald-600 text-white border-emerald-700'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700'
+              }`}
+            >
+              {locked ? <Lock className="w-2.5 h-2.5" /> : <Unlock className="w-2.5 h-2.5" />}
+            </button>
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={handleResetPos}
+                title={lang === 'hi' ? 'डिफ़ॉल्ट स्थान पर वापस लाएँ' : 'Reset Position'}
+                className="mmps-no-3d p-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <RotateCcw className="w-2.5 h-2.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMinimized(true)}
+                title={lang === 'hi' ? 'छोटा करें' : 'Minimize Watch'}
+                className="mmps-no-3d p-1 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+              >
+                <Minimize2 className="w-2.5 h-2.5" />
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+};
+

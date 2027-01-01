@@ -2,6 +2,10 @@ import { createRoot } from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
+import { applyColorMode, getInitialColorMode } from './lib/themeModeUtils';
+
+// Sync saved ERP Day / Dark Mode immediately before React mounts
+applyColorMode(getInitialColorMode(), false);
 
 // Prevent React NotFoundError ("Failed to execute 'removeChild' / 'insertBefore' on 'Node'")
 // caused when mobile Chrome Auto-Translate, browser extensions, or map overlays wrap/move DOM nodes.

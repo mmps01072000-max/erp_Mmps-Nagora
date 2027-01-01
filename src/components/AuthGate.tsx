@@ -1877,18 +1877,6 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                 <span>{lang === 'hi' ? 'बस ड्राइवर ऐप' : 'Bus Driver App'}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  websiteSoundEngine.playClick('nav');
-                  setManualModalOpen(true);
-                }}
-                className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-extrabold text-white bg-gradient-to-b from-[#2563eb] via-[#1d4ed8] to-[#1e3a8a] border border-[#93c5fd]/70 cursor-pointer whitespace-nowrap"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-amber-200 shrink-0" />
-                <span>{lang === 'hi' ? 'यूज़र मैनुअल' : 'User Manuals'}</span>
-              </button>
-
               {/* Royal HI | EN Pill Toggle matching Cashbook Header */}
               <div className="inline-flex items-center p-0.5 rounded-full bg-[#3f0c09]/80 border border-[#f5c46b]/60 shadow-inner">
                 <button
@@ -2088,17 +2076,21 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </h2>
                 </div>
 
-                {/* Multi-School Selector Dropdown on Login Card (if multiple schools registered) */}
-                {schoolsRegistry.length > 1 && (
-                  <div className="mb-4 p-3 rounded-xl bg-[#fff8e6] border-2 border-[#e5c175]">
-                    <label className="flex items-center justify-between text-[11px] font-extrabold text-[#7a1e14] mb-1.5">
+                {/* Multi-School Selector Dropdown on Login Screen */}
+                {schoolsRegistry.length >= 1 && (
+                  <div className="mb-4 p-3 rounded-xl bg-[#fff8e6] dark:bg-slate-800/90 border-2 border-[#e5c175] dark:border-amber-500/50">
+                    <label className="flex items-center justify-between text-[11px] font-extrabold text-[#7a1e14] dark:text-amber-300 mb-1.5">
                       <span className="inline-flex items-center gap-1.5">
-                        <Building2 className="w-3.5 h-3.5 text-[#c95615]" />
+                        <Building2 className="w-3.5 h-3.5 text-[#c95615] dark:text-amber-400" />
                         <span>
                           {lang === 'hi'
                             ? '🏫 अपना विद्यालय चुनें (Select School):'
                             : '🏫 Select Your School:'}
                         </span>
+                      </span>
+                      <span className="text-[10px] font-mono text-[#9b2615] dark:text-amber-200">
+                        {schoolsRegistry.length}{' '}
+                        {lang === 'hi' ? 'विद्यालय' : schoolsRegistry.length > 1 ? 'Schools' : 'School'}
                       </span>
                     </label>
                     <select
@@ -2112,7 +2104,7 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                           setPinCode('');
                         }
                       }}
-                      className="w-full h-9 px-3 text-xs font-extrabold bg-white border-2 border-[#dfbe79] rounded-xl text-[#4a1806] focus:outline-none focus:border-[#9b2615] cursor-pointer"
+                      className="w-full h-9 px-3 text-xs font-extrabold bg-white dark:bg-slate-900 border-2 border-[#dfbe79] dark:border-slate-600 rounded-xl text-[#4a1806] dark:text-slate-100 focus:outline-none focus:border-[#9b2615] cursor-pointer"
                     >
                       {schoolsRegistry.map((sch, idx) => (
                         <option key={sch.id} value={sch.id}>
