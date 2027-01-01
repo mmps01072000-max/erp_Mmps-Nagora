@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers, Eye, EyeOff, IndianRupee, Database, Zap, Building2 } from 'lucide-react';
+import { ShieldCheck, RefreshCw, Plus, Trash2, Camera, KeyRound, Download, Upload, AlertTriangle, CheckCircle2, Edit2, Save, RotateCcw, Globe, Copy, ExternalLink, Check, Layers, Eye, EyeOff, IndianRupee, Database, Zap, Building2, BookOpen } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { SetupMigrationGuidePanel } from './SetupMigrationGuidePanel';
 import {
   ActiveTab,
   DEFAULT_PORTAL_PASSWORD,
@@ -138,6 +139,7 @@ export const AdminCenterView: React.FC = () => {
   const [salaryVisSearch, setSalaryVisSearch] = useState('');
   const [showSyncConfirm, setShowSyncConfirm] = useState(false);
   const [credSyncNotice, setCredSyncNotice] = useState<string | null>(null);
+  const [guideOpenTrigger, setGuideOpenTrigger] = useState(0);
 
   const isSuperAdmin = userRole === 'SUPER_ADMIN';
   const portalPerms: PortalSelfServicePermissions = {
@@ -690,6 +692,22 @@ export const AdminCenterView: React.FC = () => {
 
           <button
             type="button"
+            onClick={() => {
+              setGuideOpenTrigger((n) => n + 1);
+              setTimeout(() => {
+                document
+                  .getElementById('mmps-setup-migration-guide')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 40);
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-amber-300" />
+            <span>Setup &amp; Migration Guide</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleForceSync}
             disabled={syncingNow}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold cursor-pointer shadow-sm"
@@ -805,6 +823,13 @@ export const AdminCenterView: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* 0.35 Permanent ERP Setup & Migration Handbook (GitHub, ZIP, Hostinger, Domain, Firebase) */}
+      <SetupMigrationGuidePanel
+        schoolName={coreDirectory.settings.schoolName || 'Madani Memorial Public School'}
+        adminEmail={SUPER_ADMIN_EMAIL}
+        openTrigger={guideOpenTrigger}
+      />
 
       {/* 0.4 ⚡ Instant 0.2s Row-Level PostgreSQL Engine (Zero-Conflict Multi-Staff Sync) */}
       <div
