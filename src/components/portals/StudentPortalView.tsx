@@ -92,7 +92,7 @@ import {
   MarksheetTemplateRenderer,
 } from '../MarksheetTemplateRenderer';
 import { FeeRecord, OnlineFeePaymentRequest } from '../../types/erp';
-import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
+import { PortalNoticeBoardList } from '../PortalNoticeBoardList';
 import { UserManualPdfModal } from '../manual/UserManualPdfModal';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { getTodayWeekdayName } from '../../lib/teacherAssignmentUtils';
@@ -2845,17 +2845,14 @@ export const StudentPortalView: React.FC = () => {
                     </span>
                   </div>
 
-                  {/* Official School Notice Paper List (Both Hindi and English + Print + Attachments) */}
-                  <div className="space-y-4 max-h-[460px] overflow-y-auto pr-1">
-                    {studentNotices.slice(0, 8).map((notice) => (
-                      <OfficialSchoolNoticeCard
-                        key={notice.id}
-                        notice={notice}
-                        settings={coreDirectory.settings}
-                        mediaCache={mediaCache}
-                        lang={lang}
-                      />
-                    ))}
+                  {/* Latest Notice Expanded + Older Notices Minimized in Clickable List */}
+                  <div className="max-h-[520px] overflow-y-auto pr-1">
+                    <PortalNoticeBoardList
+                      notices={studentNotices}
+                      settings={coreDirectory.settings}
+                      mediaCache={mediaCache}
+                      lang={lang}
+                    />
                   </div>
                 </div>
 
@@ -4792,23 +4789,14 @@ export const StudentPortalView: React.FC = () => {
                           : '📢 School Notice Board'}
                       </span>
                     </h3>
-                    {studentNotices.length === 0 ? (
-                      <p className="text-xs text-slate-500 py-4 text-center">
-                        No active notices posted.
-                      </p>
-                    ) : (
-                      <div className="space-y-4 max-h-[540px] overflow-y-auto pr-1">
-                        {studentNotices.map((n) => (
-                          <OfficialSchoolNoticeCard
-                            key={n.id}
-                            notice={n}
-                            settings={coreDirectory.settings}
-                            mediaCache={mediaCache}
-                            lang={lang}
-                          />
-                        ))}
-                      </div>
-                    )}
+                    <div className="max-h-[580px] overflow-y-auto pr-1">
+                      <PortalNoticeBoardList
+                        notices={studentNotices}
+                        settings={coreDirectory.settings}
+                        mediaCache={mediaCache}
+                        lang={lang}
+                      />
+                    </div>
                   </div>
 
                   {/* Student Leave Application */}

@@ -61,7 +61,7 @@ import { getAllowedTabsForRole, isSubTabAllowedForRole } from '../../lib/permiss
 import { dispatchModuleSubTab, MODULE_SUB_MENUS, SubTabSelectEventDetail } from '../Layout';
 import { SCHOOL_ID } from '../../lib/firebase';
 import { isBusTelemetryLive, subscribeLiveBusTracking } from '../../lib/busTrackingSync';
-import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
+import { PortalNoticeBoardList } from '../PortalNoticeBoardList';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS } from '../../lib/academicAutoGenerators';
 import { formatMonthLabel, getMonthDayColumns } from '../../lib/attendanceRegisterUtils';
 import { printElementWithStyles } from '../../lib/printUtils';
@@ -595,11 +595,11 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
     }
   };
 
-  // School Notices for Teacher (Both Hindi & English)
+  // School Notices for Teacher (Both Hindi & English, newest first)
   const bilingualNotices = useMemo(() => {
-    const list = (coreDirectory.notices || []).filter(
-      (n) => !n.targetRole || n.targetRole === 'ALL' || n.targetRole === 'TEACHER'
-    );
+    const list = (coreDirectory.notices || [])
+      .filter((n) => !n.targetRole || n.targetRole === 'ALL' || n.targetRole === 'TEACHER')
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
     return list.length > 0 ? list : DEFAULT_BILINGUAL_SCHOOL_NOTICES;
   }, [coreDirectory.notices]);
 
@@ -1928,16 +1928,13 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             </span>
           </div>
 
-          <div className="p-3.5 space-y-4 max-h-[460px] overflow-y-auto flex-1 bg-gradient-to-b from-amber-50/40 to-white">
-            {bilingualNotices.map((n) => (
-              <OfficialSchoolNoticeCard
-                key={n.id}
-                notice={n}
-                settings={coreDirectory.settings}
-                mediaCache={mediaCache}
-                lang={lang}
-              />
-            ))}
+          <div className="p-3.5 max-h-[520px] overflow-y-auto flex-1 bg-gradient-to-b from-amber-50/40 to-white">
+            <PortalNoticeBoardList
+              notices={bilingualNotices}
+              settings={coreDirectory.settings}
+              mediaCache={mediaCache}
+              lang={lang}
+            />
           </div>
         </div>
       </div>
