@@ -53,7 +53,7 @@ import {
   resolveDocumentLogo,
   resolveMediaUri,
 } from '../lib/mediaUtils';
-import { resolveBrandSizing } from '../lib/brandSizingUtils';
+import { getHeaderBarBannerStyle, resolveBrandSizing } from '../lib/brandSizingUtils';
 
 const KPI_GRADIENTS: Record<string, string> = {
   teal: 'bg-gradient-to-b from-[#17969e] to-[#0e6b73]',
@@ -463,16 +463,12 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
                   referrerPolicy="no-referrer"
                 />
               </div>
-              <div className="hidden md:flex bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-xs shrink-0">
+              <div className="hidden md:flex bg-white rounded-lg px-1.5 py-0.5 border border-amber-300/90 shadow-xs shrink min-w-0 overflow-hidden">
                 <img
                   src={brandNameBannerSrc}
                   alt={schoolName}
-                  style={{
-                    width: `${brandSizing.headerBarWidthPx}px`,
-                    height: `${brandSizing.headerBarHeightPx}px`,
-                    objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
-                  }}
-                  className="block max-w-[280px]"
+                  style={getHeaderBarBannerStyle(brandSizing)}
+                  className="block"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -680,16 +676,12 @@ export const RoyalModuleLauncher: React.FC<RoyalModuleLauncherProps> = ({
                 referrerPolicy="no-referrer"
               />
             </div>
-            <div className="hidden md:flex bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-xs shrink-0">
+            <div className="hidden md:flex bg-white rounded-lg px-1.5 py-0.5 border border-amber-300/90 shadow-xs shrink min-w-0 overflow-hidden">
               <img
                 src={brandNameBannerSrc}
                 alt={schoolName}
-                style={{
-                  width: `${brandSizing.headerBarWidthPx}px`,
-                  height: `${brandSizing.headerBarHeightPx}px`,
-                  objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
-                }}
-                className="block max-w-[280px]"
+                style={getHeaderBarBannerStyle(brandSizing)}
+                className="block"
                 referrerPolicy="no-referrer"
               />
             </div>

@@ -712,6 +712,61 @@ export function normalizeFinanceData(
       ? raw.cashbookExtras
       : undefined;
 
+  const seenOnl = new Set<string>();
+  const onlinePaymentRequests = asArray<Record<string, unknown>>(
+    raw.onlinePaymentRequests,
+    []
+  ).map((obj, idx) => ({
+    ...obj,
+    id: ensureUniqueId(obj.id ?? obj.requestNo, 'onlpay', idx, seenOnl),
+    requestNo: String(obj.requestNo ?? `ONL-${idx + 1}`),
+    studentId: String(obj.studentId ?? ''),
+    admissionNo: String(obj.admissionNo ?? ''),
+    studentName: String(obj.studentName ?? ''),
+    fatherName: obj.fatherName ? String(obj.fatherName) : undefined,
+    className: String(obj.className ?? ''),
+    academicYear: String(obj.academicYear ?? ''),
+    amount: Number(obj.amount ?? 0),
+    paymentApp: (
+      ['PhonePe', 'Google Pay', 'Paytm', 'BHIM / Bank UPI', 'Bank Transfer (NEFT/IMPS)'].includes(
+        String(obj.paymentApp)
+      )
+        ? String(obj.paymentApp)
+        : 'PhonePe'
+    ) as 'PhonePe' | 'Google Pay' | 'Paytm' | 'BHIM / Bank UPI' | 'Bank Transfer (NEFT/IMPS)',
+    utrNumber: String(obj.utrNumber ?? ''),
+    paidDate: String(obj.paidDate ?? ''),
+    submittedAt: String(obj.submittedAt ?? ''),
+    payerPhone: obj.payerPhone ? String(obj.payerPhone) : undefined,
+    feeMonthsNote: obj.feeMonthsNote ? String(obj.feeMonthsNote) : undefined,
+    screenshotDataUri: obj.screenshotDataUri ? String(obj.screenshotDataUri) : undefined,
+    status: (['PENDING', 'APPROVED', 'REJECTED'].includes(String(obj.status))
+      ? String(obj.status)
+      : 'PENDING') as 'PENDING' | 'APPROVED' | 'REJECTED',
+    reviewedBy: obj.reviewedBy ? String(obj.reviewedBy) : undefined,
+    reviewedAt: obj.reviewedAt ? String(obj.reviewedAt) : undefined,
+    rejectionReason: obj.rejectionReason ? String(obj.rejectionReason) : undefined,
+    generatedReceiptNo: obj.generatedReceiptNo ? String(obj.generatedReceiptNo) : undefined,
+    generatedFeeRecordId: obj.generatedFeeRecordId ? String(obj.generatedFeeRecordId) : undefined,
+    isSiblingCombined: Boolean(obj.isSiblingCombined),
+    familyId: obj.familyId ? String(obj.familyId) : undefined,
+    siblingAllocations: Array.isArray(obj.siblingAllocations)
+      ? obj.siblingAllocations
+          .filter((s): s is Record<string, unknown> => Boolean(s && typeof s === 'object'))
+          .map((s) => ({
+            studentId: String(s.studentId ?? ''),
+            admissionNo: String(s.admissionNo ?? ''),
+            studentName: String(s.studentName ?? ''),
+            className: String(s.className ?? ''),
+            amount: Number(s.amount ?? 0),
+            balanceBefore: s.balanceBefore !== undefined ? Number(s.balanceBefore) : undefined,
+          }))
+      : undefined,
+    generatedFeeRecordIds: Array.isArray(obj.generatedFeeRecordIds)
+      ? obj.generatedFeeRecordIds.map((id) => String(id))
+      : undefined,
+  }));
+
   return stripUndefinedDeep({
     feeRecords,
     feeStructures,
@@ -719,6 +774,7 @@ export function normalizeFinanceData(
     salaries,
     incomeRecords,
     ...(rawExtras ? { cashbookExtras: rawExtras } : {}),
+    onlinePaymentRequests,
   });
 }
 

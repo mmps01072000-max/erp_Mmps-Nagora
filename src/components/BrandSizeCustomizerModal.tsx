@@ -17,6 +17,7 @@ import { BrandFitMode, SchoolBrandSizingConfig } from '../types/erp';
 import {
   BRAND_SIZING_PRESETS,
   DEFAULT_BRAND_SIZING,
+  getBannerImgStyle,
   resolveBrandSizing,
 } from '../lib/brandSizingUtils';
 import {
@@ -119,7 +120,7 @@ export const BrandSizeCustomizerModal: React.FC<BrandSizeCustomizerModalProps> =
       }
 
       if (axis === 'y' || axis === 'both') {
-        const maxH = section === 'website' ? 220 : 160;
+        const maxH = section === 'website' ? 260 : 180;
         const minH = section === 'dashboard' ? 44 : 50;
         const nextH = Math.min(maxH, Math.max(minH, Math.round(initialH + dy)));
         if (section === 'website') patch.websiteHeightPx = nextH;
@@ -340,16 +341,12 @@ export const BrandSizeCustomizerModal: React.FC<BrandSizeCustomizerModalProps> =
               <div className="flex-1 min-w-0 flex justify-center">
                 <div
                   style={{ width: `${activeWidthPct}%` }}
-                  className="relative group bg-white rounded-xl p-2 border-2 border-amber-400 shadow-lg select-none"
+                  className="relative group bg-white rounded-xl p-1.5 border-2 border-amber-400 shadow-lg select-none"
                 >
                   <img
                     src={brandBanner}
                     alt="Two-Color School Name"
-                    style={{
-                      width: '100%',
-                      height: `${activeHeightPx}px`,
-                      objectFit: activeFitMode === 'STRETCH' ? 'fill' : 'contain',
-                    }}
+                    style={getBannerImgStyle(activeFitMode, activeHeightPx)}
                     className="block pointer-events-none"
                   />
 
@@ -421,7 +418,7 @@ export const BrandSizeCustomizerModal: React.FC<BrandSizeCustomizerModalProps> =
               <input
                 type="range"
                 min={section === 'dashboard' ? 44 : 50}
-                max={section === 'website' ? 220 : 160}
+                max={section === 'website' ? 260 : 180}
                 value={activeHeightPx}
                 onChange={(e) => {
                   const v = Number(e.target.value);
@@ -509,7 +506,7 @@ export const BrandSizeCustomizerModal: React.FC<BrandSizeCustomizerModalProps> =
                   <input
                     type="range"
                     min={120}
-                    max={380}
+                    max={460}
                     value={sizing.headerBarWidthPx}
                     onChange={(e) => updateSizing({ headerBarWidthPx: Number(e.target.value) })}
                     className="w-full accent-amber-600 cursor-pointer"
@@ -517,15 +514,15 @@ export const BrandSizeCustomizerModal: React.FC<BrandSizeCustomizerModalProps> =
                   <input
                     type="range"
                     min={28}
-                    max={64}
+                    max={76}
                     value={sizing.headerBarHeightPx}
                     onChange={(e) => updateSizing({ headerBarHeightPx: Number(e.target.value) })}
                     className="w-full accent-indigo-600 cursor-pointer"
                   />
                 </div>
                 <div className="flex justify-between text-[10px] text-slate-500 font-semibold">
-                  <span>{lang === 'hi' ? 'चौड़ाई (120–380px)' : 'Width (120–380px)'}</span>
-                  <span>{lang === 'hi' ? 'ऊँचाई (28–64px)' : 'Height (28–64px)'}</span>
+                  <span>{lang === 'hi' ? 'चौड़ाई (120–460px)' : 'Width (120–460px)'}</span>
+                  <span>{lang === 'hi' ? 'ऊँचाई (28–76px)' : 'Height (28–76px)'}</span>
                 </div>
               </div>
             ) : (

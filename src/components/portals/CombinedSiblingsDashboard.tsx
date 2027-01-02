@@ -1,16 +1,20 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
   BookOpen,
   CalendarCheck,
+  CheckCircle2,
   Download,
+  Eye,
   FileCheck2,
   GraduationCap,
   IndianRupee,
   Printer,
+  ShieldCheck,
   User as UserIcon,
   Users,
+  X,
 } from 'lucide-react';
 import {
   AcademicOpsPayload,
@@ -19,6 +23,7 @@ import {
   FinanceDataPayload,
   Language,
   MediaDoc,
+  OnlineFeePaymentRequest,
   Student,
   StudentsDataPayload,
 } from '../../types/erp';
@@ -34,6 +39,7 @@ import { DEFAULT_MP_SCHOOL_HOLIDAYS, isSundayOrHoliday } from '../../lib/academi
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
 import { getPrimarySiblingMobile, normalizeValidFamilyId } from '../../lib/siblingUtils';
 import { HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
+import { StudentOnlineFeePayCard } from './StudentOnlineFeePayCard';
 
 interface CombinedSiblingsDashboardProps {
   lang: Language;
@@ -98,6 +104,107 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
   onSelectChild,
 }) => {
   const statementRef = useRef<HTMLDivElement>(null);
+  const familyReceiptRef = useRef<HTMLDivElement>(null);
+  const [previewFamilyReceipt, setPreviewFamilyReceipt] = useState<{
+    receiptNo: string;
+    paymentDate: string;
+    paymentMode: string;
+    collectedBy: string;
+    remarks?: string;
+    utrNumber?: string;
+    isOnlineVerified?: boolean;
+    items: Array<{
+      studentName: string;
+      admissionNo: string;
+      className: string;
+      amount: number;
+    }>;
+  } | null>(null);
+  const [savingFamilyPdf, setSavingFamilyPdf] = useState(false);
+
+  const openCombinedOnlineReceipt = (req: OnlineFeePaymentRequest) => {
+    const items =
+      req.isSiblingCombined && Array.isArray(req.siblingAllocations) && req.siblingAllocations.length > 0
+        ? req.siblingAllocations.map((a) => ({
+            studentName: a.studentName,
+            admissionNo: a.admissionNo,
+            className: a.className,
+            amount: a.amount,
+          }))
+        : [
+            {
+              studentName: req.studentName,
+              admissionNo: req.admissionNo,
+              className: req.className,
+              amount: req.amount,
+            },
+          ];
+
+    setPreviewFamilyReceipt({
+      receiptNo: req.generatedReceiptNo || req.requestNo,
+      paymentDate: req.paidDate,
+      paymentMode: req.paymentApp,
+      collectedBy: req.reviewedBy || 'School Office (Online Verified)',
+      remarks: req.feeMonthsNote || `Online ${req.paymentApp} · UTR: ${req.utrNumber}`,
+      utrNumber: req.utrNumber,
+      isOnlineVerified: true,
+      items,
+    });
+  };
+
+  const openReceiptFromFeeRow = (item: ChildSummaryRow['receipts'][number]) => {
+    const rec = item.record;
+    const linkedOnline = (financeData.onlinePaymentRequests || []).find(
+      (r) =>
+        r.status === 'APPROVED' &&
+        (r.generatedFeeRecordId === rec.id ||
+          r.generatedFeeRecordIds?.includes(rec.id) ||
+          (r.generatedReceiptNo && rec.receiptNo?.startsWith(r.generatedReceiptNo)))
+    );
+
+    if (linkedOnline) {
+      openCombinedOnlineReceipt(linkedOnline);
+      return;
+    }
+
+    const items =
+      rec.isSiblingCombined && Array.isArray(rec.siblingItems) && rec.siblingItems.length > 0
+        ? rec.siblingItems.map((si) => ({
+            studentName: si.studentName,
+            admissionNo: si.admissionNo,
+            className: si.className,
+            amount: Number(si.paidNowAmount ?? si.netAmount ?? 0),
+          }))
+        : [
+            {
+              studentName: item.childName,
+              admissionNo: rec.admissionNo || '',
+              className: item.childClass,
+              amount: item.studentPaidAmount,
+            },
+          ];
+
+    setPreviewFamilyReceipt({
+      receiptNo: rec.receiptNo,
+      paymentDate: rec.paymentDate,
+      paymentMode: rec.paymentMode,
+      collectedBy: rec.collectedBy || 'School Office',
+      remarks: rec.remarks,
+      isOnlineVerified: String(rec.receiptNo || '').startsWith('MMPS/ONL/'),
+      items,
+    });
+  };
+
+  const handleDownloadFamilyReceiptPdf = async () => {
+    if (!previewFamilyReceipt || !familyReceiptRef.current) return;
+    setSavingFamilyPdf(true);
+    try {
+      const safeNo = previewFamilyReceipt.receiptNo.replace(/[^a-zA-Z0-9_-]/g, '_');
+      await saveElementToPdf(familyReceiptRef.current, `Family_Fee_Receipt_${safeNo}`);
+    } finally {
+      setSavingFamilyPdf(false);
+    }
+  };
 
   const primaryMobile = useMemo(
     () => getPrimarySiblingMobile(siblings[0], siblings),
@@ -742,6 +849,7 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
                       <th className="p-2 text-left">{lang === 'hi' ? 'बच्चा / कक्षा' : 'Child / Class'}</th>
                       <th className="p-2 text-left">{lang === 'hi' ? 'माध्यम' : 'Mode'}</th>
                       <th className="p-2 text-right">{lang === 'hi' ? 'जमा राशि' : 'Paid'}</th>
+                      <th className="p-2 text-right no-print">{lang === 'hi' ? 'रसीद' : 'Receipt'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -761,6 +869,17 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
                         <td className="p-2 text-right font-mono font-black text-emerald-700">
                           {formatCurrency(item.studentPaidAmount)}
                         </td>
+                        <td className="p-2 text-right no-print">
+                          <button
+                            type="button"
+                            onClick={() => openReceiptFromFeeRow(item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[10.5px] font-bold cursor-pointer"
+                          >
+                            <Eye className="w-3 h-3" />
+                            <Download className="w-3 h-3" />
+                            <span>{lang === 'hi' ? 'देखें / PDF' : 'View / PDF'}</span>
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -770,6 +889,26 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
           )}
         </div>
       </div>
+
+      {/* COMBINED FAMILY ONLINE UPI FEE PAYMENT (1 UPI TRANSFER FOR ALL SIBLINGS) */}
+      {siblings[0] && (
+        <div id="combined-family-online-pay" className="no-print relative z-10">
+          <StudentOnlineFeePayCard
+            student={siblings[0]}
+            balanceDue={familyTotals.totalPending}
+            activeSession={activeSession}
+            familyId={sharedFamilyId}
+            familySiblings={childRows.map((r) => ({
+              student: r.student,
+              balanceDue: r.balanceDue,
+            }))}
+            onViewApprovedReceipt={openCombinedOnlineReceipt}
+            onPrintApprovedReceipt={(req) => {
+              openCombinedOnlineReceipt(req);
+            }}
+          />
+        </div>
+      )}
 
       {/* Combined Homework & Exam Timetable Feed Across All Siblings */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 no-print">
@@ -884,6 +1023,213 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
           )}
         </div>
       </div>
+      {/* COMBINED FAMILY OFFICIAL RECEIPT PREVIEW & PDF DOWNLOAD MODAL */}
+      {previewFamilyReceipt && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto no-print"
+          onClick={() => setPreviewFamilyReceipt(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border-2 border-[#0B1D51] overflow-hidden my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#0B1D51] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span className="text-xs sm:text-sm font-black">
+                  {lang === 'hi'
+                    ? `संयुक्त परिवार फीस रसीद — ${previewFamilyReceipt.receiptNo}`
+                    : `Combined Family Fee Receipt — ${previewFamilyReceipt.receiptNo}`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={savingFamilyPdf}
+                  onClick={() => void handleDownloadFamilyReceiptPdf()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {savingFamilyPdf
+                      ? lang === 'hi'
+                        ? 'PDF बन रहा है...'
+                        : 'Saving PDF...'
+                      : lang === 'hi'
+                      ? 'PDF डाउनलोड करें'
+                      : 'Download PDF'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    printElementWithStyles(
+                      familyReceiptRef.current,
+                      `Family_Fee_Receipt_${previewFamilyReceipt.receiptNo}`
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'प्रिंट' : 'Print'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewFamilyReceipt(null)}
+                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-5 bg-slate-100 max-h-[80vh] overflow-y-auto">
+              <div
+                ref={familyReceiptRef}
+                className="relative bg-white border-[3px] border-double border-[#0B1D51] rounded-xl p-4 sm:p-5 text-slate-900 overflow-hidden"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#0B1D51] pb-3 mb-3.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={
+                        resolveDocumentLogo(coreDirectory.settings, mediaCache) ||
+                        DEFAULT_DOCUMENT_CREST_LOGO
+                      }
+                      alt="School Crest"
+                      className="w-14 h-14 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="min-w-0">
+                      <img
+                        src={schoolLogo || DEFAULT_SCHOOL_CREST}
+                        alt={coreDirectory.settings.schoolName}
+                        className="h-11 sm:h-13 w-auto max-w-full object-contain object-left block"
+                        referrerPolicy="no-referrer"
+                      />
+                      <p className="text-[11px] font-bold text-[#1e3a8a] mt-0.5">
+                        {coreDirectory.settings.address}, {coreDirectory.settings.district} ({coreDirectory.settings.state})
+                      </p>
+                      <p className="text-[10px] text-slate-500 font-semibold">
+                        Session: {activeSession} · {sharedFamilyId ? `Family ID: ${sharedFamilyId}` : `Mobile: ${primaryMobile}`}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="inline-block bg-[#0B1D51] text-white px-2.5 py-1 rounded text-[11px] font-black">
+                      संयुक्त परिवार रसीद / FAMILY RECEIPT
+                    </div>
+                    <div className="mt-1 text-xs font-mono font-black text-[#D90429]">
+                      No: {previewFamilyReceipt.receiptNo}
+                    </div>
+                    <div className="text-[11px] text-slate-600 font-semibold">
+                      Date: {formatDateDMY(previewFamilyReceipt.paymentDate)}
+                    </div>
+                  </div>
+                </div>
+
+                {previewFamilyReceipt.isOnlineVerified && (
+                  <div className="mb-3 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 font-black text-emerald-900">
+                      <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                      {lang === 'hi'
+                        ? 'एडमिन द्वारा स्वीकृत ऑनलाइन UPI संयुक्त भुगतान (Verified ✓)'
+                        : 'Admin Verified Online UPI Combined Payment ✓'}
+                    </span>
+                    {previewFamilyReceipt.utrNumber && (
+                      <span className="font-mono font-bold text-emerald-950 bg-white px-2 py-0.5 rounded border border-emerald-200">
+                        UTR: {previewFamilyReceipt.utrNumber}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-2 bg-slate-50 border border-slate-200 rounded-lg p-2.5 text-xs mb-3">
+                  <div>
+                    <span className="text-slate-500 font-semibold">पिता / अभिभावक: </span>
+                    <strong className="text-[#0B1D51]">{siblings[0]?.fatherName || '—'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">भुगतान माध्यम: </span>
+                    <strong>{previewFamilyReceipt.paymentMode}</strong>
+                  </div>
+                </div>
+
+                <table className="w-full text-xs border-collapse mb-3.5">
+                  <thead>
+                    <tr className="bg-[#0B1D51] text-white">
+                      <th className="py-2 px-2.5 text-left border border-[#0B1D51]">#</th>
+                      <th className="py-2 px-2.5 text-left border border-[#0B1D51]">
+                        विद्यार्थी का नाम (Student)
+                      </th>
+                      <th className="py-2 px-2.5 text-left border border-[#0B1D51]">प्रवेश क्र.</th>
+                      <th className="py-2 px-2.5 text-left border border-[#0B1D51]">कक्षा</th>
+                      <th className="py-2 px-2.5 text-right border border-[#0B1D51]">
+                        जमा राशि (₹)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {previewFamilyReceipt.items.map((it, i) => (
+                      <tr key={`${it.admissionNo}_${i}`}>
+                        <td className="py-2 px-2.5 border border-slate-300 font-mono">{i + 1}</td>
+                        <td className="py-2 px-2.5 border border-slate-300 font-bold text-[#0B1D51]">
+                          {it.studentName}
+                        </td>
+                        <td className="py-2 px-2.5 border border-slate-300 font-mono">
+                          {it.admissionNo || '—'}
+                        </td>
+                        <td className="py-2 px-2.5 border border-slate-300">{it.className}</td>
+                        <td className="py-2 px-2.5 border border-slate-300 text-right font-mono font-black text-emerald-800">
+                          {formatCurrency(it.amount)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-emerald-50 text-sm">
+                      <td
+                        colSpan={4}
+                        className="py-2.5 px-2.5 border border-emerald-600 font-black text-emerald-900"
+                      >
+                        परिवार कुल जमा राशि (Combined Grand Total)
+                      </td>
+                      <td className="py-2.5 px-2.5 border border-emerald-600 text-right font-mono font-black text-emerald-900">
+                        {formatCurrency(
+                          previewFamilyReceipt.items.reduce((s, it) => s + it.amount, 0)
+                        )}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {previewFamilyReceipt.remarks && (
+                  <div className="mb-3 px-3 py-2 rounded-lg bg-amber-50/70 border border-dashed border-[#0B1D51] text-[11px] text-slate-700 font-semibold">
+                    <span className="font-black text-[#0B1D51]">विवरण: </span>
+                    {previewFamilyReceipt.remarks}
+                  </div>
+                )}
+
+                <div className="flex items-end justify-between gap-3 pt-3 border-t border-dashed border-slate-300 text-[11px]">
+                  <div className="text-slate-600">
+                    <div>
+                      Approved By: <strong className="text-slate-800">{previewFamilyReceipt.collectedBy}</strong>
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      Official combined digital family receipt.
+                    </div>
+                  </div>
+                  <div className="text-center shrink-0">
+                    <div className="h-5" />
+                    <div className="font-black text-[#0B1D51] border-t border-[#0B1D51] pt-1">
+                      अधिकृत हस्ताक्षर (Authorized Signatory)
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

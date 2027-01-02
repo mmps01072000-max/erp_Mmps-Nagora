@@ -497,7 +497,8 @@ export function detectFinanceRowFastPath(
   const incomeChanged = prev.incomeRecords !== next.incomeRecords;
   const otherFieldsChanged =
     prev.feeStructures !== next.feeStructures ||
-    prev.cashbookExtras !== next.cashbookExtras;
+    prev.cashbookExtras !== next.cashbookExtras ||
+    prev.onlinePaymentRequests !== next.onlinePaymentRequests;
 
   return { feesChanged, salariesChanged, expensesChanged, incomeChanged, otherFieldsChanged };
 }

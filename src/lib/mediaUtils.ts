@@ -60,7 +60,9 @@ export function resolveMediaUri(
   if (
     uri.includes('school_crest_emblem') ||
     uri.includes('Mmps_Logo_and_Name') ||
-    uri === '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg'
+    uri === '/assets/aistudio/Mmps_Logo_and_Name_734e7e60.jpeg' ||
+    uri === 'cloud_media:med_1795640138270_vw4xa' ||
+    uri === 'med_1795640138270_vw4xa'
   ) {
     return DEFAULT_SCHOOL_CREST;
   }

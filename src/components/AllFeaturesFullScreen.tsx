@@ -64,7 +64,7 @@ import {
   resolveDocumentLogo,
   resolveMediaUri,
 } from '../lib/mediaUtils';
-import { resolveBrandSizing } from '../lib/brandSizingUtils';
+import { getBannerImgStyle, resolveBrandSizing } from '../lib/brandSizingUtils';
 import { isSubTabAllowedForRole } from '../lib/permissionsUtils';
 import { DisplayViewMode } from '../lib/viewModeUtils';
 
@@ -1346,22 +1346,21 @@ export const AllFeaturesFullScreen: React.FC<AllFeaturesFullScreenProps> = ({
           )}
 
           {/* Permanent Full-Width Two-Color School Name Branding + Compact Address & Session Line */}
-          <div className="text-left flex-1 min-w-0 max-w-3xl">
+          <div className="text-left flex-1 min-w-0">
             <h1 className="sr-only">
               {schoolPart1} {schoolPart2}
             </h1>
             <div
               style={{ width: `${brandSizing.dashboardWidthPct}%` }}
-              className="bg-white rounded-xl px-2.5 py-1 border border-amber-300/90 shadow-2xs max-w-full"
+              className="bg-white rounded-xl px-2 py-1 border border-amber-300/90 shadow-2xs max-w-full"
             >
               <img
                 src={mBannerLogoSrc}
                 alt={schoolName}
-                style={{
-                  width: '100%',
-                  height: isMobileView ? '44px' : `clamp(48px, 5.5vw, ${brandSizing.dashboardHeightPx}px)`,
-                  objectFit: brandSizing.dashboardFitMode === 'STRETCH' ? 'fill' : 'contain',
-                }}
+                style={getBannerImgStyle(
+                  brandSizing.dashboardFitMode,
+                  isMobileView ? Math.min(brandSizing.dashboardHeightPx, 58) : brandSizing.dashboardHeightPx
+                )}
                 className="block"
                 referrerPolicy="no-referrer"
               />

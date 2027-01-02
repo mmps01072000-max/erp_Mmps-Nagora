@@ -31,17 +31,20 @@ import {
   Users,
   ShieldCheck,
   Clock,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useErp } from '../context/ErpContext';
 import {
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
+  formatDateDMY,
   generateId,
   resolveDocumentLogo,
   resolveMediaUri,
   todayIso,
 } from '../lib/mediaUtils';
-import { resolveBrandSizing } from '../lib/brandSizingUtils';
+import { getBannerImgStyle, resolveBrandSizing } from '../lib/brandSizingUtils';
 import { SUPER_ADMIN_EMAIL } from '../lib/firebase';
 import { t } from '../lib/i18n';
 import {
@@ -229,11 +232,20 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
     resolveDocumentLogo(coreDirectory.settings, mediaCache) || DEFAULT_DOCUMENT_CREST_LOGO;
   const brandSizing = resolveBrandSizing(coreDirectory.settings);
 
+  const [expandedOldNoticeId, setExpandedOldNoticeId] = useState<string | null>(null);
+  const [showAllOldNotices, setShowAllOldNotices] = useState(false);
+
   const publicNotices = useMemo(() => {
     const list = (coreDirectory.notices || []).filter(
       (n) => !n.targetRole || n.targetRole === 'ALL' || n.targetRole === 'STUDENT'
     );
-    return list.length > 0 ? list : DEFAULT_PUBLIC_NOTICES;
+    const source = list.length > 0 ? list : DEFAULT_PUBLIC_NOTICES;
+    return [...source].sort((a, b) => {
+      const da = String(a.date || '').trim();
+      const db = String(b.date || '').trim();
+      if (da !== db) return db.localeCompare(da);
+      return 0;
+    });
   }, [coreDirectory.notices]);
 
   const classOptions = useMemo(() => {
@@ -938,16 +950,154 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
                   </span>
                 </div>
 
-                <div className="p-5 grid grid-cols-1 lg:grid-cols-2 gap-5 bg-gradient-to-b from-amber-50/40 to-white">
-                  {publicNotices.slice(0, 8).map((n) => (
-                    <OfficialSchoolNoticeCard
-                      key={n.id}
-                      notice={n}
-                      settings={s}
-                      mediaCache={mediaCache}
-                      lang={lang}
-                    />
-                  ))}
+                <div className="p-4 sm:p-5 space-y-5 bg-gradient-to-b from-amber-50/40 to-white">
+                  {/* Featured Latest Notice Only */}
+                  {publicNotices[0] && (
+                    <div className="max-w-4xl mx-auto space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md bg-[#D90429] text-white text-[11px] font-black uppercase tracking-wide shadow-2xs">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                          <span>
+                            {lang === 'hi' ? 'नवीनतम सूचना (Latest Notice)' : 'Latest Official Notice'}
+                          </span>
+                        </span>
+                        <span className="text-xs font-bold text-slate-500 font-mono">
+                          {formatDateDMY(publicNotices[0].date)}
+                        </span>
+                      </div>
+                      <OfficialSchoolNoticeCard
+                        key={publicNotices[0].id}
+                        notice={publicNotices[0]}
+                        settings={s}
+                        mediaCache={mediaCache}
+                        lang={lang}
+                      />
+                    </div>
+                  )}
+
+                  {/* Minimized Compact List for All Older Notices */}
+                  {publicNotices.length > 1 && (() => {
+                    const olderNotices = publicNotices.slice(1);
+                    const visibleOlder = showAllOldNotices
+                      ? olderNotices
+                      : olderNotices.slice(0, 6);
+                    return (
+                      <div className="max-w-4xl mx-auto rounded-xl border border-slate-200 bg-white overflow-hidden shadow-2xs">
+                        <div className="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <FileText className="w-4 h-4 text-[#0B1D51] shrink-0" />
+                            <h3 className="text-xs sm:text-sm font-black text-[#0B1D51]">
+                              {lang === 'hi'
+                                ? `पुरानी सूचनाओं की सूची (${olderNotices.length})`
+                                : `Previous Notices Archive (${olderNotices.length})`}
+                            </h3>
+                          </div>
+                          <span className="text-[11px] font-semibold text-slate-500">
+                            {lang === 'hi'
+                              ? 'पढ़ने के लिए किसी भी सूचना पर क्लिक करें'
+                              : 'Click any notice to expand & read'}
+                          </span>
+                        </div>
+
+                        <div className="divide-y divide-slate-100">
+                          {visibleOlder.map((n, idx) => {
+                            const isOpen = expandedOldNoticeId === n.id;
+                            const title =
+                              lang === 'hi'
+                                ? n.titleHi || n.titleEn
+                                : n.titleEn || n.titleHi;
+                            return (
+                              <div key={n.id} className="transition-colors">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedOldNoticeId((prev) => (prev === n.id ? null : n.id))
+                                  }
+                                  className={`w-full px-4 py-2.5 flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-amber-50/70 transition-colors ${
+                                    isOpen ? 'bg-amber-50/80' : 'bg-white'
+                                  }`}
+                                >
+                                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                    <span className="text-[11px] font-mono font-bold text-slate-400 shrink-0 w-5">
+                                      {idx + 1}.
+                                    </span>
+                                    <span className="px-2 py-0.5 rounded bg-blue-50 border border-blue-200 text-[#0B1D51] font-mono text-[10.5px] font-bold shrink-0">
+                                      {formatDateDMY(n.date)}
+                                    </span>
+                                    {n.isImportant && (
+                                      <span className="px-1.5 py-0.5 rounded bg-rose-100 text-[#D90429] text-[10px] font-black uppercase shrink-0">
+                                        {lang === 'hi' ? 'अति आवश्यक' : 'IMPORTANT'}
+                                      </span>
+                                    )}
+                                    <span className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                                      {title}
+                                    </span>
+                                  </div>
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 bg-slate-50 text-[11px] font-bold text-[#0B1D51] shrink-0">
+                                    <span>
+                                      {isOpen
+                                        ? lang === 'hi'
+                                          ? 'बंद करें'
+                                          : 'Minimize'
+                                        : lang === 'hi'
+                                        ? 'देखें'
+                                        : 'View'}
+                                    </span>
+                                    {isOpen ? (
+                                      <ChevronUp className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <ChevronDown className="w-3.5 h-3.5" />
+                                    )}
+                                  </span>
+                                </button>
+
+                                {isOpen && (
+                                  <div className="p-3 sm:p-4 bg-slate-50/80 border-t border-slate-200">
+                                    <OfficialSchoolNoticeCard
+                                      notice={n}
+                                      settings={s}
+                                      mediaCache={mediaCache}
+                                      lang={lang}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        {olderNotices.length > 6 && (
+                          <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-200 text-center">
+                            <button
+                              type="button"
+                              onClick={() => setShowAllOldNotices((v) => !v)}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-white hover:bg-amber-50 border border-slate-300 text-xs font-extrabold text-[#0B1D51] cursor-pointer"
+                            >
+                              {showAllOldNotices ? (
+                                <>
+                                  <ChevronUp className="w-3.5 h-3.5" />
+                                  <span>
+                                    {lang === 'hi'
+                                      ? 'कम सूचनाएँ दिखाएँ'
+                                      : 'Show Fewer Notices'}
+                                  </span>
+                                </>
+                              ) : (
+                                <>
+                                  <ChevronDown className="w-3.5 h-3.5" />
+                                  <span>
+                                    {lang === 'hi'
+                                      ? `सभी ${olderNotices.length} पुरानी सूचनाएँ देखें`
+                                      : `View All ${olderNotices.length} Previous Notices`}
+                                  </span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </section>
@@ -1942,16 +2092,15 @@ export const AuthGate: React.FC<{ children: React.ReactNode }> = ({ children }) 
 
                     <div
                       style={{ width: `${brandSizing.loginWidthPct}%` }}
-                      className="bg-white/98 rounded-2xl px-3 py-2.5 shadow-lg border-2 border-[#f5c46b] ring-2 ring-[#f5c46b]/30 max-w-full"
+                      className="bg-white/98 rounded-2xl px-2 py-1.5 shadow-lg border-2 border-[#f5c46b] ring-2 ring-[#f5c46b]/30 max-w-full"
                     >
                       <img
                         src={schoolLogo}
                         alt="Madani Memorial Public School — Nagora, Badnawar, Dhar (M.P.)"
-                        style={{
-                          width: '100%',
-                          height: `${brandSizing.loginHeightPx}px`,
-                          objectFit: brandSizing.loginFitMode === 'STRETCH' ? 'fill' : 'contain',
-                        }}
+                        style={getBannerImgStyle(
+                          brandSizing.loginFitMode,
+                          brandSizing.loginHeightPx
+                        )}
                         className="block"
                         referrerPolicy="no-referrer"
                       />

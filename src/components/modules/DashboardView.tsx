@@ -41,7 +41,7 @@ import {
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
-import { resolveBrandSizing } from '../../lib/brandSizingUtils';
+import { getBannerImgStyle, resolveBrandSizing } from '../../lib/brandSizingUtils';
 import { t } from '../../lib/i18n';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { printElementWithStyles } from '../../lib/printUtils';
@@ -1169,16 +1169,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
               </h1>
               <div
                 style={{ width: `${brandSizing.dashboardWidthPct}%` }}
-                className="relative bg-white/98 rounded-xl px-3 py-1.5 mt-1.5 border-2 border-amber-300 shadow-md max-w-full"
+                className="relative bg-white/98 rounded-xl px-2 py-1 mt-1.5 border-2 border-amber-300 shadow-md max-w-full"
               >
                 <img
                   src={logoSrc}
                   alt={coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL'}
-                  style={{
-                    width: '100%',
-                    height: `clamp(48px, 6.2vw, ${brandSizing.dashboardHeightPx}px)`,
-                    objectFit: brandSizing.dashboardFitMode === 'STRETCH' ? 'fill' : 'contain',
-                  }}
+                  style={getBannerImgStyle(
+                    brandSizing.dashboardFitMode,
+                    brandSizing.dashboardHeightPx
+                  )}
                   className="block"
                   referrerPolicy="no-referrer"
                 />
@@ -2924,16 +2923,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({ onNavigate }) => {
                 className="rounded-full object-contain border-2 border-amber-500 p-0.5 shrink-0"
               />
               <div className="flex-1 min-w-0">
-                <img
-                  src={logoSrc}
-                  alt="MADANI MEMORIAL PUBLIC SCHOOL"
-                  style={{
-                    width: `${brandSizing.docWidthPct}%`,
-                    height: `${Math.round(brandSizing.docHeightPx * 0.85)}px`,
-                    objectFit: brandSizing.docFitMode === 'STRETCH' ? 'fill' : 'contain',
-                  }}
-                  className="block"
-                />
+                <div style={{ width: `${brandSizing.docWidthPct}%` }} className="max-w-full">
+                  <img
+                    src={logoSrc}
+                    alt="MADANI MEMORIAL PUBLIC SCHOOL"
+                    style={getBannerImgStyle(
+                      brandSizing.docFitMode,
+                      Math.round(brandSizing.docHeightPx * 0.85)
+                    )}
+                    className="block"
+                  />
+                </div>
                 <p className="text-xs text-slate-600 mt-0.5">
                   Nagora, Tehsil Badnawar, Dist. Dhar (M.P.) · Session {activeSession}
                 </p>

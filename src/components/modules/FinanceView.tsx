@@ -82,7 +82,9 @@ import {
   maskUpiId,
 } from '../../lib/payoutSecurityUtils';
 
-type SubTab = 'collect' | 'siblings' | 'dues' | 'structures' | 'expenses' | 'salaries';
+import { OnlinePaymentAdminPanel } from '../finance/OnlinePaymentAdminPanel';
+
+type SubTab = 'collect' | 'siblings' | 'dues' | 'structures' | 'expenses' | 'salaries' | 'online_pay';
 
 const DEFAULT_VILLAGE_CATEGORIES: RouteFeeGroup[] = [
   {
@@ -310,11 +312,16 @@ export const FinanceView: React.FC = () => {
   };
 
   const allowedFinanceSubTabs = useMemo<SubTab[]>(() => {
-    const all: SubTab[] = ['collect', 'siblings', 'dues', 'structures', 'expenses', 'salaries'];
+    const all: SubTab[] = ['collect', 'siblings', 'dues', 'structures', 'expenses', 'salaries', 'online_pay'];
     return all.filter((id) =>
       isSubTabAllowedForRole(userRole, accessControl.permissions, 'finance', id)
     );
   }, [userRole, accessControl.permissions]);
+
+  const pendingOnlinePayCount = useMemo(
+    () => (financeData.onlinePaymentRequests || []).filter((r) => r.status === 'PENDING').length,
+    [financeData.onlinePaymentRequests]
+  );
 
   const [subTab, setSubTab] = useState<SubTab>(() => allowedFinanceSubTabs[0] || 'collect');
   useReportActiveSubTab('finance', subTab);
@@ -3282,6 +3289,12 @@ export const FinanceView: React.FC = () => {
                 icon: Wallet,
                 tone: 'bg-cyan-50 text-cyan-800 border-cyan-200 hover:bg-cyan-100',
               },
+              {
+                id: 'online_pay',
+                label: lang === 'hi' ? '7. ऑनलाइन UPI पेमेंट (QR / Approval)' : '7. Online UPI Payments & QR',
+                icon: QrCode,
+                tone: 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100',
+              },
             ] as {
               id: SubTab;
               label: string;
@@ -3304,6 +3317,11 @@ export const FinanceView: React.FC = () => {
               >
                 <Icon className="w-3.5 h-3.5 shrink-0" />
                 {t.label}
+                {t.id === 'online_pay' && pendingOnlinePayCount > 0 && (
+                  <span className="ml-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-rose-600 text-white text-[10px] font-black shadow-xs">
+                    {pendingOnlinePayCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -6037,6 +6055,11 @@ export const FinanceView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* =====================================================================
+          TAB 7: ONLINE UPI FEE PAYMENTS (₹0 COMMISSION QR + 1-CLICK APPROVAL)
+         ===================================================================== */}
+      {subTab === 'online_pay' && <OnlinePaymentAdminPanel />}
 
       {/* =====================================================================
           TAB 6: STAFF PAYROLL & SALARY VOUCHERS (WITH SUPER ADMIN EDIT & DELETE)

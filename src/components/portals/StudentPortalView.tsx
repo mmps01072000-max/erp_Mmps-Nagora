@@ -16,6 +16,7 @@ import {
   Download,
   Edit2,
   ExternalLink,
+  Eye,
   FileCheck2,
   FileText,
   GraduationCap,
@@ -47,6 +48,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
 import { useErpColorMode } from '../../lib/themeModeUtils';
 import { DEFAULT_PORTAL_PASSWORD, DEFAULT_PORTAL_PERMISSIONS } from '../../types/erp';
+import { StudentOnlineFeePayCard } from './StudentOnlineFeePayCard';
 import {
   isValidAadhaar12,
   isValidSssm9,
@@ -89,14 +91,14 @@ import {
   MarksheetRenderRow,
   MarksheetTemplateRenderer,
 } from '../MarksheetTemplateRenderer';
-import { FeeRecord } from '../../types/erp';
+import { FeeRecord, OnlineFeePaymentRequest } from '../../types/erp';
 import { OfficialSchoolNoticeCard } from '../OfficialSchoolNoticeCard';
 import { UserManualPdfModal } from '../manual/UserManualPdfModal';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { getTodayWeekdayName } from '../../lib/teacherAssignmentUtils';
 import { StudentBusTrackingTab } from '../transport/StudentBusTrackingTab';
 import { websiteSoundEngine } from '../../lib/websiteSoundEngine';
-import { resolveBrandSizing } from '../../lib/brandSizingUtils';
+import { getHeaderBarBannerStyle, resolveBrandSizing } from '../../lib/brandSizingUtils';
 
 const STUDENT_GLOSSY_MIX_PALETTES = [
   'from-[#34d399] via-[#10b981] to-[#047857] text-white border-[#a7f3d0]/85',
@@ -298,9 +300,14 @@ export const STUDENT_SUB_MENUS: Record<
       labelEn: '3.1 Fee Ledger & Pending Dues',
     },
     {
+      id: 'fee_online_pay',
+      labelHi: '3.2 ऑनलाइन फीस जमा करें (UPI QR / PhonePe)',
+      labelEn: '3.2 Pay Fee Online (UPI QR / PhonePe)',
+    },
+    {
       id: 'fee_receipts',
-      labelHi: '3.2 जमा फीस रसीदें व प्रिंट (Paid Receipts & Print)',
-      labelEn: '3.2 Paid Fee Receipts & Print',
+      labelHi: '3.3 जमा फीस रसीदें व प्रिंट (Paid Receipts & Print)',
+      labelEn: '3.3 Paid Fee Receipts & Print',
     },
   ],
   student_admit_card: [
@@ -389,6 +396,14 @@ export const StudentPortalView: React.FC = () => {
   const idCardRef = useRef<HTMLDivElement>(null);
   const admitCardRef = useRef<HTMLDivElement>(null);
   const reportCardRef = useRef<HTMLDivElement>(null);
+  const receiptPreviewRef = useRef<HTMLDivElement>(null);
+  const [previewReceipt, setPreviewReceipt] = useState<{
+    record: FeeRecord;
+    studentPaidAmount: number;
+    studentBalanceAfter?: number;
+    onlineReq?: OnlineFeePaymentRequest;
+  } | null>(null);
+  const [downloadingReceiptPdf, setDownloadingReceiptPdf] = useState(false);
   const [photoUploading, setPhotoUploading] = useState(false);
   const [manualModalOpen, setManualModalOpen] = useState(false);
   const [hwSubjectFilter, setHwSubjectFilter] = useState<string>('ALL');
@@ -1594,6 +1609,67 @@ export const StudentPortalView: React.FC = () => {
     });
   };
 
+  const openReceiptForOnlineRequest = (
+    req: OnlineFeePaymentRequest,
+    mode: 'preview' | 'print'
+  ) => {
+    if (!currentStudent) return;
+    const matched = feeStats.receipts.find(
+      ({ record }) =>
+        (req.generatedFeeRecordId && record.id === req.generatedFeeRecordId) ||
+        (req.generatedReceiptNo && record.receiptNo === req.generatedReceiptNo) ||
+        (req.utrNumber && record.remarks?.includes(req.utrNumber))
+    );
+
+    const record: FeeRecord = matched?.record || {
+      id: req.generatedFeeRecordId || req.id,
+      studentId: req.studentId,
+      studentName: req.studentName,
+      admissionNo: req.admissionNo,
+      className: req.className,
+      receiptNo: req.generatedReceiptNo || req.requestNo,
+      amount: req.amount,
+      feeType: req.feeMonthsNote?.trim() || 'Online UPI School Fee',
+      paymentMode: req.paymentApp === 'Bank Transfer (NEFT/IMPS)' ? 'BANK_TRANSFER' : 'UPI',
+      paymentDate: req.paidDate,
+      academicYear: req.academicYear || activeSession,
+      status: 'PAID',
+      remarks: `Online ${req.paymentApp} · UTR: ${req.utrNumber} · Req: ${req.requestNo}`,
+      collectedBy: req.reviewedBy || 'School Office (Online Verified)',
+      tuitionAmount: req.amount,
+      grossAmount: req.amount,
+    };
+    const studentPaidAmount = matched ? matched.studentPaidAmount : Number(req.amount || 0);
+    const studentBalanceAfter =
+      matched?.studentBalanceAfter !== undefined ? matched.studentBalanceAfter : feeStats.balanceDue;
+
+    if (mode === 'print') {
+      handlePrintSingleReceipt(record, studentPaidAmount, studentBalanceAfter);
+      return;
+    }
+
+    setPreviewReceipt({
+      record,
+      studentPaidAmount,
+      studentBalanceAfter,
+      onlineReq: req,
+    });
+  };
+
+  const handleDownloadPreviewReceiptPdf = async () => {
+    if (!previewReceipt || !receiptPreviewRef.current || !currentStudent) return;
+    setDownloadingReceiptPdf(true);
+    try {
+      const safeNo = (previewReceipt.record.receiptNo || 'Receipt').replace(/[^a-zA-Z0-9_-]/g, '_');
+      await saveElementToPdf(
+        receiptPreviewRef.current,
+        `Fee_Receipt_${safeNo}_${currentStudent.firstName}`
+      );
+    } finally {
+      setDownloadingReceiptPdf(false);
+    }
+  };
+
   const handleLeaveSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!currentStudent || !leaveReason.trim()) return;
@@ -1763,16 +1839,12 @@ export const StudentPortalView: React.FC = () => {
                   ? 'मदनी मेमोरियल पब्लिक स्कूल — छात्र पोर्टल'
                   : 'MADANI MEMORIAL PUBLIC SCHOOL — STUDENT PORTAL'}
               </h1>
-              <div className="mmps-keep-light bg-white rounded-lg px-2 py-0.5 border border-amber-300 shadow-2xs shrink-0">
+              <div className="mmps-keep-light bg-white rounded-lg px-1.5 py-0.5 border border-amber-300 shadow-2xs shrink min-w-0 overflow-hidden">
                 <img
                   src={schoolLogo}
                   alt="Madani Memorial Public School"
-                  style={{
-                    width: `${brandSizing.headerBarWidthPx}px`,
-                    height: `${brandSizing.headerBarHeightPx}px`,
-                    objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
-                  }}
-                  className="max-w-[270px] block"
+                  style={getHeaderBarBannerStyle(brandSizing)}
+                  className="block"
                   referrerPolicy="no-referrer"
                 />
               </div>
@@ -3906,6 +3978,59 @@ export const StudentPortalView: React.FC = () => {
                   </div>
                 </div>
 
+                {/* Combined Family Online Payment Shortcut (when family has 2+ linked siblings) */}
+                {linkedSiblings.length > 1 && (
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-r from-indigo-50 via-purple-50 to-emerald-50 border-2 border-indigo-200 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5 text-xs sm:text-sm">
+                      <span className="w-8 h-8 rounded-xl bg-[#0B1D51] text-amber-300 flex items-center justify-center shrink-0">
+                        <Users className="w-4 h-4" />
+                      </span>
+                      <div>
+                        <div className="font-black text-[#0B1D51]">
+                          {lang === 'hi'
+                            ? `क्या आप सभी ${linkedSiblings.length} बच्चों की संयुक्त फीस 1 ही UPI पेमेंट से भरना चाहते हैं?`
+                            : `Want to pay fees for all ${linkedSiblings.length} linked children in 1 single UPI transfer?`}
+                        </div>
+                        <div className="text-[11px] text-slate-600 font-semibold">
+                          {lang === 'hi'
+                            ? 'संयुक्त परिवार डैशबोर्ड में एक ही QR से सभी भाई-बहनों की फीस जमा करें और संयुक्त रसीद पाएं।'
+                            : 'Pay all siblings together via 1 UPI QR on the Combined Family Dashboard & get 1 combined receipt.'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSiblingViewMode('COMBINED');
+                        window.setTimeout(() => {
+                          document
+                            .getElementById('combined-family-online-pay')
+                            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                        }, 120);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0B1D51] hover:bg-[#0018A8] text-white text-xs font-black cursor-pointer shadow-xs shrink-0"
+                    >
+                      <span>
+                        {lang === 'hi'
+                          ? '👨‍👩‍👧‍👦 संयुक्त परिवार ऑनलाइन पेमेंट खोलें'
+                          : '👨‍👩‍👧‍👦 Pay Combined Family Fees'}
+                      </span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {/* Online UPI Fee Payment (₹0 Commission Dynamic QR + Direct UPI App + Proof Upload) */}
+                <div id="stu-sub-fee_online_pay">
+                  <StudentOnlineFeePayCard
+                    student={currentStudent}
+                    balanceDue={feeStats.balanceDue}
+                    activeSession={activeSession}
+                    onViewApprovedReceipt={(req) => openReceiptForOnlineRequest(req, 'preview')}
+                    onPrintApprovedReceipt={(req) => openReceiptForOnlineRequest(req, 'print')}
+                  />
+                </div>
+
                 {/* Receipts Table */}
                 <div id="stu-sub-fee_receipts" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-5 shadow-xs space-y-3">
                   <h3 className="text-sm font-black text-[#0B1D51]">
@@ -3926,15 +4051,34 @@ export const StudentPortalView: React.FC = () => {
                             {lang === 'hi' ? 'जमा राशि (₹)' : 'Paid Amount'}
                           </th>
                           <th className="py-2.5 px-3 text-right">
-                            {lang === 'hi' ? 'प्रिंट / डाउनलोड' : 'Print Receipt'}
+                            {lang === 'hi' ? 'रसीद देखें / डाउनलोड' : 'View / Download'}
                           </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
-                        {feeStats.receipts.map(({ record, studentPaidAmount, studentBalanceAfter }) => (
+                        {feeStats.receipts.map(({ record, studentPaidAmount, studentBalanceAfter }) => {
+                          const linkedOnlineReq = (financeData.onlinePaymentRequests || []).find(
+                            (r) =>
+                              r.status === 'APPROVED' &&
+                              (r.generatedFeeRecordId === record.id ||
+                                r.generatedFeeRecordIds?.includes(record.id) ||
+                                (r.generatedReceiptNo &&
+                                  (r.generatedReceiptNo === record.receiptNo ||
+                                    record.receiptNo?.startsWith(`${r.generatedReceiptNo}-`))))
+                          );
+                          const isOnlineVerified =
+                            Boolean(linkedOnlineReq) ||
+                            String(record.receiptNo || '').startsWith('MMPS/ONL/');
+                          return (
                           <tr key={record.id} className="hover:bg-blue-50/40">
                             <td className="py-2.5 px-3 font-mono font-bold text-[#0018A8]">
-                              {record.receiptNo}
+                              <div>{record.receiptNo}</div>
+                              {isOnlineVerified && (
+                                <span className="inline-flex items-center gap-0.5 mt-0.5 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9.5px] font-sans font-black">
+                                  <CheckCircle2 className="w-2.5 h-2.5" />
+                                  {lang === 'hi' ? 'ऑनलाइन वेरिफाइड' : 'Online Verified'}
+                                </span>
+                              )}
                             </td>
                             <td className="py-2.5 px-3 font-mono">{formatDateDMY(record.paymentDate)}</td>
                             <td className="py-2.5 px-3 font-semibold">
@@ -3944,29 +4088,53 @@ export const StudentPortalView: React.FC = () => {
                                   Sibling Combined
                                 </span>
                               )}
+                              {linkedOnlineReq?.utrNumber && (
+                                <div className="text-[10px] font-mono text-slate-500 mt-0.5">
+                                  UTR: {linkedOnlineReq.utrNumber}
+                                </div>
+                              )}
                             </td>
                             <td className="py-2.5 px-3">{record.paymentMode}</td>
                             <td className="py-2.5 px-3 text-right font-mono font-black text-emerald-700">
                               {formatCurrency(studentPaidAmount)}
                             </td>
                             <td className="py-2.5 px-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handlePrintSingleReceipt(
-                                    record,
-                                    studentPaidAmount,
-                                    studentBalanceAfter
-                                  )
-                                }
-                                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-[11px] font-bold cursor-pointer"
-                              >
-                                <Printer className="w-3 h-3" />
-                                <span>{lang === 'hi' ? 'रसीद प्रिंट' : 'Print Receipt'}</span>
-                              </button>
+                              <div className="inline-flex items-center justify-end gap-1.5 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setPreviewReceipt({
+                                      record,
+                                      studentPaidAmount,
+                                      studentBalanceAfter,
+                                      onlineReq: linkedOnlineReq,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <Download className="w-3 h-3" />
+                                  <span>{lang === 'hi' ? 'देखें / PDF' : 'View / PDF'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handlePrintSingleReceipt(
+                                      record,
+                                      studentPaidAmount,
+                                      studentBalanceAfter
+                                    )
+                                  }
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#0B1D51] hover:bg-[#0018A8] text-white text-[11px] font-bold cursor-pointer"
+                                >
+                                  <Printer className="w-3 h-3" />
+                                  <span>{lang === 'hi' ? 'प्रिंट' : 'Print'}</span>
+                                </button>
+                              </div>
                             </td>
                           </tr>
-                        ))}
+                          );
+                        })}
                         {feeStats.receipts.length === 0 && (
                           <tr>
                             <td colSpan={6} className="py-8 text-center text-slate-500">
@@ -5024,6 +5192,253 @@ export const StudentPortalView: React.FC = () => {
           </div>
         </main>
       </div>
+
+      {/* OFFICIAL FEE RECEIPT PREVIEW & 1-CLICK PDF DOWNLOAD MODAL */}
+      {previewReceipt && currentStudent && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
+          onClick={() => setPreviewReceipt(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-2xl w-full shadow-2xl border-2 border-[#0B1D51] overflow-hidden my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Action Header */}
+            <div className="bg-[#0B1D51] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />
+                <span className="text-xs sm:text-sm font-black">
+                  {lang === 'hi'
+                    ? `आधिकारिक फीस रसीद — ${previewReceipt.record.receiptNo}`
+                    : `Official Fee Receipt — ${previewReceipt.record.receiptNo}`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={downloadingReceiptPdf}
+                  onClick={() => void handleDownloadPreviewReceiptPdf()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer shadow-xs"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {downloadingReceiptPdf
+                      ? lang === 'hi'
+                        ? 'PDF बन रहा है...'
+                        : 'Saving PDF...'
+                      : lang === 'hi'
+                      ? 'PDF डाउनलोड करें'
+                      : 'Download PDF'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handlePrintSingleReceipt(
+                      previewReceipt.record,
+                      previewReceipt.studentPaidAmount,
+                      previewReceipt.studentBalanceAfter
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer shadow-xs"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'प्रिंट' : 'Print'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewReceipt(null)}
+                  className="p-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white cursor-pointer"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Printable / PDF-Downloadable Official Receipt Card */}
+            <div className="p-4 sm:p-5 bg-slate-100 max-h-[80vh] overflow-y-auto">
+              <div
+                ref={receiptPreviewRef}
+                className="relative bg-white border-[3px] border-double border-[#0B1D51] rounded-xl p-4 sm:p-5 text-slate-900 overflow-hidden shadow-xs"
+              >
+                {/* Watermark */}
+                <div className="absolute inset-0 flex items-center justify-center pointer-events-none opacity-[0.06]">
+                  <img
+                    src={docLogo}
+                    alt=""
+                    className="w-48 h-48 object-contain rounded-full"
+                    referrerPolicy="no-referrer"
+                  />
+                </div>
+
+                {/* School Header */}
+                <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-b-2 border-[#0B1D51] pb-3 mb-3.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={docLogo}
+                      alt="School Crest"
+                      className="w-14 h-14 rounded-full object-contain border-2 border-amber-400 bg-white p-0.5 shrink-0"
+                      referrerPolicy="no-referrer"
+                    />
+                    <div className="min-w-0">
+                      <img
+                        src={DEFAULT_SCHOOL_CREST}
+                        alt={coreDirectory.settings.schoolName}
+                        className="h-11 sm:h-14 w-auto max-w-full object-contain object-left block"
+                        referrerPolicy="no-referrer"
+                      />
+                      <p className="text-[11px] font-bold text-[#1e3a8a] mt-0.5">
+                        {coreDirectory.settings.address}, {coreDirectory.settings.district} ({coreDirectory.settings.state})
+                      </p>
+                      <p className="text-[10px] text-slate-500 font-semibold">
+                        UDISE: {coreDirectory.settings.uDiseCode || '—'} · Session: {previewReceipt.record.academicYear || activeSession}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="inline-block bg-[#0B1D51] text-white px-2.5 py-1 rounded text-[11px] font-black">
+                      आधिकारिक शुल्क रसीद / FEE RECEIPT
+                    </div>
+                    <div className="mt-1 text-xs font-mono font-black text-[#D90429]">
+                      No: {previewReceipt.record.receiptNo}
+                    </div>
+                    <div className="text-[11px] text-slate-600 font-semibold">
+                      Date: {formatDateDMY(previewReceipt.record.paymentDate)}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Verified Online Payment Strip */}
+                {(previewReceipt.onlineReq ||
+                  String(previewReceipt.record.receiptNo || '').startsWith('MMPS/ONL/')) && (
+                  <div className="relative z-10 mb-3 px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-300 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 font-black text-emerald-900">
+                      <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                      {lang === 'hi'
+                        ? 'एडमिन द्वारा स्वीकृत ऑनलाइन UPI भुगतान (Verified & Approved ✓)'
+                        : 'Admin Verified Online UPI Payment (Approved ✓)'}
+                    </span>
+                    {previewReceipt.onlineReq?.utrNumber && (
+                      <span className="font-mono font-bold text-emerald-950 bg-white px-2 py-0.5 rounded border border-emerald-200">
+                        UTR: {previewReceipt.onlineReq.utrNumber}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Student & Payment Metadata Grid */}
+                <div className="relative z-10 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-slate-50 border border-slate-200 rounded-lg p-3 text-xs mb-3.5">
+                  <div>
+                    <span className="text-slate-500 font-semibold">छात्र (Student): </span>
+                    <strong className="text-[#0B1D51]">
+                      {currentStudent.firstName} {currentStudent.lastName}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">प्रवेश क्र. (Adm No): </span>
+                    <strong className="font-mono">{currentStudent.admissionNo}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">कक्षा (Class): </span>
+                    <strong>
+                      {currentStudent.className} - {currentStudent.section}
+                    </strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">पिता (Father): </span>
+                    <strong>{currentStudent.fatherName || '—'}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">गाँव / रूट (Village): </span>
+                    <strong>{feeStats.villageName}</strong>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 font-semibold">माध्यम (Mode): </span>
+                    <strong>
+                      {previewReceipt.onlineReq?.paymentApp
+                        ? `${previewReceipt.record.paymentMode} (${previewReceipt.onlineReq.paymentApp})`
+                        : previewReceipt.record.paymentMode}
+                    </strong>
+                  </div>
+                </div>
+
+                {/* Amount Particulars Table */}
+                <table className="relative z-10 w-full text-xs border-collapse mb-3.5">
+                  <thead>
+                    <tr className="bg-[#0B1D51] text-white">
+                      <th className="py-2 px-3 text-left border border-[#0B1D51]">
+                        विवरण (Particulars)
+                      </th>
+                      <th className="py-2 px-3 text-right border border-[#0B1D51]">
+                        राशि (Amount ₹)
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td className="py-2 px-3 border border-slate-300 font-bold">
+                        {previewReceipt.record.feeType || 'School Tuition & Annual Fee'}
+                      </td>
+                      <td className="py-2 px-3 border border-slate-300 text-right font-mono font-black">
+                        {formatCurrency(previewReceipt.studentPaidAmount)}
+                      </td>
+                    </tr>
+                    {previewReceipt.studentBalanceAfter !== undefined && (
+                      <tr className="bg-amber-50">
+                        <td className="py-2 px-3 border border-slate-300 font-bold text-amber-900">
+                          वर्तमान शेष बकाया (Remaining Balance Due)
+                        </td>
+                        <td className="py-2 px-3 border border-slate-300 text-right font-mono font-black text-amber-900">
+                          {formatCurrency(previewReceipt.studentBalanceAfter)}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                  <tfoot>
+                    <tr className="bg-emerald-50 text-sm">
+                      <td className="py-2.5 px-3 border border-emerald-600 font-black text-emerald-900">
+                        जमा कुल राशि (Total Paid Amount)
+                      </td>
+                      <td className="py-2.5 px-3 border border-emerald-600 text-right font-mono font-black text-emerald-900">
+                        {formatCurrency(previewReceipt.studentPaidAmount)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                </table>
+
+                {previewReceipt.record.remarks && (
+                  <div className="relative z-10 mb-3.5 px-3 py-2 rounded-lg bg-amber-50/70 border border-dashed border-[#0B1D51] text-[11px] text-slate-700 font-semibold">
+                    <span className="font-black text-[#0B1D51]">नोट / विवरण: </span>
+                    {previewReceipt.record.remarks}
+                  </div>
+                )}
+
+                {/* Footer & Authorized Signatory */}
+                <div className="relative z-10 flex items-end justify-between gap-3 pt-3 border-t border-dashed border-slate-300 text-[11px]">
+                  <div className="text-slate-600">
+                    <div>
+                      Approved / Collected By:{' '}
+                      <strong className="text-slate-800">
+                        {previewReceipt.record.collectedBy || 'School Office'}
+                      </strong>
+                    </div>
+                    <div className="text-[10px] text-slate-500 mt-0.5">
+                      Computer-generated official digital receipt — valid without physical stamp.
+                    </div>
+                  </div>
+                  <div className="text-center shrink-0">
+                    <div className="h-5" />
+                    <div className="font-black text-[#0B1D51] border-t border-[#0B1D51] pt-1">
+                      अधिकृत हस्ताक्षर (Authorized Signatory)
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <UserManualPdfModal
         isOpen={manualModalOpen}

@@ -2135,6 +2135,10 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           expenses: combinedExpenses,
           salaries: combinedSalaries,
           incomeRecords: combinedIncomes,
+          onlinePaymentRequests: unionById(
+            c.onlinePaymentRequests || [],
+            l.onlinePaymentRequests || []
+          ),
         };
         return applyUniversalLedgerToModule(
           'finance_data',

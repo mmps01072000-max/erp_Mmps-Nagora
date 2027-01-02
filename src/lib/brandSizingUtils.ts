@@ -1,3 +1,4 @@
+import type { CSSProperties } from 'react';
 import { BrandFitMode, DocumentPaperSize, SchoolBrandSizingConfig, SchoolSettings } from '../types/erp';
 
 export interface ResolvedBrandSizing {
@@ -23,24 +24,24 @@ export interface ResolvedBrandSizing {
 export const DEFAULT_BRAND_SIZING: ResolvedBrandSizing = {
   // Full-page stretched grand header on Official School Website
   websiteWidthPct: 100,
-  websiteHeightPx: 122,
+  websiteHeightPx: 132,
   websiteFitMode: 'STRETCH',
   websiteLogoPx: 120,
   // Wide bold branding on Main ERP Dashboard Hero Header
   dashboardWidthPct: 100,
-  dashboardHeightPx: 76,
+  dashboardHeightPx: 84,
   dashboardFitMode: 'STRETCH',
   // Full-width branding on Login Screen & Public Portals
   loginWidthPct: 100,
-  loginHeightPx: 88,
+  loginHeightPx: 92,
   loginFitMode: 'STRETCH',
   // Clear crisp branding in ERP Top Bar & Module Headers
-  headerBarWidthPx: 220,
-  headerBarHeightPx: 38,
+  headerBarWidthPx: 250,
+  headerBarHeightPx: 44,
   headerBarFitMode: 'STRETCH',
   // Full-width document branding scaled to A4/A5/Legal/Marksheet dimensions
   docWidthPct: 100,
-  docHeightPx: 92,
+  docHeightPx: 96,
   docFitMode: 'STRETCH',
   docLogoPx: 76,
 };
@@ -60,26 +61,79 @@ export function resolveBrandSizing(
   const b: SchoolBrandSizingConfig = settings?.brandSizing || {};
   return {
     websiteWidthPct: clampNum(b.websiteWidthPct, DEFAULT_BRAND_SIZING.websiteWidthPct, 40, 100),
-    websiteHeightPx: clampNum(b.websiteHeightPx, DEFAULT_BRAND_SIZING.websiteHeightPx, 60, 220),
+    websiteHeightPx: clampNum(b.websiteHeightPx, DEFAULT_BRAND_SIZING.websiteHeightPx, 60, 260),
     websiteFitMode: resolveFit(b.websiteFitMode, DEFAULT_BRAND_SIZING.websiteFitMode),
     websiteLogoPx: clampNum(b.websiteLogoPx, DEFAULT_BRAND_SIZING.websiteLogoPx, 68, 160),
 
     dashboardWidthPct: clampNum(b.dashboardWidthPct, DEFAULT_BRAND_SIZING.dashboardWidthPct, 40, 100),
-    dashboardHeightPx: clampNum(b.dashboardHeightPx, DEFAULT_BRAND_SIZING.dashboardHeightPx, 44, 150),
+    dashboardHeightPx: clampNum(b.dashboardHeightPx, DEFAULT_BRAND_SIZING.dashboardHeightPx, 44, 180),
     dashboardFitMode: resolveFit(b.dashboardFitMode, DEFAULT_BRAND_SIZING.dashboardFitMode),
 
     loginWidthPct: clampNum(b.loginWidthPct, DEFAULT_BRAND_SIZING.loginWidthPct, 45, 100),
-    loginHeightPx: clampNum(b.loginHeightPx, DEFAULT_BRAND_SIZING.loginHeightPx, 48, 150),
+    loginHeightPx: clampNum(b.loginHeightPx, DEFAULT_BRAND_SIZING.loginHeightPx, 48, 180),
     loginFitMode: resolveFit(b.loginFitMode, DEFAULT_BRAND_SIZING.loginFitMode),
 
-    headerBarWidthPx: clampNum(b.headerBarWidthPx, DEFAULT_BRAND_SIZING.headerBarWidthPx, 120, 380),
-    headerBarHeightPx: clampNum(b.headerBarHeightPx, DEFAULT_BRAND_SIZING.headerBarHeightPx, 28, 64),
+    headerBarWidthPx: clampNum(b.headerBarWidthPx, DEFAULT_BRAND_SIZING.headerBarWidthPx, 120, 460),
+    headerBarHeightPx: clampNum(b.headerBarHeightPx, DEFAULT_BRAND_SIZING.headerBarHeightPx, 28, 76),
     headerBarFitMode: resolveFit(b.headerBarFitMode, DEFAULT_BRAND_SIZING.headerBarFitMode),
 
     docWidthPct: clampNum(b.docWidthPct, DEFAULT_BRAND_SIZING.docWidthPct, 50, 100),
-    docHeightPx: clampNum(b.docHeightPx, DEFAULT_BRAND_SIZING.docHeightPx, 50, 160),
+    docHeightPx: clampNum(b.docHeightPx, DEFAULT_BRAND_SIZING.docHeightPx, 50, 180),
     docFitMode: resolveFit(b.docFitMode, DEFAULT_BRAND_SIZING.docFitMode),
     docLogoPx: clampNum(b.docLogoPx, DEFAULT_BRAND_SIZING.docLogoPx, 48, 120),
+  };
+}
+
+/**
+ * Unified CSS styling for full-width responsive school name banner images.
+ * - STRETCH: fills exact container width (100%) and chosen heightPx edge-to-edge.
+ * - CONTAIN: fills full container width while preserving crisp natural aspect ratio up to maxHeight.
+ */
+export function getBannerImgStyle(
+  fitMode: BrandFitMode,
+  heightPx: number,
+  extra?: CSSProperties
+): CSSProperties {
+  if (fitMode === 'STRETCH') {
+    return {
+      width: '100%',
+      height: `${heightPx}px`,
+      objectFit: 'fill',
+      display: 'block',
+      ...extra,
+    };
+  }
+  return {
+    width: '100%',
+    height: 'auto',
+    maxHeight: `${heightPx}px`,
+    objectFit: 'contain',
+    display: 'block',
+    margin: '0 auto',
+    ...extra,
+  };
+}
+
+/**
+ * Unified CSS styling for ERP top header bar & module header banners without artificial width caps.
+ */
+export function getHeaderBarBannerStyle(sizing: ResolvedBrandSizing): CSSProperties {
+  if (sizing.headerBarFitMode === 'STRETCH') {
+    return {
+      width: `${sizing.headerBarWidthPx}px`,
+      maxWidth: '100%',
+      height: `${sizing.headerBarHeightPx}px`,
+      objectFit: 'fill',
+      display: 'block',
+    };
+  }
+  return {
+    width: `${sizing.headerBarWidthPx}px`,
+    maxWidth: '100%',
+    height: 'auto',
+    maxHeight: `${sizing.headerBarHeightPx}px`,
+    objectFit: 'contain',
+    display: 'block',
   };
 }
 
@@ -112,58 +166,58 @@ export const BRAND_SIZING_PRESETS: Record<
   FULL_STRETCH: { ...DEFAULT_BRAND_SIZING },
   EXTRA_LARGE: {
     websiteWidthPct: 100,
-    websiteHeightPx: 152,
+    websiteHeightPx: 168,
     websiteFitMode: 'STRETCH',
     websiteLogoPx: 136,
     dashboardWidthPct: 100,
-    dashboardHeightPx: 96,
+    dashboardHeightPx: 108,
     dashboardFitMode: 'STRETCH',
     loginWidthPct: 100,
-    loginHeightPx: 108,
+    loginHeightPx: 118,
     loginFitMode: 'STRETCH',
-    headerBarWidthPx: 270,
-    headerBarHeightPx: 44,
+    headerBarWidthPx: 320,
+    headerBarHeightPx: 54,
     headerBarFitMode: 'STRETCH',
     docWidthPct: 100,
-    docHeightPx: 112,
+    docHeightPx: 120,
     docFitMode: 'STRETCH',
     docLogoPx: 88,
   },
   BALANCED: {
-    websiteWidthPct: 88,
-    websiteHeightPx: 106,
+    websiteWidthPct: 96,
+    websiteHeightPx: 140,
     websiteFitMode: 'CONTAIN',
-    websiteLogoPx: 112,
-    dashboardWidthPct: 85,
-    dashboardHeightPx: 66,
+    websiteLogoPx: 116,
+    dashboardWidthPct: 95,
+    dashboardHeightPx: 92,
     dashboardFitMode: 'CONTAIN',
-    loginWidthPct: 92,
-    loginHeightPx: 80,
+    loginWidthPct: 96,
+    loginHeightPx: 96,
     loginFitMode: 'CONTAIN',
-    headerBarWidthPx: 195,
-    headerBarHeightPx: 36,
+    headerBarWidthPx: 240,
+    headerBarHeightPx: 44,
     headerBarFitMode: 'CONTAIN',
-    docWidthPct: 92,
-    docHeightPx: 84,
+    docWidthPct: 96,
+    docHeightPx: 96,
     docFitMode: 'CONTAIN',
-    docLogoPx: 72,
+    docLogoPx: 74,
   },
   COMPACT: {
-    websiteWidthPct: 72,
-    websiteHeightPx: 82,
+    websiteWidthPct: 76,
+    websiteHeightPx: 92,
     websiteFitMode: 'CONTAIN',
     websiteLogoPx: 92,
-    dashboardWidthPct: 68,
-    dashboardHeightPx: 54,
+    dashboardWidthPct: 72,
+    dashboardHeightPx: 62,
     dashboardFitMode: 'CONTAIN',
-    loginWidthPct: 82,
-    loginHeightPx: 68,
+    loginWidthPct: 84,
+    loginHeightPx: 74,
     loginFitMode: 'CONTAIN',
-    headerBarWidthPx: 165,
-    headerBarHeightPx: 32,
+    headerBarWidthPx: 180,
+    headerBarHeightPx: 36,
     headerBarFitMode: 'CONTAIN',
-    docWidthPct: 78,
-    docHeightPx: 68,
+    docWidthPct: 82,
+    docHeightPx: 72,
     docFitMode: 'CONTAIN',
     docLogoPx: 60,
   },

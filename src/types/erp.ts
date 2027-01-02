@@ -56,6 +56,22 @@ export interface SchoolSettings {
   principalSignaturePath?: string;
   /** Customizable responsive & stretch dimensions for the 2-color school name banner & round crest across Website, ERP & Documents */
   brandSizing?: SchoolBrandSizingConfig;
+  /** Zero-commission School UPI QR & Bank Online Fee Payment configuration */
+  onlinePaymentConfig?: SchoolOnlinePaymentConfig;
+}
+
+export interface SchoolOnlinePaymentConfig {
+  enabled: boolean;
+  upiId: string;
+  payeeName: string;
+  bankAccountName?: string;
+  bankName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  customQrImageUrl?: string;
+  instructionsHi?: string;
+  instructionsEn?: string;
+  allowPartialPayment?: boolean;
 }
 
 export interface AcademicSession {
@@ -910,6 +926,52 @@ export interface SchoolIncomeRecord {
   recordedBy?: string;
 }
 
+export type OnlinePaymentAppOption =
+  | 'PhonePe'
+  | 'Google Pay'
+  | 'Paytm'
+  | 'BHIM / Bank UPI'
+  | 'Bank Transfer (NEFT/IMPS)';
+
+export interface OnlinePaymentSiblingAllocation {
+  studentId: string;
+  admissionNo: string;
+  studentName: string;
+  className: string;
+  amount: number;
+  balanceBefore?: number;
+}
+
+export interface OnlineFeePaymentRequest {
+  id: string;
+  requestNo: string;
+  studentId: string;
+  admissionNo: string;
+  studentName: string;
+  fatherName?: string;
+  className: string;
+  academicYear: string;
+  amount: number;
+  paymentApp: OnlinePaymentAppOption;
+  utrNumber: string;
+  paidDate: string;
+  submittedAt: string;
+  payerPhone?: string;
+  feeMonthsNote?: string;
+  screenshotDataUri?: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  reviewedBy?: string;
+  reviewedAt?: string;
+  rejectionReason?: string;
+  generatedReceiptNo?: string;
+  generatedFeeRecordId?: string;
+  /** Combined Family / Siblings Online Payment (1 UPI Transaction split across multiple siblings) */
+  isSiblingCombined?: boolean;
+  familyId?: string;
+  siblingAllocations?: OnlinePaymentSiblingAllocation[];
+  generatedFeeRecordIds?: string[];
+}
+
 export interface FinanceDataPayload {
   feeRecords: FeeRecord[];
   feeStructures: FeeStructure[];
@@ -917,6 +979,7 @@ export interface FinanceDataPayload {
   salaries: SalaryRecord[];
   incomeRecords?: SchoolIncomeRecord[];
   cashbookExtras?: CashbookExtrasState;
+  onlinePaymentRequests?: OnlineFeePaymentRequest[];
 }
 
 export interface Exam {

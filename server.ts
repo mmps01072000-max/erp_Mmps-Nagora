@@ -486,7 +486,7 @@ ${jsContent}
         watch:
           process.env.DISABLE_HMR === 'true'
             ? null
-            : { ignored: ['**/dist/**', '**/data/**', '**/public/assets/aistudio/**'] },
+            : { ignored: ['**/dist/**', '**/data/**', '**/public/assets/aistudio/**', '**/.aistudio/**'] },
       },
       appType: 'spa',
     });
@@ -543,6 +543,10 @@ ${jsContent}
         res.setHeader('Vary', 'Accept-Encoding');
         if (urlPath.startsWith('/assets/')) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+        if (req.method === 'HEAD') {
+          res.end();
+          return;
         }
         res.send(cached.buf);
       } catch {

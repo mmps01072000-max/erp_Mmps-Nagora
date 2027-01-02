@@ -71,10 +71,12 @@ export default defineConfig(() => {
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,
+          sourcemap: false,
+          disableDevLogs: true,
           navigateFallbackDenylist: [/^\/api\//],
           maximumFileSizeToCacheInBytes: 25 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
-          globIgnores: ['**/assets/aistudio/**', '**/assets/showcase/**'],
+          globIgnores: ['**/assets/aistudio/**', '**/assets/showcase/**', '**/src/assets/**'],
           runtimeCaching: [
             {
               urlPattern: /\/assets\/.*\.(?:png|jpg|jpeg|webp|svg)$/i,
@@ -161,6 +163,7 @@ export default defineConfig(() => {
       },
     },
     build: {
+      sourcemap: false,
       reportCompressedSize: false,
       chunkSizeWarningLimit: 15000,
       rollupOptions: {
@@ -174,7 +177,7 @@ export default defineConfig(() => {
       watch:
         process.env.DISABLE_HMR === 'true'
           ? null
-          : { ignored: ['**/dist/**', '**/data/**', '**/public/assets/aistudio/**'] },
+          : { ignored: ['**/dist/**', '**/data/**', '**/public/assets/aistudio/**', '**/.aistudio/**'] },
     },
   };
 });

@@ -7,7 +7,11 @@ import {
   SchoolSettings,
 } from '../types/erp';
 import { DEFAULT_SCHOOL_CREST, formatDateDMY } from '../lib/mediaUtils';
-import { getPaperSizeScaleMultiplier, resolveBrandSizing } from '../lib/brandSizingUtils';
+import {
+  getBannerImgStyle,
+  getPaperSizeScaleMultiplier,
+  resolveBrandSizing,
+} from '../lib/brandSizingUtils';
 
 export const DEFAULT_PRINT_STUDIO_CONFIG: PrintStudioConfig = {
   borderStyle: 'ROYAL_DOUBLE',
@@ -684,24 +688,21 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
           style={{ width: `${computedBannerWidthPct}%` }}
           className={
             headerIsGradient
-              ? 'flex items-center justify-center bg-white/98 px-3 py-1.5 rounded-xl border border-amber-300 shadow-xs max-w-full'
+              ? 'flex items-center justify-center bg-white/98 px-2 py-1 rounded-xl border border-amber-300 shadow-xs max-w-full'
               : 'flex items-center justify-center max-w-full'
           }
         >
           <img
             src={bannerImgSrc}
             alt={schoolName}
-            style={{
-              width: '100%',
-              height: `${computedBannerHeightPx}px`,
-              objectFit: effectiveBannerFit === 'STRETCH' ? 'fill' : 'contain',
+            style={getBannerImgStyle(effectiveBannerFit, computedBannerHeightPx, {
               opacity: headerLogoOpacity,
-            }}
+            })}
             className={`block ${
               !headerIsGradient && useTransparentBlend
                 ? 'mix-blend-multiply bg-transparent'
                 : !headerIsGradient
-                ? 'bg-white px-2.5 py-1 rounded-lg border border-slate-200 shadow-2xs'
+                ? 'bg-white px-2 py-1 rounded-lg border border-slate-200 shadow-2xs'
                 : ''
             }`}
             referrerPolicy="no-referrer"

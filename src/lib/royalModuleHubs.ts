@@ -374,6 +374,7 @@ export function buildRoyalModuleHubConfig(input: RoyalHubBuildInput): RoyalModul
           headerTone: 'emerald',
           tiles: [
             { id: 't1', titleHi: 'स्मार्ट फीस काउंटर', titleEn: 'Smart Fee Counter', subtitle: '(Collect Fee & Print Receipt)', tone: 'emerald', iconKey: 'rupee', keywords: 'fee collect receipt counter फीस काउंटर', targetSubTab: 'collect' },
+            { id: 't_online_pay', titleHi: 'ऑनलाइन UPI पेमेंट (QR / Approval)', titleEn: 'Online UPI Fee Payments', subtitle: '(₹0 Fee QR, UTR Proof & 1-Click Receipt)', tone: 'teal', iconKey: 'qr', keywords: 'online upi qr phonepe gpay paytm utr approval ऑनलाइन पेमेंट', targetSubTab: 'online_pay' },
             { id: 't2', titleHi: 'भाई-बहन संयुक्त रसीद', titleEn: 'Siblings Combined Fee', subtitle: '(1 Receipt for Full Family)', tone: 'blue', iconKey: 'link', keywords: 'sibling family combined receipt भाई बहन', targetSubTab: 'siblings' },
             { id: 't3', titleHi: 'बकाया फीस व ड्यूज सूची', titleEn: 'Village Dues & Defaulters', subtitle: '(Pending Fee & WhatsApp Alert)', tone: 'crimson', iconKey: 'receipt', keywords: 'dues pending defaulter reminder बकाया', targetSubTab: 'dues' },
           ],

@@ -51,7 +51,11 @@ import {
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
-import { resolveBrandSizing } from '../../lib/brandSizingUtils';
+import {
+  getBannerImgStyle,
+  getHeaderBarBannerStyle,
+  resolveBrandSizing,
+} from '../../lib/brandSizingUtils';
 import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { getSalaryInstallments } from '../../lib/salaryCalcUtils';
@@ -1422,16 +1426,12 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
                 referrerPolicy="no-referrer"
               />
             </div>
-            <div className="hidden md:flex bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-xs shrink-0">
+            <div className="hidden md:flex bg-white rounded-lg px-1.5 py-0.5 border border-amber-300/90 shadow-xs shrink min-w-0 overflow-hidden">
               <img
                 src={brandNameBannerSrc}
                 alt={schoolName}
-                style={{
-                  width: `${brandSizing.headerBarWidthPx}px`,
-                  height: `${brandSizing.headerBarHeightPx}px`,
-                  objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
-                }}
-                className="block max-w-[280px]"
+                style={getHeaderBarBannerStyle(brandSizing)}
+                className="block"
                 referrerPolicy="no-referrer"
               />
             </div>
@@ -2625,16 +2625,17 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
                       />
                     )}
                     <div className="flex-1 min-w-0">
-                      <img
-                        src={brandNameBannerSrc}
-                        alt={schoolName}
-                        style={{
-                          width: `${brandSizing.docWidthPct}%`,
-                          height: `${Math.round(brandSizing.docHeightPx * 0.82)}px`,
-                          objectFit: brandSizing.docFitMode === 'STRETCH' ? 'fill' : 'contain',
-                        }}
-                        className="block"
-                      />
+                      <div style={{ width: `${brandSizing.docWidthPct}%` }} className="max-w-full">
+                        <img
+                          src={brandNameBannerSrc}
+                          alt={schoolName}
+                          style={getBannerImgStyle(
+                            brandSizing.docFitMode,
+                            Math.round(brandSizing.docHeightPx * 0.82)
+                          )}
+                          className="block"
+                        />
+                      </div>
                       <div className="text-xs text-slate-600 mt-0.5">{schoolAddress}</div>
                     </div>
                   </div>

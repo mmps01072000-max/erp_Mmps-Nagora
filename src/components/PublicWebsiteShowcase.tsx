@@ -43,7 +43,7 @@ import { PWAInstallButton } from './PWAControls';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
 import { LiveCalendarWatch } from './LiveCalendarWatch';
 import { DEFAULT_DOCUMENT_CREST_LOGO } from '../lib/mediaUtils';
-import { resolveBrandSizing } from '../lib/brandSizingUtils';
+import { getBannerImgStyle, resolveBrandSizing } from '../lib/brandSizingUtils';
 
 export interface PublicWebsiteShowcaseProps {
   lang: 'en' | 'hi';
@@ -482,16 +482,15 @@ export const PublicWebsiteShowcase: React.FC<PublicWebsiteShowcaseProps> = ({
                   <div className="w-full flex justify-center">
                     <div
                       style={{ width: `${brandSizing.websiteWidthPct}%` }}
-                      className="bg-white/98 rounded-2xl px-3 sm:px-5 py-2 sm:py-2.5 border-2 border-amber-300 shadow-[0_10px_28px_rgba(0,0,0,0.38)] ring-2 ring-amber-400/35 max-w-full"
+                      className="bg-white/98 rounded-2xl px-2 sm:px-3 py-1.5 border-2 border-amber-300 shadow-[0_10px_28px_rgba(0,0,0,0.38)] ring-2 ring-amber-400/35 max-w-full"
                     >
                       <img
                         src={schoolLogo}
                         alt={displayHeaderTitle}
-                        style={{
-                          width: '100%',
-                          height: `clamp(64px, 10.5vw, ${brandSizing.websiteHeightPx}px)`,
-                          objectFit: brandSizing.websiteFitMode === 'STRETCH' ? 'fill' : 'contain',
-                        }}
+                        style={getBannerImgStyle(
+                          brandSizing.websiteFitMode,
+                          brandSizing.websiteHeightPx
+                        )}
                         className="block"
                         referrerPolicy="no-referrer"
                       />

@@ -55,7 +55,7 @@ import {
   resolveDocumentLogo,
   resolveMediaUri,
 } from '../lib/mediaUtils';
-import { resolveBrandSizing } from '../lib/brandSizingUtils';
+import { getHeaderBarBannerStyle, resolveBrandSizing } from '../lib/brandSizingUtils';
 import { BrandSizeCustomizerModal } from './BrandSizeCustomizerModal';
 import { ERP_SYSTEM_THEMES, getMergedWebsiteConfig } from '../lib/websiteThemeUtils';
 import { resolveErpMasterSettings } from '../lib/erpMasterSettingsUtils';
@@ -140,6 +140,7 @@ export const MODULE_SUB_MENUS: Partial<Record<ActiveTab, SubMenuItem[]>> = {
     { id: 'structures', labelHi: '4. गाँव × कक्षा फीस मास्टर', labelEn: '4. Village × Class Fee Matrix' },
     { id: 'expenses', labelHi: '5. विद्यालय खर्च (Expenses)', labelEn: '5. School Expenses' },
     { id: 'salaries', labelHi: '6. स्टाफ वेतन (Payroll)', labelEn: '6. Staff Payroll' },
+    { id: 'online_pay', labelHi: '7. ऑनलाइन UPI पेमेंट (QR / Approval)', labelEn: '7. Online UPI Payments & QR' },
   ],
   accounts: [
     { id: 'passbook', labelHi: '1. संपूर्ण A-Z पासबुक (All Entries)', labelEn: '1. A-to-Z Combined Passbook' },
@@ -1366,7 +1367,7 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                     referrerPolicy="no-referrer"
                   />
                 </div>
-                <div className="mmps-keep-light bg-white rounded-lg px-2 py-0.5 border border-amber-300/90 shadow-2xs shrink-0">
+                <div className="mmps-keep-light bg-white rounded-lg px-1.5 py-0.5 border border-amber-300/90 shadow-2xs shrink min-w-0 overflow-hidden">
                   <img
                     src={logoSrc}
                     alt={
@@ -1374,12 +1375,8 @@ export const Layout: React.FC<LayoutProps> = ({ activeTab, setActiveTab, childre
                       coreDirectory.settings.schoolName ||
                       'MADANI MEMORIAL PUBLIC SCHOOL'
                     }
-                    style={{
-                      width: `${brandSizing.headerBarWidthPx}px`,
-                      height: `${brandSizing.headerBarHeightPx}px`,
-                      objectFit: brandSizing.headerBarFitMode === 'STRETCH' ? 'fill' : 'contain',
-                    }}
-                    className="block max-w-[165px] sm:max-w-[340px]"
+                    style={getHeaderBarBannerStyle(brandSizing)}
+                    className="block"
                     referrerPolicy="no-referrer"
                   />
                 </div>
