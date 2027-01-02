@@ -190,23 +190,38 @@ function getLocalStorageKey(targetSchoolId: string, moduleId: ModuleId): string 
   return `mmps_universal_ledger_${targetSchoolId}_${moduleId}`;
 }
 
-const LOCAL_STORAGE_MAX_LEDGER_CHARS = 400_000;
+const memoryUniversalLedgers = new Map<string, ModuleUniversalLedger>();
 
 export function loadLocalUniversalLedgerSync(
   targetSchoolId: string,
   moduleId: ModuleId
 ): ModuleUniversalLedger {
+  const storageKey = getLocalStorageKey(targetSchoolId, moduleId);
+  const cached = memoryUniversalLedgers.get(storageKey);
+  if (cached) {
+    return cached;
+  }
+  // One-time legacy read if an older session still has a localStorage copy before migration completes
   try {
-    const raw = localStorage.getItem(getLocalStorageKey(targetSchoolId, moduleId));
+    const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<ModuleUniversalLedger>;
       if (parsed && typeof parsed === 'object') {
-        return {
+        const normalized: ModuleUniversalLedger = {
           version: 1,
           collections: parsed.collections && typeof parsed.collections === 'object' ? parsed.collections : {},
           maps: parsed.maps && typeof parsed.maps === 'object' ? parsed.maps : {},
           objects: parsed.objects && typeof parsed.objects === 'object' ? parsed.objects : {},
         };
+        memoryUniversalLedgers.set(storageKey, normalized);
+        void saveAuxiliaryToIndexedDb(storageKey, normalized, Date.now()).finally(() => {
+          try {
+            localStorage.removeItem(storageKey);
+          } catch {
+            // Ignore
+          }
+        });
+        return normalized;
       }
     }
   } catch {
@@ -219,14 +234,15 @@ export async function loadBestLocalUniversalLedger(
   targetSchoolId: string,
   moduleId: ModuleId
 ): Promise<ModuleUniversalLedger> {
-  const lsLedger = loadLocalUniversalLedgerSync(targetSchoolId, moduleId);
-  const idbRec = await loadAuxiliaryFromIndexedDb<ModuleUniversalLedger>(
-    getLocalStorageKey(targetSchoolId, moduleId)
-  );
-  if (idbRec?.data && typeof idbRec.data === 'object') {
-    return mergeUniversalLedgers(lsLedger, idbRec.data);
-  }
-  return lsLedger;
+  const storageKey = getLocalStorageKey(targetSchoolId, moduleId);
+  const memOrLegacy = loadLocalUniversalLedgerSync(targetSchoolId, moduleId);
+  const idbRec = await loadAuxiliaryFromIndexedDb<ModuleUniversalLedger>(storageKey);
+  const merged =
+    idbRec?.data && typeof idbRec.data === 'object'
+      ? mergeUniversalLedgers(memOrLegacy, idbRec.data)
+      : memOrLegacy;
+  memoryUniversalLedgers.set(storageKey, merged);
+  return merged;
 }
 
 export function persistLocalUniversalLedger(
@@ -235,25 +251,19 @@ export function persistLocalUniversalLedger(
   ledger: ModuleUniversalLedger,
   forceReplace = false
 ): ModuleUniversalLedger {
+  const storageKey = getLocalStorageKey(targetSchoolId, moduleId);
   const mergedRaw = forceReplace
     ? ledger
     : mergeUniversalLedgers(loadLocalUniversalLedgerSync(targetSchoolId, moduleId), ledger);
   const finalLedger = pruneUniversalLedgerForModule(moduleId, mergedRaw);
-  const storageKey = getLocalStorageKey(targetSchoolId, moduleId);
+  memoryUniversalLedgers.set(storageKey, finalLedger);
 
-  // Always save full universal ledger to Unlimited IndexedDB (zero 5MB quota failures)
+  // Persist exclusively to Unlimited IndexedDB (never bloat 5 MB localStorage)
   void saveAuxiliaryToIndexedDb(storageKey, finalLedger, Date.now());
-
-  // Mirror compact ledgers to localStorage for instant synchronous hydration on next reload
   try {
-    const serialized = JSON.stringify(finalLedger);
-    if (serialized.length <= LOCAL_STORAGE_MAX_LEDGER_CHARS) {
-      localStorage.setItem(storageKey, serialized);
-    } else {
-      localStorage.removeItem(storageKey);
-    }
+    localStorage.removeItem(storageKey);
   } catch {
-    // IndexedDB holds the full authoritative copy
+    // Ignore
   }
   return finalLedger;
 }

@@ -3,6 +3,11 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
 import './index.css';
 import { applyColorMode, getInitialColorMode } from './lib/themeModeUtils';
+import { installGlobalSafeStorageGuard } from './lib/safeStorage';
+
+// Install global localStorage QuotaExceededError shield + migrate legacy heavy caches
+// to Unlimited IndexedDB BEFORE React or any module runs.
+installGlobalSafeStorageGuard();
 
 // Sync saved ERP Day / Dark Mode immediately before React mounts
 applyColorMode(getInitialColorMode(), false);
@@ -53,7 +58,11 @@ if (typeof window !== 'undefined') {
   console.error = (...args: unknown[]) => {
     origConsoleError.apply(console, args);
     const msg = args.map((a) => String(a)).join(' ');
-    if (msg.includes('OverQuotaMapError') || msg.includes('QuotaExceededError')) {
+    if (
+      msg.includes('OverQuotaMapError') ||
+      (msg.includes('QuotaExceededError') &&
+        (msg.includes('maps') || msg.includes('Google Maps') || msg.includes('googleapis')))
+    ) {
       window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
     }
   };

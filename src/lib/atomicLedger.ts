@@ -29,6 +29,7 @@ import {
   readAuxiliaryDocFromSupabaseWithStatus,
   writeAuxiliaryDocToSupabase,
 } from './supabaseClient';
+import { loadAuxiliaryFromIndexedDb, saveAuxiliaryToIndexedDb } from './unlimitedLocalDb';
 
 export type NoticeItem = CoreDirectoryPayload['notices'][number];
 
@@ -91,16 +92,37 @@ function getLedgerDocId(targetSchoolId: string, kind: LedgerKind): string {
   return `${cleanSchoolPrefix(targetSchoolId)}_ledger_${kind}`;
 }
 
+function getLocalLedgerKey(targetSchoolId: string, kind: LedgerKind): string {
+  return `mmps_atomic_ledger_${targetSchoolId}_${kind}`;
+}
+
+const memoryAtomicLedgers = new Map<string, Record<string, AtomicRecordEntry<unknown>>>();
+
 export function loadLocalLedgerSync<T>(
   targetSchoolId: string,
   kind: LedgerKind
 ): Record<string, AtomicRecordEntry<T>> {
+  const storageKey = getLocalLedgerKey(targetSchoolId, kind);
+  const cached = memoryAtomicLedgers.get(storageKey);
+  if (cached) {
+    return cached as Record<string, AtomicRecordEntry<T>>;
+  }
+  // One-time legacy read if an older session still has a localStorage copy before migration finishes
   try {
-    const raw = localStorage.getItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`);
+    const raw = localStorage.getItem(storageKey);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return parsed as Record<string, AtomicRecordEntry<T>>;
+        const typed = parsed as Record<string, AtomicRecordEntry<T>>;
+        memoryAtomicLedgers.set(storageKey, typed as Record<string, AtomicRecordEntry<unknown>>);
+        void saveAuxiliaryToIndexedDb(storageKey, typed, Date.now()).finally(() => {
+          try {
+            localStorage.removeItem(storageKey);
+          } catch {
+            // Ignore
+          }
+        });
+        return typed;
       }
     }
   } catch {
@@ -109,17 +131,38 @@ export function loadLocalLedgerSync<T>(
   return {};
 }
 
+export async function loadBestLocalLedger<T>(
+  targetSchoolId: string,
+  kind: LedgerKind
+): Promise<Record<string, AtomicRecordEntry<T>>> {
+  const storageKey = getLocalLedgerKey(targetSchoolId, kind);
+  const memOrLegacy = loadLocalLedgerSync<T>(targetSchoolId, kind);
+  const idbRec = await loadAuxiliaryFromIndexedDb<Record<string, AtomicRecordEntry<T>>>(storageKey);
+  const merged =
+    idbRec?.data && typeof idbRec.data === 'object'
+      ? mergeLedgers(memOrLegacy, idbRec.data)
+      : memOrLegacy;
+  memoryAtomicLedgers.set(storageKey, merged as Record<string, AtomicRecordEntry<unknown>>);
+  return merged;
+}
+
 export function saveLocalLedgerSync<T>(
   targetSchoolId: string,
   kind: LedgerKind,
-  ledger: Record<string, AtomicRecordEntry<T>>
+  ledger: Record<string, AtomicRecordEntry<T>>,
+  forceReplace = false
 ): Record<string, AtomicRecordEntry<T>> {
-  const existing = loadLocalLedgerSync<T>(targetSchoolId, kind);
-  const merged = mergeLedgers(existing, ledger);
+  const storageKey = getLocalLedgerKey(targetSchoolId, kind);
+  const merged = forceReplace
+    ? { ...ledger }
+    : mergeLedgers(loadLocalLedgerSync<T>(targetSchoolId, kind), ledger);
+  memoryAtomicLedgers.set(storageKey, merged as Record<string, AtomicRecordEntry<unknown>>);
+  // Persist exclusively to Unlimited IndexedDB (never bloat 5 MB localStorage)
+  void saveAuxiliaryToIndexedDb(storageKey, merged, Date.now());
   try {
-    localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(merged));
+    localStorage.removeItem(storageKey);
   } catch {
-    // Ignore localStorage quota
+    // Ignore
   }
   return merged;
 }
@@ -601,26 +644,21 @@ export async function saveAtomicLedgerToCloud<T>(
   forceReplace = false
 ): Promise<boolean> {
   const docId = getLedgerDocId(targetSchoolId, kind);
+  const localBest = forceReplace ? {} : await loadBestLocalLedger<T>(targetSchoolId, kind);
   let finalLedger = forceReplace
-    ? { ...ledger }
-    : saveLocalLedgerSync<T>(targetSchoolId, kind, ledger);
+    ? saveLocalLedgerSync<T>(targetSchoolId, kind, ledger, true)
+    : saveLocalLedgerSync<T>(targetSchoolId, kind, mergeLedgers(localBest, ledger), false);
 
   if (!forceReplace) {
     // CRDT merge with latest Cloud ledger so concurrent edits from another device are NEVER lost
     const remoteLedger = await readChunkedSyncDoc<Record<string, AtomicRecordEntry<T>>>(docId, true);
     if (remoteLedger && typeof remoteLedger === 'object') {
-      finalLedger = mergeLedgers(remoteLedger, finalLedger);
-      try {
-        localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(finalLedger));
-      } catch {
-        // Ignore quota
-      }
-    }
-  } else {
-    try {
-      localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(finalLedger));
-    } catch {
-      // Ignore quota
+      finalLedger = saveLocalLedgerSync<T>(
+        targetSchoolId,
+        kind,
+        mergeLedgers(remoteLedger, finalLedger),
+        true
+      );
     }
   }
 
@@ -631,20 +669,14 @@ export async function loadAtomicLedgerFromCloud<T>(
   targetSchoolId: string,
   kind: LedgerKind
 ): Promise<Record<string, AtomicRecordEntry<T>>> {
-  const localLedger = loadLocalLedgerSync<T>(targetSchoolId, kind);
+  const localLedger = await loadBestLocalLedger<T>(targetSchoolId, kind);
 
   const docId = getLedgerDocId(targetSchoolId, kind);
   const cloudLedger = await readChunkedSyncDoc<Record<string, AtomicRecordEntry<T>>>(docId, true);
   if (!cloudLedger || typeof cloudLedger !== 'object') {
     return localLedger;
   }
-  const merged = mergeLedgers(localLedger, cloudLedger);
-  try {
-    localStorage.setItem(`mmps_atomic_ledger_${targetSchoolId}_${kind}`, JSON.stringify(merged));
-  } catch {
-    // Ignore quota
-  }
-  return merged;
+  return saveLocalLedgerSync<T>(targetSchoolId, kind, mergeLedgers(localLedger, cloudLedger), true);
 }
 
 export async function listCloudDailyBackups(targetSchoolId: string): Promise<CloudDailyBackupMeta[]> {

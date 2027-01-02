@@ -64,7 +64,13 @@ import {
 } from '../lib/mediaUtils';
 import { getLinkedSiblingsForStudent, getPrimarySiblingMobile } from '../lib/siblingUtils';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS } from '../lib/academicAutoGenerators';
-import { loadModuleFromIndexedDb, saveModuleToIndexedDb } from '../lib/unlimitedLocalDb';
+import {
+  loadAuxiliaryFromIndexedDb,
+  loadModuleFromIndexedDb,
+  saveAuxiliaryToIndexedDb,
+  saveModuleToIndexedDb,
+} from '../lib/unlimitedLocalDb';
+import { freeHeavyLocalStorageCaches } from '../lib/safeStorage';
 import {
   clearSupabaseCatchupNeeded,
   getSupabaseCatchupModulesForSchool,
@@ -126,6 +132,7 @@ import {
   IncomeLedgerMap,
   listCloudDailyBackups,
   loadAtomicLedgerFromCloud,
+  loadBestLocalLedger,
   loadCloudDailyBackupSnapshot,
   loadLocalLedgerSync,
   mergeLedgers,
@@ -559,59 +566,7 @@ interface LocalModuleBackup<T> {
   storedInIndexedDbOnly?: boolean;
 }
 
-const LOCAL_STORAGE_MAX_MODULE_CHARS = 220_000;
-const LOCAL_STORAGE_MAX_MEDIA_CACHE_CHARS = 250_000;
 const DIRECT_SESSION_STORAGE_KEY = 'mmps_direct_erp_session';
-
-function freeLocalStorageSpaceForCriticalKey(aggressive = false): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.removeItem('mmps_media_cache_v1');
-  } catch {
-    // Ignore
-  }
-  try {
-    const keysToCheck: string[] = [];
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (k) keysToCheck.push(k);
-    }
-    for (const k of keysToCheck) {
-      if (k === DIRECT_SESSION_STORAGE_KEY || k === 'mmps_admin_access_pin' || k === 'mmps_active_school_id') {
-        continue;
-      }
-      const val = localStorage.getItem(k);
-      if (!val) continue;
-      if (k.startsWith('mmps_local_module_backup_') && val.length > 8_000) {
-        try {
-          const parsed = JSON.parse(val) as LocalModuleBackup<unknown>;
-          if (parsed && typeof parsed === 'object' && typeof parsed.updatedAtMs === 'number') {
-            const metaStub: LocalModuleBackup<unknown> = {
-              updatedAtMs: parsed.updatedAtMs,
-              pendingCloudWrite: Boolean(parsed.pendingCloudWrite),
-              storedInIndexedDbOnly: true,
-            };
-            localStorage.setItem(k, JSON.stringify(metaStub));
-          } else {
-            localStorage.removeItem(k);
-          }
-        } catch {
-          localStorage.removeItem(k);
-        }
-      } else if (
-        k.startsWith('mmps_erp_cache_') ||
-        k.startsWith('mmps_offline_snapshot') ||
-        (aggressive &&
-          (k.startsWith('mmps_atomic_ledger_') || k.startsWith('mmps_uledger_')) &&
-          val.length > 80_000)
-      ) {
-        localStorage.removeItem(k);
-      }
-    }
-  } catch {
-    // Ignore storage enumeration failures
-  }
-}
 
 function safeLocalStorageSetItem(key: string, value: string): boolean {
   if (typeof window === 'undefined') return false;
@@ -619,12 +574,12 @@ function safeLocalStorageSetItem(key: string, value: string): boolean {
     localStorage.setItem(key, value);
     return true;
   } catch {
-    freeLocalStorageSpaceForCriticalKey(false);
+    freeHeavyLocalStorageCaches(false);
     try {
       localStorage.setItem(key, value);
       return true;
     } catch {
-      freeLocalStorageSpaceForCriticalKey(true);
+      freeHeavyLocalStorageCaches(true);
       try {
         localStorage.setItem(key, value);
         return true;
@@ -637,20 +592,12 @@ function safeLocalStorageSetItem(key: string, value: string): boolean {
 
 function safePersistMediaCache(cacheObj: Record<string, MediaDoc>): void {
   if (typeof window === 'undefined') return;
+  // Store media photos exclusively in Unlimited IndexedDB (never bloat 5 MB localStorage)
+  void saveAuxiliaryToIndexedDb('mmps_media_cache_v1', cacheObj, Date.now());
   try {
-    const raw = JSON.stringify(cacheObj);
-    if (raw.length <= LOCAL_STORAGE_MAX_MEDIA_CACHE_CHARS) {
-      localStorage.setItem('mmps_media_cache_v1', raw);
-    } else {
-      // Keep heavy base64 photo caches in React memory + Cloud/Server DB instead of filling 5MB localStorage
-      localStorage.removeItem('mmps_media_cache_v1');
-    }
+    localStorage.removeItem('mmps_media_cache_v1');
   } catch {
-    try {
-      localStorage.removeItem('mmps_media_cache_v1');
-    } catch {
-      // Ignore
-    }
+    // Ignore
   }
 }
 
@@ -709,29 +656,6 @@ function clearDirectErpSession(): void {
     sessionStorage.removeItem(DIRECT_SESSION_STORAGE_KEY);
   } catch {
     // Ignore
-  }
-}
-
-// Proactive self-healing on startup: clear bloated photo/module caches in localStorage
-// (full module backups remain safe in IndexedDB + Cloud DB) so login never hits QuotaExceededError.
-if (typeof window !== 'undefined') {
-  try {
-    const mediaRaw = localStorage.getItem('mmps_media_cache_v1');
-    if (mediaRaw && mediaRaw.length > LOCAL_STORAGE_MAX_MEDIA_CACHE_CHARS) {
-      localStorage.removeItem('mmps_media_cache_v1');
-    }
-    let totalChars = 0;
-    for (let i = 0; i < localStorage.length; i++) {
-      const k = localStorage.key(i);
-      if (!k) continue;
-      const v = localStorage.getItem(k);
-      if (v) totalChars += k.length + v.length;
-    }
-    if (totalChars > 2_200_000) {
-      freeLocalStorageSpaceForCriticalKey(false);
-    }
-  } catch {
-    // Ignore restricted storage environments
   }
 }
 
@@ -844,34 +768,14 @@ function writeSingleLocalStorageMirror(
   lsKey: string,
   payload: { data: unknown; updatedAtMs: number; pendingCloudWrite: boolean }
 ): void {
-  try {
-    const serializedData = JSON.stringify(payload.data);
-    if (serializedData.length <= LOCAL_STORAGE_MAX_MODULE_CHARS) {
-      // Single-pass serialization (eliminates expensive double JSON.stringify on multi-MB modules)
-      const entryJson = `{"updatedAtMs":${payload.updatedAtMs},"pendingCloudWrite":${
-        payload.pendingCloudWrite ? 'true' : 'false'
-      },"data":${serializedData}}`;
-      localStorage.setItem(lsKey, entryJson);
-    } else {
-      const metaStub: LocalModuleBackup<unknown> = {
-        updatedAtMs: payload.updatedAtMs,
-        pendingCloudWrite: payload.pendingCloudWrite,
-        storedInIndexedDbOnly: true,
-      };
-      localStorage.setItem(lsKey, JSON.stringify(metaStub));
-    }
-  } catch {
-    try {
-      const metaStub: LocalModuleBackup<unknown> = {
-        updatedAtMs: payload.updatedAtMs,
-        pendingCloudWrite: payload.pendingCloudWrite,
-        storedInIndexedDbOnly: true,
-      };
-      localStorage.setItem(lsKey, JSON.stringify(metaStub));
-    } catch {
-      // Ignore if browser storage is restricted
-    }
-  }
+  // Store ONLY the tiny ~90-byte sync metadata stub in localStorage;
+  // full multi-MB module payloads live exclusively in Unlimited IndexedDB!
+  const metaStub: LocalModuleBackup<unknown> = {
+    updatedAtMs: payload.updatedAtMs,
+    pendingCloudWrite: payload.pendingCloudWrite,
+    storedInIndexedDbOnly: true,
+  };
+  safeLocalStorageSetItem(lsKey, JSON.stringify(metaStub));
 }
 
 function flushPendingLocalStorageMirrors(): void {
@@ -1047,8 +951,8 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [syncGeneration, setSyncGeneration] = useState<number>(0);
   const [storageMode, setStorageModeState] = useState<StorageQuotaMode>(() => {
     if (isSupabaseEnabled() && !localStorage.getItem('mmps_supabase_auto_enabled_v1')) {
-      localStorage.setItem('mmps_supabase_auto_enabled_v1', '1');
-      localStorage.setItem('mmps_erp_storage_quota_mode', 'HYBRID_SAVER');
+      safeLocalStorageSetItem('mmps_supabase_auto_enabled_v1', '1');
+      safeLocalStorageSetItem('mmps_erp_storage_quota_mode', 'HYBRID_SAVER');
       return 'HYBRID_SAVER';
     }
     const saved = localStorage.getItem('mmps_erp_storage_quota_mode');
@@ -1058,7 +962,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const setStorageMode = useCallback((mode: StorageQuotaMode) => {
     setStorageModeState(mode);
     storageModeRef.current = mode;
-    localStorage.setItem('mmps_erp_storage_quota_mode', mode);
+    safeLocalStorageSetItem('mmps_erp_storage_quota_mode', mode);
     if (mode === 'HYBRID_SAVER') {
       quotaWritePausedRef.current = false;
       setSyncGeneration((g) => g + 1);
@@ -1094,18 +998,23 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       readLocalModuleBackup<AccessControlPayload>('access_control', activeSchoolId)?.data ||
       DEFAULT_ACCESS_CONTROL
   );
-  const [mediaCache, setMediaCache] = useState<Record<string, MediaDoc>>(() => {
-    try {
-      const saved = localStorage.getItem('mmps_media_cache_v1');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && typeof parsed === 'object') return parsed as Record<string, MediaDoc>;
-      }
-    } catch {
-      // Ignore parse error
-    }
-    return {};
-  });
+  const [mediaCache, setMediaCache] = useState<Record<string, MediaDoc>>({});
+  const mediaCacheCountRef = useRef<number>(0);
+  useEffect(() => {
+    mediaCacheCountRef.current = Object.keys(mediaCache).length;
+  }, [mediaCache]);
+
+  // Hydrate cached photos from Unlimited IndexedDB asynchronously (zero 5MB localStorage usage)
+  useEffect(() => {
+    let active = true;
+    void loadAuxiliaryFromIndexedDb<Record<string, MediaDoc>>('mmps_media_cache_v1').then((rec) => {
+      if (!active || !rec?.data || typeof rec.data !== 'object') return;
+      setMediaCache((prev) => ({ ...rec.data, ...prev }));
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [authorizedEmails, setAuthorizedEmails] = useState<AuthorizedEmailDoc[]>([]);
 
   const moduleFormatRef = useRef<Record<ModuleId, PayloadFormat>>({
@@ -2513,7 +2422,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (storageModeRef.current === 'LOCAL_UNLIMITED') {
         setStorageModeState('HYBRID_SAVER');
         storageModeRef.current = 'HYBRID_SAVER';
-        localStorage.setItem('mmps_erp_storage_quota_mode', 'HYBRID_SAVER');
+        safeLocalStorageSetItem('mmps_erp_storage_quota_mode', 'HYBRID_SAVER');
       }
       const targetSchoolId = activeSchoolIdRef.current || SCHOOL_ID;
       // Flush any offline-queued row-level Attendance / Marks / Fee / Salary mutations first!
@@ -2683,47 +2592,40 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Awaited<ReturnType<typeof readModuleFromFirestore>>
       > = {} as Record<ModuleId, Awaited<ReturnType<typeof readModuleFromFirestore>>>;
 
-      // Always load local atomic + universal ledgers (IndexedDB + localStorage) first so offline edits are protected immediately
-      studentLedgerRef.current = mergeLedgers(
-        studentLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'students')
-      );
-      feeLedgerRef.current = mergeLedgers(
-        feeLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'finance')
-      );
-      salaryLedgerRef.current = mergeLedgers(
-        salaryLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'salaries')
-      );
-      expenseLedgerRef.current = mergeLedgers(
-        expenseLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'expenses')
-      );
-      incomeLedgerRef.current = mergeLedgers(
-        incomeLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'income_records')
-      );
-      noticeLedgerRef.current = mergeLedgers(
-        noticeLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'notices')
-      );
-      examLedgerRef.current = mergeLedgers(
-        examLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'exams')
-      );
-      examScheduleLedgerRef.current = mergeLedgers(
-        examScheduleLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'exam_schedules')
-      );
-      examMarkLedgerRef.current = mergeLedgers(
-        examMarkLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'exam_marks')
-      );
-      holidayLedgerRef.current = mergeLedgers(
-        holidayLedgerRef.current,
-        loadLocalLedgerSync(targetSchoolId, 'holidays')
-      );
+      // Always load local atomic + universal ledgers from Unlimited IndexedDB first so offline edits are protected immediately
+      const [
+        idbStuL,
+        idbFeeL,
+        idbSalL,
+        idbExpL,
+        idbIncL,
+        idbNotL,
+        idbExmL,
+        idbExmSchL,
+        idbExmMrkL,
+        idbHolL,
+      ] = await Promise.all([
+        loadBestLocalLedger<NonNullable<StudentLedgerMap[string]['record']>>(targetSchoolId, 'students'),
+        loadBestLocalLedger<NonNullable<FeeLedgerMap[string]['record']>>(targetSchoolId, 'finance'),
+        loadBestLocalLedger<NonNullable<SalaryLedgerMap[string]['record']>>(targetSchoolId, 'salaries'),
+        loadBestLocalLedger<NonNullable<ExpenseLedgerMap[string]['record']>>(targetSchoolId, 'expenses'),
+        loadBestLocalLedger<NonNullable<IncomeLedgerMap[string]['record']>>(targetSchoolId, 'income_records'),
+        loadBestLocalLedger<NonNullable<NoticeLedgerMap[string]['record']>>(targetSchoolId, 'notices'),
+        loadBestLocalLedger<NonNullable<ExamLedgerMap[string]['record']>>(targetSchoolId, 'exams'),
+        loadBestLocalLedger<NonNullable<ExamScheduleLedgerMap[string]['record']>>(targetSchoolId, 'exam_schedules'),
+        loadBestLocalLedger<NonNullable<ExamMarkLedgerMap[string]['record']>>(targetSchoolId, 'exam_marks'),
+        loadBestLocalLedger<NonNullable<HolidayLedgerMap[string]['record']>>(targetSchoolId, 'holidays'),
+      ]);
+      studentLedgerRef.current = mergeLedgers(studentLedgerRef.current, idbStuL);
+      feeLedgerRef.current = mergeLedgers(feeLedgerRef.current, idbFeeL);
+      salaryLedgerRef.current = mergeLedgers(salaryLedgerRef.current, idbSalL);
+      expenseLedgerRef.current = mergeLedgers(expenseLedgerRef.current, idbExpL);
+      incomeLedgerRef.current = mergeLedgers(incomeLedgerRef.current, idbIncL);
+      noticeLedgerRef.current = mergeLedgers(noticeLedgerRef.current, idbNotL);
+      examLedgerRef.current = mergeLedgers(examLedgerRef.current, idbExmL);
+      examScheduleLedgerRef.current = mergeLedgers(examScheduleLedgerRef.current, idbExmSchL);
+      examMarkLedgerRef.current = mergeLedgers(examMarkLedgerRef.current, idbExmMrkL);
+      holidayLedgerRef.current = mergeLedgers(holidayLedgerRef.current, idbHolL);
 
       await Promise.all(
         moduleIds.map(async (mId) => {
@@ -3303,7 +3205,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       // Pull uploaded photos from Cloud media store ASYNCHRONOUSLY in background so startup & login NEVER block on bulk base64 photos!
-      const hasCachedMedia = Boolean(localStorage.getItem('mmps_media_cache_v1'));
+      const hasCachedMedia = mediaCacheCountRef.current > 0;
       if (anyCloudReachable && !hasCachedMedia) {
         void (async () => {
           try {
@@ -5893,7 +5795,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (localStorage.getItem(autoFlagKey) === '1') return;
 
     const timer = setTimeout(() => {
-      localStorage.setItem(autoFlagKey, '1');
+      safeLocalStorageSetItem(autoFlagKey, '1');
       void createCloudDailyBackupNow('Automatic Daily Cloud Snapshot');
     }, 4500);
     return () => clearTimeout(timer);
