@@ -859,9 +859,9 @@ export async function saveElementToPdf(
   const zoomPct = options?.zoomPct ?? 100;
 
   showPrintStatusBanner(
-    `A4 PDF तैयार की जा रही है (${orientation === 'LANDSCAPE' ? 'Landscape' : 'Portrait'} · ${perPage}/A4)... कृपया 1 सेकंड प्रतीक्षा करें`,
-    'loading',
-    15000
+    `📄 उच्च-गुणवत्ता A4 PDF तैयार हो रही है (${orientation === 'LANDSCAPE' ? 'Landscape' : 'Portrait'} · ${perPage}/A4)... कृपया प्रतीक्षा करें।`,
+    'info',
+    0
   );
 
   try {
@@ -892,18 +892,18 @@ export async function saveElementToPdf(
 
     showPrintStatusBanner(
       options?.autoPrintPdf
-        ? `प्रिंट-रेडी A4 PDF ("${safeFileName}.pdf") डाउनलोड हो गई है! इसे खोलकर सीधा प्रिंट करें।`
-        : `A4 PDF फ़ाइल ("${safeFileName}.pdf") सफलतापूर्वक सेव/डाउनलोड हो गई है!`,
+        ? `✅ प्रिंट-रेडी PDF ("${safeFileName}.pdf") डाउनलोड हो गई है! इसे खोलकर सीधा प्रिंट करें।`
+        : `✅ A4 PDF फ़ाइल ("${safeFileName}.pdf") सफलतापूर्वक डाउनलोड हो गई!`,
       'success',
-      6000
+      5000
     );
     return true;
   } catch (err) {
     console.error('PDF generation failed:', err);
     showPrintStatusBanner(
-      'PDF बनाते समय त्रुटि आई। कृपया पुनः प्रयास करें।',
+      '⚠️ PDF बनाते समय त्रुटि आई। कृपया पुनः प्रयास करें।',
       'info',
-      4000
+      4500
     );
     return false;
   }
@@ -998,9 +998,9 @@ export async function printExactA4Sheets(
   const isLandscape = orientation === 'LANDSCAPE';
 
   showPrintStatusBanner(
-    `A4 प्रिंट शीट तैयार हो रही है (${isLandscape ? 'Landscape' : 'Portrait'} · ${perPage}/A4)...`,
-    'loading',
-    8000
+    `🖨️ सटीक A4 प्रिंट शीट तैयार हो रही है (${isLandscape ? 'Landscape' : 'Portrait'} · ${perPage}/A4)... कृपया प्रतीक्षा करें।`,
+    'info',
+    0
   );
 
   try {
@@ -1345,6 +1345,9 @@ export function printElementWithStyles(
   let showCutLines = true;
   let pageSizeCss = 'A4 portrait';
 
+  let slotFitMode: 'PROPORTIONAL' | 'FILL_SLOT' = 'PROPORTIONAL';
+  let zoomPct = 100;
+
   if (typeof pageSizeOrOptions === 'string') {
     pageSizeCss = pageSizeOrOptions;
     orientation = pageSizeOrOptions.toLowerCase().includes('landscape')
@@ -1357,6 +1360,8 @@ export function printElementWithStyles(
     fontScale = pageSizeOrOptions.fontScale || 'LARGE';
     marginPreset = pageSizeOrOptions.marginPreset || 'STANDARD';
     showCutLines = pageSizeOrOptions.showCutLines !== false;
+    slotFitMode = pageSizeOrOptions.slotFitMode || 'PROPORTIONAL';
+    zoomPct = pageSizeOrOptions.zoomPct ?? 100;
     const meta = getMultiUpGridMeta(orientation, perPage, fontScale, marginPreset);
     pageSizeCss = pageSizeOrOptions.pageSizeCss || meta.pageSizeCss;
   }
@@ -1369,6 +1374,8 @@ export function printElementWithStyles(
     marginPreset,
     showCutLines,
     pageSizeCss,
+    slotFitMode,
+    zoomPct,
   });
 }
 

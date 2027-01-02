@@ -24,7 +24,7 @@ import {
   PrintPerPage,
   chunkItemsForPages,
   getMultiUpGridMeta,
-  printElementWithStyles,
+  printExactA4Sheets,
   saveElementToPdf,
 } from '../lib/printUtils';
 
@@ -134,11 +134,11 @@ export const PrintModal: React.FC<PrintModalProps> = ({
     ? `https://wa.me/${formattedWaPhone}?text=${encodeURIComponent(defaultShareMessage)}`
     : `https://wa.me/?text=${encodeURIComponent(defaultShareMessage)}`;
 
-  const handleDirectPrint = () => {
-    if (isPrinting) return;
+  const handleDirectPrint = async () => {
+    if (isPrinting || isSavingPdf) return;
     setIsPrinting(true);
     try {
-      printElementWithStyles(printStageRef.current, title, {
+      await printExactA4Sheets(printStageRef.current, title, {
         orientation,
         perPage,
         fontScale,
@@ -149,12 +149,12 @@ export const PrintModal: React.FC<PrintModalProps> = ({
         zoomPct,
       });
     } finally {
-      setTimeout(() => setIsPrinting(false), 1200);
+      setIsPrinting(false);
     }
   };
 
   const handleSaveToPdf = async () => {
-    if (isSavingPdf) return;
+    if (isSavingPdf || isPrinting) return;
     setIsSavingPdf(true);
     try {
       await saveElementToPdf(printStageRef.current, title, {
@@ -382,24 +382,26 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             {/* 3. Direct Print Button */}
             <button
               type="button"
-              onClick={handleDirectPrint}
-              disabled={isPrinting}
+              onClick={() => void handleDirectPrint()}
+              disabled={isPrinting || isSavingPdf}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-70 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shadow-md"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>{isPrinting ? 'Preparing A4...' : 'Direct Print (फिक्स A4 प्रिंट)'}</span>
+              <span>
+                {isPrinting ? 'Printing...' : 'Direct Print (फिक्स A4 प्रिंट)'}
+              </span>
             </button>
 
             {/* 4. Save to PDF Button */}
             <button
               type="button"
-              onClick={handleSaveToPdf}
-              disabled={isSavingPdf}
+              onClick={() => void handleSaveToPdf()}
+              disabled={isSavingPdf || isPrinting}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white border border-emerald-300 text-xs font-black cursor-pointer whitespace-nowrap shadow-md"
             >
               <Download className="w-3.5 h-3.5" />
               <span>
-                {isSavingPdf ? 'Generating PDF...' : 'Save to PDF (PDF डाउनलोड)'}
+                {isSavingPdf ? 'PDF बन रहा है...' : 'Save to PDF (PDF डाउनलोड)'}
               </span>
             </button>
 
