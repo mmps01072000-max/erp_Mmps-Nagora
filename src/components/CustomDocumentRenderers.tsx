@@ -1329,14 +1329,7 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
           </div>
         </div>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginBottom: '2px' }}>
-            {design.showSchoolStamp && principalSealUrl && (
-              <img src={principalSealUrl} alt="Seal" style={{ height: '38px', objectFit: 'contain', opacity: 0.9 }} />
-            )}
-            {resolvedSig && (
-              <img src={resolvedSig} alt="Principal Signature" style={{ height: '32px', objectFit: 'contain' }} />
-            )}
-          </div>
+          <div style={{ height: '38px', marginBottom: '2px' }} />
           <div style={{ borderTop: `1.5px solid ${design.primaryColor}`, paddingTop: '4px', fontSize: '10.5px', fontWeight: 800, color: design.primaryColor }}>
             {design.rightSignLabel || 'Principal'}
           </div>
@@ -1791,14 +1784,7 @@ export const CustomTransferCertificateRenderer: React.FC<CustomTcProps> = ({
           </div>
         </div>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', marginBottom: '2px' }}>
-            {design.showSchoolStamp && principalSealUrl && (
-              <img src={principalSealUrl} alt="Seal" style={{ height: '40px', objectFit: 'contain', opacity: 0.9 }} />
-            )}
-            {resolvedSig && (
-              <img src={resolvedSig} alt="Principal Signature" style={{ height: '32px', objectFit: 'contain' }} />
-            )}
-          </div>
+          <div style={{ height: '40px', marginBottom: '2px' }} />
           <div style={{ borderTop: `1.5px solid ${design.primaryColor}`, paddingTop: '4px', fontSize: '10.5px', fontWeight: 800, color: design.primaryColor }}>
             {design.rightSignLabel || 'Principal'}
           </div>

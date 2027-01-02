@@ -285,6 +285,7 @@ interface DocumentPaperCanvasProps {
   children: React.ReactNode;
   hideFooter?: boolean;
   compactMode?: boolean;
+  suppressDigitalSealAndSign?: boolean;
 }
 
 export const CornerOrnament: React.FC<{
@@ -327,12 +328,9 @@ export const SchoolStampSvg: React.FC<{
   topText?: string;
   bottomText?: string;
 }> = ({
-  color = '#1E3A8A',
   size = 68,
   sealSrc,
   signatureSrc,
-  topText = 'MADANI MEMORIAL',
-  bottomText = 'NAGORA (M.P.)',
 }) => {
   if (sealSrc || signatureSrc) {
     return (
@@ -357,60 +355,7 @@ export const SchoolStampSvg: React.FC<{
       </div>
     );
   }
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 100 100"
-      className="select-none opacity-85"
-      fill="none"
-    >
-      <circle cx="50" cy="50" r="46" stroke={color} strokeWidth="2.5" strokeDasharray="3 2" />
-      <circle cx="50" cy="50" r="41" stroke={color} strokeWidth="1.5" />
-      <circle cx="50" cy="50" r="26" stroke={color} strokeWidth="1.2" />
-      <text
-        x="50"
-        y="30"
-        textAnchor="middle"
-        fill={color}
-        fontSize="7.2"
-        fontWeight="900"
-        letterSpacing="0.6"
-      >
-        {topText}
-      </text>
-      <text
-        x="50"
-        y="46"
-        textAnchor="middle"
-        fill={color}
-        fontSize="7"
-        fontWeight="900"
-      >
-        OFFICIAL SEAL
-      </text>
-      <text
-        x="50"
-        y="57"
-        textAnchor="middle"
-        fill={color}
-        fontSize="6.5"
-        fontWeight="800"
-      >
-        VERIFIED
-      </text>
-      <text
-        x="50"
-        y="76"
-        textAnchor="middle"
-        fill={color}
-        fontSize="7"
-        fontWeight="800"
-      >
-        {bottomText}
-      </text>
-    </svg>
-  );
+  return null;
 };
 
 const CornerFlourish = CornerOrnament;
@@ -429,6 +374,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
   children,
   hideFooter = false,
   compactMode = false,
+  suppressDigitalSealAndSign = false,
 }) => {
   const scopeId = useId().replace(/:/g, '');
   const basePalette = getDocumentThemePalette(config.colorTheme);
@@ -1175,36 +1121,24 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
                 </div>
               )}
 
-              {/* Center Column: School Round Stamp / Seal (shown in 3 or 4 col modes) */}
+              {/* Center Column: Official Seal Space (Uploaded Seal or Clean Manual Stamp Space — No Built-in Round Seal) */}
               {signatureCols >= 3 && (
                 <div className="flex flex-col items-center justify-end">
-                  {config.showSchoolStamp ? (
-                    settings.principalSealPath ? (
-                      <div className="flex flex-col items-center">
-                        <img
-                          src={settings.principalSealPath}
-                          alt="Official School Seal"
-                          style={{ height: `${sealSizePx}px` }}
-                          className="w-auto max-w-[150px] object-contain select-none mix-blend-multiply"
-                          referrerPolicy="no-referrer"
-                        />
-                        <span className="text-[9.5px] font-bold text-slate-600 mt-0.5">
-                          {config.centerSignLabel || 'Official Seal'}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col items-center">
-                        <SchoolStampSvg
-                          color={palette.primary}
-                          size={sealSizePx}
-                          topText={config.stampCustomTopText || 'MADANI MEMORIAL'}
-                          bottomText={config.stampCustomBottomText || 'NAGORA (M.P.)'}
-                        />
-                        <span className="text-[9.5px] font-bold text-slate-600 mt-0.5">
-                          {config.centerSignLabel || 'Official Seal'}
-                        </span>
-                      </div>
-                    )
+                  {!suppressDigitalSealAndSign &&
+                  config.showSchoolStamp &&
+                  settings.principalSealPath ? (
+                    <div className="flex flex-col items-center">
+                      <img
+                        src={settings.principalSealPath}
+                        alt="Official School Seal"
+                        style={{ height: `${sealSizePx}px` }}
+                        className="w-auto max-w-[150px] object-contain select-none mix-blend-multiply"
+                        referrerPolicy="no-referrer"
+                      />
+                      <span className="text-[9.5px] font-bold text-slate-600 mt-0.5">
+                        {config.centerSignLabel || 'Official Seal'}
+                      </span>
+                    </div>
                   ) : (
                     <div className="h-16 w-28 flex items-end justify-center">
                       {config.showSignatures && (
@@ -1221,7 +1155,7 @@ export const DocumentPaperCanvas: React.FC<DocumentPaperCanvasProps> = ({
               <div className="flex flex-col items-center justify-end">
                 {config.showSignatures && (
                   <div className="w-full flex flex-col items-center">
-                    {settings.principalSignaturePath ? (
+                    {!suppressDigitalSealAndSign && settings.principalSignaturePath ? (
                       <img
                         src={settings.principalSignaturePath}
                         alt="Principal Signature"

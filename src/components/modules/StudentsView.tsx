@@ -6981,10 +6981,15 @@ export const StudentsView: React.FC = () => {
                     <div className="w-36 border-t-2 border-slate-700 pt-1 font-bold">Class Teacher / Clerk</div>
                   </div>
                 </div>
-                <SchoolStampSvg
-                  sealSrc={coreDirectory.settings.principalSealPath}
-                  signatureSrc={coreDirectory.settings.principalSignaturePath}
-                />
+                {!(
+                  String(printMode.certType || '').toUpperCase().includes('TC') ||
+                  String(printMode.certType || '').toUpperCase().includes('TRANSFER')
+                ) && (
+                  <SchoolStampSvg
+                    sealSrc={coreDirectory.settings.principalSealPath}
+                    signatureSrc={coreDirectory.settings.principalSignaturePath}
+                  />
+                )}
                 <div className="text-center">
                   <div className="w-48 border-t-2 border-[#0B1D51] pt-1 font-extrabold text-[#0B1D51]">
                     Principal Signature &amp; Official Seal

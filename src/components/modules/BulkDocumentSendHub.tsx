@@ -1092,7 +1092,11 @@ export const BulkDocumentSendHub: React.FC = () => {
       </div>
     );
 
-    const renderFooterSignatures = (leftLabel: string, rightLabel: string) => (
+    const renderFooterSignatures = (
+      leftLabel: string,
+      rightLabel: string,
+      hideDigitalSealAndSign = false
+    ) => (
       <div className="mt-4 pt-3 border-t border-slate-200 flex items-end justify-between gap-4 text-[11px]">
         <div className="text-center min-w-[140px]">
           <div className="h-10 flex items-end justify-center">
@@ -1106,14 +1110,14 @@ export const BulkDocumentSendHub: React.FC = () => {
         </div>
         <div className="text-center min-w-[170px]">
           <div className="h-10 flex items-center justify-center gap-2">
-            {principalSealUrl ? (
+            {!hideDigitalSealAndSign && principalSealUrl ? (
               <img
                 src={principalSealUrl}
                 alt="School Seal"
                 className="h-10 w-10 object-contain"
               />
             ) : null}
-            {principalSignatureUrl ? (
+            {!hideDigitalSealAndSign && principalSignatureUrl ? (
               <img
                 src={principalSignatureUrl}
                 alt="Principal Sign"
@@ -1270,7 +1274,8 @@ export const BulkDocumentSendHub: React.FC = () => {
 
             {renderFooterSignatures(
               'Class Teacher / Exam Controller',
-              'Principal Signature & Seal'
+              'Principal Signature & Seal',
+              true
             )}
           </div>
         </div>
@@ -1726,7 +1731,7 @@ export const BulkDocumentSendHub: React.FC = () => {
               </div>
             )}
 
-            {renderFooterSignatures('Class Teacher Signature', 'Principal Signature & Seal')}
+            {renderFooterSignatures('Class Teacher Signature', 'Principal Signature & Seal', true)}
           </div>
         </div>
       );

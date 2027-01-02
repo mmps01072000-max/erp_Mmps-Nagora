@@ -3821,6 +3821,7 @@ export const DocumentsView: React.FC = () => {
                               refNo={refNo}
                               issueDate={issueDate}
                               compactMode={studioPerPage > 1}
+                              suppressDigitalSealAndSign={selectedTemplateId === 'tc'}
                               docTitleEn={
                                 selectedTemplateId === 'letterhead' && letterMode === 'BLANK'
                                   ? ''
@@ -5294,6 +5295,7 @@ export const DocumentsView: React.FC = () => {
             logoSrc={logoSrc}
             refNo={refNo}
             issueDate={issueDate}
+            suppressDigitalSealAndSign={selectedTemplateId === 'tc'}
             docTitleEn={
               selectedTemplateId === 'letterhead' && letterMode === 'BLANK'
                 ? ''

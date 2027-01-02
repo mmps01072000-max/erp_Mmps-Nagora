@@ -1,6 +1,6 @@
 import React from 'react';
 import { QRCodeSVG } from 'qrcode.react';
-import { CornerOrnament, SchoolStampSvg } from './DocumentPaperCanvas';
+import { CornerOrnament } from './DocumentPaperCanvas';
 import { DEFAULT_SCHOOL_CREST, formatDateDMY } from '../lib/mediaUtils';
 import { getOfficialOnlineResultUrl } from '../lib/onlineResultUtils';
 
@@ -446,7 +446,7 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
               अभिभावक हस्ताक्षर (Parent)
             </div>
             <div className="flex flex-col items-center gap-1">
-              <SchoolStampSvg size={64} />
+              <div className="h-12" />
               <div className="text-center text-xs font-black text-[#0B1D51] border-t-2 border-[#0B1D51] pt-1 px-4">
                 प्राचार्य हस्ताक्षर व सील (Principal)
               </div>
@@ -665,7 +665,7 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
               अभिभावक हस्ताक्षर (Parent Sign)
             </div>
             <div className="flex flex-col items-center gap-1">
-              <SchoolStampSvg size={60} />
+              <div className="h-12" />
               <div className="text-center text-xs font-black text-[#8E0B24] border-t-2 border-[#8E0B24] pt-1 px-5">
                 प्राचार्य हस्ताक्षर एवं सील (Principal)
               </div>
@@ -860,7 +860,7 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
               Parent Signature
             </div>
             <div className="flex flex-col items-center gap-1">
-              <SchoolStampSvg size={56} />
+              <div className="h-12" />
               <div className="text-center text-xs font-black text-[#064E3B] border-t-2 border-[#064E3B] pt-1 px-4">
                 Principal Seal &amp; Sign
               </div>

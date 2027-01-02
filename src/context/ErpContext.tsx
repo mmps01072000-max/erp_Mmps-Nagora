@@ -559,7 +559,181 @@ interface LocalModuleBackup<T> {
   storedInIndexedDbOnly?: boolean;
 }
 
-const LOCAL_STORAGE_MAX_MODULE_CHARS = 750_000;
+const LOCAL_STORAGE_MAX_MODULE_CHARS = 220_000;
+const LOCAL_STORAGE_MAX_MEDIA_CACHE_CHARS = 250_000;
+const DIRECT_SESSION_STORAGE_KEY = 'mmps_direct_erp_session';
+
+function freeLocalStorageSpaceForCriticalKey(aggressive = false): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem('mmps_media_cache_v1');
+  } catch {
+    // Ignore
+  }
+  try {
+    const keysToCheck: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k) keysToCheck.push(k);
+    }
+    for (const k of keysToCheck) {
+      if (k === DIRECT_SESSION_STORAGE_KEY || k === 'mmps_admin_access_pin' || k === 'mmps_active_school_id') {
+        continue;
+      }
+      const val = localStorage.getItem(k);
+      if (!val) continue;
+      if (k.startsWith('mmps_local_module_backup_') && val.length > 8_000) {
+        try {
+          const parsed = JSON.parse(val) as LocalModuleBackup<unknown>;
+          if (parsed && typeof parsed === 'object' && typeof parsed.updatedAtMs === 'number') {
+            const metaStub: LocalModuleBackup<unknown> = {
+              updatedAtMs: parsed.updatedAtMs,
+              pendingCloudWrite: Boolean(parsed.pendingCloudWrite),
+              storedInIndexedDbOnly: true,
+            };
+            localStorage.setItem(k, JSON.stringify(metaStub));
+          } else {
+            localStorage.removeItem(k);
+          }
+        } catch {
+          localStorage.removeItem(k);
+        }
+      } else if (
+        k.startsWith('mmps_erp_cache_') ||
+        k.startsWith('mmps_offline_snapshot') ||
+        (aggressive &&
+          (k.startsWith('mmps_atomic_ledger_') || k.startsWith('mmps_uledger_')) &&
+          val.length > 80_000)
+      ) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore storage enumeration failures
+  }
+}
+
+function safeLocalStorageSetItem(key: string, value: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    freeLocalStorageSpaceForCriticalKey(false);
+    try {
+      localStorage.setItem(key, value);
+      return true;
+    } catch {
+      freeLocalStorageSpaceForCriticalKey(true);
+      try {
+        localStorage.setItem(key, value);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  }
+}
+
+function safePersistMediaCache(cacheObj: Record<string, MediaDoc>): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = JSON.stringify(cacheObj);
+    if (raw.length <= LOCAL_STORAGE_MAX_MEDIA_CACHE_CHARS) {
+      localStorage.setItem('mmps_media_cache_v1', raw);
+    } else {
+      // Keep heavy base64 photo caches in React memory + Cloud/Server DB instead of filling 5MB localStorage
+      localStorage.removeItem('mmps_media_cache_v1');
+    }
+  } catch {
+    try {
+      localStorage.removeItem('mmps_media_cache_v1');
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+function sanitizeSessionForStorage<T extends Record<string, unknown>>(sessionObj: T): T {
+  if (!sessionObj || typeof sessionObj !== 'object') return sessionObj;
+  const photo = sessionObj.photoUrl;
+  if (typeof photo === 'string' && (photo.startsWith('data:') || photo.length > 300)) {
+    return { ...sessionObj, photoUrl: '' };
+  }
+  return sessionObj;
+}
+
+function saveDirectErpSession<T extends Record<string, unknown>>(sessionObj: T): void {
+  if (typeof window === 'undefined') return;
+  const sanitized = sanitizeSessionForStorage(sessionObj);
+  const raw = JSON.stringify(sanitized);
+  const savedInLocal = safeLocalStorageSetItem(DIRECT_SESSION_STORAGE_KEY, raw);
+  if (savedInLocal) {
+    try {
+      sessionStorage.removeItem(DIRECT_SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore
+    }
+    return;
+  }
+  try {
+    sessionStorage.setItem(DIRECT_SESSION_STORAGE_KEY, raw);
+  } catch {
+    // Login still proceeds cleanly in memory even if browser storage is locked
+  }
+}
+
+function readDirectErpSessionRaw(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const fromLocal = localStorage.getItem(DIRECT_SESSION_STORAGE_KEY);
+    if (fromLocal) return fromLocal;
+  } catch {
+    // Ignore
+  }
+  try {
+    return sessionStorage.getItem(DIRECT_SESSION_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function clearDirectErpSession(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(DIRECT_SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+  try {
+    sessionStorage.removeItem(DIRECT_SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+// Proactive self-healing on startup: clear bloated photo/module caches in localStorage
+// (full module backups remain safe in IndexedDB + Cloud DB) so login never hits QuotaExceededError.
+if (typeof window !== 'undefined') {
+  try {
+    const mediaRaw = localStorage.getItem('mmps_media_cache_v1');
+    if (mediaRaw && mediaRaw.length > LOCAL_STORAGE_MAX_MEDIA_CACHE_CHARS) {
+      localStorage.removeItem('mmps_media_cache_v1');
+    }
+    let totalChars = 0;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      const v = localStorage.getItem(k);
+      if (v) totalChars += k.length + v.length;
+    }
+    if (totalChars > 2_200_000) {
+      freeLocalStorageSpaceForCriticalKey(false);
+    }
+  } catch {
+    // Ignore restricted storage environments
+  }
+}
 
 function getLocalModuleBackupKey(moduleId: ModuleId, schoolId: string = SCHOOL_ID): string {
   const cleanId = (schoolId || SCHOOL_ID).trim() || SCHOOL_ID;
@@ -1212,7 +1386,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [authorizedEmails]);
 
   useEffect(() => {
-    const savedRaw = localStorage.getItem('mmps_direct_erp_session');
+    const savedRaw = readDirectErpSessionRaw();
     if (savedRaw) {
       try {
         const saved = JSON.parse(savedRaw) as {
@@ -1299,13 +1473,13 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setAuthLoading(false);
         }
       } catch {
-        localStorage.removeItem('mmps_direct_erp_session');
+        clearDirectErpSession();
       }
     }
 
     const unsub = onAuthStateChanged(auth, async (firebaseUser) => {
       setAuthError(null);
-      if (localStorage.getItem('mmps_direct_erp_session')) {
+      if (readDirectErpSessionRaw()) {
         setAuthLoading(false);
         return;
       }
@@ -2750,11 +2924,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (json.media && typeof json.media === 'object') {
               setMediaCache((prev) => {
                 const merged = { ...prev, ...json.media };
-                try {
-                  localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
-                } catch {
-                  // Ignore quota
-                }
+                safePersistMediaCache(merged);
                 return merged;
               });
             } else if (!isPrimarySchool) {
@@ -3157,11 +3327,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             if (Object.keys(cloudMedia).length > 0) {
               setMediaCache((prev) => {
                 const merged = { ...prev, ...cloudMedia };
-                try {
-                  localStorage.setItem('mmps_media_cache_v1', JSON.stringify(merged));
-                } catch {
-                  // Ignore quota
-                }
+                safePersistMediaCache(merged);
                 return merged;
               });
             }
@@ -4896,11 +5062,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       setMediaCache((prev) => {
         const next = { ...prev, [mediaId]: docData };
-        try {
-          localStorage.setItem('mmps_media_cache_v1', JSON.stringify(next));
-        } catch {
-          // Ignore quota
-        }
+        safePersistMediaCache(next);
         return next;
       });
 
@@ -5199,7 +5361,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const targetId = (nextSchoolId || SCHOOL_ID).trim() || SCHOOL_ID;
       activeSchoolIdRef.current = targetId;
       setActiveSchoolIdState(targetId);
-      localStorage.setItem('mmps_active_school_id', targetId);
+      safeLocalStorageSetItem('mmps_active_school_id', targetId);
 
       // Reload isolated local atomic ledgers for targetId so ledgers never bleed across schools
       studentLedgerRef.current = loadLocalLedgerSync(targetId, 'students');
@@ -6062,21 +6224,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
         setMember(updatedMember);
         try {
-          const savedRaw = localStorage.getItem('mmps_direct_erp_session');
+          const savedRaw = readDirectErpSessionRaw();
           if (savedRaw) {
             const parsed = JSON.parse(savedRaw);
-            localStorage.setItem(
-              'mmps_direct_erp_session',
-              JSON.stringify({
-                ...parsed,
-                role: desiredRole,
-                entityType: matchedCred.entityType,
-                entityId: desiredEntityId,
-                loginId: matchedCred.username,
-                photoUrl: desiredPhoto,
-                roleOrClass: desiredRoleOrClass,
-              })
-            );
+            saveDirectErpSession({
+              ...parsed,
+              role: desiredRole,
+              entityType: matchedCred.entityType,
+              entityId: desiredEntityId,
+              loginId: matchedCred.username,
+              photoUrl: desiredPhoto,
+              roleOrClass: desiredRoleOrClass,
+            });
           }
         } catch {
           // Ignore storage error
@@ -6238,7 +6397,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           entityId: matchedTenantSchool.id,
           roleOrClass: `School Admin · ${matchedTenantSchool.code}`,
         };
-        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+        saveDirectErpSession(sessionObj);
         const syntheticUser = {
           uid: sessionObj.uid,
           email: sessionObj.email,
@@ -6483,7 +6642,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             photoUrl,
             roleOrClass,
           };
-          localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+          saveDirectErpSession(sessionObj);
           const syntheticUser = {
             uid: sessionObj.uid,
             email: sessionObj.email,
@@ -6635,7 +6794,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             photoUrl,
             roleOrClass,
           };
-          localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+          saveDirectErpSession(sessionObj);
           const syntheticUser = {
             uid: sessionObj.uid,
             email: sessionObj.email,
@@ -6687,7 +6846,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return;
         }
         if (!storedAdminPin) {
-          localStorage.setItem('mmps_admin_access_pin', cleanPin);
+          safeLocalStorageSetItem('mmps_admin_access_pin', cleanPin);
         }
 
         const sessionObj = {
@@ -6699,7 +6858,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           entityType: 'SUPER_ADMIN' as const,
           roleOrClass: 'Super Admin',
         };
-        localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+        saveDirectErpSession(sessionObj);
 
         const syntheticUser = {
           uid: sessionObj.uid,
@@ -6748,7 +6907,7 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             entityType: assignedRole === 'STUDENT' ? ('STUDENT' as const) : ('TEACHER' as const),
             roleOrClass: assignedRole,
           };
-          localStorage.setItem('mmps_direct_erp_session', JSON.stringify(sessionObj));
+          saveDirectErpSession(sessionObj);
           const syntheticUser = {
             uid: sessionObj.uid,
             email: sessionObj.email,
@@ -6793,10 +6952,14 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const resetSuperAdminPin = useCallback((newPin: string) => {
     const clean = newPin.trim();
     if (clean.length >= 4) {
-      localStorage.setItem('mmps_admin_access_pin', clean);
+      safeLocalStorageSetItem('mmps_admin_access_pin', clean);
       setAuthError(null);
     } else {
-      localStorage.removeItem('mmps_admin_access_pin');
+      try {
+        localStorage.removeItem('mmps_admin_access_pin');
+      } catch {
+        // Ignore
+      }
     }
   }, []);
 
@@ -6841,8 +7004,12 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // Never block sign-out even if network is offline
     }
-    localStorage.removeItem('mmps_direct_erp_session');
-    localStorage.removeItem('mmps_google_oauth_cred');
+    clearDirectErpSession();
+    try {
+      localStorage.removeItem('mmps_google_oauth_cred');
+    } catch {
+      // Ignore
+    }
     setUser(null);
     setMember(null);
     await firebaseSignOut(auth).catch(() => {});

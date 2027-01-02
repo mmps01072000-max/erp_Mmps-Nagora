@@ -3870,11 +3870,7 @@ export const ExamsView: React.FC = () => {
                         <div className="flex-1 bg-amber-50/90 border border-amber-300 rounded-md px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-800">
                           <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। परीक्षा समय से 15 मिनट पूर्व उपस्थित हों।</span>
                         </div>
-                        <div className="flex items-end gap-2 shrink-0 text-xs font-extrabold">
-                          <SchoolStampSvg
-                            sealSrc={coreDirectory.settings.principalSealPath}
-                            signatureSrc={coreDirectory.settings.principalSignaturePath}
-                          />
+                        <div className="flex flex-col items-center shrink-0 text-xs font-extrabold pt-8">
                           <div className="border-t-2 border-[#D90429] w-44 pt-0.5 text-center text-[#D90429]">
                             Principal Signature &amp; Seal
                           </div>
@@ -4011,13 +4007,9 @@ export const ExamsView: React.FC = () => {
                             <strong className="text-sm font-black text-[#D90429]">{bRow?.resultStatus === 'FAIL' ? 'Needs Improvement' : 'Promoted to Next Class'}</strong>
                           </div>
                         </div>
-                        <div className="pt-3 flex items-end justify-between text-xs font-bold">
+                        <div className="pt-10 flex items-end justify-between text-xs font-bold">
                           <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center text-[#0B1D51]">Class Teacher Sign</div>
                           <div className="border-t-2 border-slate-700 w-36 pt-1 text-center text-slate-700">Parent / Guardian Sign</div>
-                          <SchoolStampSvg
-                            sealSrc={coreDirectory.settings.principalSealPath}
-                            signatureSrc={coreDirectory.settings.principalSignaturePath}
-                          />
                           <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">Principal Seal &amp; Sign</div>
                         </div>
                       </div>
@@ -4661,11 +4653,7 @@ export const ExamsView: React.FC = () => {
                     <div className="flex-1 bg-amber-50/90 border border-amber-300 rounded-md px-2.5 py-0.5 text-[10.5px] font-semibold text-slate-800">
                       <span><strong>निर्देश:</strong> यह प्रवेश पत्र प्रतिदिन परीक्षा कक्ष में साथ लाना अनिवार्य है। परीक्षा समय से 15 मिनट पूर्व उपस्थित हों।</span>
                     </div>
-                    <div className="flex items-end gap-2 shrink-0 text-xs font-extrabold">
-                      <SchoolStampSvg
-                        sealSrc={coreDirectory.settings.principalSealPath}
-                        signatureSrc={coreDirectory.settings.principalSignaturePath}
-                      />
+                    <div className="flex flex-col items-center shrink-0 text-xs font-extrabold pt-8">
                       <div className="border-t-2 border-[#D90429] w-44 pt-0.5 text-center text-[#D90429]">
                         Principal Signature &amp; Seal
                       </div>
@@ -4761,7 +4749,7 @@ export const ExamsView: React.FC = () => {
                   Certified that the above entries are verified from the official Scholar Register of Madani Memorial Public School, Nagora.
                 </p>
 
-                <div className="pt-6 flex items-end justify-between text-xs font-bold text-[#0B1D51]">
+                <div className="pt-10 flex items-end justify-between text-xs font-bold text-[#0B1D51]">
                   <div className="flex items-end gap-3">
                     <div className="p-1 bg-white border border-slate-300 rounded">
                       <QRCodeSVG
@@ -4771,10 +4759,6 @@ export const ExamsView: React.FC = () => {
                     </div>
                     <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center">Class Teacher / Clerk</div>
                   </div>
-                  <SchoolStampSvg
-                    sealSrc={coreDirectory.settings.principalSealPath}
-                    signatureSrc={coreDirectory.settings.principalSignaturePath}
-                  />
                   <div className="border-t-2 border-[#D90429] w-44 pt-1 text-center text-[#D90429]">
                     Principal Seal &amp; Signature
                   </div>
@@ -5018,18 +5002,14 @@ export const ExamsView: React.FC = () => {
                       <strong>Grading Scale:</strong> A1 (91-100% Outstanding) · A2 (81-90% Excellent) · B1 (71-80% Very Good) · B2 (61-70% Good) · C1 (51-60% Above Avg) · C2 (41-50% Average) · D (33-40% Pass) · E (&lt;33% Needs Improvement)
                     </div>
 
-                    {/* Official Signatures + Principal Seal/Sign */}
-                    <div className="pt-3 flex items-end justify-between text-xs font-bold">
+                    {/* Official Signatures (Clean Blank Space for Physical Seal & Sign) */}
+                    <div className="pt-10 flex items-end justify-between text-xs font-bold">
                       <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center text-[#0B1D51]">
                         Class Teacher Sign
                       </div>
                       <div className="border-t-2 border-slate-700 w-36 pt-1 text-center text-slate-700">
                         Parent / Guardian Sign
                       </div>
-                      <SchoolStampSvg
-                        sealSrc={coreDirectory.settings.principalSealPath}
-                        signatureSrc={coreDirectory.settings.principalSignaturePath}
-                      />
                       <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">
                         Principal Seal &amp; Sign
                       </div>
