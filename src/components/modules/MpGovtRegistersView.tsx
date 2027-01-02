@@ -7,6 +7,7 @@ import {
   FileCheck2,
   FileSpreadsheet,
   GraduationCap,
+  Image as ImageIcon,
   IndianRupee,
   Landmark,
   Printer,
@@ -30,7 +31,7 @@ import {
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
-import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { printElementWithStyles, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { exportStyledExcelWorkbook } from '../../lib/styledExcelUtils';
 
@@ -676,6 +677,19 @@ export const MpGovtRegistersView: React.FC = () => {
     }
   };
 
+  const handleJpeg = async () => {
+    if (!sheetRef.current) return;
+    setExporting(true);
+    try {
+      await saveElementToJpeg(sheetRef.current, getExportTitle(), {
+        orientation: activeMeta.orientation,
+        marginPreset: 'TIGHT',
+      });
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const handleExportCsv = () => {
     const file = getExportTitle();
     const exportTableToCsv = (
@@ -869,7 +883,16 @@ export const MpGovtRegistersView: React.FC = () => {
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
-              <span>{exporting ? 'PDF...' : 'Download PDF'}</span>
+              <span>{exporting ? '...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
+              disabled={exporting}
+              onClick={handleJpeg}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white text-xs font-bold cursor-pointer whitespace-nowrap"
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span>{lang === 'hi' ? 'HD JPEG डाउनलोड' : 'HD JPEG'}</span>
             </button>
             <button
               type="button"

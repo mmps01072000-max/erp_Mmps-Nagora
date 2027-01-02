@@ -21,6 +21,7 @@ import {
   FileText,
   GraduationCap,
   IdCard,
+  Image as ImageIcon,
   IndianRupee,
   KeyRound,
   Layers,
@@ -74,6 +75,7 @@ import {
 import {
   printElementWithStyles,
   printHtmlDocument,
+  saveElementToJpeg,
   saveElementToPdf,
 } from '../../lib/printUtils';
 import {
@@ -1662,6 +1664,20 @@ export const StudentPortalView: React.FC = () => {
     try {
       const safeNo = (previewReceipt.record.receiptNo || 'Receipt').replace(/[^a-zA-Z0-9_-]/g, '_');
       await saveElementToPdf(
+        receiptPreviewRef.current,
+        `Fee_Receipt_${safeNo}_${currentStudent.firstName}`
+      );
+    } finally {
+      setDownloadingReceiptPdf(false);
+    }
+  };
+
+  const handleDownloadPreviewReceiptJpeg = async () => {
+    if (!previewReceipt || !receiptPreviewRef.current || !currentStudent) return;
+    setDownloadingReceiptPdf(true);
+    try {
+      const safeNo = (previewReceipt.record.receiptNo || 'Receipt').replace(/[^a-zA-Z0-9_-]/g, '_');
+      await saveElementToJpeg(
         receiptPreviewRef.current,
         `Fee_Receipt_${safeNo}_${currentStudent.firstName}`
       );
@@ -3624,6 +3640,19 @@ export const StudentPortalView: React.FC = () => {
                         <Download className="w-3.5 h-3.5" />
                         <span>PDF</span>
                       </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveElementToJpeg(
+                            idCardRef.current,
+                            `Student_ID_Card_${currentStudent.admissionNo}`
+                          )
+                        }
+                        className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1] text-white border border-sky-200/80 text-xs font-black cursor-pointer"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>JPEG</span>
+                      </button>
                     </div>
                   </div>
 
@@ -4201,6 +4230,19 @@ export const StudentPortalView: React.FC = () => {
                       <Download className="w-4 h-4" />
                       <span>{lang === 'hi' ? 'PDF डाउनलोड' : 'Save PDF'}</span>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void saveElementToJpeg(
+                          admitCardRef.current,
+                          `Admit_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Exam'}`
+                        )
+                      }
+                      className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1] text-white border border-sky-200/80 text-xs font-black cursor-pointer"
+                    >
+                      <ImageIcon className="w-4 h-4" />
+                      <span>{lang === 'hi' ? 'HD JPEG' : 'HD JPEG'}</span>
+                    </button>
                   </div>
                 </div>
 
@@ -4449,6 +4491,19 @@ export const StudentPortalView: React.FC = () => {
                       >
                         <Download className="w-4 h-4" />
                         <span>{lang === 'hi' ? 'PDF डाउनलोड' : 'Save PDF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void saveElementToJpeg(
+                            reportCardRef.current,
+                            `Report_Card_${currentStudent.admissionNo}_${activeExam?.name || 'Result'}`
+                          )
+                        }
+                        className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1] text-white border border-sky-200/80 text-xs font-black cursor-pointer"
+                      >
+                        <ImageIcon className="w-4 h-4" />
+                        <span>{lang === 'hi' ? 'HD JPEG' : 'HD JPEG'}</span>
                       </button>
                     </div>
                   </div>
@@ -5212,12 +5267,21 @@ export const StudentPortalView: React.FC = () => {
                   <span>
                     {downloadingReceiptPdf
                       ? lang === 'hi'
-                        ? 'PDF बन रहा है...'
-                        : 'Saving PDF...'
+                        ? 'डाउनलोड हो रहा है...'
+                        : 'Saving...'
                       : lang === 'hi'
-                      ? 'PDF डाउनलोड करें'
+                      ? 'PDF डाउनलोड'
                       : 'Download PDF'}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={downloadingReceiptPdf}
+                  onClick={() => void handleDownloadPreviewReceiptJpeg()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer shadow-xs"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>HD JPEG</span>
                 </button>
                 <button
                   type="button"

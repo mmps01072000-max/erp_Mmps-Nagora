@@ -18,13 +18,14 @@ import {
   TrendingUp,
   Wallet,
   Download,
+  Image as ImageIcon,
 } from 'lucide-react';
 import {
   CashbookExtrasState,
   formatCurrencyExact,
   formatShortInr,
 } from '../../lib/cashbookExtras';
-import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { printElementWithStyles, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
 import { todayIso } from '../../lib/mediaUtils';
 
 export interface FinancialAnalyticsEntry {
@@ -464,6 +465,20 @@ export const FinancialPerformanceDashboard: React.FC<FinancialPerformanceDashboa
     }
   };
 
+  const handleDownloadJpeg = async () => {
+    if (!reportRef.current || savingPdf) return;
+    setSavingPdf(true);
+    try {
+      await saveElementToJpeg(
+        reportRef.current,
+        `MMPS_Financial_Performance_Overview_${todayIso()}`,
+        { orientation: 'LANDSCAPE', marginPreset: 'TIGHT', fontScale: 'NORMAL' }
+      );
+    } finally {
+      setSavingPdf(false);
+    }
+  };
+
   // Monthly Trend SVG geometry
   const trendChart = useMemo(() => {
     const W = 680;
@@ -670,6 +685,16 @@ export const FinancialPerformanceDashboard: React.FC<FinancialPerformanceDashboa
               className="p-2 rounded-lg bg-emerald-500/85 hover:bg-emerald-500 border border-emerald-300/60 text-white cursor-pointer transition disabled:opacity-60"
             >
               <Download className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleDownloadJpeg}
+              disabled={savingPdf}
+              title={lang === 'hi' ? 'HD JPEG फोटो डाउनलोड करें' : 'Download HD JPEG Image'}
+              className="p-2 rounded-lg bg-amber-500/85 hover:bg-amber-500 border border-amber-300/60 text-white cursor-pointer transition disabled:opacity-60"
+            >
+              <ImageIcon className="w-4 h-4" />
             </button>
 
             <button

@@ -20,6 +20,7 @@ import {
   Filter,
   Gauge,
   HandCoins,
+  Image as ImageIcon,
   Landmark,
   Layers,
   ListChecks,
@@ -56,7 +57,7 @@ import {
   getHeaderBarBannerStyle,
   resolveBrandSizing,
 } from '../../lib/brandSizingUtils';
-import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { printElementWithStyles, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
 import { getSalaryInstallments } from '../../lib/salaryCalcUtils';
 import {
@@ -860,6 +861,20 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
     setExportingPdf(true);
     try {
       await saveElementToPdf(
+        printRef.current,
+        `MMPS_School_Income_Expense_Ledger_${todayIso()}`,
+        { orientation: 'PORTRAIT', marginPreset: 'STANDARD' }
+      );
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleSaveJpegStatement = async () => {
+    if (!printRef.current) return;
+    setExportingPdf(true);
+    try {
+      await saveElementToJpeg(
         printRef.current,
         `MMPS_School_Income_Expense_Ledger_${todayIso()}`,
         { orientation: 'PORTRAIT', marginPreset: 'STANDARD' }
@@ -2248,6 +2263,15 @@ export const SchoolAccountsView: React.FC<SchoolAccountsViewProps> = ({ onNaviga
                     >
                       <Download className="w-3.5 h-3.5 text-amber-200" />
                       <span>PDF</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingPdf}
+                      onClick={handleSaveJpegStatement}
+                      className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-gradient-to-b from-[#f59e0b] via-[#d97706] to-[#92400e] text-white border border-[#fde68a]/80 text-xs font-extrabold cursor-pointer whitespace-nowrap"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5 text-amber-100" />
+                      <span>HD JPEG</span>
                     </button>
                     <button
                       type="button"

@@ -19,6 +19,7 @@ import {
   Table2,
   ListChecks,
   Pencil,
+  Image as ImageIcon,
   Upload,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
@@ -45,7 +46,7 @@ import {
   getMonthDayColumns,
   nextCycleStatus,
 } from '../../lib/attendanceRegisterUtils';
-import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { printElementWithStyles, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
 import { t } from '../../lib/i18n';
 import { PrintModal } from '../PrintModal';
 import {
@@ -1205,6 +1206,16 @@ export const AttendanceView: React.FC = () => {
     setDownloadingPdf(true);
     try {
       await saveElementToPdf(el, fileName, { orientation: 'LANDSCAPE', perPage: 1 });
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
+  const handleSaveRegisterJpeg = async (el: HTMLElement | null, fileName: string) => {
+    if (!el || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await saveElementToJpeg(el, fileName, { orientation: 'LANDSCAPE', perPage: 1 });
     } finally {
       setDownloadingPdf(false);
     }
@@ -2396,7 +2407,21 @@ export const AttendanceView: React.FC = () => {
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-60"
                       >
                         <FileDown className="w-3.5 h-3.5" />
-                        <span>{downloadingPdf ? 'PDF...' : 'PDF डाउनलोड'}</span>
+                        <span>{downloadingPdf ? '...' : 'PDF डाउनलोड'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf}
+                        onClick={() =>
+                          handleSaveRegisterJpeg(
+                            printableStudentRegisterRef.current,
+                            `Student_Attendance_Register_${selectedClass}_${selectedMonth}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-60"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>HD JPEG</span>
                       </button>
                     </div>
                   </div>
@@ -2677,7 +2702,21 @@ export const AttendanceView: React.FC = () => {
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-60"
                       >
                         <FileDown className="w-3.5 h-3.5" />
-                        <span>{downloadingPdf ? 'PDF...' : 'स्टाफ PDF डाउनलोड'}</span>
+                        <span>{downloadingPdf ? '...' : 'स्टाफ PDF डाउनलोड'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={downloadingPdf}
+                        onClick={() =>
+                          handleSaveRegisterJpeg(
+                            printableStaffRegisterRef.current,
+                            `Staff_Attendance_Register_${selectedMonth}`
+                          )
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-extrabold cursor-pointer disabled:opacity-60"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>HD JPEG</span>
                       </button>
                     </div>
                   </div>
@@ -3006,7 +3045,23 @@ export const AttendanceView: React.FC = () => {
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#D90429] hover:bg-red-700 text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-60"
               >
                 <FileDown className="w-3.5 h-3.5" />
-                <span>{downloadingPdf ? 'PDF बन रही है...' : 'PDF डाउनलोड (A4 Landscape)'}</span>
+                <span>{downloadingPdf ? 'तैयार हो रहा है...' : 'PDF डाउनलोड (A4 Landscape)'}</span>
+              </button>
+              <button
+                type="button"
+                disabled={downloadingPdf}
+                onClick={() =>
+                  handleSaveRegisterJpeg(
+                    printableMonthlyRef.current,
+                    monthlyReportEntity === 'STUDENT'
+                      ? `Student_Monthly_Register_${selectedClass}_${selectedMonth}`
+                      : `Staff_Monthly_Register_${selectedMonth}`
+                  )
+                }
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold cursor-pointer shadow-xs disabled:opacity-60"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>HD JPEG डाउनलोड</span>
               </button>
               <button
                 type="button"

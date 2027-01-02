@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   Building2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
@@ -39,6 +40,7 @@ import {
   PrintOrientation,
   PrintPerPage,
   printElementWithStyles,
+  saveElementToJpeg,
   saveElementToPdf,
 } from '../../lib/printUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
@@ -897,6 +899,24 @@ export const ReportsView: React.FC = () => {
     }
   };
 
+  const handleSaveJpeg = async () => {
+    if (!printableReportRef.current || downloadingPdf) return;
+    setDownloadingPdf(true);
+    try {
+      await saveElementToJpeg(
+        printableReportRef.current,
+        `MMPS_Report_${activeReport}_${todayIso()}`,
+        {
+          orientation: printOrientation,
+          perPage: printPerPage,
+          duplicateSingle: printPerPage > 1,
+        }
+      );
+    } finally {
+      setDownloadingPdf(false);
+    }
+  };
+
   const handleExportExcel = () => {
     const schoolName = coreDirectory.settings.schoolName;
     const schoolAddress = coreDirectory.settings.address;
@@ -1305,12 +1325,22 @@ export const ReportsView: React.FC = () => {
               <span>
                 {downloadingPdf
                   ? lang === 'hi'
-                    ? 'PDF बन रही है...'
-                    : 'Saving PDF...'
+                    ? 'डाउनलोड...'
+                    : 'Saving...'
                   : lang === 'hi'
                   ? 'PDF डाउनलोड'
                   : 'Save to PDF'}
               </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSaveJpeg}
+              disabled={downloadingPdf}
+              className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-sm disabled:opacity-60"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>{lang === 'hi' ? 'HD JPEG डाउनलोड' : 'Save HD JPEG'}</span>
             </button>
 
             <button

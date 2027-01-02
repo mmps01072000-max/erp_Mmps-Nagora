@@ -19,6 +19,7 @@ import {
   Sparkles,
   Copy,
   Send,
+  Image as ImageIcon,
   LayoutTemplate,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
@@ -52,6 +53,7 @@ import {
 } from '../../lib/mediaUtils';
 import {
   printElementWithStyles,
+  saveElementToJpeg,
   saveElementToPdf,
   PrintOrientation,
   PrintPerPage,
@@ -824,6 +826,21 @@ export const DocumentsView: React.FC = () => {
     );
   };
 
+  const handleSaveStudioJpeg = async (shouldLog: boolean) => {
+    if (shouldLog) {
+      logIssuedDocument();
+    }
+    await saveElementToJpeg(
+      studioPreviewRef.current,
+      `${activeTemplateTitleEn} - ${refNo}`,
+      {
+        orientation: studioOrientation,
+        perPage: studioPerPage,
+        duplicateSingle: false,
+      }
+    );
+  };
+
   const handlePrintBulkDocument = () => {
     const bulkLabels: Record<BulkFormatId, string> = {
       BULK_ID_CARDS: 'Bulk Student QR ID Cards Sheet',
@@ -872,6 +889,29 @@ export const DocumentsView: React.FC = () => {
     const effectiveOrientation: PrintOrientation =
       bulkFormat === 'BULK_ATTENDANCE_REGISTER' ? 'LANDSCAPE' : bulkOrientation;
     await saveElementToPdf(
+      bulkPreviewRef.current,
+      `${bulkLabels[bulkFormat]} - ${bulkClassFilter}`,
+      {
+        orientation: effectiveOrientation,
+        perPage: 1,
+        duplicateSingle: false,
+      }
+    );
+  };
+
+  const handleSaveBulkJpeg = async () => {
+    const bulkLabels: Record<BulkFormatId, string> = {
+      BULK_ID_CARDS: 'Bulk Student QR ID Cards Sheet',
+      BULK_NOTEBOOK_SLIPS: 'Bulk Student Maroon Sticker / Notebook Cards',
+      BULK_STAFF_ID_CARDS: 'Bulk Staff / Faculty QR ID Cards Sheet',
+      BULK_ATTENDANCE_REGISTER: `Attendance Register (${bulkMonthLabel})`,
+      BULK_CLASS_ROSTER: 'Class Student Roster & Marks Sheet',
+      BULK_FEE_SLIPS: 'Bulk Fee Demand Slips',
+      BULK_GATE_PASS: 'Bulk Gate Pass & Leave Slips',
+    };
+    const effectiveOrientation: PrintOrientation =
+      bulkFormat === 'BULK_ATTENDANCE_REGISTER' ? 'LANDSCAPE' : bulkOrientation;
+    await saveElementToJpeg(
       bulkPreviewRef.current,
       `${bulkLabels[bulkFormat]} - ${bulkClassFilter}`,
       {
@@ -3607,19 +3647,29 @@ export const DocumentsView: React.FC = () => {
                     </button>
                   )}
                   {erpMasterSettings.documents.buttons.showPdfDownloadButton && (
-                    <button
-                      type="button"
-                      onClick={() => handleSaveStudioPdf(true)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-xs"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>
-                        {(lang === 'hi'
-                          ? erpMasterSettings.documents.buttons.pdfLabelHi
-                          : erpMasterSettings.documents.buttons.pdfLabelEn
-                        )?.trim() || (lang === 'hi' ? 'Save to PDF (PDF डाउनलोड)' : 'Save to PDF')}
-                      </span>
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveStudioPdf(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-xs"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>
+                          {(lang === 'hi'
+                            ? erpMasterSettings.documents.buttons.pdfLabelHi
+                            : erpMasterSettings.documents.buttons.pdfLabelEn
+                          )?.trim() || (lang === 'hi' ? 'Save to PDF (PDF डाउनलोड)' : 'Save to PDF')}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSaveStudioJpeg(true)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shadow-xs"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5" />
+                        <span>{lang === 'hi' ? 'HD JPEG डाउनलोड' : 'Save HD JPEG'}</span>
+                      </button>
+                    </>
                   )}
                   {erpMasterSettings.documents.buttons.showPrintButton && (
                     <button
@@ -4660,15 +4710,26 @@ export const DocumentsView: React.FC = () => {
               </button>
             )}
             {erpMasterSettings.documents.buttons.showPdfDownloadButton && (
-              <button
-                type="button"
-                onClick={handleSaveBulkPdf}
-                disabled={bulkStudents.length === 0}
-                className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Save to PDF ({bulkStudents.length})</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleSaveBulkPdf}
+                  disabled={bulkStudents.length === 0}
+                  className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Save to PDF ({bulkStudents.length})</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveBulkJpeg}
+                  disabled={bulkStudents.length === 0}
+                  className="h-9 px-3.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>HD JPEG ({bulkStudents.length})</span>
+                </button>
+              </>
             )}
           </div>
 

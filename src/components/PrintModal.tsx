@@ -14,6 +14,7 @@ import {
   SlidersHorizontal,
   ChevronLeft,
   ChevronRight,
+  Image as ImageIcon,
   Layers,
 } from 'lucide-react';
 import { toJpeg } from 'html-to-image';
@@ -25,6 +26,7 @@ import {
   chunkItemsForPages,
   getMultiUpGridMeta,
   printExactA4Sheets,
+  saveElementToJpeg,
   saveElementToPdf,
 } from '../lib/printUtils';
 
@@ -82,6 +84,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   const [repeatEachCopy, setRepeatEachCopy] = useState<1 | 2 | 3 | 6>(1);
   const [activeSheetFilter, setActiveSheetFilter] = useState<'ALL' | number>('ALL');
   const [isSavingPdf, setIsSavingPdf] = useState(false);
+  const [isSavingJpeg, setIsSavingJpeg] = useState(false);
   const [isPrinting, setIsPrinting] = useState(false);
   const [isSharingCard, setIsSharingCard] = useState(false);
   const [customPhone, setCustomPhone] = useState<string>(whatsappPhone);
@@ -135,7 +138,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
     : `https://wa.me/?text=${encodeURIComponent(defaultShareMessage)}`;
 
   const handleDirectPrint = async () => {
-    if (isPrinting || isSavingPdf) return;
+    if (isPrinting || isSavingPdf || isSavingJpeg) return;
     setIsPrinting(true);
     try {
       await printExactA4Sheets(printStageRef.current, title, {
@@ -154,7 +157,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
   };
 
   const handleSaveToPdf = async () => {
-    if (isSavingPdf || isPrinting) return;
+    if (isSavingPdf || isSavingJpeg || isPrinting) return;
     setIsSavingPdf(true);
     try {
       await saveElementToPdf(printStageRef.current, title, {
@@ -169,6 +172,25 @@ export const PrintModal: React.FC<PrintModalProps> = ({
       });
     } finally {
       setIsSavingPdf(false);
+    }
+  };
+
+  const handleSaveToJpeg = async () => {
+    if (isSavingJpeg || isSavingPdf || isPrinting) return;
+    setIsSavingJpeg(true);
+    try {
+      await saveElementToJpeg(printStageRef.current, title, {
+        orientation,
+        perPage,
+        fontScale,
+        marginPreset,
+        showCutLines,
+        duplicateSingle: false,
+        slotFitMode,
+        zoomPct,
+      });
+    } finally {
+      setIsSavingJpeg(false);
     }
   };
 
@@ -383,7 +405,7 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             <button
               type="button"
               onClick={() => void handleDirectPrint()}
-              disabled={isPrinting || isSavingPdf}
+              disabled={isPrinting || isSavingPdf || isSavingJpeg}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-70 text-slate-950 text-xs font-black cursor-pointer whitespace-nowrap shadow-md"
             >
               <Printer className="w-3.5 h-3.5" />
@@ -396,12 +418,25 @@ export const PrintModal: React.FC<PrintModalProps> = ({
             <button
               type="button"
               onClick={() => void handleSaveToPdf()}
-              disabled={isSavingPdf || isPrinting}
+              disabled={isSavingPdf || isSavingJpeg || isPrinting}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white border border-emerald-300 text-xs font-black cursor-pointer whitespace-nowrap shadow-md"
             >
               <Download className="w-3.5 h-3.5" />
               <span>
                 {isSavingPdf ? 'PDF बन रहा है...' : 'Save to PDF (PDF डाउनलोड)'}
+              </span>
+            </button>
+
+            {/* 5. Save as HD JPEG Button */}
+            <button
+              type="button"
+              onClick={() => void handleSaveToJpeg()}
+              disabled={isSavingJpeg || isSavingPdf || isPrinting}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-60 text-white border border-sky-300 text-xs font-black cursor-pointer whitespace-nowrap shadow-md"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>
+                {isSavingJpeg ? 'JPEG बन रहा है...' : 'HD JPEG (फोटो डाउनलोड)'}
               </span>
             </button>
 

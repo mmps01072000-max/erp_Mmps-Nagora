@@ -4,6 +4,7 @@ import {
   Building2,
   CheckCircle2,
   Download,
+  Image as ImageIcon,
   Landmark,
   Package,
   Plus,
@@ -23,7 +24,7 @@ import {
   SchoolLoanRecord,
 } from '../../lib/cashbookExtras';
 import { DEFAULT_SCHOOL_CREST, formatDateDMY, generateId, todayIso } from '../../lib/mediaUtils';
-import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { printElementWithStyles, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
 
 export interface CashbookLedgerRow {
   id: string;
@@ -1590,6 +1591,19 @@ export const VoucherPrintStudioView: React.FC<
     }
   };
 
+  const handleJpeg = async () => {
+    if (!voucherRef.current || !selected) return;
+    setExportingPdf(true);
+    try {
+      await saveElementToJpeg(voucherRef.current, `Voucher_${selected.voucherNo}`, {
+        orientation: 'PORTRAIT',
+        marginPreset: 'STANDARD',
+      });
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -1620,6 +1634,15 @@ export const VoucherPrintStudioView: React.FC<
           >
             <Download className="w-3.5 h-3.5" />
             <span>PDF</span>
+          </button>
+          <button
+            type="button"
+            disabled={!selected || exportingPdf}
+            onClick={handleJpeg}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-50"
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+            <span>HD JPEG</span>
           </button>
           <button
             type="button"

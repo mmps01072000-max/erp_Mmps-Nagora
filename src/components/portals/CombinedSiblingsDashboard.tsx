@@ -9,6 +9,7 @@ import {
   Eye,
   FileCheck2,
   GraduationCap,
+  Image as ImageIcon,
   IndianRupee,
   Printer,
   ShieldCheck,
@@ -36,7 +37,7 @@ import {
   resolveMediaUri,
 } from '../../lib/mediaUtils';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS, isSundayOrHoliday } from '../../lib/academicAutoGenerators';
-import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { printElementWithStyles, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
 import { getPrimarySiblingMobile, normalizeValidFamilyId } from '../../lib/siblingUtils';
 import { HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
 import { StudentOnlineFeePayCard } from './StudentOnlineFeePayCard';
@@ -201,6 +202,17 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
     try {
       const safeNo = previewFamilyReceipt.receiptNo.replace(/[^a-zA-Z0-9_-]/g, '_');
       await saveElementToPdf(familyReceiptRef.current, `Family_Fee_Receipt_${safeNo}`);
+    } finally {
+      setSavingFamilyPdf(false);
+    }
+  };
+
+  const handleDownloadFamilyReceiptJpeg = async () => {
+    if (!previewFamilyReceipt || !familyReceiptRef.current) return;
+    setSavingFamilyPdf(true);
+    try {
+      const safeNo = previewFamilyReceipt.receiptNo.replace(/[^a-zA-Z0-9_-]/g, '_');
+      await saveElementToJpeg(familyReceiptRef.current, `Family_Fee_Receipt_${safeNo}`);
     } finally {
       setSavingFamilyPdf(false);
     }
@@ -537,6 +549,19 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
               >
                 <Download className="w-3.5 h-3.5" />
                 <span>PDF</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  void saveElementToJpeg(
+                    statementRef.current,
+                    `Combined_Family_Report_${primaryMobile || sharedFamilyId || 'Siblings'}`
+                  )
+                }
+                className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#0284c7] to-[#0369a1] text-white border border-sky-200/80 text-xs font-black cursor-pointer"
+              >
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>HD JPEG</span>
               </button>
             </div>
           </div>
@@ -1053,12 +1078,21 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
                   <span>
                     {savingFamilyPdf
                       ? lang === 'hi'
-                        ? 'PDF बन रहा है...'
-                        : 'Saving PDF...'
+                        ? 'डाउनलोड हो रहा है...'
+                        : 'Saving...'
                       : lang === 'hi'
-                      ? 'PDF डाउनलोड करें'
+                      ? 'PDF डाउनलोड'
                       : 'Download PDF'}
                   </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingFamilyPdf}
+                  onClick={() => void handleDownloadFamilyReceiptJpeg()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-black cursor-pointer"
+                >
+                  <ImageIcon className="w-3.5 h-3.5" />
+                  <span>{lang === 'hi' ? 'HD JPEG' : 'HD JPEG'}</span>
                 </button>
                 <button
                   type="button"

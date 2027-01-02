@@ -67,7 +67,7 @@ import {
   CustomTransferCertificateRenderer,
 } from '../CustomDocumentRenderers';
 import { PRO_DOC_FONT_OPTIONS } from '../../lib/documentStudioDefaults';
-import { printElementWithStyles, saveElementToPdf } from '../../lib/printUtils';
+import { printElementWithStyles, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
 import { BrandSizeCustomizerModal } from '../BrandSizeCustomizerModal';
 import { AccentTone, ColorToggleRow, SettingsSectionCard } from './SettingsUiPrimitives';
 
@@ -381,6 +381,21 @@ export const DocumentMasterSettingsPanel: React.FC<DocumentMasterSettingsPanelPr
         { orientation: mergedPrint.paperSize === 'A4_LANDSCAPE' ? 'LANDSCAPE' : 'PORTRAIT' }
       );
       onNotify(lang === 'hi' ? 'सैंपल PDF डाउनलोड हो गई!' : 'Sample PDF downloaded!');
+    } finally {
+      setExportingPdf(false);
+    }
+  };
+
+  const handleTestJpeg = async () => {
+    if (!previewRef.current || exportingPdf) return;
+    setExportingPdf(true);
+    try {
+      await saveElementToJpeg(
+        previewRef.current,
+        `MMPS_Preview_${previewDocType}_${todayIso()}`,
+        { orientation: mergedPrint.paperSize === 'A4_LANDSCAPE' ? 'LANDSCAPE' : 'PORTRAIT' }
+      );
+      onNotify(lang === 'hi' ? 'सैंपल HD JPEG डाउनलोड हो गई!' : 'Sample HD JPEG downloaded!');
     } finally {
       setExportingPdf(false);
     }
@@ -2508,6 +2523,15 @@ export const DocumentMasterSettingsPanel: React.FC<DocumentMasterSettingsPanelPr
                   >
                     <Download className="w-3 h-3" />
                     <span>{exportingPdf ? '...' : 'PDF'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleTestJpeg()}
+                    disabled={exportingPdf}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-600 hover:bg-amber-500 text-white text-[10px] font-extrabold cursor-pointer disabled:opacity-60"
+                  >
+                    <ImageIcon className="w-3 h-3" />
+                    <span>{exportingPdf ? '...' : 'HD JPEG'}</span>
                   </button>
                   <button
                     type="button"

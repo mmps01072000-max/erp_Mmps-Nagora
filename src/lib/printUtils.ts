@@ -518,10 +518,11 @@ async function captureNodeToJpeg(
   const width = targetW;
   const height = Math.max(clone.scrollHeight, clone.offsetHeight, Math.round(rect.height), 180);
 
+  const hiResRatio = targetW >= 900 ? 2.6 : 2.3;
   try {
     const dataUrl = await toJpeg(clone, {
-      quality: 0.96,
-      pixelRatio: 2.2,
+      quality: 0.97,
+      pixelRatio: hiResRatio,
       width,
       height,
       backgroundColor: '#ffffff',
@@ -532,8 +533,8 @@ async function captureNodeToJpeg(
     return { dataUrl, width, height };
   } catch {
     const dataUrl = await toJpeg(clone, {
-      quality: 0.92,
-      pixelRatio: 1.6,
+      quality: 0.93,
+      pixelRatio: 1.8,
       width,
       height,
       backgroundColor: '#ffffff',
@@ -639,7 +640,8 @@ async function buildA4PdfAndSheetImages(
   marginPreset: PrintMarginPreset = 'STANDARD',
   showCutLines: boolean = true,
   slotFitMode: 'PROPORTIONAL' | 'FILL_SLOT' = 'PROPORTIONAL',
-  zoomPct: number = 100
+  zoomPct: number = 100,
+  sheetCanvasScale: number = 4.2
 ): Promise<{ pdf: jsPDF; pagePreviewImages: string[]; pageW: number; pageH: number }> {
   const isLandscape = orientation === 'LANDSCAPE';
   const meta = getMultiUpGridMeta(orientation, perPage, fontScale, marginPreset);
@@ -652,7 +654,7 @@ async function buildA4PdfAndSheetImages(
     compress: true,
   });
 
-  const canvasScale = 4.2; // High-DPI A4 sheet (~1247px x 882px)
+  const canvasScale = sheetCanvasScale; // 4.2 for print/PDF (~1247x882), 6.8 for HD JPEG (~2020x1428)
   const pageCanvasW = Math.round(pageW * canvasScale);
   const pageCanvasH = Math.round(pageH * canvasScale);
   const pagePreviewImages: string[] = [];
@@ -902,6 +904,107 @@ export async function saveElementToPdf(
     console.error('PDF generation failed:', err);
     showPrintStatusBanner(
       '⚠️ PDF बनाते समय त्रुटि आई। कृपया पुनः प्रयास करें।',
+      'info',
+      4500
+    );
+    return false;
+  }
+}
+
+/**
+ * Generates and downloads a crisp high-resolution JPEG (.jpg) image (or 1 HD JPEG per A4 sheet for multi-page documents)
+ * from any live DOM element across the ERP.
+ */
+export async function saveElementToJpeg(
+  element: HTMLElement | null,
+  title: string,
+  options?: PrintLayoutOptions
+): Promise<boolean> {
+  if (!element) return false;
+
+  const orientation: PrintOrientation = options?.orientation || 'PORTRAIT';
+  const perPage: PrintPerPage = options?.perPage || 1;
+  const duplicateSingle = Boolean(options?.duplicateSingle);
+  const fontScale: PrintFontScale = options?.fontScale || 'LARGE';
+  const marginPreset: PrintMarginPreset = options?.marginPreset || 'STANDARD';
+  const showCutLines = options?.showCutLines !== false;
+  const slotFitMode = options?.slotFitMode || 'PROPORTIONAL';
+  const zoomPct = options?.zoomPct ?? 100;
+
+  const safeFileName =
+    (title || 'MMPS_School_Document')
+      .replace(/[^a-zA-Z0-9_\-\u0900-\u097F\s]/g, '')
+      .trim()
+      .replace(/\s+/g, '_')
+      .slice(0, 80) || 'MMPS_Document';
+
+  showPrintStatusBanner(
+    '🖼️ उच्च-गुणवत्ता HD JPEG इमेज तैयार हो रही है... कृपया प्रतीक्षा करें।',
+    'info',
+    0
+  );
+
+  try {
+    const pageSheetNodes = element.classList.contains('mmps-a4-page-sheet')
+      ? [element]
+      : (Array.from(element.querySelectorAll('.mmps-a4-page-sheet')) as HTMLElement[]);
+
+    const isSimpleSingleDoc = pageSheetNodes.length === 0 && perPage === 1 && !duplicateSingle;
+
+    if (isSimpleSingleDoc) {
+      const targetWidth = orientation === 'LANDSCAPE' ? 1240 : 940;
+      const captured = await captureNodeToJpeg(element, targetWidth, fontScale);
+      const blob = dataUrlToBlob(captured.dataUrl);
+      downloadBlobFile(blob, `${safeFileName}.jpg`);
+      showPrintStatusBanner(
+        `✅ HD JPEG फ़ाइल ("${safeFileName}.jpg") सफलतापूर्वक डाउनलोड हो गई!`,
+        'success',
+        4500
+      );
+      return true;
+    }
+
+    const { pagePreviewImages } = await buildA4PdfAndSheetImages(
+      element,
+      orientation,
+      perPage,
+      duplicateSingle,
+      fontScale,
+      marginPreset,
+      showCutLines,
+      slotFitMode,
+      zoomPct,
+      6.8
+    );
+
+    if (pagePreviewImages.length === 0) {
+      throw new Error('No JPEG sheets generated');
+    }
+
+    for (let i = 0; i < pagePreviewImages.length; i += 1) {
+      const fileName =
+        pagePreviewImages.length === 1
+          ? `${safeFileName}.jpg`
+          : `${safeFileName}_Page_${i + 1}.jpg`;
+      const blob = dataUrlToBlob(pagePreviewImages[i]);
+      downloadBlobFile(blob, fileName);
+      if (pagePreviewImages.length > 1 && i < pagePreviewImages.length - 1) {
+        await new Promise((r) => setTimeout(r, 260));
+      }
+    }
+
+    showPrintStatusBanner(
+      pagePreviewImages.length === 1
+        ? `✅ HD JPEG फ़ाइल ("${safeFileName}.jpg") सफलतापूर्वक डाउनलोड हो गई!`
+        : `✅ सभी ${pagePreviewImages.length} पेज की HD JPEG फ़ाइलें डाउनलोड हो गईं!`,
+      'success',
+      4500
+    );
+    return true;
+  } catch (err) {
+    console.error('HD JPEG generation failed:', err);
+    showPrintStatusBanner(
+      '⚠️ HD JPEG बनाते समय त्रुटि आई। कृपया पुनः प्रयास करें।',
       'info',
       4500
     );
@@ -1230,6 +1333,11 @@ export function openHtmlPrintPreviewModal(
                 📥 Save to PDF (PDF सेव करें)
               </button>
 
+              <!-- Save as HD JPEG Button -->
+              <button type="button" id="mmps-modal-save-jpeg-btn" style="display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 10px; border: 1.5px solid #93C5FD; background: #0284C7; color: #ffffff; font-size: 12px; font-weight: 900; cursor: pointer; box-shadow: 0 2px 6px rgba(0,0,0,0.2);">
+                🖼️ HD JPEG डाउनलोड
+              </button>
+
               <!-- Close -->
               <button type="button" id="mmps-modal-close-btn" style="padding: 6px 10px; border-radius: 10px; border: none; background: rgba(255,255,255,0.2); color: #ffffff; font-size: 13px; font-weight: 900; cursor: pointer;">
                 ✕
@@ -1301,6 +1409,20 @@ export function openHtmlPrintPreviewModal(
     if (savePdfBtn && stageContent) {
       savePdfBtn.onclick = () => {
         void saveElementToPdf(stageContent, title, {
+          orientation: currentOrientation,
+          perPage: currentPerPage,
+          fontScale: currentFontScale,
+          marginPreset: currentMarginPreset,
+          showCutLines: currentShowCutLines,
+          duplicateSingle: false,
+        });
+      };
+    }
+
+    const saveJpegBtn = document.getElementById('mmps-modal-save-jpeg-btn');
+    if (saveJpegBtn && stageContent) {
+      saveJpegBtn.onclick = () => {
+        void saveElementToJpeg(stageContent, title, {
           orientation: currentOrientation,
           perPage: currentPerPage,
           fontScale: currentFontScale,

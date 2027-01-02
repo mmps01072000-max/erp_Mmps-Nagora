@@ -6,6 +6,7 @@ import {
   Download,
   Globe,
   GraduationCap,
+  Image as ImageIcon,
   Printer,
   ShieldCheck,
   Users,
@@ -14,7 +15,7 @@ import {
 import { QRCodeSVG } from 'qrcode.react';
 import { useErp } from '../../context/ErpContext';
 import { DEFAULT_SCHOOL_CREST, resolveDocumentLogo } from '../../lib/mediaUtils';
-import { printExactA4Sheets, saveElementToPdf } from '../../lib/printUtils';
+import { printExactA4Sheets, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
 import {
   CheckBullet,
   ManualRole,
@@ -233,6 +234,23 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
     }
   };
 
+  const handleDownloadActiveJpeg = async () => {
+    if (busyRole || !manualStageRef.current) return;
+    setBusyRole('PRINT');
+    try {
+      const meta = ROLE_META[activeRole];
+      await saveElementToJpeg(manualStageRef.current, meta.fileName, {
+        orientation: 'PORTRAIT',
+        perPage: 1,
+        fontScale: 'NORMAL',
+        marginPreset: 'TIGHT',
+        duplicateSingle: false,
+      });
+    } finally {
+      setBusyRole(null);
+    }
+  };
+
   const handlePrintActive = async () => {
     if (busyRole || !manualStageRef.current) return;
     setBusyRole('PRINT');
@@ -317,6 +335,16 @@ export const UserManualPdfModal: React.FC<UserManualPdfModalProps> = ({
                 <span>{busyRole ? 'PDF बन रही है...' : 'Download User Manual PDF'}</span>
               </button>
             )}
+
+            <button
+              type="button"
+              disabled={busyRole !== null}
+              onClick={() => void handleDownloadActiveJpeg()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 disabled:opacity-60 text-white text-xs font-extrabold cursor-pointer whitespace-nowrap"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>HD JPEG</span>
+            </button>
 
             <button
               type="button"
