@@ -64,6 +64,7 @@ import {
 } from '../../lib/siblingUtils';
 import { CombinedSiblingsDashboard } from './CombinedSiblingsDashboard';
 import { HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
+import { StudentQuestionBankHomeworkCard } from '../StudentQuestionBankHomeworkCard';
 import {
   DEFAULT_SCHOOL_CREST,
   formatCurrency,
@@ -858,7 +859,7 @@ export const StudentPortalView: React.FC = () => {
 
   const [selectedExamId, setSelectedExamId] = useState<string>('');
   const [marksheetDesign, setMarksheetDesign] =
-    useState<MarksheetDesignId>('ROYAL_PRESTIGE');
+    useState<MarksheetDesignId>('MP_RSKMP_OFFICIAL');
   const activeExam = useMemo(() => {
     if (selectedExamId) {
       const found = studentClassExams.find((e) => e.id === selectedExamId);
@@ -4848,10 +4849,15 @@ export const StudentPortalView: React.FC = () => {
                               }`}
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <div className="flex items-center gap-2">
+                                <div className="flex items-center gap-2 flex-wrap">
                                   <span className="px-2 py-0.5 rounded bg-[#0018A8] text-white text-[11px] font-bold">
                                     {hw.subject}
                                   </span>
+                                  {hw.questionBankHomework && (
+                                    <span className="px-2 py-0.5 rounded bg-amber-400 text-[#0B1D51] text-[10.5px] font-black">
+                                      🏆 परीक्षा प्रश्न बैंक ({hw.questionBankHomework.totalQuestions}Q)
+                                    </span>
+                                  )}
                                   {hw.teacherName && (
                                     <span className="text-[11px] text-slate-500 font-semibold">
                                       शिक्षक: {hw.teacherName}
@@ -4889,6 +4895,20 @@ export const StudentPortalView: React.FC = () => {
                                 description={hw.description}
                                 lang={lang}
                               />
+                              {hw.questionBankHomework && (
+                                <StudentQuestionBankHomeworkCard
+                                  hw={hw}
+                                  studentId={currentStudent.id}
+                                  studentName={`${currentStudent.firstName} ${currentStudent.lastName}`.trim()}
+                                  schoolName={
+                                    coreDirectory.settings.schoolName ||
+                                    'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'
+                                  }
+                                  schoolLogo={docLogo || schoolLogo || DEFAULT_SCHOOL_CREST}
+                                  activeSession={activeSession}
+                                  lang={lang}
+                                />
+                              )}
                               {hw.attachments && hw.attachments.length > 0 && (
                                 <HomeworkAttachmentList
                                   attachments={hw.attachments}

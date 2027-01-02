@@ -41,11 +41,45 @@ import {
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
-import { printElementWithStyles } from '../../lib/printUtils';
+import {
+  printElementWithStyles,
+  saveElementToJpeg,
+  saveElementToPdf,
+} from '../../lib/printUtils';
 import { buildWhatsAppUrl } from '../../lib/whatsappUtils';
 import { isValidMobile10, sanitizeMobile10, sanitizeFamilyId8 } from '../../lib/validationUtils';
 import { SubTabSelectEventDetail } from '../Layout';
 import { isSubTabAllowedForRole } from '../../lib/permissionsUtils';
+import { resolveErpMasterSettings } from '../../lib/erpMasterSettingsUtils';
+import {
+  analyzePaperAgainstRskBlueprint,
+  detectRskClassTier,
+  generateRskBlueprintQuestions,
+  generateThreeExamPaperSets,
+  QuestionPaperSetCode,
+  RSK_BLUEPRINT_TEMPLATES,
+  RSK_CLASS_EVALUATION_RULES,
+  RSK_MP_CO_SCHOLASTIC_AREAS,
+  RSK_MP_GRADE_SCALE,
+  RskExamPatternId,
+  ThreeSetPaperBundle,
+} from '../../lib/rskMpBlueprintEngine';
+import {
+  buildHomeworkItemFromQuestionBank,
+  buildThreeSetsFromQuestionBank,
+  ClassSubjectQuestionBank,
+  generateDefault54QuestionBank,
+  makeQuestionBankKey,
+  QUESTION_BANK_QUOTA_SPECS,
+  QuestionBankCategoryId,
+  QuestionBankEntry,
+  QuestionBankStaffAssignment,
+  QuestionBankStoreMap,
+} from '../../lib/rskQuestionBankEngine';
+import {
+  AssignedExamSubjectOption,
+  QuestionBankManagerPanel,
+} from '../QuestionBankManagerPanel';
 
 export type SmartHubSubTab =
   | 'family_fee'
@@ -63,6 +97,7 @@ interface QuestionItem {
   optionsHi?: string[];
   optionsEn?: string[];
   marks: number;
+  rskSubType?: string;
 }
 
 interface SavedQuestionPaper {
@@ -77,6 +112,7 @@ interface SavedQuestionPaper {
   instructionsHi: string;
   instructionsEn: string;
   questions: QuestionItem[];
+  paperSets?: ThreeSetPaperBundle<QuestionItem>;
   updatedAt: string;
 }
 
@@ -917,61 +953,490 @@ export const SmartAdvancedHubView: React.FC = () => {
     return Array.isArray(raw) ? (raw as SavedQuestionPaper[]) : [];
   }, [coreDirectory.customTemplateConfigs]);
 
-  const [qpExamType, setQpExamType] = useState('अर्धवार्षिक परीक्षा / Half-Yearly Examination');
+  const [qpExamType, setQpExamType] = useState(
+    'वार्षिक मूल्यांकन परीक्षा (म.प्र. राज्य शिक्षा केंद्र पैटर्न)'
+  );
   const [qpClass, setQpClass] = useState('Class 8');
   const [qpSubject, setQpSubject] = useState('Mathematics');
-  const [qpTimeAllowed, setQpTimeAllowed] = useState('3 घंटे (3 Hours)');
-  const [qpMaxMarks, setQpMaxMarks] = useState(80);
+  const [rskPatternId, setRskPatternId] = useState<RskExamPatternId>('ANNUAL_60');
+  const [qpTimeAllowed, setQpTimeAllowed] = useState('2 घंटे 30 मिनट (2.5 Hours)');
+  const [qpMaxMarks, setQpMaxMarks] = useState(60);
   const [qpDate, setQpDate] = useState(today);
   const [qpInstructionsHi, setQpInstructionsHi] = useState(
-    '1. सभी प्रश्न हल करना अनिवार्य है।\n2. प्रत्येक प्रश्न के अंक उसके सामने अंकित हैं।\n3. स्वच्छता एवं स्पष्ट लेखन पर विशेष ध्यान दें।'
+    RSK_BLUEPRINT_TEMPLATES.ANNUAL_60.instructionsHi
   );
   const [qpInstructionsEn, setQpInstructionsEn] = useState(
-    '1. All questions are compulsory.\n2. Marks for each question are indicated against it.\n3. Draw neat and labeled diagrams wherever necessary.'
+    RSK_BLUEPRINT_TEMPLATES.ANNUAL_60.instructionsEn
   );
-  const [qpQuestions, setQpQuestions] = useState<QuestionItem[]>(
-    PRESET_SUBJECT_QUESTIONS.Mathematics
+  const [qpWorkspaceMode, setQpWorkspaceMode] = useState<'PAPER_MAKER' | 'QUESTION_BANK'>(
+    'PAPER_MAKER'
   );
+  const [qpSets, setQpSets] = useState<ThreeSetPaperBundle<QuestionItem>>(() =>
+    generateThreeExamPaperSets(
+      generateRskBlueprintQuestions('Class 8', 'Mathematics', 'ANNUAL_60'),
+      0
+    )
+  );
+  const [activePaperSet, setActivePaperSet] = useState<QuestionPaperSetCode>('A');
+  const [previewAllThreeSets, setPreviewAllThreeSets] = useState(false);
+  const [setShuffleSeed, setSetShuffleSeed] = useState(0);
   const [newQSection, setNewQSection] = useState<'A' | 'B' | 'C' | 'D'>('A');
   const [newQHi, setNewQHi] = useState('');
   const [newQEn, setNewQEn] = useState('');
   const [newQMarks, setNewQMarks] = useState(2);
+  const [showRskRegulations, setShowRskRegulations] = useState(false);
+  const [includeRskBlueprintOnPaper, setIncludeRskBlueprintOnPaper] = useState(true);
+  const [qpDownloadingFormat, setQpDownloadingFormat] = useState<'PDF' | 'JPEG' | null>(null);
   const questionPaperPrintRef = useRef<HTMLDivElement | null>(null);
+  const setSheetRefs = useRef<Record<QuestionPaperSetCode, HTMLDivElement | null>>({
+    A: null,
+    B: null,
+    C: null,
+  });
 
-  const handleLoadSubjectPreset = (subj: string) => {
-    setQpSubject(subj);
-    const preset = PRESET_SUBJECT_QUESTIONS[subj] || PRESET_SUBJECT_QUESTIONS.Mathematics;
-    setQpQuestions(preset.map((q) => ({ ...q, id: generateId('q') })));
+  const questionBankStore = useMemo<QuestionBankStoreMap>(() => {
+    const raw = coreDirectory.customTemplateConfigs?.rskQuestionBanks;
+    return raw && typeof raw === 'object' ? (raw as QuestionBankStoreMap) : {};
+  }, [coreDirectory.customTemplateConfigs]);
+
+  const getAssignedSubjectsForClass = useMemo(() => {
+    return (targetClassName: string): AssignedExamSubjectOption[] => {
+      const clsNorm = String(targetClassName || '')
+        .trim()
+        .toLowerCase();
+      const map = new Map<string, AssignedExamSubjectOption>();
+
+      // 1. Subjects explicitly scheduled / selected in Exams for this class
+      for (const sch of academicOps.examSchedules || []) {
+        const schCls = String(sch.className || '')
+          .trim()
+          .toLowerCase();
+        const subName = String(sch.subject || '').trim();
+        if (!subName) continue;
+        if (schCls === clsNorm || schCls === 'all') {
+          map.set(subName.toLowerCase(), { name: subName, source: 'EXAM' });
+        }
+      }
+
+      // 2. Subjects explicitly assigned to this class (or all classes) in Core Directory
+      for (const sub of coreDirectory.subjects || []) {
+        const subName = String(sub.name || '').trim();
+        if (!subName) continue;
+        const subCls = String(sub.className || '')
+          .trim()
+          .toLowerCase();
+        if (!subCls || subCls === 'all' || subCls === clsNorm) {
+          if (!map.has(subName.toLowerCase())) {
+            map.set(subName.toLowerCase(), { name: subName, source: 'ASSIGNED' });
+          }
+        }
+      }
+
+      // 3. Subjects assigned via Teacher Timetable / Class Assignments
+      for (const tch of coreDirectory.teachers || []) {
+        for (const asgn of tch.classSubjectAssignments || []) {
+          const aCls = String(asgn.className || '')
+            .trim()
+            .toLowerCase();
+          const aSub = String(asgn.subject || '').trim();
+          if (aSub && (aCls === clsNorm || aCls === 'all') && !map.has(aSub.toLowerCase())) {
+            map.set(aSub.toLowerCase(), { name: aSub, source: 'ASSIGNED' });
+          }
+        }
+      }
+
+      // 4. Fallback to standard MP RSKMP subjects if none configured yet
+      if (map.size === 0) {
+        const tier = detectRskClassTier(targetClassName);
+        const defaults =
+          tier.tierId === 'PRE_PRIMARY'
+            ? ['Hindi', 'English', 'Mathematics', 'Drawing & Activity']
+            : tier.tierId === 'PRIMARY_1_2'
+            ? ['Hindi', 'English', 'Mathematics', 'EVS']
+            : tier.tierId === 'PRIMARY_3_4' || tier.tierId === 'BOARD_5'
+            ? ['Hindi', 'English', 'Mathematics', 'Environmental Studies (EVS)']
+            : ['Hindi', 'English', 'Mathematics', 'Science', 'Social Science', 'Sanskrit'];
+        for (const d of defaults) {
+          map.set(d.toLowerCase(), { name: d, source: 'ASSIGNED' });
+        }
+      }
+
+      return Array.from(map.values());
+    };
+  }, [academicOps.examSchedules, coreDirectory.subjects, coreDirectory.teachers]);
+
+  const activeClassSubjects = useMemo(
+    () => getAssignedSubjectsForClass(qpClass),
+    [getAssignedSubjectsForClass, qpClass]
+  );
+
+  const qpQuestions = useMemo(() => qpSets[activePaperSet], [qpSets, activePaperSet]);
+
+  const rskClassRule = useMemo(() => detectRskClassTier(qpClass), [qpClass]);
+  const rskCompliance = useMemo(
+    () => analyzePaperAgainstRskBlueprint(qpQuestions, rskPatternId),
+    [qpQuestions, rskPatternId]
+  );
+
+  const handleSaveQuestionBank = (bank: ClassSubjectQuestionBank) => {
+    updateCoreDirectory((prev) => {
+      const existing =
+        prev.customTemplateConfigs?.rskQuestionBanks &&
+        typeof prev.customTemplateConfigs.rskQuestionBanks === 'object'
+          ? (prev.customTemplateConfigs.rskQuestionBanks as QuestionBankStoreMap)
+          : {};
+      return {
+        ...prev,
+        customTemplateConfigs: {
+          ...prev.customTemplateConfigs,
+          rskQuestionBanks: {
+            ...existing,
+            [bank.bankKey]: bank,
+          },
+        },
+      };
+    });
     showToast(
       lang === 'hi'
-        ? `✅ ${subj} विषय का रेडीमेड प्रश्न-पत्र टेम्पलेट लोड हो गया!`
-        : `✅ Loaded ready-made question paper template for ${subj}!`
+        ? `💾 ${bank.className} — ${bank.subject} का प्रश्न बैंक (${bank.items.length} प्रश्न) क्लाउड में सेव हो गया!`
+        : `💾 Saved Question Bank for ${bank.className} - ${bank.subject} (${bank.items.length} questions)!`
     );
+  };
+
+  const questionBankStaffAssignments = useMemo<QuestionBankStaffAssignment[]>(() => {
+    const raw = coreDirectory.customTemplateConfigs?.questionBankStaffAssignments;
+    return Array.isArray(raw) ? (raw as QuestionBankStaffAssignment[]) : [];
+  }, [coreDirectory.customTemplateConfigs]);
+
+  const handleAssignQuestionBankToStaff = (params: {
+    bank: ClassSubjectQuestionBank;
+    teacherId: string;
+    teacherName: string;
+    dueDate: string;
+    instructionNote: string;
+  }) => {
+    const { bank, teacherId, teacherName, dueDate, instructionNote } = params;
+    updateCoreDirectory((prev) => {
+      const existingBanks =
+        prev.customTemplateConfigs?.rskQuestionBanks &&
+        typeof prev.customTemplateConfigs.rskQuestionBanks === 'object'
+          ? (prev.customTemplateConfigs.rskQuestionBanks as QuestionBankStoreMap)
+          : {};
+      const existingAsgns = Array.isArray(
+        prev.customTemplateConfigs?.questionBankStaffAssignments
+      )
+        ? (prev.customTemplateConfigs.questionBankStaffAssignments as QuestionBankStaffAssignment[])
+        : [];
+      const alreadyIdx = existingAsgns.findIndex(
+        (a) => a.bankKey === bank.bankKey && a.teacherId === teacherId
+      );
+      const nextRecord: QuestionBankStaffAssignment = {
+        id: alreadyIdx >= 0 ? existingAsgns[alreadyIdx].id : generateId('qbasgn'),
+        bankKey: bank.bankKey,
+        className: bank.className,
+        subject: bank.subject,
+        teacherId,
+        teacherName,
+        assignedBy: 'Principal / Admin',
+        assignedAt: new Date().toISOString(),
+        dueDate: dueDate || undefined,
+        instructionNote: instructionNote || undefined,
+        status: alreadyIdx >= 0 ? existingAsgns[alreadyIdx].status : 'ASSIGNED',
+        sentToStudentsCount:
+          alreadyIdx >= 0 ? existingAsgns[alreadyIdx].sentToStudentsCount || 0 : 0,
+        lastSentToStudentsAt:
+          alreadyIdx >= 0 ? existingAsgns[alreadyIdx].lastSentToStudentsAt : undefined,
+      };
+      const updatedAsgns =
+        alreadyIdx >= 0
+          ? existingAsgns.map((a, i) => (i === alreadyIdx ? nextRecord : a))
+          : [nextRecord, ...existingAsgns];
+
+      return {
+        ...prev,
+        customTemplateConfigs: {
+          ...prev.customTemplateConfigs,
+          rskQuestionBanks: {
+            ...existingBanks,
+            [bank.bankKey]: bank,
+          },
+          questionBankStaffAssignments: updatedAsgns,
+        },
+      };
+    });
+
+    showToast(
+      lang === 'hi'
+        ? `✅ ${bank.className} — ${bank.subject} का प्रश्न बैंक (${bank.items.length} प्रश्न) शिक्षक ${teacherName} के स्टाफ पोर्टल में असाइन कर दिया गया!`
+        : `✅ Assigned ${bank.className} - ${bank.subject} Question Bank to ${teacherName}!`
+    );
+  };
+
+  const handleRevokeQuestionBankStaffAssignment = (assignmentId: string) => {
+    updateCoreDirectory((prev) => {
+      const existingAsgns = Array.isArray(
+        prev.customTemplateConfigs?.questionBankStaffAssignments
+      )
+        ? (prev.customTemplateConfigs.questionBankStaffAssignments as QuestionBankStaffAssignment[])
+        : [];
+      return {
+        ...prev,
+        customTemplateConfigs: {
+          ...prev.customTemplateConfigs,
+          questionBankStaffAssignments: existingAsgns.filter((a) => a.id !== assignmentId),
+        },
+      };
+    });
+    showToast(
+      lang === 'hi'
+        ? '🗑️ स्टाफ प्रश्न बैंक असाइनमेंट हटा दिया गया।'
+        : '🗑️ Staff Question Bank assignment removed.'
+    );
+  };
+
+  const handleSendQuestionBankAsHomework = (params: {
+    bank: ClassSubjectQuestionBank;
+    categoryScope: 'ALL' | QuestionBankCategoryId;
+    dueDate: string;
+    instructionNote: string;
+  }) => {
+    const hwItem = buildHomeworkItemFromQuestionBank({
+      id: generateId('qbhw'),
+      bank: params.bank,
+      section: 'All',
+      categoryScope: params.categoryScope,
+      dueDate: params.dueDate,
+      teacherName: 'Principal / Academic Cell',
+      assignedByRole: 'ADMIN',
+      instructionNote: params.instructionNote,
+    });
+
+    updateCoreDirectory((prev) => {
+      const existingBanks =
+        prev.customTemplateConfigs?.rskQuestionBanks &&
+        typeof prev.customTemplateConfigs.rskQuestionBanks === 'object'
+          ? (prev.customTemplateConfigs.rskQuestionBanks as QuestionBankStoreMap)
+          : {};
+      return {
+        ...prev,
+        homework: [hwItem, ...(prev.homework || [])],
+        customTemplateConfigs: {
+          ...prev.customTemplateConfigs,
+          rskQuestionBanks: {
+            ...existingBanks,
+            [params.bank.bankKey]: params.bank,
+          },
+        },
+      };
+    });
+
+    showToast(
+      lang === 'hi'
+        ? `🎓 ${params.bank.className} — ${params.bank.subject} का परीक्षा तैयारी प्रश्न बैंक (${hwItem.questionBankHomework?.totalQuestions || params.bank.items.length} प्रश्न) विद्यार्थियों के होमवर्क पोर्टल में भेज दिया गया!`
+        : `🎓 Sent ${params.bank.className} - ${params.bank.subject} Question Bank as Student Homework!`
+    );
+  };
+
+  const handleGenerate3SetPaperFromBank = (bank: ClassSubjectQuestionBank) => {
+    const tier = detectRskClassTier(bank.className);
+    const effectivePattern: RskExamPatternId =
+      tier.tierId === 'PRE_PRIMARY'
+        ? 'PRE_PRIMARY_50'
+        : rskPatternId === 'PRE_PRIMARY_50'
+        ? 'ANNUAL_60'
+        : rskPatternId;
+    const tpl = RSK_BLUEPRINT_TEMPLATES[effectivePattern] || RSK_BLUEPRINT_TEMPLATES.ANNUAL_60;
+    const nextSeed = setShuffleSeed + 1;
+    const setsFromBank =
+      effectivePattern === 'PRE_PRIMARY_50'
+        ? generateThreeExamPaperSets(
+            generateRskBlueprintQuestions(bank.className, bank.subject, effectivePattern),
+            nextSeed
+          )
+        : buildThreeSetsFromQuestionBank(bank, effectivePattern, nextSeed);
+
+    setQpClass(bank.className);
+    setQpSubject(bank.subject);
+    setRskPatternId(effectivePattern);
+    setQpExamType(tpl.examHeaderHi);
+    setQpTimeAllowed(
+      tier.tierId === 'PRIMARY_1_2' && effectivePattern !== 'MONTHLY_20'
+        ? tier.timeAllowedHi
+        : tpl.timeAllowedHi
+    );
+    setQpMaxMarks(tpl.maxMarks);
+    setQpInstructionsHi(tpl.instructionsHi);
+    setQpInstructionsEn(tpl.instructionsEn);
+    setSetShuffleSeed(nextSeed);
+    setQpSets(setsFromBank);
+    setActivePaperSet('A');
+    setPreviewAllThreeSets(false);
+    setQpWorkspaceMode('PAPER_MAKER');
+
+    showToast(
+      lang === 'hi'
+        ? `⚡ ${bank.className} (${bank.subject}) के ${bank.items.length}-प्रश्न बैंक से 3 अलग-अलग सेट (Set-A, Set-B, Set-C) तैयार हो गए!`
+        : `⚡ Generated 3 distinct sets (Set-A, Set-B, Set-C) from ${bank.className} - ${bank.subject} Question Bank!`
+    );
+  };
+
+  const handlePushSingleBankQuestionToPaper = (entry: QuestionBankEntry) => {
+    const spec = QUESTION_BANK_QUOTA_SPECS.find((s) => s.id === entry.category);
+    const section = spec?.section || 'B';
+    const prefixTag =
+      entry.category === 'MCQ'
+        ? '[बहुविकल्पीय] '
+        : entry.category === 'FILL_BLANK'
+        ? '[रिक्त स्थान] '
+        : '';
+    const newItem: QuestionItem = {
+      id: `${entry.id}_${Date.now()}`,
+      section,
+      qNo: String(qpSets[activePaperSet].length + 1),
+      questionHi: entry.questionHi.startsWith('[') ? entry.questionHi : `${prefixTag}${entry.questionHi}`,
+      questionEn: entry.questionEn,
+      marks: entry.marks,
+      rskSubType: spec?.rskSubType,
+    };
+    setQpSets((prev) => ({
+      ...prev,
+      [activePaperSet]: [...prev[activePaperSet], newItem],
+    }));
+    showToast(
+      lang === 'hi'
+        ? `➕ प्रश्न को वर्तमान पेपर के SET-${activePaperSet} (खंड ${section}) में जोड़ दिया गया!`
+        : `➕ Added question to SET-${activePaperSet} (Section ${section})!`
+    );
+  };
+
+  const handleGenerateRskBlueprintPaper = (
+    targetClass = qpClass,
+    targetSubject = qpSubject,
+    targetPattern?: RskExamPatternId
+  ) => {
+    const tier = detectRskClassTier(targetClass);
+    const effectivePattern: RskExamPatternId =
+      targetPattern || (tier.tierId === 'PRE_PRIMARY' ? 'PRE_PRIMARY_50' : rskPatternId);
+    const tpl = RSK_BLUEPRINT_TEMPLATES[effectivePattern] || RSK_BLUEPRINT_TEMPLATES.ANNUAL_60;
+    const nextSeed = setShuffleSeed + 1;
+
+    // Prefer the class+subject's 54-question Question Bank so Set-A, Set-B, Set-C get genuinely different questions!
+    const bankKey = makeQuestionBankKey(targetClass, targetSubject);
+    const activeBank =
+      questionBankStore[bankKey] || generateDefault54QuestionBank(targetClass, targetSubject);
+    const generatedSets =
+      effectivePattern === 'PRE_PRIMARY_50'
+        ? generateThreeExamPaperSets(
+            generateRskBlueprintQuestions(targetClass, targetSubject, effectivePattern),
+            nextSeed
+          )
+        : buildThreeSetsFromQuestionBank(activeBank, effectivePattern, nextSeed);
+
+    setQpClass(targetClass);
+    setQpSubject(targetSubject);
+    setRskPatternId(effectivePattern);
+    setQpExamType(tpl.examHeaderHi);
+    setQpTimeAllowed(
+      tier.tierId === 'PRIMARY_1_2' && effectivePattern !== 'MONTHLY_20'
+        ? tier.timeAllowedHi
+        : tpl.timeAllowedHi
+    );
+    setQpMaxMarks(tpl.maxMarks);
+    setQpInstructionsHi(tpl.instructionsHi);
+    setQpInstructionsEn(tpl.instructionsEn);
+    setSetShuffleSeed(nextSeed);
+    setQpSets(generatedSets);
+
+    showToast(
+      lang === 'hi'
+        ? `🏛️ ${targetClass} (${targetSubject}) के 54-प्रश्न बैंक से 3 अलग-अलग सेट (Set-A, Set-B, Set-C — ${tpl.maxMarks} अंक · ${tpl.totalQuestions} प्रश्न) तैयार हो गए!`
+        : `🏛️ Generated 3 distinct Sets (Set-A, Set-B, Set-C) from 54-Question Bank for ${targetClass} - ${targetSubject}!`
+    );
+  };
+
+  const handleRegenerateThreeSets = () => {
+    const nextSeed = setShuffleSeed + 1;
+    setSetShuffleSeed(nextSeed);
+    setQpSets((prev) => generateThreeExamPaperSets(prev.A, nextSeed));
+    showToast(
+      lang === 'hi'
+        ? '🔀 Set-A के आधार पर Set-B और Set-C का नया अलग-अलग प्रश्न क्रम तैयार हो गया है!'
+        : '🔀 Regenerated fresh distinct permutations for Set-B and Set-C from Set-A!'
+    );
+  };
+
+  const handleApplyRskRulesToErp = () => {
+    updateCoreDirectory((prev) => {
+      const current = resolveErpMasterSettings(prev.customTemplateConfigs?.erpMasterSettings);
+      const next = {
+        ...current,
+        exams: {
+          ...current.exams,
+          passingPercentage: 33,
+          gradeScale: RSK_MP_GRADE_SCALE.map((g) => ({
+            grade: g.grade,
+            minPct: g.minPct,
+            maxPct: g.maxPct,
+            remark: `${g.remarkEn} / ${g.remarkHi.split(' (')[0]}`,
+          })),
+        },
+      };
+      return {
+        ...prev,
+        customTemplateConfigs: {
+          ...prev.customTemplateConfigs,
+          erpMasterSettings: next,
+          rskMpRulesAppliedAt: new Date().toISOString(),
+          rskMpBoardPattern: 'MP_RSK_NURSERY_TO_8',
+        },
+      };
+    });
+    showToast(
+      lang === 'hi'
+        ? '✅ मध्य प्रदेश राज्य शिक्षा केंद्र (RSKMP) नर्सरी से 8वीं तक की ग्रेडिंग (A+ से E), 33% उत्तीर्णांक एवं मार्कशीट नियम पूरे ERP में लागू हो गए हैं!'
+        : '✅ MP Rajya Shiksha Kendra (RSKMP) Nursery–8th Grading (A+ to E), 33% passing & marksheet rules applied across the ERP!'
+    );
+  };
+
+  const handleLoadSubjectPreset = (subj: string) => {
+    handleGenerateRskBlueprintPaper(qpClass, subj, rskPatternId);
   };
 
   const handleAddQuestion = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newQHi.trim() && !newQEn.trim()) return;
-    const nextNo = String(qpQuestions.length + 1);
-    setQpQuestions((prev) => [
-      ...prev,
-      {
-        id: generateId('q'),
-        section: newQSection,
-        qNo: nextNo,
-        questionHi: newQHi.trim(),
-        questionEn: newQEn.trim(),
-        marks: Math.max(1, Number(newQMarks || 1)),
-      },
-    ]);
+    const baseItem: QuestionItem = {
+      id: generateId('q'),
+      section: newQSection,
+      qNo: String(qpSets[activePaperSet].length + 1),
+      questionHi: newQHi.trim(),
+      questionEn: newQEn.trim(),
+      marks: Math.max(1, Number(newQMarks || 1)),
+    };
+
+    if (activePaperSet === 'A' && !previewAllThreeSets) {
+      setQpSets((prev) => generateThreeExamPaperSets([...prev.A, baseItem], setShuffleSeed));
+    } else {
+      setQpSets((prev) => ({
+        ...prev,
+        [activePaperSet]: [...prev[activePaperSet], baseItem],
+      }));
+    }
     setNewQHi('');
     setNewQEn('');
+  };
+
+  const handleRemoveQuestionFromSet = (setCode: QuestionPaperSetCode, questionId: string) => {
+    setQpSets((prev) => ({
+      ...prev,
+      [setCode]: prev[setCode].filter((item) => item.id !== questionId),
+    }));
   };
 
   const handleSaveQuestionPaper = () => {
     const paper: SavedQuestionPaper = {
       id: generateId('qp'),
-      title: `${qpClass} - ${qpSubject} (${qpExamType})`,
+      title: `${qpClass} - ${qpSubject} (${qpExamType}) [Set A/B/C]`,
       examType: qpExamType,
       className: qpClass,
       subject: qpSubject,
@@ -980,7 +1445,8 @@ export const SmartAdvancedHubView: React.FC = () => {
       examDate: qpDate,
       instructionsHi: qpInstructionsHi,
       instructionsEn: qpInstructionsEn,
-      questions: qpQuestions,
+      questions: qpSets.A,
+      paperSets: qpSets,
       updatedAt: new Date().toISOString(),
     };
     updateCoreDirectory((prev) => ({
@@ -992,9 +1458,42 @@ export const SmartAdvancedHubView: React.FC = () => {
     }));
     showToast(
       lang === 'hi'
-        ? `✅ प्रश्न-पत्र (${paper.title}) क्लाउड डेटाबेस में सुरक्षित सेव हो गया!`
-        : `✅ Question Paper (${paper.title}) saved to Cloud!`
+        ? `✅ प्रश्न-पत्र के तीनों सेट (Set-A, Set-B, Set-C) क्लाउड डेटाबेस में सेव हो गए!`
+        : `✅ All 3 Sets (Set-A, Set-B, Set-C) saved to Cloud!`
     );
+  };
+
+  const handleLoadSavedPaper = (paper: SavedQuestionPaper) => {
+    setQpExamType(paper.examType);
+    setQpClass(paper.className);
+    setQpSubject(paper.subject);
+    setQpTimeAllowed(paper.timeAllowed);
+    setQpMaxMarks(paper.maxMarks);
+    setQpDate(paper.examDate || today);
+    setQpInstructionsHi(paper.instructionsHi);
+    setQpInstructionsEn(paper.instructionsEn);
+    setQpSets(
+      paper.paperSets && paper.paperSets.A && paper.paperSets.B && paper.paperSets.C
+        ? paper.paperSets
+        : generateThreeExamPaperSets(paper.questions || [], 0)
+    );
+    setActivePaperSet('A');
+    showToast(
+      lang === 'hi'
+        ? `📄 सेव किया गया प्रश्न-पत्र (${paper.title}) Set-A, Set-B व Set-C सहित लोड हो गया!`
+        : `📄 Loaded saved question paper (${paper.title}) with Set-A, Set-B & Set-C!`
+    );
+  };
+
+  const handleDeleteSavedPaper = (paperId: string) => {
+    updateCoreDirectory((prev) => ({
+      ...prev,
+      customTemplateConfigs: {
+        ...prev.customTemplateConfigs,
+        savedQuestionPapers: savedPapers.filter((p) => p.id !== paperId),
+      },
+    }));
+    showToast(lang === 'hi' ? '🗑️ प्रश्न-पत्र हटा दिया गया।' : '🗑️ Saved paper deleted.');
   };
 
   // ============================================================================
@@ -2375,72 +2874,66 @@ export const SmartAdvancedHubView: React.FC = () => {
       )}
 
       {/* ========================================================================
-          SUB-TAB 3: SMART BILINGUAL EXAM QUESTION PAPER MAKER
+          SUB-TAB 3: SMART BILINGUAL EXAM QUESTION PAPER MAKER + MP BOARD (RSKMP) BLUEPRINT ENGINE
       ======================================================================== */}
       {activeSubTab === 'question_paper' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* Left Builder Panel */}
-          <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-2xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-base font-extrabold text-slate-900">
+        <div className="space-y-4">
+          {/* TOP BANNER: MP BOARD / RAJYA SHIKSHA KENDRA (RSKMP) NURSERY–8th BLUEPRINT & RULES CONTROL */}
+          <div className="rounded-2xl border-2 border-[#0B1D51] bg-gradient-to-br from-[#0B1D51] via-[#132a6e] to-[#0018A8] text-white p-4 shadow-md space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10.5px] font-black uppercase tracking-wide">
+                  🏛️ MP Board · मध्य प्रदेश राज्य शिक्षा केंद्र (RSKMP, भोपाल)
+                </div>
+                <h2 className="text-base sm:text-lg font-black tracking-tight">
                   {lang === 'hi'
-                    ? '📝 स्मार्ट द्विभाषी प्रश्न-पत्र निर्माता'
-                    : '📝 Smart Bilingual Question Paper Maker'}
+                    ? 'कक्षा नर्सरी से 8वीं — राज्य शिक्षा केंद्र ब्लूप्रिंट, मूल्यांकन एवं मार्कशीट नियम मॉड्यूल'
+                    : 'Nursery to Class 8 — MP Rajya Shiksha Kendra (RSKMP) Blueprint & Marksheet Rules Module'}
                 </h2>
-                <p className="text-xs text-slate-600">
-                  {lang === 'hi'
-                    ? '1-Click में विषय का टेम्पलेट लोड करें या नए प्रश्न जोड़कर A4 पेपर प्रिंट करें।'
-                    : 'Load 1-click subject templates or add questions and print an official A4 exam paper.'}
+                <p className="text-xs text-blue-100">
+                  {rskClassRule.tierNameHi} ({rskClassRule.classesLabel}) ·{' '}
+                  <strong className="text-amber-300">{rskClassRule.promotionPolicyHi}</strong>
                 </p>
               </div>
-            </div>
-
-            {/* 1-Click Ready-Made Subject Presets */}
-            <div className="space-y-1.5">
-              <p className="text-xs font-bold text-slate-700">
-                {lang === 'hi'
-                  ? '1-Click रेडीमेड विषय टेम्पलेट लोड करें:'
-                  : '1-Click Load Subject Preset Template:'}
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {Object.keys(PRESET_SUBJECT_QUESTIONS).map((subj) => (
-                  <button
-                    key={subj}
-                    type="button"
-                    onClick={() => handleLoadSubjectPreset(subj)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-extrabold border cursor-pointer ${
-                      qpSubject === subj
-                        ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
-                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50'
-                    }`}
-                  >
-                    {subj}
-                  </button>
-                ))}
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowRskRegulations((v) => !v)}
+                  className="px-3 py-2 rounded-xl bg-white/15 hover:bg-white/25 border border-white/30 text-white text-xs font-extrabold cursor-pointer"
+                >
+                  {showRskRegulations
+                    ? '▲ RSK नियम व मार्कशीट तालिका छुपाएं'
+                    : '📜 RSK नियम, ग्रेडिंग व मार्कशीट रूल्स देखें'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleApplyRskRulesToErp}
+                  className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black cursor-pointer shadow-sm"
+                >
+                  ✅ पूरे ERP में RSK MP नियम व ग्रेडिंग लागू करें
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'परीक्षा का नाम' : 'Examination Title'}
-                </label>
-                <input
-                  type="text"
-                  value={qpExamType}
-                  onChange={(e) => setQpExamType(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'कक्षा (Class)' : 'Class'}
+            {/* RSK MP Quick Blueprint Pattern Selector Row */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 bg-white/10 rounded-xl p-3 border border-white/15">
+              <div className="md:col-span-3">
+                <label className="block text-[10.5px] font-bold text-blue-100 mb-1">
+                  1. कक्षा चुनें (Nursery – Class 8)
                 </label>
                 <select
                   value={qpClass}
-                  onChange={(e) => setQpClass(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                  onChange={(e) => {
+                    const nextCls = e.target.value;
+                    const tier = detectRskClassTier(nextCls);
+                    setQpClass(nextCls);
+                    if (tier.tierId === 'PRE_PRIMARY') {
+                      setRskPatternId('PRE_PRIMARY_50');
+                    } else if (rskPatternId === 'PRE_PRIMARY_50') {
+                      setRskPatternId('ANNUAL_60');
+                    }
+                  }}
+                  className="w-full px-2.5 py-2 rounded-lg bg-white text-slate-900 text-xs font-extrabold border border-white/40"
                 >
                   {classList.map((c) => (
                     <option key={c} value={c}>
@@ -2449,257 +2942,962 @@ export const SmartAdvancedHubView: React.FC = () => {
                   ))}
                 </select>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'विषय (Subject)' : 'Subject'}
+
+              <div className="md:col-span-4">
+                <label className="block text-[10.5px] font-bold text-blue-100 mb-1">
+                  2. RSK MP परीक्षा ब्लूप्रिंट पैटर्न चुनें
                 </label>
-                <input
-                  type="text"
-                  value={qpSubject}
+                <select
+                  value={rskPatternId}
+                  onChange={(e) => setRskPatternId(e.target.value as RskExamPatternId)}
+                  className="w-full px-2.5 py-2 rounded-lg bg-white text-slate-900 text-xs font-extrabold border border-white/40"
+                >
+                  {(Object.keys(RSK_BLUEPRINT_TEMPLATES) as RskExamPatternId[]).map((pid) => (
+                    <option key={pid} value={pid}>
+                      {RSK_BLUEPRINT_TEMPLATES[pid].titleHi}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="md:col-span-2">
+                <label className="block text-[10.5px] font-bold text-blue-100 mb-1">
+                  3. विषय (Assigned / Exam Subject)
+                </label>
+                <select
+                  value={
+                    activeClassSubjects.some((s) => s.name === qpSubject)
+                      ? qpSubject
+                      : activeClassSubjects[0]?.name || qpSubject
+                  }
                   onChange={(e) => setQpSubject(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
-                />
+                  className="w-full px-2.5 py-2 rounded-lg bg-white text-slate-900 text-xs font-extrabold border border-white/40"
+                >
+                  {activeClassSubjects.map((sub) => (
+                    <option key={sub.name} value={sub.name}>
+                      {sub.name} {sub.source === 'EXAM' ? '(Exam)' : ''}
+                    </option>
+                  ))}
+                </select>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'समय (Time Allowed)' : 'Time Allowed'}
-                </label>
-                <input
-                  type="text"
-                  value={qpTimeAllowed}
-                  onChange={(e) => setQpTimeAllowed(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'पूर्णांक (Max Marks)' : 'Maximum Marks'}
-                </label>
-                <input
-                  type="number"
-                  value={qpMaxMarks}
-                  onChange={(e) => setQpMaxMarks(Number(e.target.value || 80))}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">
-                  {lang === 'hi' ? 'परीक्षा दिनांक' : 'Exam Date'}
-                </label>
-                <input
-                  type="date"
-                  value={qpDate}
-                  onChange={(e) => setQpDate(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
-                />
+
+              <div className="md:col-span-3 flex items-end">
+                <button
+                  type="button"
+                  onClick={() => handleGenerateRskBlueprintPaper(qpClass, qpSubject, rskPatternId)}
+                  className="w-full py-2 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer shadow-sm"
+                >
+                  ⚡ 1-Click 3 सेट (Set-A, B, C) बनाएं
+                </button>
               </div>
             </div>
 
-            {/* Add Question Form */}
-            <form
-              onSubmit={handleAddQuestion}
-              className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
-            >
-              <p className="text-xs font-extrabold text-[#0B1D51]">
-                {lang === 'hi' ? '+ नया प्रश्न जोड़ें (Add New Question)' : '+ Add New Question'}
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600">
-                    {lang === 'hi' ? 'खंड (Section)' : 'Section'}
-                  </label>
-                  <select
-                    value={newQSection}
-                    onChange={(e) => setNewQSection(e.target.value as 'A' | 'B' | 'C' | 'D')}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
-                  >
-                    <option value="A">Section A (वस्तुनिष्ठ / Objective)</option>
-                    <option value="B">Section B (अति लघु उत्तरीय / Very Short)</option>
-                    <option value="C">Section C (लघु उत्तरीय / Short Answer)</option>
-                    <option value="D">Section D (दीर्घ उत्तरीय / Long Answer)</option>
-                  </select>
+            {/* Live Blueprint Compliance Bar */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-[11px]">
+              {rskCompliance.sectionSummary.map((sec) => (
+                <div
+                  key={sec.sectionCode}
+                  className={`rounded-lg px-2.5 py-1.5 border ${
+                    sec.isExact
+                      ? 'bg-emerald-500/20 border-emerald-300/60 text-emerald-100'
+                      : 'bg-amber-500/20 border-amber-300/60 text-amber-100'
+                  }`}
+                >
+                  <div className="font-black flex items-center justify-between">
+                    <span>खंड {sec.sectionCode}</span>
+                    <span>{sec.isExact ? '✅' : '⚠️'}</span>
+                  </div>
+                  <div className="text-[10px] font-mono">
+                    प्र.: {sec.actualCount}/{sec.targetCount} · अंक: {sec.actualMarks}/{sec.targetMarks}
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-600">
-                    {lang === 'hi' ? 'अंक (Marks)' : 'Marks'}
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    max={25}
-                    value={newQMarks}
-                    onChange={(e) => setNewQMarks(Number(e.target.value || 1))}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-bold bg-white"
-                  />
+              ))}
+              <div
+                className={`rounded-lg px-2.5 py-1.5 border ${
+                  rskCompliance.isFullyCompliant
+                    ? 'bg-emerald-500/30 border-emerald-300 text-white'
+                    : 'bg-rose-500/25 border-rose-300/60 text-rose-100'
+                }`}
+              >
+                <div className="font-black">कुल RSK मानक</div>
+                <div className="text-[10px] font-mono">
+                  {rskCompliance.totalActualQuestions}/{rskCompliance.totalTargetQuestions} प्र. ·{' '}
+                  {rskCompliance.totalActualMarks}/{rskCompliance.totalTargetMarks} अंक
                 </div>
               </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600">
-                  {lang === 'hi' ? 'प्रश्न (हिन्दी में)' : 'Question (in Hindi)'}
-                </label>
-                <textarea
-                  rows={2}
-                  value={newQHi}
-                  onChange={(e) => setNewQHi(e.target.value)}
-                  placeholder="यहाँ हिन्दी में प्रश्न लिखें..."
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600">
-                  {lang === 'hi' ? 'प्रश्न (English में - वैकल्पिक)' : 'Question (in English - Optional)'}
-                </label>
-                <textarea
-                  rows={2}
-                  value={newQEn}
-                  onChange={(e) => setNewQEn(e.target.value)}
-                  placeholder="Type question in English (optional)..."
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
-                />
-              </div>
-
-              <button
-                type="submit"
-                className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>{lang === 'hi' ? 'प्रश्न-पत्र में जोड़ें' : 'Add Question to Paper'}</span>
-              </button>
-            </form>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={handleSaveQuestionPaper}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer"
-              >
-                <FileCheck2 className="w-4 h-4" />
-                <span>{lang === 'hi' ? 'क्लाउड में सेव करें' : 'Save Paper'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (questionPaperPrintRef.current) {
-                    printElementWithStyles(
-                      questionPaperPrintRef.current,
-                      `Question_Paper_${qpClass}_${qpSubject}`
-                    );
-                  }
-                }}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#D90429] hover:bg-rose-800 text-white text-xs font-extrabold cursor-pointer shadow-sm"
-              >
-                <Printer className="w-4 h-4" />
-                <span>{lang === 'hi' ? 'A4 प्रश्न-पत्र प्रिंट' : 'Print A4 Paper'}</span>
-              </button>
             </div>
           </div>
 
-          {/* Right Live A4 Question Paper Preview */}
-          <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs overflow-x-auto">
-            <div
-              ref={questionPaperPrintRef}
-              className="min-w-[640px] bg-white border-2 border-slate-900 p-6 text-slate-900 space-y-4"
-            >
-              {/* Exam Paper Header */}
-              <div className="border-b-2 border-slate-900 pb-3 text-center space-y-1">
-                <div className="flex items-center justify-center gap-3">
-                  <img
-                    src={schoolLogo}
-                    alt="School Crest"
-                    className="w-12 h-12 object-contain"
-                    referrerPolicy="no-referrer"
-                  />
-                  <div>
-                    <h2 className="text-lg font-black uppercase tracking-tight text-slate-950">
-                      {coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
-                    </h2>
-                    <p className="text-xs font-bold text-slate-700">
-                      {qpExamType} • शैक्षणिक सत्र (Session): {activeSession}
-                    </p>
-                  </div>
+          {/* COLLAPSIBLE OFFICIAL MP RAJYA SHIKSHA KENDRA RULES & MARKSHEET REGULATIONS DRAWER */}
+          {showRskRegulations && (
+            <div className="bg-white rounded-2xl border-2 border-indigo-200 p-4 space-y-4 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                <div>
+                  <h3 className="text-sm font-black text-[#0B1D51]">
+                    📜 मध्य प्रदेश राज्य शिक्षा केंद्र (RSKMP, भोपाल) — कक्षा नर्सरी से 8वीं आधिकारिक नियम, ब्लूप्रिंट एवं मार्कशीट गाइडलाइन्स
+                  </h3>
+                  <p className="text-[11px] text-slate-600">
+                    वार्षिक मूल्यांकन: 60 अंक लिखित + 20 अंक प्रोजेक्ट कार्य + 20 अंक अर्धवार्षिक = 100 अंक प्रति विषय (33% न्यूनतम उत्तीर्णांक)
+                  </p>
                 </div>
-
-                <div className="grid grid-cols-4 gap-2 pt-2 text-xs font-bold border-t border-slate-300 mt-2">
-                  <div className="text-left">कक्षा (Class): {qpClass}</div>
-                  <div className="text-center">विषय (Subject): {qpSubject}</div>
-                  <div className="text-center">समय (Time): {qpTimeAllowed}</div>
-                  <div className="text-right font-mono">
-                    पूर्णांक (M.M.): {qpMaxMarks} (योग: {totalQuestionMarks})
-                  </div>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowRskRegulations(false)}
+                  className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 cursor-pointer"
+                >
+                  बंद करें ✕
+                </button>
               </div>
 
-              {/* Roll No Box & General Instructions */}
-              <div className="flex flex-wrap items-start justify-between gap-4 bg-slate-50 border border-slate-300 rounded-lg p-2.5 text-[11px]">
-                <div className="space-y-0.5 flex-1">
-                  <p className="font-extrabold text-slate-900">सामान्य निर्देश (General Instructions):</p>
-                  <p className="whitespace-pre-line text-slate-700">{qpInstructionsHi}</p>
-                </div>
-                <div className="border border-slate-400 rounded px-3 py-1.5 bg-white font-mono text-xs font-bold shrink-0">
-                  विद्यार्थी रोल नं. (Roll No.): ______________
-                </div>
-              </div>
-
-              {/* Questions Grouped by Sections A, B, C, D */}
-              <div className="space-y-4">
-                {(['A', 'B', 'C', 'D'] as const).map((sec) => {
-                  const secQuestions = qpQuestions.filter((q) => q.section === sec);
-                  if (secQuestions.length === 0) return null;
-                  const secTitles: Record<'A' | 'B' | 'C' | 'D', string> = {
-                    A: 'खंड - अ : वस्तुनिष्ठ प्रश्न (Section A — Objective Questions)',
-                    B: 'खंड - ब : अति लघु उत्तरीय प्रश्न (Section B — Very Short Answer Questions)',
-                    C: 'खंड - स : लघु उत्तरीय प्रश्न (Section C — Short Answer Questions)',
-                    D: 'खंड - द : दीर्घ उत्तरीय / निबंधात्मक प्रश्न (Section D — Long Answer Questions)',
-                  };
-                  return (
-                    <div key={sec} className="space-y-2">
-                      <div className="bg-slate-100 border-y border-slate-400 px-3 py-1 text-xs font-extrabold text-slate-900">
-                        {secTitles[sec]}
-                      </div>
-                      <div className="space-y-2.5 px-1">
-                        {secQuestions.map((q, idx) => (
-                          <div
-                            key={q.id}
-                            className="flex items-start justify-between gap-3 text-xs border-b border-dotted border-slate-200 pb-2"
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* 1. Class-wise Evaluation & Passing Rules Table */}
+                <div className="space-y-2">
+                  <h4 className="text-xs font-black text-[#0B1D51]">
+                    1. कक्षावार अंक-विभाजन एवं उत्तीर्ण नियम (Nursery to Class 8)
+                  </h4>
+                  <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                    <table className="w-full text-left border-collapse text-[11px]">
+                      <thead>
+                        <tr className="bg-slate-100 text-slate-800 font-extrabold">
+                          <th className="py-2 px-2.5 border-b">कक्षा स्तर</th>
+                          <th className="py-2 px-2 border-b text-center">लिखित</th>
+                          <th className="py-2 px-2 border-b text-center">प्रोजेक्ट</th>
+                          <th className="py-2 px-2 border-b text-center">अर्धवार्षिक</th>
+                          <th className="py-2 px-2 border-b text-center">कुल</th>
+                          <th className="py-2 px-2.5 border-b">RSK नियम</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {Object.values(RSK_CLASS_EVALUATION_RULES).map((r) => (
+                          <tr
+                            key={r.tierId}
+                            className={r.tierId === rskClassRule.tierId ? 'bg-blue-50/70' : ''}
                           >
-                            <div className="space-y-0.5 flex-1">
-                              <p className="font-bold text-slate-900">
-                                प्रश्न {idx + 1}. {q.questionHi}
-                              </p>
-                              {q.questionEn && q.questionEn !== q.questionHi && (
-                                <p className="text-slate-700 italic pl-4">{q.questionEn}</p>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 shrink-0">
-                              <span className="font-mono font-extrabold text-slate-900">
-                                [{q.marks} अंक]
+                            <td className="py-2 px-2.5 font-bold text-slate-900">
+                              {r.classesLabel}
+                              <span className="block text-[9.5px] font-normal text-slate-500">
+                                {r.timeAllowedHi}
                               </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setQpQuestions((prev) => prev.filter((item) => item.id !== q.id))
-                                }
-                                className="no-print text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
-                                title="हटाएं / Remove Question"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
+                            </td>
+                            <td className="py-2 px-2 text-center font-mono font-bold">
+                              {r.writtenMax}
+                            </td>
+                            <td className="py-2 px-2 text-center font-mono font-bold">
+                              {r.projectMax}
+                            </td>
+                            <td className="py-2 px-2 text-center font-mono font-bold">
+                              {r.halfYearlyWeight}
+                            </td>
+                            <td className="py-2 px-2 text-center font-mono font-black text-[#0018A8]">
+                              {r.grandTotalMax}
+                            </td>
+                            <td className="py-2 px-2.5 text-[10px] text-slate-700">
+                              {r.reExamRuleHi}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* 2. Official RSK MP 8-Point Grading Scale + Blueprint Matrix */}
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <h4 className="text-xs font-black text-[#0B1D51]">
+                      2. राज्य शिक्षा केंद्र (RSKMP) आधिकारिक ग्रेडिंग स्केल (Marksheet Grade Table)
+                    </h4>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]">
+                      {RSK_MP_GRADE_SCALE.map((g) => (
+                        <div
+                          key={g.grade}
+                          className={`p-2 rounded-lg border ${
+                            g.statusTag === 'RE_EXAM'
+                              ? 'bg-rose-50 border-rose-200 text-rose-900'
+                              : 'bg-slate-50 border-slate-200 text-slate-800'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between font-black">
+                            <span className="text-sm">{g.grade}</span>
+                            <span className="font-mono text-[10px]">
+                              {g.minPct}–{g.maxPct}%
+                            </span>
+                          </div>
+                          <div className="text-[9.5px] mt-0.5 leading-tight">{g.remarkHi}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* 3. Question Paper Blueprint Table */}
+                  <div className="space-y-1.5">
+                    <h4 className="text-xs font-black text-[#0B1D51]">
+                      3. चयनित ब्लूप्रिंट संरचना: {rskCompliance.blueprint.titleHi}
+                    </h4>
+                    <div className="overflow-x-auto border border-slate-200 rounded-xl">
+                      <table className="w-full text-left border-collapse text-[11px]">
+                        <thead>
+                          <tr className="bg-slate-100 text-slate-800 font-extrabold">
+                            <th className="py-1.5 px-2 border-b">प्रश्न प्रकार</th>
+                            <th className="py-1.5 px-2 border-b text-center">क्रमांक</th>
+                            <th className="py-1.5 px-2 border-b text-center">प्रश्न × अंक</th>
+                            <th className="py-1.5 px-2 border-b text-right">कुल अंक</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {rskCompliance.blueprint.sections.map((s) => (
+                            <tr key={s.id}>
+                              <td className="py-1.5 px-2 font-semibold text-slate-900">
+                                {s.titleHi}
+                                <span className="block text-[9.5px] text-slate-500">
+                                  शब्द सीमा: {s.wordLimitHi}
+                                </span>
+                              </td>
+                              <td className="py-1.5 px-2 text-center font-mono">
+                                {s.questionRangeLabel}
+                              </td>
+                              <td className="py-1.5 px-2 text-center font-mono">
+                                {s.questionCount} × {s.marksPerQuestion}
+                              </td>
+                              <td className="py-1.5 px-2 text-right font-mono font-black text-[#0018A8]">
+                                {s.totalMarks}
+                              </td>
+                            </tr>
+                          ))}
+                          <tr className="bg-blue-50 font-black">
+                            <td className="py-1.5 px-2">कुल योग (Total Written)</td>
+                            <td className="py-1.5 px-2 text-center font-mono">
+                              {rskCompliance.blueprint.totalQuestions} प्रश्न
+                            </td>
+                            <td className="py-1.5 px-2 text-center text-[10px]">
+                              सरल {rskCompliance.blueprint.difficultySplit.easyPct}% · औसत{' '}
+                              {rskCompliance.blueprint.difficultySplit.averagePct}% · कठिन{' '}
+                              {rskCompliance.blueprint.difficultySplit.difficultPct}%
+                            </td>
+                            <td className="py-1.5 px-2 text-right font-mono text-[#D90429]">
+                              {rskCompliance.blueprint.maxMarks} अंक
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 4. Co-Scholastic & Personal-Social Qualities strip */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-200 text-[11px]">
+                <div className="p-2.5 rounded-xl bg-amber-50/70 border border-amber-200">
+                  <p className="font-black text-amber-950 mb-1">
+                    ⭐ सह-शैक्षिक क्षेत्र (Co-Scholastic Areas — ग्रेड A+ से C):
+                  </p>
+                  <p className="text-slate-700">
+                    {RSK_MP_CO_SCHOLASTIC_AREAS.coScholastic.map((x) => x.hi).join(' • ')}
+                  </p>
+                </div>
+                <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                  <p className="font-black text-emerald-950 mb-1">
+                    🌟 व्यक्तिगत-सामाजिक गुण (Personal-Social Qualities — ग्रेड A+ से C):
+                  </p>
+                  <p className="text-slate-700">
+                    {RSK_MP_CO_SCHOLASTIC_AREAS.personalSocial.map((x) => x.hi).join(' • ')}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* WORKSPACE SWITCHER: QUESTION PAPER 3-SET MAKER vs 54-QUESTION BANK MANAGER */}
+          <div className="flex flex-wrap items-center justify-between gap-2 bg-white rounded-2xl border border-slate-200 p-2 shadow-2xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setQpWorkspaceMode('PAPER_MAKER')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black border cursor-pointer transition-all ${
+                  qpWorkspaceMode === 'PAPER_MAKER'
+                    ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51] shadow-sm'
+                    : 'bg-slate-50 text-slate-800 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                <FileText className="w-4 h-4" />
+                <span>📄 प्रश्न-पत्र व 3 सेट मेकर (Set-A, Set-B, Set-C)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setQpWorkspaceMode('QUESTION_BANK')}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black border cursor-pointer transition-all ${
+                  qpWorkspaceMode === 'QUESTION_BANK'
+                    ? 'bg-indigo-700 text-white border-indigo-800 shadow-sm'
+                    : 'bg-indigo-50 text-indigo-900 border-indigo-200 hover:bg-indigo-100'
+                }`}
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>
+                  🏦 कक्षा व विषय-वार प्रश्न बैंक (54 प्रश्न: 10 MCQ + 10 रिक्त स्थान + 12 Short + 12 Medium + 10 Long)
+                </span>
+              </button>
+            </div>
+            <span className="text-[11px] font-bold text-slate-600 px-2">
+              चयनित: <strong className="text-[#0B1D51]">{qpClass} — {qpSubject}</strong>
+            </span>
+          </div>
+
+          {/* VIEW A: CLASS & SUBJECT 54-QUESTION BANK MANAGER */}
+          {qpWorkspaceMode === 'QUESTION_BANK' && (
+            <QuestionBankManagerPanel
+              lang={lang}
+              schoolName={
+                coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'
+              }
+              schoolLogo={schoolLogo}
+              activeSession={activeSession}
+              classes={classList}
+              getAssignedSubjectsForClass={getAssignedSubjectsForClass}
+              selectedClass={qpClass}
+              selectedSubject={qpSubject}
+              onSelectClass={(nextCls) => {
+                setQpClass(nextCls);
+                const tier = detectRskClassTier(nextCls);
+                if (tier.tierId === 'PRE_PRIMARY') {
+                  setRskPatternId('PRE_PRIMARY_50');
+                } else if (rskPatternId === 'PRE_PRIMARY_50') {
+                  setRskPatternId('ANNUAL_60');
+                }
+              }}
+              onSelectSubject={setQpSubject}
+              bankStore={questionBankStore}
+              onSaveBank={handleSaveQuestionBank}
+              onGenerate3SetPaperFromBank={handleGenerate3SetPaperFromBank}
+              onPushSingleQuestionToPaper={handlePushSingleBankQuestionToPaper}
+              teachers={coreDirectory.teachers || []}
+              staffAssignments={questionBankStaffAssignments}
+              onAssignBankToStaff={handleAssignQuestionBankToStaff}
+              onRevokeStaffAssignment={handleRevokeQuestionBankStaffAssignment}
+              onSendBankAsHomeworkToStudents={handleSendQuestionBankAsHomework}
+            />
+          )}
+
+          {/* VIEW B: MAIN QUESTION PAPER BUILDER + LIVE A4 3-SET PREVIEW */}
+          {qpWorkspaceMode === 'PAPER_MAKER' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Left Builder Panel */}
+            <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200 p-4 space-y-4 shadow-2xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    {lang === 'hi'
+                      ? '📝 स्मार्ट द्विभाषी प्रश्न-पत्र निर्माता'
+                      : '📝 Smart Bilingual Question Paper Maker'}
+                  </h3>
+                  <p className="text-xs text-slate-600">
+                    {lang === 'hi'
+                      ? 'RSK MP ब्लूप्रिंट के अनुसार विषय लोड करें, प्रश्न संपादित/जोड़ें और A4 पेपर प्रिंट/PDF/JPEG निकालें।'
+                      : 'Load MP RSK blueprint templates, edit/add questions, and export A4 Print, PDF, or HD JPEG.'}
+                  </p>
+                </div>
+              </div>
+
+              {/* 1-Click Ready-Made Subject Presets */}
+              <div className="space-y-1.5">
+                <p className="text-xs font-bold text-slate-700">
+                  {lang === 'hi'
+                    ? '1-Click RSK ब्लूप्रिंट विषय टेम्पलेट लोड करें:'
+                    : '1-Click Load RSK Blueprint Subject Template:'}
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {['Mathematics', 'Hindi', 'English', 'Science', 'Social Science'].map((subj) => (
+                    <button
+                      key={subj}
+                      type="button"
+                      onClick={() => handleLoadSubjectPreset(subj)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-extrabold border cursor-pointer ${
+                        qpSubject === subj
+                          ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-blue-50'
+                      }`}
+                    >
+                      {subj}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="col-span-2">
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'hi' ? 'परीक्षा का नाम (Exam Heading)' : 'Examination Title'}
+                  </label>
+                  <input
+                    type="text"
+                    value={qpExamType}
+                    onChange={(e) => setQpExamType(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'hi' ? 'विषय (Subject)' : 'Subject'}
+                  </label>
+                  <input
+                    type="text"
+                    value={qpSubject}
+                    onChange={(e) => setQpSubject(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'hi' ? 'समय (Time Allowed)' : 'Time Allowed'}
+                  </label>
+                  <input
+                    type="text"
+                    value={qpTimeAllowed}
+                    onChange={(e) => setQpTimeAllowed(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'hi' ? 'लिखित पूर्णांक (Written M.M.)' : 'Written Max Marks'}
+                  </label>
+                  <input
+                    type="number"
+                    value={qpMaxMarks}
+                    onChange={(e) => setQpMaxMarks(Number(e.target.value || 60))}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    {lang === 'hi' ? 'परीक्षा दिनांक' : 'Exam Date'}
+                  </label>
+                  <input
+                    type="date"
+                    value={qpDate}
+                    onChange={(e) => setQpDate(e.target.value)}
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono"
+                  />
+                </div>
+              </div>
+
+              {/* Blueprint Print Toggle */}
+              <label className="flex items-center gap-2 p-2.5 rounded-xl bg-blue-50/70 border border-blue-200 text-xs font-bold text-[#0B1D51] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={includeRskBlueprintOnPaper}
+                  onChange={(e) => setIncludeRskBlueprintOnPaper(e.target.checked)}
+                  className="rounded accent-[#0018A8]"
+                />
+                <span>
+                  प्रश्न-पत्र पर म.प्र. राज्य शिक्षा केंद्र (RSKMP) ब्लूप्रिंट व अंक-विभाजन सारणी दिखाएं
+                </span>
+              </label>
+
+              {/* Add Question Form */}
+              <form
+                onSubmit={handleAddQuestion}
+                className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5"
+              >
+                <p className="text-xs font-extrabold text-[#0B1D51]">
+                  {lang === 'hi' ? '+ नया प्रश्न जोड़ें (Add New Question)' : '+ Add New Question'}
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600">
+                      {lang === 'hi' ? 'खंड (RSK Section)' : 'RSK Section'}
+                    </label>
+                    <select
+                      value={newQSection}
+                      onChange={(e) => {
+                        const sec = e.target.value as 'A' | 'B' | 'C' | 'D';
+                        setNewQSection(sec);
+                        setNewQMarks(sec === 'A' ? 1 : sec === 'B' ? 2 : sec === 'C' ? 3 : 5);
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-bold bg-white"
+                    >
+                      <option value="A">खंड अ — वस्तुनिष्ठ / MCQ / रिक्त स्थान (1 अंक)</option>
+                      <option value="B">खंड ब — अति लघु उत्तरीय (2 अंक)</option>
+                      <option value="C">खंड स — लघु उत्तरीय (3 अंक)</option>
+                      <option value="D">खंड द — दीर्घ उत्तरीय (5 अंक)</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-600">
+                      {lang === 'hi' ? 'अंक (Marks)' : 'Marks'}
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={25}
+                      value={newQMarks}
+                      onChange={(e) => setNewQMarks(Number(e.target.value || 1))}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs font-mono font-bold bg-white"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    {lang === 'hi' ? 'प्रश्न (हिन्दी में)' : 'Question (in Hindi)'}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={newQHi}
+                    onChange={(e) => setNewQHi(e.target.value)}
+                    placeholder="यहाँ हिन्दी में प्रश्न लिखें..."
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600">
+                    {lang === 'hi' ? 'प्रश्न (English में - वैकल्पिक)' : 'Question (in English - Optional)'}
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={newQEn}
+                    onChange={(e) => setNewQEn(e.target.value)}
+                    placeholder="Type question in English (optional)..."
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 text-xs bg-white"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0018A8] hover:bg-[#0B1D51] text-white text-xs font-extrabold cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>
+                    {lang === 'hi'
+                      ? activePaperSet === 'A'
+                        ? 'प्रश्न जोड़ें (तीनों सेट में सिंक होगा)'
+                        : `केवल SET-${activePaperSet} में प्रश्न जोड़ें`
+                      : `Add Question to SET-${activePaperSet}`}
+                  </span>
+                </button>
+              </form>
+
+              {/* Export / Save Action Buttons (Cloud Save + Print + PDF + HD JPEG for Single or All 3 Sets) */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSaveQuestionPaper}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    <FileCheck2 className="w-4 h-4" />
+                    <span>{lang === 'hi' ? 'तीनों सेट सेव करें' : 'Save All 3 Sets'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (questionPaperPrintRef.current) {
+                        const tag = previewAllThreeSets ? 'ALL_3_SETS_A_B_C' : `SET-${activePaperSet}`;
+                        printElementWithStyles(
+                          questionPaperPrintRef.current,
+                          `RSK_MP_Question_Paper_${qpClass}_${qpSubject}_${tag}`
+                        );
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#0B1D51] hover:bg-slate-900 text-white text-xs font-extrabold cursor-pointer shadow-sm"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>
+                      {previewAllThreeSets
+                        ? lang === 'hi'
+                          ? 'तीनों सेट A4 प्रिंट'
+                          : 'Print All 3 Sets'
+                        : lang === 'hi'
+                        ? `SET-${activePaperSet} प्रिंट करें`
+                        : `Print SET-${activePaperSet}`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={qpDownloadingFormat !== null}
+                    onClick={async () => {
+                      if (!questionPaperPrintRef.current) return;
+                      setQpDownloadingFormat('PDF');
+                      try {
+                        const tag = previewAllThreeSets ? 'ALL_3_SETS_A_B_C' : `SET-${activePaperSet}`;
+                        await saveElementToPdf(
+                          questionPaperPrintRef.current,
+                          `RSK_MP_Question_Paper_${qpClass}_${qpSubject}_${tag}`
+                        );
+                      } finally {
+                        setQpDownloadingFormat(null);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-[#D90429] hover:bg-rose-800 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>
+                      {qpDownloadingFormat === 'PDF'
+                        ? 'PDF बन रहा...'
+                        : previewAllThreeSets
+                        ? 'तीनों सेट PDF'
+                        : `SET-${activePaperSet} PDF`}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={qpDownloadingFormat !== null}
+                    onClick={async () => {
+                      setQpDownloadingFormat('JPEG');
+                      try {
+                        if (previewAllThreeSets) {
+                          for (const code of ['A', 'B', 'C'] as const) {
+                            const node = setSheetRefs.current[code];
+                            if (node) {
+                              await saveElementToJpeg(
+                                node,
+                                `RSK_MP_Question_Paper_${qpClass}_${qpSubject}_SET-${code}`
+                              );
+                            }
+                          }
+                        } else if (questionPaperPrintRef.current) {
+                          await saveElementToJpeg(
+                            questionPaperPrintRef.current,
+                            `RSK_MP_Question_Paper_${qpClass}_${qpSubject}_SET-${activePaperSet}`
+                          );
+                        }
+                      } finally {
+                        setQpDownloadingFormat(null);
+                      }
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    <span>
+                      {qpDownloadingFormat === 'JPEG'
+                        ? 'JPEG बन रहा...'
+                        : previewAllThreeSets
+                        ? 'तीनों सेट HD JPEG'
+                        : `SET-${activePaperSet} HD JPEG`}
+                    </span>
+                  </button>
+                </div>
+
+                {!previewAllThreeSets && (
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAllThreeSets(true)}
+                    className="w-full py-2 px-3 rounded-xl bg-amber-100 hover:bg-amber-200 text-[#0B1D51] border border-amber-300 text-xs font-black cursor-pointer"
+                  >
+                    📑 तीनों सेट (Set-A + Set-B + Set-C) एक साथ देखें व प्रिंट/डाउनलोड करें
+                  </button>
+                )}
+              </div>
+
+              {/* Saved Question Papers Library */}
+              {savedPapers.length > 0 && (
+                <div className="pt-2 border-t border-slate-200 space-y-1.5">
+                  <p className="text-xs font-extrabold text-slate-800">
+                    📚 सेव किए गए प्रश्न-पत्र ({savedPapers.length})
+                  </p>
+                  <div className="max-h-40 overflow-y-auto space-y-1.5 pr-1">
+                    {savedPapers.map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slate-50 border border-slate-200 text-[11px]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleLoadSavedPaper(p)}
+                          className="text-left flex-1 min-w-0 cursor-pointer hover:text-[#0018A8]"
+                        >
+                          <div className="font-bold text-slate-900 truncate">{p.title}</div>
+                          <div className="text-[10px] text-slate-500">
+                            {p.questions.length} प्रश्न · {p.maxMarks} अंक · {p.examDate} · Set A/B/C
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteSavedPaper(p.id)}
+                          className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer shrink-0"
+                          title="हटाएं"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right Live A4 Question Paper Preview with Set-A / Set-B / Set-C Switcher */}
+            <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs space-y-3 overflow-x-auto">
+              {/* 3-SET CONTROL BAR (SET-A, SET-B, SET-C, ALL 3 SETS + RESHUFFLE) */}
+              <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(['A', 'B', 'C'] as const).map((code) => {
+                    const isActive = !previewAllThreeSets && activePaperSet === code;
+                    const badgeDesc =
+                      code === 'A' ? 'मूल क्रम' : code === 'B' ? 'बदला क्रम' : 'तीसरा क्रम';
+                    return (
+                      <button
+                        key={code}
+                        type="button"
+                        onClick={() => {
+                          setPreviewAllThreeSets(false);
+                          setActivePaperSet(code);
+                        }}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-black border cursor-pointer transition-all ${
+                          isActive
+                            ? code === 'A'
+                              ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51] shadow-xs'
+                              : code === 'B'
+                              ? 'bg-[#B91C1C] text-white border-[#B91C1C] shadow-xs'
+                              : 'bg-emerald-800 text-white border-emerald-800 shadow-xs'
+                            : 'bg-white text-slate-800 border-slate-300 hover:bg-slate-100'
+                        }`}
+                      >
+                        SET - {code}{' '}
+                        <span className="text-[10px] font-bold opacity-85">({badgeDesc})</span>
+                      </button>
+                    );
+                  })}
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAllThreeSets((v) => !v)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-black border cursor-pointer transition-all ${
+                      previewAllThreeSets
+                        ? 'bg-amber-500 text-slate-950 border-amber-600 shadow-xs'
+                        : 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                    }`}
+                  >
+                    📑 तीनों सेट एक साथ (A+B+C)
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleRegenerateThreeSets}
+                  className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold cursor-pointer shadow-2xs"
+                  title="Set-A के प्रश्नों से Set-B और Set-C का नया अलग क्रम तैयार करें"
+                >
+                  🔀 नया क्रम बनाएं (Shuffle B &amp; C)
+                </button>
+              </div>
+
+              {/* Printable Container (Single Set or All 3 Sets with clean A4 Page Breaks) */}
+              <div ref={questionPaperPrintRef} className="space-y-8">
+                {(previewAllThreeSets
+                  ? (['A', 'B', 'C'] as const)
+                  : ([activePaperSet] as const)
+                ).map((setCode, setIdx, arr) => {
+                  const setQuestions = qpSets[setCode];
+                  const setMarksTotal = setQuestions.reduce((s, q) => s + Number(q.marks || 0), 0);
+                  const setAccentClass =
+                    setCode === 'A'
+                      ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
+                      : setCode === 'B'
+                      ? 'bg-[#B91C1C] text-white border-[#B91C1C]'
+                      : 'bg-emerald-800 text-white border-emerald-800';
+
+                  return (
+                    <div
+                      key={setCode}
+                      ref={(el) => {
+                        setSheetRefs.current[setCode] = el;
+                      }}
+                      style={
+                        previewAllThreeSets && setIdx < arr.length - 1
+                          ? { pageBreakAfter: 'always', breakAfter: 'page' }
+                          : undefined
+                      }
+                      className="relative overflow-hidden min-w-[640px] bg-white border-2 border-slate-900 p-6 text-slate-900 space-y-4"
+                    >
+                      {/* School Logo Watermark on every Question Paper Sheet (SET-A / SET-B / SET-C) */}
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none select-none absolute inset-0 flex items-center justify-center z-0"
+                      >
+                        <img
+                          src={schoolLogo}
+                          alt=""
+                          className="w-80 h-80 object-contain opacity-[0.08]"
+                          referrerPolicy="no-referrer"
+                        />
+                      </div>
+
+                      {/* Exam Paper Header with Prominent Official MP Board SET Badge */}
+                      <div className="relative z-10 border-b-2 border-slate-900 pb-3 space-y-1">
+                        <div className="flex items-start justify-between gap-3">
+                          <img
+                            src={schoolLogo}
+                            alt="School Crest"
+                            className="w-12 h-12 object-contain shrink-0"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="flex-1 text-center">
+                            <h2 className="text-lg font-black uppercase tracking-tight text-slate-950">
+                              {coreDirectory.settings.schoolName ||
+                                'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'}
+                            </h2>
+                            <p className="text-[11px] font-extrabold text-[#0B1D51]">
+                              म.प्र. बोर्ड / राज्य शिक्षा केंद्र (भोपाल) पाठ्यक्रम एवं ब्लूप्रिंट आधारित मूल्यांकन
+                            </p>
+                            <p className="text-xs font-bold text-slate-700">
+                              {qpExamType} • शैक्षणिक सत्र (Session): {activeSession}
+                            </p>
+                          </div>
+                          {/* Bold Official Exam Set Box (SET-A / SET-B / SET-C) */}
+                          <div
+                            className={`shrink-0 rounded-lg border-2 px-3 py-1.5 text-center shadow-2xs ${setAccentClass}`}
+                          >
+                            <div className="text-[8.5px] font-bold uppercase tracking-widest opacity-90">
+                              PAPER CODE
+                            </div>
+                            <div className="text-base font-black tracking-wider leading-tight">
+                              SET - {setCode}
                             </div>
                           </div>
-                        ))}
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-2 pt-2 text-xs font-bold border-t border-slate-300 mt-2">
+                          <div className="text-left">कक्षा (Class): {qpClass}</div>
+                          <div className="text-center">विषय: {qpSubject}</div>
+                          <div className="text-center font-black text-[#0B1D51]">
+                            सेट (Set): SET - {setCode}
+                          </div>
+                          <div className="text-center">समय: {qpTimeAllowed}</div>
+                          <div className="text-right font-mono">
+                            पूर्णांक: {qpMaxMarks} (योग: {setMarksTotal})
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Roll No Box & General Instructions */}
+                      <div className="relative z-10 flex flex-wrap items-start justify-between gap-4 bg-slate-50/90 border border-slate-300 rounded-lg p-2.5 text-[11px]">
+                        <div className="space-y-0.5 flex-1">
+                          <p className="font-extrabold text-slate-900">
+                            सामान्य निर्देश (General Instructions):
+                          </p>
+                          <p className="whitespace-pre-line text-slate-700">{qpInstructionsHi}</p>
+                        </div>
+                        <div className="border border-slate-400 rounded px-3 py-1.5 bg-white/95 font-mono text-xs font-bold shrink-0 space-y-1">
+                          <div>विद्यार्थी रोल नं. (Roll No.): ______________</div>
+                          <div className="flex items-center justify-between gap-3 text-[10px] text-slate-700">
+                            <span>दिनांक: {qpDate}</span>
+                            <span className="font-black text-[#0B1D51]">सेट कोड: SET-{setCode}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Optional Official RSK MP Blueprint Matrix Strip */}
+                      {includeRskBlueprintOnPaper && (
+                        <div className="relative z-10 border border-slate-400 rounded-lg overflow-hidden text-[10px]">
+                          <div className="bg-slate-800 text-white px-2.5 py-1 font-extrabold flex items-center justify-between">
+                            <span>
+                              म.प्र. राज्य शिक्षा केंद्र (RSKMP) अंक-विभाजन ब्लूप्रिंट ({rskClassRule.classesLabel}) · SET-{setCode}
+                            </span>
+                            <span>
+                              वार्षिक कुल: लिखित {rskClassRule.writtenMax} + प्रोजेक्ट {rskClassRule.projectMax}
+                              {rskClassRule.halfYearlyWeight > 0
+                                ? ` + अर्धवार्षिक ${rskClassRule.halfYearlyWeight}`
+                                : ''}{' '}
+                              = {rskClassRule.grandTotalMax} अंक
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-5 divide-x divide-slate-300 bg-slate-50 text-center">
+                            {rskCompliance.blueprint.sections.map((sec) => (
+                              <div key={sec.id} className="p-1.5">
+                                <div className="font-bold text-slate-900 truncate">
+                                  {sec.questionRangeLabel}
+                                </div>
+                                <div className="text-[9px] text-slate-600 truncate">
+                                  {sec.titleHi.split(' (')[0]}
+                                </div>
+                                <div className="font-mono font-black text-[#0018A8]">
+                                  {sec.questionCount}×{sec.marksPerQuestion} = {sec.totalMarks} अंक
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Questions Grouped by Sections A, B, C, D with Official Continuous RSK Numbering (Q.1 – Q.26) */}
+                      <div className="relative z-10 space-y-4">
+                        {(() => {
+                          let runningQuestionNo = 0;
+                          return (['A', 'B', 'C', 'D'] as const).map((sec) => {
+                            const secQuestions = setQuestions.filter((q) => q.section === sec);
+                            if (secQuestions.length === 0) return null;
+                            const secMarksSum = secQuestions.reduce(
+                              (s, q) => s + Number(q.marks || 0),
+                              0
+                            );
+                            const secTitles: Record<'A' | 'B' | 'C' | 'D', string> = {
+                              A: `खंड - अ : वस्तुनिष्ठ प्रश्न — बहुविकल्पीय एवं रिक्त स्थान (Section A — Objective) [${secMarksSum} अंक]`,
+                              B: `खंड - ब : अति लघु उत्तरीय प्रश्न (Section B — Very Short Answer) [${secMarksSum} अंक]`,
+                              C: `खंड - स : लघु उत्तरीय प्रश्न (Section C — Short Answer) [${secMarksSum} अंक]`,
+                              D: `खंड - द : दीर्घ उत्तरीय प्रश्न (Section D — Long Answer) [${secMarksSum} अंक]`,
+                            };
+                            return (
+                              <div key={sec} className="space-y-2">
+                                <div className="bg-slate-100 border-y border-slate-400 px-3 py-1 text-xs font-extrabold text-slate-900">
+                                  {secTitles[sec]}
+                                </div>
+                                <div className="space-y-2.5 px-1">
+                                  {secQuestions.map((q) => {
+                                    runningQuestionNo += 1;
+                                    const qDisplayNo = runningQuestionNo;
+                                    return (
+                                      <div
+                                        key={q.id}
+                                        className="flex items-start justify-between gap-3 text-xs border-b border-dotted border-slate-200 pb-2"
+                                      >
+                                        <div className="space-y-0.5 flex-1">
+                                          <p className="font-bold text-slate-900">
+                                            प्र. {qDisplayNo}. {q.questionHi}
+                                          </p>
+                                          {q.questionEn && q.questionEn !== q.questionHi && (
+                                            <p className="text-slate-700 italic pl-4">
+                                              {q.questionEn}
+                                            </p>
+                                          )}
+                                        </div>
+                                        <div className="flex items-center gap-2 shrink-0">
+                                          <span className="font-mono font-extrabold text-slate-900">
+                                            [{q.marks} अंक]
+                                          </span>
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              handleRemoveQuestionFromSet(setCode, q.id)
+                                            }
+                                            className="no-print text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
+                                            title={`SET-${setCode} से हटाएं`}
+                                          >
+                                            <Trash2 className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          });
+                        })()}
+                      </div>
+
+                      <div className="relative z-10 pt-4 border-t border-slate-400 text-center text-[11px] font-bold text-slate-600">
+                        *** समाप्त (End of SET - {setCode}) •{' '}
+                        {coreDirectory.settings.schoolName ||
+                          'Madani Memorial Public School, Nagora'}{' '}
+                        ***
                       </div>
                     </div>
                   );
                 })}
               </div>
-
-              <div className="pt-4 border-t border-slate-400 text-center text-[11px] font-bold text-slate-600">
-                *** समाप्त (End of Question Paper) • {coreDirectory.settings.schoolName || 'Madani Memorial Public School, Nagora'} ***
-              </div>
             </div>
           </div>
+          )}
         </div>
       )}
 

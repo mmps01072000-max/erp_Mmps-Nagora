@@ -60,15 +60,14 @@ import {
   ParseExamMarksResult,
 } from '../../lib/excelBulkImportUtils';
 
+import {
+  computeRskMpGrade,
+  detectRskClassTier,
+  RSK_MP_CO_SCHOLASTIC_AREAS,
+} from '../../lib/rskMpBlueprintEngine';
+
 function computeGrade(pct: number): string {
-  if (pct >= 91) return 'A1';
-  if (pct >= 81) return 'A2';
-  if (pct >= 71) return 'B1';
-  if (pct >= 61) return 'B2';
-  if (pct >= 51) return 'C1';
-  if (pct >= 41) return 'C2';
-  if (pct >= 33) return 'D';
-  return 'E';
+  return computeRskMpGrade(pct);
 }
 
 function computeDivision(pct: number, passedAll: boolean): string {
@@ -2697,7 +2696,7 @@ export const ExamsView: React.FC = () => {
                     )}
                   </select>
 
-                  <div className="flex items-center gap-1.5 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <span className="text-slate-500 font-semibold">Theory Max:</span>
                     <input
                       type="number"
@@ -2705,16 +2704,94 @@ export const ExamsView: React.FC = () => {
                       onChange={(e) => setMaxTheoryMarks(Number(e.target.value))}
                       className="w-16 h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                     />
-                    <span className="text-slate-500 font-semibold">+ Prac Max:</span>
+                    <span className="text-slate-500 font-semibold">+ Prac/Proj Max:</span>
                     <input
                       type="number"
                       value={maxPracticalMarks}
                       onChange={(e) => setMaxPracticalMarks(Number(e.target.value))}
                       className="w-16 h-9 px-2 text-xs font-mono border border-slate-300 rounded-lg bg-white"
                     />
+                    <div className="flex flex-wrap items-center gap-1 ml-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMaxTheoryMarks(60);
+                          setMaxPracticalMarks(20);
+                        }}
+                        title="RSK MP वार्षिक/अर्धवार्षिक: 60 लिखित + 20 प्रोजेक्ट"
+                        className={`px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer transition-colors ${
+                          maxTheoryMarks === 60 && maxPracticalMarks === 20
+                            ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
+                            : 'bg-indigo-50 text-[#0B1D51] border-indigo-200 hover:bg-indigo-100'
+                        }`}
+                      >
+                        RSK 60+20
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMaxTheoryMarks(80);
+                          setMaxPracticalMarks(20);
+                        }}
+                        title="RSK MP कुल 100 अंक (60 वार्षिक + 20 अर्धवार्षिक = 80 लिखित + 20 प्रोजेक्ट)"
+                        className={`px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer transition-colors ${
+                          maxTheoryMarks === 80 && maxPracticalMarks === 20
+                            ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
+                            : 'bg-emerald-50 text-emerald-900 border-emerald-200 hover:bg-emerald-100'
+                        }`}
+                      >
+                        RSK 80+20
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMaxTheoryMarks(20);
+                          setMaxPracticalMarks(0);
+                        }}
+                        title="RSK MP मासिक मूल्यांकन (20 अंक)"
+                        className={`px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer transition-colors ${
+                          maxTheoryMarks === 20 && maxPracticalMarks === 0
+                            ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
+                            : 'bg-amber-50 text-amber-900 border-amber-200 hover:bg-amber-100'
+                        }`}
+                      >
+                        मासिक 20
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMaxTheoryMarks(20);
+                          setMaxPracticalMarks(30);
+                        }}
+                        title="बालवाटिका (Nursery/LKG/UKG): 20 लिखित + 30 मौखिक/गतिविधि = 50 अंक"
+                        className={`px-2 py-1 rounded-md text-[10px] font-black border cursor-pointer transition-colors ${
+                          maxTheoryMarks === 20 && maxPracticalMarks === 30
+                            ? 'bg-[#0B1D51] text-amber-300 border-[#0B1D51]'
+                            : 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'
+                        }`}
+                      >
+                        FLN 20+30
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
+              {activeExam && (() => {
+                const rskRule = detectRskClassTier(activeExam.className);
+                return (
+                  <div className="w-full mt-1 px-2.5 py-1 rounded-lg bg-amber-50/90 border border-amber-200 text-[10.5px] font-bold text-[#0B1D51] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      🏛️ MP राज्य शिक्षा केंद्र (RSKMP) — {rskRule.tierNameHi}: {rskRule.promotionPolicyHi}
+                    </span>
+                    <span className="text-rose-700 font-extrabold">
+                      न्यूनतम उत्तीर्ण: {rskRule.minPassingPercent}%
+                      {rskRule.separateWrittenProjectPass
+                        ? ` (लिखित ≥${rskRule.writtenMinPassMarks}/${rskRule.writtenMax} व प्रोजेक्ट ≥${rskRule.projectMinPassMarks}/${rskRule.projectMax} पृथक अनिवार्य)`
+                        : ''}
+                    </span>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -3933,6 +4010,15 @@ export const ExamsView: React.FC = () => {
                   const totalMax = bRow ? bRow.totalMax : stuMarks.reduce((s, m) => s + m.maxMarks, 0);
                   const pct = totalMax > 0 ? ((totalObt / totalMax) * 100).toFixed(1) : '0.0';
                   const overallGrade = computeGrade(Number(pct));
+                  const rskRule = detectRskClassTier(stu.className);
+                  const coGrade =
+                    Number(pct) >= 81 ? 'A+' : Number(pct) >= 61 ? 'A' : Number(pct) >= 41 ? 'B+' : 'B';
+                  const rskPromoStatus =
+                    rskRule.tierId === 'PRE_PRIMARY'
+                      ? 'अगली कक्षा में समग्र प्रोन्नत (FLN)'
+                      : bRow?.resultStatus === 'FAIL'
+                      ? 'पुनः परीक्षा हेतु पात्र (RSK Re-Exam)'
+                      : 'उत्तीर्ण एवं अगली कक्षा में प्रोन्नत';
                   return (
                     <div
                       key={stu.id}
@@ -3949,29 +4035,31 @@ export const ExamsView: React.FC = () => {
                       <div className="absolute inset-0 pointer-events-none flex items-center justify-center z-20 mix-blend-multiply">
                         <img src={schoolLogo} alt="" className="w-76 h-76 rounded-full object-contain opacity-[0.08] mix-blend-multiply" referrerPolicy="no-referrer" />
                       </div>
-                      <div className="relative z-10 space-y-3.5">
-                        <div className="h-2 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
-                        <div className="flex items-center justify-center gap-3.5 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl px-4 py-2.5 shadow-2xs">
+                      <div className="relative z-10 space-y-3">
+                        <div className="rounded-lg bg-[#0F2744] text-amber-200 px-3 py-1 text-center text-[10.5px] font-extrabold border border-amber-400">
+                          मध्य प्रदेश शासन — स्कूल शिक्षा विभाग · राज्य शिक्षा केंद्र (RSKMP, भोपाल) मूल्यांकन पद्धति अनुसार
+                        </div>
+                        <div className="flex items-center justify-center gap-3.5 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl px-4 py-2 shadow-2xs">
                           <img src={schoolLogo} alt="Madani Memorial Public School Crest" className="h-18 w-18 sm:h-20 sm:w-20 rounded-full object-contain bg-white p-0.5 border-2 border-amber-400 shrink-0 shadow-xs" referrerPolicy="no-referrer" />
-                          <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-22 sm:h-24 w-[84%] max-w-[660px] object-fill" referrerPolicy="no-referrer" />
+                          <img src={DEFAULT_SCHOOL_CREST} alt="Madani Memorial Public School" className="h-20 sm:h-22 w-[84%] max-w-[660px] object-fill" referrerPolicy="no-referrer" />
                         </div>
                         <div className="text-center">
                           <div className="inline-block px-7 py-1.5 rounded-xl bg-gradient-to-r from-[#D90429] via-[#0B1D51] to-[#0018A8] text-white border-2 border-amber-400 shadow-sm">
                             <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
-                              वार्षिक प्रगति-पत्रक / ANNUAL ACADEMIC REPORT CARD
+                              वार्षिक मूल्यांकन प्रगति-पत्रक / RSKMP PROGRESS REPORT CARD
                             </h2>
                             <p className="text-[10.5px] font-bold text-amber-200">
-                              {activeExam?.name || 'Annual Examination'} · Academic Session {activeSession}
+                              {activeExam?.name || 'Annual Examination'} · {rskRule.tierNameHi} · सत्र {activeSession}
                             </p>
                           </div>
                         </div>
-                        <div className="flex items-stretch justify-between gap-3.5 bg-transparent border-2 border-amber-300 rounded-xl p-3.5 shadow-2xs">
-                          <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
-                            <div className="sm:col-span-2 bg-blue-50/70 px-2.5 py-1.5 rounded-lg border border-blue-200">
+                        <div className="flex items-stretch justify-between gap-3.5 bg-transparent border-2 border-amber-300 rounded-xl p-3 shadow-2xs">
+                          <div className="flex-1 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-xs">
+                            <div className="sm:col-span-2 bg-blue-50/70 px-2.5 py-1 rounded-lg border border-blue-200">
                               <span className="text-[10px] font-bold uppercase text-slate-500 block">Student Name (विद्यार्थी का नाम)</span>
                               <span className="font-extrabold text-sm text-[#0B1D51]">{stu.firstName} {stu.lastName}</span>
                             </div>
-                            <div className="bg-rose-50/80 px-2.5 py-1.5 rounded-lg border border-rose-200">
+                            <div className="bg-rose-50/80 px-2.5 py-1 rounded-lg border border-rose-200">
                               <span className="text-[10px] font-bold uppercase text-rose-700 block">Roll No. (रोल नं.)</span>
                               <span className="font-mono font-black text-sm text-[#D90429]">{stu.rollNo || '—'}</span>
                             </div>
@@ -3983,7 +4071,7 @@ export const ExamsView: React.FC = () => {
                             <div><span className="text-slate-500 font-semibold">Samagra SSSM ID:</span> <strong className="font-mono">{stu.sssmId || '—'}</strong></div>
                           </div>
                           <div className="flex items-center gap-2.5 shrink-0">
-                            <div className="w-21 h-26 border-2 border-[#0B1D51] ring-2 ring-amber-400 rounded-lg overflow-hidden bg-slate-50 flex items-center justify-center">
+                            <div className="w-20 h-24 border-2 border-[#0B1D51] ring-2 ring-amber-400 rounded-lg overflow-hidden bg-slate-50 flex items-center justify-center">
                               {resolveMediaUri(stu.photoUrl, mediaCache) ? (
                                 <img src={resolveMediaUri(stu.photoUrl, mediaCache)} alt="Student" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
                               ) : (
@@ -3991,67 +4079,105 @@ export const ExamsView: React.FC = () => {
                               )}
                             </div>
                             <div className="flex flex-col items-center justify-center p-1.5 bg-white border border-slate-300 rounded-lg">
-                              <QRCodeSVG value={`MMPS-RESULT|ADM:${stu.admissionNo}|NAME:${stu.firstName}|CLS:${stu.className}|PCT:${pct}%|RES:${bRow?.resultStatus || 'PASS'}`} size={56} />
-                              <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">SCAN RESULT</span>
+                              <QRCodeSVG value={`MMPS-RESULT|ADM:${stu.admissionNo}|NAME:${stu.firstName}|CLS:${stu.className}|PCT:${pct}%|RES:${bRow?.resultStatus || 'PASS'}`} size={52} />
+                              <span className="text-[8px] font-mono font-bold text-[#0018A8] mt-1">SCAN RSK</span>
                             </div>
                           </div>
                         </div>
-                        <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
-                          <thead>
-                            <tr className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#0B1D51] text-white">
-                              <th className="border border-slate-400 p-2 text-left">S.No</th>
-                              <th className="border border-slate-400 p-2 text-left">Subject (विषय)</th>
-                              <th className="border border-slate-400 p-2 text-right">Max Marks (पूर्णांक)</th>
-                              <th className="border border-slate-400 p-2 text-right">Theory (लिखित)</th>
-                              <th className="border border-slate-400 p-2 text-right">Practical / Project</th>
-                              <th className="border border-slate-400 p-2 text-right">Total Obtained (प्राप्तांक)</th>
-                              <th className="border border-slate-400 p-2 text-center">Grade (ग्रेड)</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {stuMarks.length === 0 ? (
-                              <tr>
-                                <td colSpan={7} className="border border-slate-300 p-4 text-center text-slate-500">
-                                  Subject marks will appear here once entered in Tab 5 (Marks Entry).
-                                </td>
-                              </tr>
-                            ) : (
-                              stuMarks.map((m, idx) => (
-                                <tr key={m.id}>
-                                  <td className="border border-slate-300 p-2 font-mono font-bold">{idx + 1}</td>
-                                  <td className="border border-slate-300 p-2 font-extrabold text-[#0B1D51]">{m.subject}</td>
-                                  <td className="border border-slate-300 p-2 text-right font-mono">{m.maxMarks}</td>
-                                  <td className="border border-slate-300 p-2 text-right font-mono">{m.isAbsent ? 'AB' : m.theoryMarks ?? m.obtainedMarks}</td>
-                                  <td className="border border-slate-300 p-2 text-right font-mono">{m.isAbsent ? '—' : m.practicalMarks ?? 0}</td>
-                                  <td className="border border-slate-300 p-2 text-right font-mono font-extrabold text-slate-900">{m.isAbsent ? 'AB' : m.obtainedMarks}</td>
-                                  <td className="border border-slate-300 p-2 text-center font-mono font-extrabold text-[#0018A8]">{m.isAbsent ? 'AB' : m.grade}</td>
-                                </tr>
-                              ))
-                            )}
-                            <tr className="bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 font-extrabold text-sm">
-                              <td className="border-2 border-[#0B1D51] p-2 text-[#0B1D51]" colSpan={2}>GRAND TOTAL (महायोग)</td>
-                              <td className="border-2 border-[#0B1D51] p-2 text-right font-mono">{totalMax}</td>
-                              <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#0018A8]" colSpan={2}>Percentage (प्रतिशत): {pct}%</td>
-                              <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#D90429] text-base">{totalObt}</td>
-                              <td className="border-2 border-[#0B1D51] p-2 text-center font-mono text-[#0B1D51]">{overallGrade}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                        <div className="grid grid-cols-3 gap-2.5 text-xs">
-                          <div className="p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-center">
-                            <span className="text-[10px] font-bold uppercase text-emerald-700 block">Final Result (परीक्षाफल)</span>
-                            <strong className="text-sm font-black text-emerald-900">{bRow?.resultStatus || 'PASS (उत्तीर्ण)'}</strong>
+                        <div>
+                          <div className="bg-[#0B1D51] text-amber-200 px-3 py-1 text-[10.5px] font-extrabold rounded-t-md flex items-center justify-between">
+                            <span>भाग-1: शैक्षिक क्षेत्रों का मूल्यांकन (Part-I: Scholastic Evaluation — RSKMP)</span>
+                            <span className="text-[9.5px] font-semibold text-blue-100">{rskRule.promotionPolicyHi}</span>
                           </div>
-                          <div className="p-2.5 rounded-xl bg-blue-50 border-2 border-blue-300 text-center">
+                          <table className="w-full border-collapse border-2 border-[#0B1D51] text-xs bg-transparent">
+                            <thead>
+                              <tr className="bg-slate-100 text-[#0B1D51]">
+                                <th className="border border-slate-400 p-1.5 text-left">क्र.</th>
+                                <th className="border border-slate-400 p-1.5 text-left">विषय (Subject)</th>
+                                <th className="border border-slate-400 p-1.5 text-right">पूर्णांक (Max)</th>
+                                <th className="border border-slate-400 p-1.5 text-right">लिखित (Written)</th>
+                                <th className="border border-slate-400 p-1.5 text-right">प्रोजेक्ट / आंतरिक</th>
+                                <th className="border border-slate-400 p-1.5 text-right">कुल प्राप्तांक</th>
+                                <th className="border border-slate-400 p-1.5 text-center">ग्रेड (Grade)</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {stuMarks.length === 0 ? (
+                                <tr>
+                                  <td colSpan={7} className="border border-slate-300 p-3 text-center text-slate-500">
+                                    Subject marks will appear here once entered in Tab 5 (Marks Entry).
+                                  </td>
+                                </tr>
+                              ) : (
+                                stuMarks.map((m, idx) => (
+                                  <tr key={m.id}>
+                                    <td className="border border-slate-300 p-1.5 font-mono font-bold">{idx + 1}</td>
+                                    <td className="border border-slate-300 p-1.5 font-extrabold text-[#0B1D51]">{m.subject}</td>
+                                    <td className="border border-slate-300 p-1.5 text-right font-mono">{m.maxMarks}</td>
+                                    <td className="border border-slate-300 p-1.5 text-right font-mono">{m.isAbsent ? 'AB' : m.theoryMarks ?? m.obtainedMarks}</td>
+                                    <td className="border border-slate-300 p-1.5 text-right font-mono">{m.isAbsent ? '—' : m.practicalMarks ?? 0}</td>
+                                    <td className="border border-slate-300 p-1.5 text-right font-mono font-extrabold text-slate-900">{m.isAbsent ? 'AB' : m.obtainedMarks}</td>
+                                    <td className="border border-slate-300 p-1.5 text-center font-mono font-extrabold text-[#0018A8]">{m.isAbsent ? 'AB' : computeGrade(m.maxMarks > 0 ? (m.obtainedMarks / m.maxMarks) * 100 : 0)}</td>
+                                  </tr>
+                                ))
+                              )}
+                              <tr className="bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 font-extrabold text-xs sm:text-sm">
+                                <td className="border-2 border-[#0B1D51] p-1.5 text-[#0B1D51]" colSpan={2}>GRAND TOTAL (महायोग)</td>
+                                <td className="border-2 border-[#0B1D51] p-1.5 text-right font-mono">{totalMax}</td>
+                                <td className="border-2 border-[#0B1D51] p-1.5 text-right font-mono text-[#0018A8]" colSpan={2}>Percentage (प्रतिशत): {pct}%</td>
+                                <td className="border-2 border-[#0B1D51] p-1.5 text-right font-mono text-[#D90429] text-base">{totalObt}</td>
+                                <td className="border-2 border-[#0B1D51] p-1.5 text-center font-mono text-[#0B1D51]">{overallGrade}</td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                        {/* Part 2 & Part 3: RSKMP Co-Scholastic & Personal-Social Qualities */}
+                        <div className="grid grid-cols-2 gap-2.5 text-[10.5px]">
+                          <div className="border border-slate-400 rounded-lg overflow-hidden bg-white/90">
+                            <div className="bg-[#0B1D51] text-white px-2.5 py-1 font-extrabold">
+                              भाग-2: सह-शैक्षिक क्षेत्र (Co-Scholastic Areas)
+                            </div>
+                            <div className="divide-y divide-slate-200">
+                              {RSK_MP_CO_SCHOLASTIC_AREAS.coScholastic.map((area, idx) => (
+                                <div key={area.key} className="px-2.5 py-1 flex items-center justify-between">
+                                  <span className="font-semibold text-slate-800">{idx + 1}. {area.hi}</span>
+                                  <strong className="font-mono text-[#0B1D51]">{coGrade}</strong>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                          <div className="border border-slate-400 rounded-lg overflow-hidden bg-white/90">
+                            <div className="bg-[#0B1D51] text-white px-2.5 py-1 font-extrabold">
+                              भाग-3: व्यक्तिगत एवं सामाजिक गुण (Personal-Social)
+                            </div>
+                            <div className="divide-y divide-slate-200">
+                              {RSK_MP_CO_SCHOLASTIC_AREAS.personalSocial.map((area, idx) => (
+                                <div key={area.key} className="px-2.5 py-1 flex items-center justify-between">
+                                  <span className="font-semibold text-slate-800">{idx + 1}. {area.hi}</span>
+                                  <strong className="font-mono text-[#0B1D51]">{coGrade}</strong>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2.5 text-xs">
+                          <div className="p-2 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-center">
+                            <span className="text-[10px] font-bold uppercase text-emerald-700 block">Final Result (परीक्षाफल)</span>
+                            <strong className="text-sm font-black text-emerald-900">{bRow?.resultStatus || 'PASS (उत्तीर्ण)'} ({overallGrade})</strong>
+                          </div>
+                          <div className="p-2 rounded-xl bg-blue-50 border-2 border-blue-300 text-center">
                             <span className="text-[10px] font-bold uppercase text-[#0018A8] block">Division (श्रेणी)</span>
                             <strong className="text-sm font-black text-[#0B1D51]">{bRow?.division || '1st Division'}</strong>
                           </div>
-                          <div className="p-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-center">
+                          <div className="p-2 rounded-xl bg-amber-50 border-2 border-amber-300 text-center">
                             <span className="text-[10px] font-bold uppercase text-amber-800 block">Promotion Status (कक्षोन्नति)</span>
-                            <strong className="text-sm font-black text-[#D90429]">{bRow?.resultStatus === 'FAIL' ? 'Needs Improvement' : 'Promoted to Next Class'}</strong>
+                            <strong className="text-xs font-black text-[#D90429]">{rskPromoStatus}</strong>
                           </div>
                         </div>
-                        <div className="pt-10 flex items-end justify-between text-xs font-bold">
+                        <div className="text-[9.5px] font-mono text-slate-600 bg-white/80 px-3 py-1 rounded border border-slate-200 text-center">
+                          <strong>MP RSK Grading Scale:</strong> A+ (91-100%) · A (81-90%) · B+ (71-80%) · B (61-70%) · C+ (51-60%) · C (41-50%) · D (33-40% Pass) · E (&lt;33% Re-Exam)
+                        </div>
+                        <div className="pt-8 flex items-end justify-between text-xs font-bold">
                           <div className="border-t-2 border-[#0B1D51] w-36 pt-1 text-center text-[#0B1D51]">Class Teacher Sign</div>
                           <div className="border-t-2 border-slate-700 w-36 pt-1 text-center text-slate-700">Parent / Guardian Sign</div>
                           <div className="border-t-2 border-[#D90429] w-40 pt-1 text-center text-[#D90429]">Principal Seal &amp; Sign</div>
@@ -4825,6 +4951,15 @@ export const ExamsView: React.FC = () => {
               const pct = totalMax > 0 ? ((totalObt / totalMax) * 100).toFixed(1) : '0.0';
               const overallGrade = computeGrade(Number(pct));
               const isCbse = printReport.mode === 'CBSE_CARD';
+              const rskRule = detectRskClassTier(stu.className);
+              const coGrade =
+                Number(pct) >= 81 ? 'A+' : Number(pct) >= 61 ? 'A' : Number(pct) >= 41 ? 'B+' : 'B';
+              const rskPromoStatus =
+                rskRule.tierId === 'PRE_PRIMARY'
+                  ? 'अगली कक्षा में समग्र प्रोन्नत (बालवाटिका FLN)'
+                  : bRow?.resultStatus === 'FAIL'
+                  ? 'पुनः परीक्षा हेतु पात्र (RSK Re-Exam)'
+                  : 'उत्तीर्ण एवं अगली कक्षा में प्रोन्नत';
 
               return (
                 <div
@@ -4850,9 +4985,11 @@ export const ExamsView: React.FC = () => {
                     />
                   </div>
 
-                  <div className="relative z-10 space-y-4">
-                    {/* Top Royal Tricolor / Gold Ribbon */}
-                    <div className="h-2.5 bg-gradient-to-r from-[#D90429] via-amber-400 to-[#0018A8] rounded-full" />
+                  <div className="relative z-10 space-y-3.5">
+                    {/* Official MP Rajya Shiksha Kendra (RSKMP) Top Strip */}
+                    <div className="rounded-lg bg-[#0F2744] text-amber-200 px-3 py-1.5 text-center text-[10.5px] font-extrabold border border-amber-400">
+                      मध्य प्रदेश शासन — स्कूल शिक्षा विभाग · राज्य शिक्षा केंद्र (RSKMP, भोपाल) मूल्यांकन पद्धति अनुसार
+                    </div>
 
                     {/* School Header Banner: Round Logo + Stretched Double-Color School Name & Address Banner */}
                     <div className="flex items-center justify-center gap-3.5 bg-gradient-to-r from-amber-50 via-white to-blue-50 border-2 border-amber-300 rounded-xl px-4 py-2.5 shadow-2xs">
@@ -4876,10 +5013,10 @@ export const ExamsView: React.FC = () => {
                         <h2 className="text-sm sm:text-base font-extrabold uppercase tracking-wider">
                           {isCbse
                             ? 'SCHOLASTIC PROGRESS REPORT CARD · प्रगति पत्रक'
-                            : 'वार्षिक प्रगति-पत्रक / ANNUAL ACADEMIC REPORT CARD'}
+                            : 'वार्षिक मूल्यांकन प्रगति-पत्रक / RSKMP PROGRESS REPORT CARD'}
                         </h2>
                         <p className="text-[10.5px] font-bold text-amber-200">
-                          {activeExam?.name || 'Annual Examination'} · Academic Session {activeSession}
+                          {activeExam?.name || 'Annual Examination'} · {rskRule.tierNameHi} · सत्र {activeSession}
                         </p>
                       </div>
                     </div>
@@ -4979,55 +5116,67 @@ export const ExamsView: React.FC = () => {
                               <td className="border border-slate-300 p-2 text-right font-mono font-extrabold text-slate-900">
                                 {m.isAbsent ? 'AB' : m.obtainedMarks}
                               </td>
-                              <td className="border border-slate-300 p-2 text-center font-mono font-extrabold text-[#0018A8]">
-                                {m.isAbsent ? 'AB' : m.grade}
-                              </td>
-                            </tr>
-                          ))
-                        )}
-                        <tr className="bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 font-extrabold text-sm">
-                          <td className="border-2 border-[#0B1D51] p-2 text-[#0B1D51]" colSpan={2}>
-                            GRAND TOTAL (महायोग)
-                          </td>
-                          <td className="border-2 border-[#0B1D51] p-2 text-right font-mono">{totalMax}</td>
-                          <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#0018A8]" colSpan={2}>
-                            Percentage (प्रतिशत): {pct}%
-                          </td>
-                          <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#D90429] text-base">
-                            {totalObt}
-                          </td>
-                          <td className="border-2 border-[#0B1D51] p-2 text-center font-mono text-[#0B1D51]">
-                            {overallGrade}
-                          </td>
-                        </tr>
-                      </tbody>
-                    </table>
+                                <td className="border border-slate-300 p-2 text-center font-mono font-extrabold text-[#0018A8]">
+                                  {m.isAbsent
+                                    ? 'AB'
+                                    : computeGrade(m.maxMarks > 0 ? (m.obtainedMarks / m.maxMarks) * 100 : 0)}
+                                </td>
+                              </tr>
+                            ))
+                          )}
+                          <tr className="bg-gradient-to-r from-amber-100 via-rose-50 to-amber-100 font-extrabold text-sm">
+                            <td className="border-2 border-[#0B1D51] p-2 text-[#0B1D51]" colSpan={2}>
+                              GRAND TOTAL (महायोग)
+                            </td>
+                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono">{totalMax}</td>
+                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#0018A8]" colSpan={2}>
+                              Percentage (प्रतिशत): {pct}%
+                            </td>
+                            <td className="border-2 border-[#0B1D51] p-2 text-right font-mono text-[#D90429] text-base">
+                              {totalObt}
+                            </td>
+                            <td className="border-2 border-[#0B1D51] p-2 text-center font-mono text-[#0B1D51]">
+                              {overallGrade}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
 
-                    {/* Co-Scholastic & Personality Development Strip */}
-                    <div className="grid grid-cols-4 gap-2 text-[11px] bg-blue-50/70 p-2.5 border border-blue-200 rounded-xl">
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Discipline (अनुशासन)</span>
-                        <strong className="text-[#0B1D51]">A1 · Exemplary</strong>
+                    {/* Part 2 & Part 3: Official MP Rajya Shiksha Kendra Co-Scholastic & Personal-Social Qualities */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                      <div className="border border-slate-400 rounded-lg overflow-hidden bg-white/90">
+                        <div className="bg-[#0B1D51] text-white px-2.5 py-1 text-[10.5px] font-extrabold">
+                          भाग-2: सह-शैक्षिक क्षेत्रों का मूल्यांकन (Co-Scholastic Areas)
+                        </div>
+                        <div className="divide-y divide-slate-200">
+                          {RSK_MP_CO_SCHOLASTIC_AREAS.coScholastic.map((area, idx) => (
+                            <div key={area.key} className="px-2.5 py-1 flex items-center justify-between">
+                              <span className="font-semibold text-slate-800">{idx + 1}. {area.hi}</span>
+                              <strong className="font-mono text-[#0B1D51]">{coGrade}</strong>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Regularity &amp; Punctuality</span>
-                        <strong className="text-[#0B1D51]">A1 · Regular</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Cleanliness &amp; Uniform</span>
-                        <strong className="text-[#0B1D51]">A1 · Very Good</strong>
-                      </div>
-                      <div>
-                        <span className="text-slate-500 block text-[10px]">Sports &amp; Cultural</span>
-                        <strong className="text-[#0B1D51]">A · Active</strong>
+                      <div className="border border-slate-400 rounded-lg overflow-hidden bg-white/90">
+                        <div className="bg-[#0B1D51] text-white px-2.5 py-1 text-[10.5px] font-extrabold">
+                          भाग-3: व्यक्तिगत एवं सामाजिक गुण (Personal &amp; Social Qualities)
+                        </div>
+                        <div className="divide-y divide-slate-200">
+                          {RSK_MP_CO_SCHOLASTIC_AREAS.personalSocial.map((area, idx) => (
+                            <div key={area.key} className="px-2.5 py-1 flex items-center justify-between">
+                              <span className="font-semibold text-slate-800">{idx + 1}. {area.hi}</span>
+                              <strong className="font-mono text-[#0B1D51]">{coGrade}</strong>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     </div>
 
-                    {/* Final Result, Division & Promotion Outcome Banner */}
+                    {/* Final Result, Division & RSK Promotion Outcome Banner */}
                     <div className="grid grid-cols-3 gap-2.5 text-xs">
                       <div className="p-2.5 rounded-xl bg-emerald-50 border-2 border-emerald-300 text-center">
                         <span className="text-[10px] font-bold uppercase text-emerald-700 block">Final Result (परीक्षाफल)</span>
-                        <strong className="text-sm font-black text-emerald-900">{bRow?.resultStatus || 'PASS (उत्तीर्ण)'}</strong>
+                        <strong className="text-sm font-black text-emerald-900">{bRow?.resultStatus || 'PASS (उत्तीर्ण)'} ({overallGrade})</strong>
                       </div>
                       <div className="p-2.5 rounded-xl bg-blue-50 border-2 border-blue-300 text-center">
                         <span className="text-[10px] font-bold uppercase text-[#0018A8] block">Division (श्रेणी)</span>
@@ -5035,15 +5184,13 @@ export const ExamsView: React.FC = () => {
                       </div>
                       <div className="p-2.5 rounded-xl bg-amber-50 border-2 border-amber-300 text-center">
                         <span className="text-[10px] font-bold uppercase text-amber-800 block">Promotion Status (कक्षोन्नति)</span>
-                        <strong className="text-sm font-black text-[#D90429]">
-                          {bRow?.resultStatus === 'FAIL' ? 'Needs Improvement' : 'Promoted to Next Class'}
-                        </strong>
+                        <strong className="text-xs font-black text-[#D90429]">{rskPromoStatus}</strong>
                       </div>
                     </div>
 
-                    {/* Grading Scale Legend */}
+                    {/* Official MP Rajya Shiksha Kendra (RSKMP) Grading Scale Legend */}
                     <div className="text-[9.5px] font-mono text-slate-600 bg-white/80 px-3 py-1 rounded border border-slate-200 text-center">
-                      <strong>Grading Scale:</strong> A1 (91-100% Outstanding) · A2 (81-90% Excellent) · B1 (71-80% Very Good) · B2 (61-70% Good) · C1 (51-60% Above Avg) · C2 (41-50% Average) · D (33-40% Pass) · E (&lt;33% Needs Improvement)
+                      <strong>MP RSK Grading Scale:</strong> A+ (91-100% Outstanding) · A (81-90% Excellent) · B+ (71-80% Very Good) · B (61-70% Good) · C+ (51-60% Above Avg) · C (41-50% Average) · D (33-40% Pass) · E (&lt;33% Re-Exam)
                     </div>
 
                     {/* Official Signatures (Clean Blank Space for Physical Seal & Sign) */}

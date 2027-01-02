@@ -8,6 +8,7 @@ import {
   Student,
   StudentsDataPayload,
 } from '../types/erp';
+import { computeRskMpGrade } from './rskMpBlueprintEngine';
 
 export const DEFAULT_ONLINE_RESULT_CONFIG: OnlineResultConfig = {
   isPortalEnabled: true,
@@ -200,14 +201,14 @@ export function formatScheduledDateTime(
 }
 
 export const GRADING_SCALE_ROWS = [
-  { range: '91% – 100%', grade: 'A1', labelHi: 'उत्कृष्ट (Outstanding)', labelEn: 'Outstanding' },
-  { range: '81% – 90%', grade: 'A2', labelHi: 'अति उत्तम (Excellent)', labelEn: 'Excellent' },
-  { range: '71% – 80%', grade: 'B1', labelHi: 'बहुत अच्छा (Very Good)', labelEn: 'Very Good' },
-  { range: '61% – 70%', grade: 'B2', labelHi: 'अच्छा (Good)', labelEn: 'Good' },
-  { range: '51% – 60%', grade: 'C1', labelHi: 'संतोषजनक (Above Avg)', labelEn: 'Above Average' },
-  { range: '41% – 50%', grade: 'C2', labelHi: 'औसत (Average)', labelEn: 'Average' },
+  { range: '91% – 100%', grade: 'A+', labelHi: 'उत्कृष्ट (Outstanding)', labelEn: 'Outstanding' },
+  { range: '81% – 90%', grade: 'A', labelHi: 'अति उत्तम (Excellent)', labelEn: 'Excellent' },
+  { range: '71% – 80%', grade: 'B+', labelHi: 'उत्तम (Very Good)', labelEn: 'Very Good' },
+  { range: '61% – 70%', grade: 'B', labelHi: 'अच्छा (Good)', labelEn: 'Good' },
+  { range: '51% – 60%', grade: 'C+', labelHi: 'संतोषजनक (Above Avg)', labelEn: 'Above Average' },
+  { range: '41% – 50%', grade: 'C', labelHi: 'औसत (Average)', labelEn: 'Average' },
   { range: '33% – 40%', grade: 'D', labelHi: 'उत्तीर्ण (Pass)', labelEn: 'Pass' },
-  { range: 'Below 33%', grade: 'E', labelHi: 'सुधार आवश्यक', labelEn: 'Needs Improvement' },
+  { range: 'Below 33%', grade: 'E', labelHi: 'सुधार आवश्यक (पुनः परीक्षा)', labelEn: 'Needs Improvement (Re-Exam)' },
 ];
 
 export interface StudentFeeClearanceSummary {
@@ -474,14 +475,7 @@ export function isRollOrAdmMatch(student: Student, rawQuery: string): boolean {
 }
 
 export function getGradeFromPercent(pct: number): string {
-  if (pct >= 91) return 'A1';
-  if (pct >= 81) return 'A2';
-  if (pct >= 71) return 'B1';
-  if (pct >= 61) return 'B2';
-  if (pct >= 51) return 'C1';
-  if (pct >= 41) return 'C2';
-  if (pct >= 33) return 'D';
-  return 'E';
+  return computeRskMpGrade(pct);
 }
 
 export interface MarksheetSubjectRow {

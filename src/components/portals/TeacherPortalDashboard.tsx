@@ -36,9 +36,11 @@ import {
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import {
+  DEFAULT_SCHOOL_CREST,
   formatCurrency,
   formatDateDMY,
   generateId,
+  resolveDocumentLogo,
   resolveMediaUri,
   todayIso,
 } from '../../lib/mediaUtils';
@@ -88,6 +90,14 @@ import {
   getSalaryInstallments,
   getSlipSettlement,
 } from '../../lib/salaryCalcUtils';
+import {
+  buildHomeworkItemFromQuestionBank,
+  ClassSubjectQuestionBank,
+  QuestionBankCategoryId,
+  QuestionBankStaffAssignment,
+  QuestionBankStoreMap,
+} from '../../lib/rskQuestionBankEngine';
+import { TeacherQuestionBankPanel } from '../TeacherQuestionBankPanel';
 
 interface TeacherPortalDashboardProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -903,6 +913,99 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
       .filter((hw) => teacherAcademicScope.canAccessHomework(hw))
       .sort((a, b) => (b.assignedDate || '').localeCompare(a.assignedDate || ''));
   }, [coreDirectory.homework, userRole, teacherAcademicScope]);
+
+  // Question Bank store & Admin -> Staff Assignments for this teacher
+  const teacherQuestionBankStore = useMemo<QuestionBankStoreMap>(() => {
+    const raw = coreDirectory.customTemplateConfigs?.rskQuestionBanks;
+    return raw && typeof raw === 'object' ? (raw as QuestionBankStoreMap) : {};
+  }, [coreDirectory.customTemplateConfigs]);
+
+  const teacherQuestionBankAssignments = useMemo<QuestionBankStaffAssignment[]>(() => {
+    const raw = coreDirectory.customTemplateConfigs?.questionBankStaffAssignments;
+    return Array.isArray(raw) ? (raw as QuestionBankStaffAssignment[]) : [];
+  }, [coreDirectory.customTemplateConfigs]);
+
+  const teacherAssignedClassSubjectPairs = useMemo(() => {
+    const pairs: Array<{ className: string; subject: string }> = [];
+    const seen = new Set<string>();
+    for (const asgn of currentTeacher?.classSubjectAssignments || []) {
+      const cls = String(asgn.className || '').trim();
+      const sub = String(asgn.subject || '').trim();
+      if (!cls || !sub) continue;
+      const k = `${cls.toLowerCase()}__${sub.toLowerCase()}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        pairs.push({ className: cls, subject: sub });
+      }
+    }
+    return pairs;
+  }, [currentTeacher]);
+
+  const teacherPortalSchoolLogo = useMemo(
+    () => resolveDocumentLogo(coreDirectory.settings, mediaCache) || DEFAULT_SCHOOL_CREST,
+    [coreDirectory.settings, mediaCache]
+  );
+
+  const handleTeacherSendQuestionBankHomework = (params: {
+    bank: ClassSubjectQuestionBank;
+    assignmentId?: string;
+    categoryScope: 'ALL' | QuestionBankCategoryId;
+    section: string;
+    dueDate: string;
+    instructionNote: string;
+  }) => {
+    const senderName =
+      currentTeacher?.name || member?.displayName || user?.displayName || 'Subject Teacher';
+    const hwItem = buildHomeworkItemFromQuestionBank({
+      id: generateId('qbhw'),
+      bank: params.bank,
+      section: params.section || 'All',
+      categoryScope: params.categoryScope,
+      dueDate: params.dueDate,
+      teacherName: senderName,
+      assignedByRole: 'STAFF',
+      assignedFromStaffId: currentTeacher?.id || member?.entityId || undefined,
+      instructionNote: params.instructionNote,
+    });
+
+    updateCoreDirectory((prev) => {
+      const existingBanks =
+        prev.customTemplateConfigs?.rskQuestionBanks &&
+        typeof prev.customTemplateConfigs.rskQuestionBanks === 'object'
+          ? (prev.customTemplateConfigs.rskQuestionBanks as QuestionBankStoreMap)
+          : {};
+      const existingAsgns = Array.isArray(
+        prev.customTemplateConfigs?.questionBankStaffAssignments
+      )
+        ? (prev.customTemplateConfigs.questionBankStaffAssignments as QuestionBankStaffAssignment[])
+        : [];
+      const updatedAsgns = params.assignmentId
+        ? existingAsgns.map((a) =>
+            a.id === params.assignmentId
+              ? {
+                  ...a,
+                  status: 'SENT_TO_STUDENTS' as const,
+                  sentToStudentsCount: (a.sentToStudentsCount || 0) + 1,
+                  lastSentToStudentsAt: new Date().toISOString(),
+                }
+              : a
+          )
+        : existingAsgns;
+
+      return {
+        ...prev,
+        homework: [hwItem, ...(prev.homework || [])],
+        customTemplateConfigs: {
+          ...prev.customTemplateConfigs,
+          rskQuestionBanks: {
+            ...existingBanks,
+            [params.bank.bankKey]: params.bank,
+          },
+          questionBankStaffAssignments: updatedAsgns,
+        },
+      };
+    });
+  };
 
   const filteredMyHomework = useMemo(() => {
     if (myHwClassFilter === 'ALL') return myScopedHomework;
@@ -2808,6 +2911,26 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
             )}
           </div>
         </div>
+
+        {/* ================================================================= */}
+        {/* 2A. ADMIN-ASSIGNED & SUBJECT-WISE QUESTION BANKS -> STUDENT HOMEWORK */}
+        {/* ================================================================= */}
+        <TeacherQuestionBankPanel
+          lang={lang}
+          schoolName={
+            coreDirectory.settings.schoolName || 'MADANI MEMORIAL PUBLIC SCHOOL, NAGORA'
+          }
+          schoolLogo={teacherPortalSchoolLogo}
+          activeSession={activeSession}
+          teacherId={currentTeacher?.id || member?.entityId || ''}
+          teacherName={
+            currentTeacher?.name || member?.displayName || user?.displayName || 'Subject Teacher'
+          }
+          assignments={teacherQuestionBankAssignments}
+          bankStore={teacherQuestionBankStore}
+          assignedClassSubjects={teacherAssignedClassSubjectPairs}
+          onSendToStudents={handleTeacherSendQuestionBankHomework}
+        />
 
         {/* ================================================================= */}
         {/* 2B. TEACHER DAILY WORKSPACE: SCOPED HOMEWORK FEED + MY CLASS STUDENTS */}

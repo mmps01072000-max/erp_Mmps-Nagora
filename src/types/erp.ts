@@ -242,6 +242,25 @@ export interface HomeworkAttachment {
   url: string;
 }
 
+export interface QuestionBankHomeworkEntry {
+  id: string;
+  category: 'MCQ' | 'FILL_BLANK' | 'SHORT' | 'MEDIUM' | 'LONG';
+  questionHi: string;
+  questionEn: string;
+  marks: number;
+  chapter?: string;
+}
+
+export interface QuestionBankHomeworkPayload {
+  bankKey: string;
+  categoryScope: 'ALL' | 'MCQ' | 'FILL_BLANK' | 'SHORT' | 'MEDIUM' | 'LONG';
+  totalQuestions: number;
+  items: QuestionBankHomeworkEntry[];
+  assignedByRole?: 'ADMIN' | 'STAFF';
+  assignedFromStaffId?: string;
+  instructionNote?: string;
+}
+
 export interface HomeworkItem {
   id: string;
   className: string;
@@ -257,6 +276,8 @@ export interface HomeworkItem {
   assignedDate: string;
   teacherName?: string;
   attachments?: HomeworkAttachment[];
+  /** Optional structured 54-Question Bank payload for Student Exam Prep Homework */
+  questionBankHomework?: QuestionBankHomeworkPayload;
 }
 
 export interface BusStopCoord {

@@ -435,6 +435,7 @@ function inferSemanticTone(
     upper === 'A1' ||
     upper === 'A2' ||
     upper === 'A+' ||
+    upper === 'A' ||
     upper === '1ST DIVISION' ||
     upper === 'उपलब्ध / AVAILABLE' ||
     upper === 'PRESENT'
@@ -461,6 +462,8 @@ function inferSemanticTone(
     upper === '2ND DIVISION' ||
     upper === 'B1' ||
     upper === 'B2' ||
+    upper === 'B+' ||
+    upper === 'B' ||
     upper === 'आंशिक / PARTIAL'
   ) {
     return 'WARNING';
@@ -468,7 +471,15 @@ function inferSemanticTone(
   if (upper === 'HALF_DAY' || upper === 'HALF DAY' || upper.startsWith('HALF DAY')) {
     return 'HALF_DAY';
   }
-  if (upper === 'LATE' || upper === '3RD DIVISION' || upper === 'C1' || upper === 'C2') {
+  if (
+    upper === 'LATE' ||
+    upper === '3RD DIVISION' ||
+    upper === 'C1' ||
+    upper === 'C2' ||
+    upper === 'C+' ||
+    upper === 'C' ||
+    upper === 'D'
+  ) {
     return 'INFO';
   }
 

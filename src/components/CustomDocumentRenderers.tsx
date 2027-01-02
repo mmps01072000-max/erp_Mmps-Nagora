@@ -46,16 +46,17 @@ function dobToWords(dobIso?: string): string {
 
 function computeGradeFromPct(
   pct: number,
-  system: 'MP_RSKMP' | 'CBSE_9PT' = 'CBSE_9PT'
+  system: 'MP_RSKMP' | 'CBSE_9PT' = 'MP_RSKMP'
 ): { grade: string; remark: string } {
   if (system === 'MP_RSKMP') {
     if (pct >= 91) return { grade: 'A+', remark: 'उत्कृष्ट / Outstanding' };
-    if (pct >= 81) return { grade: 'A', remark: 'बहुत अच्छा / Excellent' };
-    if (pct >= 71) return { grade: 'B+', remark: 'अच्छा / Very Good' };
-    if (pct >= 61) return { grade: 'B', remark: 'संतोषजनक / Good' };
-    if (pct >= 51) return { grade: 'C+', remark: 'औसत / Average' };
-    if (pct >= 33) return { grade: 'C', remark: 'उत्तीर्ण / Pass' };
-    return { grade: 'D', remark: 'पुनरावृत्ति आवश्यक / Needs Improvement' };
+    if (pct >= 81) return { grade: 'A', remark: 'अति उत्तम / Excellent' };
+    if (pct >= 71) return { grade: 'B+', remark: 'उत्तम / Very Good' };
+    if (pct >= 61) return { grade: 'B', remark: 'अच्छा / Good' };
+    if (pct >= 51) return { grade: 'C+', remark: 'संतोषजनक / Above Average' };
+    if (pct >= 41) return { grade: 'C', remark: 'औसत / Average' };
+    if (pct >= 33) return { grade: 'D', remark: 'उत्तीर्ण / Pass' };
+    return { grade: 'E', remark: 'सुधार आवश्यक / Re-Exam' };
   }
   if (pct >= 91) return { grade: 'A1', remark: 'Outstanding' };
   if (pct >= 81) return { grade: 'A2', remark: 'Excellent' };
@@ -1286,8 +1287,8 @@ export const CustomReportCardRenderer: React.FC<CustomReportCardProps> = ({
         >
           {gradingSystem === 'MP_RSKMP' ? (
             <>
-              <strong>म.प्र. राज्य शिक्षा केंद्र (RSKMP / CCE) ग्रेडिंग प्रणाली:</strong>{' '}
-              A+ (91–100% उत्कृष्ट) · A (81–90% बहुत अच्छा) · B+ (71–80% अच्छा) · B (61–70% संतोषजनक) · C+ (51–60% औसत) · C (33–50% उत्तीर्ण) · D (&lt;33% पुनरावृत्ति आवश्यक)
+              <strong>म.प्र. राज्य शिक्षा केंद्र (RSKMP) ग्रेडिंग प्रणाली:</strong>{' '}
+              A+ (91–100% उत्कृष्ट) · A (81–90% अति उत्तम) · B+ (71–80% उत्तम) · B (61–70% अच्छा) · C+ (51–60% संतोषजनक) · C (41–50% औसत) · D (33–40% उत्तीर्ण) · E (&lt;33% पुनः परीक्षा)
             </>
           ) : (
             <>

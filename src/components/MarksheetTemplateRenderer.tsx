@@ -3,8 +3,13 @@ import { QRCodeSVG } from 'qrcode.react';
 import { CornerOrnament } from './DocumentPaperCanvas';
 import { DEFAULT_SCHOOL_CREST, formatDateDMY } from '../lib/mediaUtils';
 import { getOfficialOnlineResultUrl } from '../lib/onlineResultUtils';
+import {
+  detectRskClassTier,
+  RSK_MP_CO_SCHOLASTIC_AREAS,
+} from '../lib/rskMpBlueprintEngine';
 
 export type MarksheetDesignId =
+  | 'MP_RSKMP_OFFICIAL'
   | 'ROYAL_PRESTIGE'
   | 'HERITAGE_CRIMSON'
   | 'MODERN_EXECUTIVE'
@@ -16,6 +21,12 @@ export const MARKSHEET_DESIGN_OPTIONS: Array<{
   labelEn: string;
   accentHex: string;
 }> = [
+  {
+    id: 'MP_RSKMP_OFFICIAL',
+    labelHi: 'म.प्र. राज्य शिक्षा केंद्र (RSKMP)',
+    labelEn: 'MP RSK Official',
+    accentHex: '#0F2744',
+  },
   {
     id: 'ROYAL_PRESTIGE',
     labelHi: 'रॉयल बोर्ड',
@@ -159,6 +170,304 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
   const qrPayload = data.verificationCode
     ? `${getOfficialOnlineResultUrl()} | ID:${data.verificationCode} | Roll:${data.rollNo} | ${data.percentage.toFixed(1)}% | ${data.overallStatus}`
     : `${getOfficialOnlineResultUrl()} | Adm:${data.admissionNo} | Roll:${data.rollNo} | ${data.examName} | ${data.percentage.toFixed(1)}%`;
+
+  // =========================================================================
+  // DESIGN 0: OFFICIAL MP RAJYA SHIKSHA KENDRA (RSKMP, BHOPAL) PRAGATI PATRAK
+  // =========================================================================
+  if (design === 'MP_RSKMP_OFFICIAL') {
+    const rskRule = detectRskClassTier(data.className);
+    const coScholasticGrade =
+      data.percentage >= 81 ? 'A+' : data.percentage >= 61 ? 'A' : data.percentage >= 41 ? 'B+' : 'B';
+    const promotionLabelHi =
+      rskRule.tierId === 'PRE_PRIMARY'
+        ? 'अगली कक्षा में समग्र प्रोन्नत (बालवाटिका FLN)'
+        : isPass
+        ? 'उत्तीर्ण एवं अगली कक्षा में प्रोन्नत (Promoted)'
+        : data.overallStatus === 'AWAITING_MARKS'
+        ? 'मूल्यांकन प्रक्रियाधीन'
+        : 'पुनः परीक्षा हेतु पात्र (RSK Re-Exam)';
+
+    return (
+      <div className="relative overflow-hidden bg-[#FFFEF9] border-[4px] border-[#0F2744] outline-2 outline-offset-[-8px] outline-[#B45309] rounded-lg max-w-4xl mx-auto shadow-lg text-slate-900 min-w-[660px]">
+        <CornerOrnament color="#0F2744" accentColor="#B45309" position="tl" />
+        <CornerOrnament color="#0F2744" accentColor="#B45309" position="tr" />
+        <CornerOrnament color="#0F2744" accentColor="#B45309" position="bl" />
+        <CornerOrnament color="#0F2744" accentColor="#B45309" position="br" />
+
+        {/* Watermark */}
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center opacity-[0.06]">
+          <img
+            src={data.docLogo}
+            alt=""
+            className="w-72 h-72 object-contain rounded-full"
+            referrerPolicy="no-referrer"
+          />
+        </div>
+
+        {/* Official MP RSK Top Affiliation Strip */}
+        <div className="relative z-10 bg-[#0F2744] text-amber-200 px-5 py-1.5 text-center border-b-2 border-[#B45309]">
+          <p className="text-[10.5px] sm:text-[11px] font-extrabold tracking-wide">
+            मध्य प्रदेश शासन — स्कूल शिक्षा विभाग · राज्य शिक्षा केंद्र (RSKMP, भोपाल) मूल्यांकन पद्धति अनुसार
+          </p>
+        </div>
+
+        {/* School Masthead */}
+        <div className="relative z-10 px-6 pt-3.5 pb-3 border-b-2 border-[#0F2744] bg-gradient-to-r from-amber-50/70 via-white to-blue-50/60">
+          <div className="flex items-center justify-between gap-3">
+            <div className="w-18 h-18 sm:w-20 sm:h-20 rounded-full bg-white p-1 border-2 border-[#0F2744] shadow-xs shrink-0 flex items-center justify-center">
+              <img
+                src={data.docLogo}
+                alt={schoolNameEn}
+                className="w-full h-full rounded-full object-contain"
+                referrerPolicy="no-referrer"
+              />
+            </div>
+
+            <div className="flex-1 text-center min-w-0 space-y-1">
+              <div className="w-full bg-white/95 rounded-lg px-2 py-1 border border-amber-300">
+                <img
+                  src={DEFAULT_SCHOOL_CREST}
+                  alt={schoolNameEn}
+                  className="w-full h-16 sm:h-18 object-fill block"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <p className="text-xs font-extrabold text-[#0F2744]">{schoolNameHi}</p>
+              <p className="text-[10px] font-semibold text-slate-700">
+                {data.schoolAddress}
+                {data.udiseCode ? ` · U-DISE: ${data.udiseCode}` : ''}
+                {data.affiliation ? ` · मान्यता: ${data.affiliation}` : ''}
+                {data.schoolPhone ? ` · संपर्क: ${data.schoolPhone}` : ''}
+              </p>
+            </div>
+
+            {data.studentPhoto ? (
+              <img
+                src={data.studentPhoto}
+                alt={data.studentName}
+                className="w-18 h-22 sm:w-20 sm:h-24 rounded-md object-cover border-2 border-[#0F2744] bg-white shrink-0"
+                referrerPolicy="no-referrer"
+              />
+            ) : (
+              <div className="w-18 h-22 sm:w-20 sm:h-24 rounded-md border-2 border-dashed border-slate-400 bg-slate-50 flex items-center justify-center text-[9.5px] font-bold text-slate-500 text-center px-1 shrink-0">
+                विद्यार्थी फोटो
+              </div>
+            )}
+          </div>
+
+          {/* Official Pragati Patrak Title Banner */}
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 px-3.5 py-1.5 rounded-lg bg-gradient-to-r from-[#0F2744] via-[#1B3A63] to-[#0F2744] text-white border border-amber-400">
+            <span className="text-[10.5px] font-bold text-amber-200">
+              शैक्षणिक सत्र: {data.session}
+            </span>
+            <div className="text-center">
+              <h2 className="text-xs sm:text-sm font-black tracking-wide">
+                {heading.hi} · {heading.en} (RSKMP)
+              </h2>
+              <p className="text-[9.5px] font-semibold text-blue-100">
+                {data.examName} · {rskRule.tierNameHi}
+              </p>
+            </div>
+            <span className="text-[10px] font-bold text-amber-200">
+              कक्षा: {data.className}{data.section ? ` (${data.section})` : ''}
+            </span>
+          </div>
+        </div>
+
+        <div className="relative z-10 px-6 py-3.5 space-y-3">
+          {/* Student Details Box */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-1.5 text-[11px] bg-white/90 border border-slate-400 rounded-md p-2.5">
+            <div>
+              <span className="text-slate-600 font-semibold">विद्यार्थी का नाम: </span>
+              <strong className="text-[#0F2744] font-black">{data.studentName}</strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">रोल नंबर (Roll No.): </span>
+              <strong className="font-mono text-[#B91C1C] font-black">{data.rollNo || '—'}</strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">दाखिल-खारिज क्र.: </span>
+              <strong className="font-mono text-slate-900">{data.admissionNo || '—'}</strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">पिता का नाम: </span>
+              <strong className="text-slate-900">{data.fatherName || '—'}</strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">माता का नाम: </span>
+              <strong className="text-slate-900">{data.motherName || '—'}</strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">जन्म तिथि (DOB): </span>
+              <strong className="font-mono text-slate-900">{data.dob ? formatDateDMY(data.dob) : '—'}</strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">समग्र आईडी (SSSM ID): </span>
+              <strong className="font-mono text-[#0F2744]">{data.sssmId || '—'}</strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">कक्षा / वर्ग: </span>
+              <strong className="text-[#0F2744]">{data.className}{data.section ? ` - ${data.section}` : ''}</strong>
+            </div>
+            <div>
+              <span className="text-slate-600 font-semibold">उपस्थिति (Attendance): </span>
+              <strong className="text-slate-900">{data.attendanceLabel || 'नियमित (Regular)'}</strong>
+            </div>
+          </div>
+
+          {/* PART 1: SCHOLASTIC EVALUATION */}
+          <div>
+            <div className="bg-[#0F2744] text-amber-200 px-3 py-1 text-[11px] font-extrabold rounded-t-md flex items-center justify-between">
+              <span>भाग-1: शैक्षिक क्षेत्रों का मूल्यांकन (Part-I: Scholastic Evaluation — RSKMP)</span>
+              <span className="text-[9.5px] font-semibold text-blue-100">{rskRule.promotionPolicyHi}</span>
+            </div>
+            <table className="w-full border-collapse border border-slate-500 text-[11px] bg-white">
+              <thead>
+                <tr className="bg-slate-100 text-[#0F2744]">
+                  <th className="border border-slate-400 px-2 py-1.5 text-center w-9">क्र.</th>
+                  <th className="border border-slate-400 px-2.5 py-1.5 text-left">विषय (Subject)</th>
+                  <th className="border border-slate-400 px-2 py-1.5 text-center">पूर्णांक (Max)</th>
+                  <th className="border border-slate-400 px-2 py-1.5 text-center">लिखित (Written)</th>
+                  <th className="border border-slate-400 px-2 py-1.5 text-center">प्रोजेक्ट / आंतरिक (Project)</th>
+                  <th className="border border-slate-400 px-2 py-1.5 text-center">कुल प्राप्तांक (Total)</th>
+                  <th className="border border-slate-400 px-2 py-1.5 text-center">ग्रेड (Grade)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.rows.map((r, idx) => (
+                  <tr key={`${r.subject}-${idx}`} className={idx % 2 === 1 ? 'bg-slate-50/70' : ''}>
+                    <td className="border border-slate-400 px-2 py-1.5 text-center font-mono font-bold">{idx + 1}</td>
+                    <td className="border border-slate-400 px-2.5 py-1.5 font-extrabold text-[#0F2744]">{r.subject}</td>
+                    <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">{r.maxTotal}</td>
+                    <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">
+                      {r.isAbsent ? 'AB' : r.theory !== undefined ? r.theory : r.obtained}
+                    </td>
+                    <td className="border border-slate-400 px-2 py-1.5 text-center font-mono">
+                      {r.isAbsent ? '—' : r.practical !== undefined ? r.practical : 0}
+                    </td>
+                    <td className="border border-slate-400 px-2 py-1.5 text-center font-mono font-extrabold text-slate-900">
+                      {r.isAbsent ? 'AB' : r.obtained}
+                    </td>
+                    <td className={`border border-slate-400 px-2 py-1.5 text-center font-mono font-black ${!r.passed && !r.isAbsent ? 'text-rose-700' : 'text-[#0F2744]'}`}>
+                      {r.isAbsent ? 'AB' : r.grade}
+                    </td>
+                  </tr>
+                ))}
+                <tr className="bg-amber-50/90 font-black text-xs">
+                  <td colSpan={2} className="border border-slate-500 px-2.5 py-1.5 text-[#0F2744]">
+                    महायोग (GRAND TOTAL) · शब्दों में: {numberToWords(data.totalObtained)}
+                  </td>
+                  <td className="border border-slate-500 px-2 py-1.5 text-center font-mono">{data.totalMax}</td>
+                  <td colSpan={2} className="border border-slate-500 px-2 py-1.5 text-center text-[#0F2744]">
+                    प्रतिशत (Percentage): <span className="font-mono text-[#B91C1C]">{data.percentage.toFixed(1)}%</span>
+                  </td>
+                  <td className="border border-slate-500 px-2 py-1.5 text-center font-mono text-[#B91C1C] text-sm">
+                    {data.totalObtained}
+                  </td>
+                  <td className="border border-slate-500 px-2 py-1.5 text-center font-mono text-[#0F2744] text-sm">
+                    {data.overallGrade}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          {/* PART 2 & PART 3: OFFICIAL RSKMP CO-SCHOLASTIC + PERSONAL-SOCIAL QUALITIES */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="border border-slate-400 rounded-md overflow-hidden bg-white">
+              <div className="bg-[#1E3A5F] text-white px-2.5 py-1 text-[10.5px] font-extrabold">
+                भाग-2: सह-शैक्षिक क्षेत्रों का मूल्यांकन (Co-Scholastic Areas)
+              </div>
+              <table className="w-full border-collapse text-[10.5px]">
+                <tbody>
+                  {RSK_MP_CO_SCHOLASTIC_AREAS.coScholastic.map((area, idx) => (
+                    <tr key={area.key} className={idx % 2 === 1 ? 'bg-slate-50' : ''}>
+                      <td className="border-t border-slate-300 px-2.5 py-1 font-semibold text-slate-800">
+                        {idx + 1}. {area.hi}
+                      </td>
+                      <td className="border-t border-l border-slate-300 px-2.5 py-1 text-center font-mono font-extrabold text-[#0F2744] w-14">
+                        {coScholasticGrade}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="border border-slate-400 rounded-md overflow-hidden bg-white">
+              <div className="bg-[#1E3A5F] text-white px-2.5 py-1 text-[10.5px] font-extrabold">
+                भाग-3: व्यक्तिगत एवं सामाजिक गुण (Personal &amp; Social Qualities)
+              </div>
+              <table className="w-full border-collapse text-[10.5px]">
+                <tbody>
+                  {RSK_MP_CO_SCHOLASTIC_AREAS.personalSocial.map((area, idx) => (
+                    <tr key={area.key} className={idx % 2 === 1 ? 'bg-slate-50' : ''}>
+                      <td className="border-t border-slate-300 px-2.5 py-1 font-semibold text-slate-800">
+                        {idx + 1}. {area.hi}
+                      </td>
+                      <td className="border-t border-l border-slate-300 px-2.5 py-1 text-center font-mono font-extrabold text-[#0F2744] w-14">
+                        {coScholasticGrade}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Result Summary + RSK Promotion Status + QR */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-gradient-to-r from-amber-50/80 via-white to-emerald-50/60 border border-slate-400 rounded-md px-3 py-2 text-[11px]">
+            <div className="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="px-2.5 py-1.5 rounded bg-white border border-slate-300 text-center">
+                <span className="text-[9.5px] font-bold text-slate-500 block">वार्षिक परीक्षाफल (Result)</span>
+                <strong className={`text-xs font-black ${isPass ? 'text-emerald-800' : 'text-rose-700'}`}>
+                  {statusLabel} ({data.overallGrade})
+                </strong>
+              </div>
+              <div className="px-2.5 py-1.5 rounded bg-white border border-slate-300 text-center">
+                <span className="text-[9.5px] font-bold text-slate-500 block">श्रेणी (Division)</span>
+                <strong className="text-xs font-black text-[#0F2744]">
+                  {data.divisionHi} / {data.divisionEn}
+                </strong>
+              </div>
+              <div className="px-2.5 py-1.5 rounded bg-white border border-amber-300 text-center">
+                <span className="text-[9.5px] font-bold text-amber-800 block">कक्षोन्नति / RSK स्थिति</span>
+                <strong className={`text-[11px] font-black ${isPass || rskRule.tierId === 'PRE_PRIMARY' ? 'text-emerald-800' : 'text-rose-700'}`}>
+                  {promotionLabelHi}
+                </strong>
+              </div>
+            </div>
+            <div className="flex flex-col items-center p-1 bg-white border border-slate-300 rounded shrink-0">
+              <QRCodeSVG value={qrPayload} size={46} />
+              <span className="text-[7.5px] font-mono font-bold text-[#0F2744] mt-0.5">VERIFY RSK</span>
+            </div>
+          </div>
+
+          {/* Official 8-Point RSKMP Grading Scale Legend */}
+          <div className="text-[9.5px] text-slate-700 bg-slate-50 border border-slate-300 rounded px-2.5 py-1 text-center font-semibold">
+            <strong>म.प्र. राज्य शिक्षा केंद्र (RSKMP) ग्रेडिंग पैमाना:</strong>{' '}
+            A+ (91–100% उत्कृष्ट) · A (81–90% अति उत्तम) · B+ (71–80% उत्तम) · B (61–70% अच्छा) · C+ (51–60% संतोषजनक) · C (41–50% औसत) · D (33–40% उत्तीर्ण) · E (&lt;33% पुनः परीक्षा)
+          </div>
+
+          {/* Clean Blank Signature Spaces (Physical Seal & Sign Only) */}
+          <div className="pt-8 flex items-end justify-between gap-4 text-[11px] font-bold text-[#0F2744]">
+            <div className="border-t-2 border-[#0F2744] w-40 pt-1 text-center">
+              कक्षा अध्यापक हस्ताक्षर<br />
+              <span className="text-[9.5px] font-semibold text-slate-600">(Class Teacher Sign)</span>
+            </div>
+            <div className="border-t-2 border-slate-600 w-40 pt-1 text-center text-slate-700">
+              अभिभावक हस्ताक्षर<br />
+              <span className="text-[9.5px] font-semibold text-slate-500">(Parent / Guardian Sign)</span>
+            </div>
+            <div className="border-t-2 border-[#B91C1C] w-44 pt-1 text-center text-[#B91C1C]">
+              प्राचार्य हस्ताक्षर एवं पदमुद्रा<br />
+              <span className="text-[9.5px] font-semibold text-slate-600">(Principal Seal &amp; Sign)</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // =========================================================================
   // DESIGN 1: ROYAL BOARD PRESTIGE (Deep Navy + Antique Gold Archival Frame)
@@ -652,7 +961,7 @@ export const MarksheetTemplateRenderer: React.FC<MarksheetTemplateRendererProps>
               )}
             </div>
             <div className="text-[10px] font-semibold text-stone-600">
-              Grade Key: A1 (91–100) · A2 (81–90) · B1 (71–80) · B2 (61–70) · C1 (51–60) · C2 (41–50) · D (33–40)
+              MP RSK Grade Key: A+ (91–100) · A (81–90) · B+ (71–80) · B (61–70) · C+ (51–60) · C (41–50) · D (33–40) · E (&lt;33)
             </div>
           </div>
 

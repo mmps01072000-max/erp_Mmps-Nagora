@@ -10,6 +10,7 @@ import {
   SubjectItem,
 } from '../types/erp';
 import { generateId, todayIso } from './mediaUtils';
+import { computeRskMpGrade } from './rskMpBlueprintEngine';
 
 export const DEFAULT_MP_SCHOOL_HOLIDAYS: SchoolHoliday[] = [
   {
@@ -532,14 +533,7 @@ export function generateAutoStudentAttendance(params: {
 }
 
 function computeGradeFromPct(pct: number): string {
-  if (pct >= 91) return 'A1';
-  if (pct >= 81) return 'A2';
-  if (pct >= 71) return 'B1';
-  if (pct >= 61) return 'B2';
-  if (pct >= 51) return 'C1';
-  if (pct >= 41) return 'C2';
-  if (pct >= 33) return 'D';
-  return 'E';
+  return computeRskMpGrade(pct);
 }
 
 function addDaysSkippingSundaySimple(startIso: string, offsetAcademicDays: number): string {

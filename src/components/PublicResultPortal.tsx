@@ -131,7 +131,7 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
   const [selectedExamGroupKey, setSelectedExamGroupKey] = useState('');
   const [selectedClass, setSelectedClass] = useState('ALL');
   const [marksheetDesign, setMarksheetDesign] =
-    useState<MarksheetDesignId>('ROYAL_PRESTIGE');
+    useState<MarksheetDesignId>('MP_RSKMP_OFFICIAL');
   const allowedMarksheetRef = useRef<HTMLDivElement | null>(null);
   const [rollOrAdm, setRollOrAdm] = useState('');
   const [verifyValue, setVerifyValue] = useState('');
