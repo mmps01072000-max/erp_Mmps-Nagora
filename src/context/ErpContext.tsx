@@ -2160,9 +2160,18 @@ export const ErpProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const mergedCore: Record<string, unknown> = {
           ...cloudData,
           ...localData,
-          settings: localWins
-            ? { ...(c.settings || {}), ...(l.settings || {}) }
-            : { ...(l.settings || {}), ...(c.settings || {}) },
+          settings: (() => {
+            const mergedSettings = localWins
+              ? { ...(c.settings || {}), ...(l.settings || {}) }
+              : { ...(l.settings || {}), ...(c.settings || {}) };
+            const resolvedOnlinePay = localWins
+              ? l.settings?.onlinePaymentConfig ?? c.settings?.onlinePaymentConfig
+              : c.settings?.onlinePaymentConfig ?? l.settings?.onlinePaymentConfig;
+            if (resolvedOnlinePay) {
+              mergedSettings.onlinePaymentConfig = resolvedOnlinePay;
+            }
+            return mergedSettings;
+          })(),
           notices: combinedNotices,
           teachers: unionById(c.teachers || [], l.teachers || []),
           homework: unionById(c.homework || [], l.homework || []),

@@ -177,11 +177,16 @@ export const OnlinePaymentAdminPanel: React.FC = () => {
 
   const handleSaveSettings = () => {
     const cleanUpi = (draft.upiId || '').trim();
-    if (draft.enabled && !cleanUpi && !draft.accountNumber?.trim()) {
+    if (
+      draft.enabled &&
+      !cleanUpi &&
+      !draft.customQrImageUrl?.trim() &&
+      !draft.accountNumber?.trim()
+    ) {
       setActionNotice(
         lang === 'hi'
-          ? '⚠️ ऑनलाइन पेमेंट चालू करने के लिए कृपया कम से कम स्कूल का UPI ID या बैंक खाता नंबर दर्ज करें।'
-          : '⚠️ Please enter at least School UPI ID or Bank Account Number before enabling online payments.'
+          ? '⚠️ ऑनलाइन पेमेंट चालू करने के लिए कृपया कम से कम स्कूल का UPI ID, QR फोटो या बैंक खाता नंबर दर्ज करें।'
+          : '⚠️ Please enter at least School UPI ID, QR Image, or Bank Account Number before enabling online payments.'
       );
       return;
     }

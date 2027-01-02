@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   Check,
@@ -66,7 +66,10 @@ export const StudentOnlineFeePayCard: React.FC<StudentOnlineFeePayCardProps> = (
   const isFamilyMode = Boolean(familySiblings && familySiblings.length > 1);
   const payConfig = coreDirectory.settings.onlinePaymentConfig;
   const isEnabled = Boolean(
-    payConfig?.enabled && (payConfig.upiId?.trim() || payConfig.accountNumber?.trim())
+    payConfig?.enabled &&
+      (payConfig.upiId?.trim() ||
+        payConfig.customQrImageUrl?.trim() ||
+        payConfig.accountNumber?.trim())
   );
 
   const [payAmount, setPayAmount] = useState<string>(() =>
@@ -85,6 +88,25 @@ export const StudentOnlineFeePayCard: React.FC<StudentOnlineFeePayCardProps> = (
     });
     return init;
   });
+
+  useEffect(() => {
+    if (!familySiblings || familySiblings.length === 0) return;
+    setSiblingSplitMap((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      familySiblings.forEach(({ student: sib, balanceDue: sibDue }) => {
+        if (!(sib.id in next)) {
+          const due = Math.max(0, Math.round(sibDue || 0));
+          next[sib.id] = {
+            included: true,
+            amount: due > 0 ? String(due) : '',
+          };
+          changed = true;
+        }
+      });
+      return changed ? next : prev;
+    });
+  }, [familySiblings]);
   const [paymentApp, setPaymentApp] = useState<OnlinePaymentAppOption>('PhonePe');
   const [utrNumber, setUtrNumber] = useState('');
   const [paidDate, setPaidDate] = useState(todayIso());
@@ -163,10 +185,6 @@ export const StudentOnlineFeePayCard: React.FC<StudentOnlineFeePayCardProps> = (
     () => activeSiblingAllocations.reduce((sum, a) => sum + a.amount, 0),
     [activeSiblingAllocations]
   );
-
-  if ((!isEnabled || !payConfig) && myRequests.length === 0) {
-    return null;
-  }
 
   const numericAmount = Number(payAmount) || 0;
   const effectivePayAmount = isFamilyMode
@@ -367,7 +385,7 @@ export const StudentOnlineFeePayCard: React.FC<StudentOnlineFeePayCardProps> = (
       </div>
 
       <div className="p-4 sm:p-5 space-y-5">
-        {isEnabled && payConfig && isFamilyMode && familySiblings && (
+        {isFamilyMode && familySiblings && (
           <div className="rounded-xl border-2 border-indigo-200 bg-gradient-to-br from-indigo-50/70 via-white to-emerald-50/50 p-3.5 sm:p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
@@ -403,7 +421,7 @@ export const StudentOnlineFeePayCard: React.FC<StudentOnlineFeePayCardProps> = (
                   amount: sibDue > 0 ? String(Math.round(sibDue)) : '',
                 };
                 const sibFullName = `${sib.firstName || ''} ${sib.lastName || ''}`.trim();
-                const lockedFull = payConfig.allowPartialPayment === false && sibDue > 0;
+                const lockedFull = payConfig?.allowPartialPayment === false && sibDue > 0;
                 return (
                   <div
                     key={sib.id}
@@ -483,6 +501,21 @@ export const StudentOnlineFeePayCard: React.FC<StudentOnlineFeePayCardProps> = (
                 {lang === 'hi' ? 'कुल भुगतान:' : 'Total Pay:'} {formatCurrency(combinedFamilyTotal)}
               </span>
             </div>
+          </div>
+        )}
+
+        {(!isEnabled || !payConfig) && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950 space-y-1">
+            <div className="font-black">
+              {lang === 'hi'
+                ? '⚠️ ऑनलाइन UPI QR कोड अभी स्कूल कार्यालय द्वारा चालू नहीं किया गया है'
+                : '⚠️ Online UPI QR Payment is not enabled by School Office yet'}
+            </div>
+            <p className="text-[11px] text-amber-900 font-semibold leading-relaxed">
+              {lang === 'hi'
+                ? 'स्कूल एडमिन पैनल → वित्त एवं शुल्क (Finance) → 7. ऑनलाइन UPI पेमेंट → UPI / QR सेटअप में स्कूल की UPI ID या QR फोटो सेव व चालू (ON) करते ही यहाँ लाइव ऑटो-अमाउंट QR कोड और UTR सबमिट फॉर्म तुरंत दिखने लगेगा।'
+                : 'Once School Admin saves & enables School UPI ID or QR Code under Finance → 7. Online UPI Payments → UPI / QR Setup, the live auto-amount QR code & proof submission form will appear here automatically.'}
+            </p>
           </div>
         )}
 
