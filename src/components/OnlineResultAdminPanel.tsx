@@ -6,6 +6,7 @@ import {
   Copy,
   ExternalLink,
   Globe,
+  GraduationCap,
   Link2,
   Lock,
   MessageCircle,
@@ -24,6 +25,7 @@ import {
   computeExamMarksheetSummary,
   computeStudentFeeSummary,
   DEFAULT_ONLINE_RESULT_CONFIG,
+  evaluateStudentPortalResultAccess,
   evaluateStudentResultAccess,
   getLiveOnlineResultUrl,
   getOfficialOnlineResultUrl,
@@ -38,6 +40,7 @@ interface OnlineResultAdminPanelProps {
 type AccessFilter =
   | 'ALL'
   | 'CAN_VIEW'
+  | 'PORTAL_ALLOWED'
   | 'FEE_CLEAR'
   | 'FEE_DUE'
   | 'ADMIN_ALLOWED'
@@ -242,6 +245,77 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
     saveConfig({ studentRemarks: nextRemarks }, 'Office note saved.');
   };
 
+  const toggleStudentPortalAccess = (studentId: string) => {
+    const portalSet = new Set(config.studentPortalAllowIds || []);
+    const blockSet = new Set(config.blockStudentIds || []);
+    const isCurrentlyAllowed = portalSet.has(studentId);
+    if (isCurrentlyAllowed) {
+      portalSet.delete(studentId);
+    } else {
+      portalSet.add(studentId);
+      blockSet.delete(studentId);
+    }
+    saveConfig(
+      {
+        studentPortalAllowIds: Array.from(portalSet),
+        blockStudentIds: Array.from(blockSet),
+      },
+      isCurrentlyAllowed
+        ? 'Student Portal Result LOCKED (Redirected to Online Result Portal).'
+        : 'Student Portal Result & Marksheet ALLOWED for this student.'
+    );
+  };
+
+  const bulkUpdateOnlineAccess = (mode: 'ALLOW_FILTERED' | 'ALLOW_FEE_CLEAR' | 'LOCK_ALL') => {
+    if (mode === 'LOCK_ALL') {
+      saveConfig(
+        { allowStudentIds: [] },
+        'सभी छात्रों का Online Result Access लॉक कर दिया गया है।'
+      );
+      return;
+    }
+    const allowSet = new Set(config.allowStudentIds || []);
+    const blockSet = new Set(config.blockStudentIds || []);
+    const targets =
+      mode === 'ALLOW_FEE_CLEAR'
+        ? filteredRows.filter((r) => r.fee.isFeeCleared)
+        : filteredRows;
+    targets.forEach((r) => {
+      allowSet.add(r.student.id);
+      blockSet.delete(r.student.id);
+    });
+    saveConfig(
+      {
+        allowStudentIds: Array.from(allowSet),
+        blockStudentIds: Array.from(blockSet),
+      },
+      `${targets.length} छात्रों को Online Result Portal पर Allow किया गया!`
+    );
+  };
+
+  const bulkUpdatePortalAccess = (mode: 'ALLOW_FILTERED' | 'LOCK_ALL') => {
+    if (mode === 'LOCK_ALL') {
+      saveConfig(
+        { allowStudentPortalResult: false, studentPortalAllowIds: [] },
+        'सभी छात्रों के लिए Student Portal Result लॉक किया गया (केवल Online Result Portal से दिखेगा)।'
+      );
+      return;
+    }
+    const portalSet = new Set(config.studentPortalAllowIds || []);
+    const blockSet = new Set(config.blockStudentIds || []);
+    filteredRows.forEach((r) => {
+      portalSet.add(r.student.id);
+      blockSet.delete(r.student.id);
+    });
+    saveConfig(
+      {
+        studentPortalAllowIds: Array.from(portalSet),
+        blockStudentIds: Array.from(blockSet),
+      },
+      `${filteredRows.length} छात्रों को Student Portal पर Result & Marksheet Allow किया गया!`
+    );
+  };
+
   const handleCopy = async (key: string, text: string) => {
     try {
       await navigator.clipboard.writeText(text);
@@ -263,6 +337,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
       .map((st) => {
         const fee = computeStudentFeeSummary(st, coreDirectory, studentsData, financeData);
         const access = evaluateStudentResultAccess(st.id, fee.pendingTotal, config);
+        const portalAccess = evaluateStudentPortalResultAccess(st.id, fee.pendingTotal, config);
         const marksheet = selectedExam
           ? computeExamMarksheetSummary(st, selectedExam, academicOps.examMarks || [])
           : null;
@@ -270,6 +345,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
           student: st,
           fee,
           access,
+          portalAccess,
           marksheet,
           remark: config.studentRemarks?.[st.id] || '',
         };
@@ -289,12 +365,14 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
     let adminAllowed = 0;
     let adminBlocked = 0;
     let canViewTotal = 0;
+    let portalAllowedTotal = 0;
     studentRows.forEach((r) => {
       if (r.fee.isFeeCleared) feeClear++;
       else feeDue++;
       if (r.access.reason === 'ADMIN_ALLOWED') adminAllowed++;
       if (r.access.reason === 'ADMIN_BLOCKED') adminBlocked++;
       if (r.access.canView) canViewTotal++;
+      if (r.portalAccess.canViewOnPortal) portalAllowedTotal++;
     });
     return {
       total: studentRows.length,
@@ -303,6 +381,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
       adminAllowed,
       adminBlocked,
       canViewTotal,
+      portalAllowedTotal,
     };
   }, [studentRows]);
 
@@ -311,6 +390,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
     return studentRows.filter((r) => {
       if (classFilter !== 'ALL' && r.student.className !== classFilter) return false;
       if (accessFilter === 'CAN_VIEW' && !r.access.canView) return false;
+      if (accessFilter === 'PORTAL_ALLOWED' && !r.portalAccess.canViewOnPortal) return false;
       if (accessFilter === 'FEE_CLEAR' && !r.fee.isFeeCleared) return false;
       if (accessFilter === 'FEE_DUE' && r.fee.isFeeCleared) return false;
       if (accessFilter === 'ADMIN_ALLOWED' && r.access.reason !== 'ADMIN_ALLOWED') return false;
@@ -425,15 +505,21 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
       </div>
 
       {/* 2. Quick Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
         <div className="bg-white border border-slate-200 rounded-xl p-3">
           <span className="text-slate-500 font-bold block">Total Students</span>
           <strong className="text-xl font-black font-mono text-slate-900">{stats.total}</strong>
         </div>
         <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3">
-          <span className="text-emerald-800 font-bold block">Can View Online</span>
+          <span className="text-emerald-800 font-bold block">Online Allowed</span>
           <strong className="text-xl font-black font-mono text-emerald-700">
             {stats.canViewTotal}
+          </strong>
+        </div>
+        <div className="bg-purple-50 border border-purple-200 rounded-xl p-3">
+          <span className="text-purple-800 font-bold block">Student Portal Allowed</span>
+          <strong className="text-xl font-black font-mono text-purple-700">
+            {stats.portalAllowedTotal}
           </strong>
         </div>
         <div className="bg-blue-50 border border-blue-200 rounded-xl p-3">
@@ -447,7 +533,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
           <strong className="text-xl font-black font-mono text-rose-700">{stats.feeDue}</strong>
         </div>
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-          <span className="text-amber-900 font-bold block">Admin Allowed</span>
+          <span className="text-amber-900 font-bold block">Admin Overrides</span>
           <strong className="text-xl font-black font-mono text-amber-800">
             {stats.adminAllowed}
           </strong>
@@ -485,13 +571,61 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
               />
             </label>
 
-            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-50 border-2 border-amber-300 cursor-pointer">
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-indigo-50 border-2 border-indigo-300 cursor-pointer">
+              <div>
+                <p className="font-extrabold text-indigo-950">
+                  केवल Admin द्वारा Allowed छात्रों को ही ऑनलाइन रिजल्ट दिखाएं (Strict Admin Allow-Only)
+                </p>
+                <p className="text-[11px] text-indigo-900">
+                  चालू होने पर ऑनलाइन रिजल्ट पोर्टल पर केवल उन्हीं छात्रों का रिजल्ट दिखेगा जिन्हें आपने नीचे Allow किया है। बाकी सभी के अंक लॉक रहेंगे।
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={config.strictAdminAllowOnly !== false}
+                onChange={(e) =>
+                  saveConfig(
+                    { strictAdminAllowOnly: e.target.checked },
+                    e.target.checked
+                      ? 'Strict Admin Allow-Only चालू: अब केवल Allowed छात्रों को ही ऑनलाइन रिजल्ट दिखेगा!'
+                      : 'Strict Allow-Only बंद: अब फीस क्लियर नियम के अनुसार रिजल्ट दिखेगा।'
+                  )
+                }
+                className="w-5 h-5 accent-indigo-700 shrink-0"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-purple-50 border-2 border-purple-300 cursor-pointer">
+              <div>
+                <p className="font-extrabold text-purple-950">
+                  Student Portal पर Result व Marksheet दिखाएं (Global Student Portal Access)
+                </p>
+                <p className="text-[11px] text-purple-900">
+                  बंद (Default) होने पर स्टूडेंट पोर्टल पर रिजल्ट व मार्कशीट नहीं दिखेगी — सभी छात्रों को ऑनलाइन रिजल्ट पोर्टल से देखने का विकल्प मिलेगा। आप नीचे सूची से किसी विशेष छात्र के लिए अलग से &quot;Portal Allow&quot; भी कर सकते हैं।
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={Boolean(config.allowStudentPortalResult)}
+                onChange={(e) =>
+                  saveConfig(
+                    { allowStudentPortalResult: e.target.checked },
+                    e.target.checked
+                      ? 'Student Portal पर Allowed छात्रों के लिए Result & Marksheet चालू किया गया!'
+                      : 'Student Portal Result बंद: अब केवल Portal-Allowed छात्रों को ही दिखेगा, बाकी सभी Online Result Portal से देखेंगे।'
+                  )
+                }
+                className="w-5 h-5 accent-purple-700 shrink-0"
+              />
+            </label>
+
+            <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-amber-50 border border-amber-300 cursor-pointer">
               <div>
                 <p className="font-extrabold text-amber-950">
-                  Require School Fees Clear (फीस क्लियर अनिवार्य)
+                  Require School Fees Clear (फीस क्लियर अनिवार्य — जब Strict Allow-Only बंद हो)
                 </p>
                 <p className="text-[11px] text-amber-900">
-                  चालू होने पर Allowed / फीस क्लियर छात्रों को पूरा रिजल्ट व PDF दिखेगा, और Disallow / फीस बकाया छात्रों का रिजल्ट खुलेगा परंतु विषयवार अंक Blur (छिपे) रहेंगे।
+                  Strict Allow-Only बंद होने पर यह नियम लागू होगा: फीस क्लियर या Allowed छात्रों को पूरा रिजल्ट दिखेगा और फीस बकाया छात्रों के अंक छिपे रहेंगे।
                 </p>
               </div>
               <input
@@ -502,10 +636,10 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                     { requireFeesClear: e.target.checked },
                     e.target.checked
                       ? 'Fee-Clearance Gate enabled!'
-                      : 'Fee-Clearance Gate disabled (open to all).'
+                      : 'Fee-Clearance Gate disabled.'
                   )
                 }
-                className="w-5 h-5 accent-amber-600"
+                className="w-5 h-5 accent-amber-600 shrink-0"
               />
             </label>
 
@@ -814,12 +948,58 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
               className="px-3 py-2 rounded-lg border border-slate-300 bg-white font-bold"
             >
               <option value="ALL">Filter: All Status</option>
-              <option value="CAN_VIEW">Can View Online</option>
+              <option value="CAN_VIEW">Online Allowed</option>
+              <option value="PORTAL_ALLOWED">Student Portal Allowed</option>
               <option value="FEE_CLEAR">Fee Clear Only</option>
               <option value="FEE_DUE">Fee Pending Only</option>
-              <option value="ADMIN_ALLOWED">Admin Allowed Overrides</option>
+              <option value="ADMIN_ALLOWED">Admin Online Allowed</option>
               <option value="ADMIN_BLOCKED">Admin Blocked</option>
             </select>
+          </div>
+
+          {/* 1-Click Bulk Allow / Lock Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/80 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-black text-slate-600 mr-1">Online Portal Bulk:</span>
+              <button
+                type="button"
+                onClick={() => bulkUpdateOnlineAccess('ALLOW_FILTERED')}
+                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold cursor-pointer"
+              >
+                ✓ Allow Filtered ({filteredRows.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => bulkUpdateOnlineAccess('ALLOW_FEE_CLEAR')}
+                className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-extrabold cursor-pointer"
+              >
+                ✓ Allow Fee-Clear
+              </button>
+              <button
+                type="button"
+                onClick={() => bulkUpdateOnlineAccess('LOCK_ALL')}
+                className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-800 border border-rose-300 font-extrabold cursor-pointer"
+              >
+                🔒 Lock All Online
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-black text-purple-800 mr-1">Student Portal Bulk:</span>
+              <button
+                type="button"
+                onClick={() => bulkUpdatePortalAccess('ALLOW_FILTERED')}
+                className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-700 text-white font-extrabold cursor-pointer"
+              >
+                🎓 Portal Allow ({filteredRows.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => bulkUpdatePortalAccess('LOCK_ALL')}
+                className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-800 hover:text-white text-slate-700 border border-slate-300 font-extrabold cursor-pointer"
+              >
+                🔒 Lock All Student Portal
+              </button>
+            </div>
           </div>
         </div>
 
@@ -831,15 +1011,18 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                 <th className="py-2.5 px-3">Roll / Adm</th>
                 <th className="py-2.5 px-3 text-right">Fee Pending</th>
                 <th className="py-2.5 px-3">Marks</th>
-                <th className="py-2.5 px-3">Online Access</th>
+                <th className="py-2.5 px-3">Online &amp; Portal Status</th>
                 <th className="py-2.5 px-3">Office Note</th>
                 <th className="py-2.5 px-3 text-right">Admin Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredRows.map(({ student, fee, access, marksheet, remark }) => {
+              {filteredRows.map(({ student, fee, access, portalAccess, marksheet, remark }) => {
                 const draftRemark =
                   remarkDrafts[student.id] !== undefined ? remarkDrafts[student.id] : remark;
+                const isExplicitPortalAllowed = (config.studentPortalAllowIds || []).includes(
+                  student.id
+                );
                 return (
                   <tr key={student.id} className="hover:bg-blue-50/40">
                     <td className="py-2.5 px-3">
@@ -880,37 +1063,59 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                         <span className="text-slate-400">No marks</span>
                       )}
                     </td>
-                    <td className="py-2.5 px-3">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-extrabold whitespace-nowrap ${
-                          access.reason === 'FEE_CLEAR' || access.reason === 'FEE_GATE_OFF'
-                            ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                            : access.reason === 'ADMIN_ALLOWED'
-                            ? 'bg-sky-100 text-sky-900 border-sky-300'
-                            : access.reason === 'ADMIN_BLOCKED'
-                            ? 'bg-slate-800 text-white border-slate-900'
-                            : 'bg-rose-100 text-rose-800 border-rose-300'
-                        }`}
-                      >
-                        {access.canView ? (
-                          <Unlock className="w-3 h-3" />
-                        ) : (
-                          <Lock className="w-3 h-3" />
-                        )}
-                        <span>
-                          {access.reason === 'FEE_CLEAR'
-                            ? 'Full Result (Fee Clear ✓)'
-                            : access.reason === 'ADMIN_ALLOWED'
-                            ? 'Full Result (Allowed ✓)'
-                            : access.reason === 'FEE_GATE_OFF'
-                            ? 'Full Result (Open)'
-                            : access.reason === 'ADMIN_BLOCKED'
-                            ? 'Marks Blurred (Disallow)'
-                            : 'Marks Blurred (Fee Due)'}
+                    <td className="py-2.5 px-3 space-y-1">
+                      <div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-extrabold whitespace-nowrap ${
+                            access.reason === 'FEE_CLEAR' || access.reason === 'FEE_GATE_OFF'
+                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                              : access.reason === 'ADMIN_ALLOWED'
+                              ? 'bg-sky-100 text-sky-900 border-sky-300'
+                              : access.reason === 'ADMIN_BLOCKED'
+                              ? 'bg-slate-800 text-white border-slate-900'
+                              : access.reason === 'ADMIN_APPROVAL_REQUIRED'
+                              ? 'bg-amber-100 text-amber-900 border-amber-300'
+                              : 'bg-rose-100 text-rose-800 border-rose-300'
+                          }`}
+                        >
+                          {access.canView ? (
+                            <Unlock className="w-3 h-3" />
+                          ) : (
+                            <Lock className="w-3 h-3" />
+                          )}
+                          <span>
+                            {access.reason === 'FEE_CLEAR'
+                              ? 'Online: Fee Clear ✓'
+                              : access.reason === 'ADMIN_ALLOWED'
+                              ? 'Online: Allowed ✓'
+                              : access.reason === 'FEE_GATE_OFF'
+                              ? 'Online: Open'
+                              : access.reason === 'ADMIN_BLOCKED'
+                              ? 'Online: Blocked'
+                              : access.reason === 'ADMIN_APPROVAL_REQUIRED'
+                              ? 'Online: Locked (Not Allowed)'
+                              : 'Online: Fee Due'}
+                          </span>
                         </span>
-                      </span>
+                      </div>
+                      <div>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-extrabold whitespace-nowrap ${
+                            portalAccess.canViewOnPortal
+                              ? 'bg-purple-100 text-purple-900 border-purple-300'
+                              : 'bg-slate-100 text-slate-600 border-slate-200'
+                          }`}
+                        >
+                          <GraduationCap className="w-3 h-3" />
+                          <span>
+                            {portalAccess.canViewOnPortal
+                              ? 'Student Portal: Allowed ✓'
+                              : 'Student Portal: Locked'}
+                          </span>
+                        </span>
+                      </div>
                     </td>
-                    <td className="py-2.5 px-3 min-w-[170px]">
+                    <td className="py-2.5 px-3 min-w-[160px]">
                       <div className="flex items-center gap-1">
                         <input
                           type="text"
@@ -937,7 +1142,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                       </div>
                     </td>
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1">
                         <button
                           type="button"
                           onClick={() => setStudentOverride(student.id, 'ALLOW')}
@@ -946,10 +1151,10 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                               ? 'bg-sky-700 text-white'
                               : 'bg-emerald-50 hover:bg-emerald-600 hover:text-white text-emerald-800 border border-emerald-300'
                           }`}
-                          title="Allow student to view & download result even if fees due"
+                          title="Allow student to view & download result on Online Result Portal"
                         >
                           <Check className="w-3 h-3" />
-                          Allow
+                          Online Allow
                         </button>
                         <button
                           type="button"
@@ -959,10 +1164,23 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                               ? 'bg-rose-700 text-white'
                               : 'bg-rose-50 hover:bg-rose-600 hover:text-white text-rose-800 border border-rose-300'
                           }`}
-                          title="Disallow: Result opens with subject-wise marks blurred & hidden"
+                          title="Disallow / Block result"
                         >
                           <Ban className="w-3 h-3" />
-                          Disallow
+                          Block
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => toggleStudentPortalAccess(student.id)}
+                          className={`inline-flex items-center gap-0.5 px-2 py-1 rounded text-[10px] font-extrabold cursor-pointer ${
+                            isExplicitPortalAllowed
+                              ? 'bg-purple-700 text-white'
+                              : 'bg-purple-50 hover:bg-purple-600 hover:text-white text-purple-800 border border-purple-300'
+                          }`}
+                          title="Allow or Lock Result & Marksheet inside Student Portal"
+                        >
+                          <GraduationCap className="w-3 h-3" />
+                          {isExplicitPortalAllowed ? 'Portal ✓' : 'Portal Allow'}
                         </button>
                         {(access.reason === 'ADMIN_ALLOWED' ||
                           access.reason === 'ADMIN_BLOCKED') && (
@@ -970,7 +1188,7 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                             type="button"
                             onClick={() => setStudentOverride(student.id, 'AUTO')}
                             className="p-1 rounded border border-slate-300 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer"
-                            title="Reset to automatic Fee-Clearance rule"
+                            title="Reset Online Result override"
                           >
                             <RotateCcw className="w-3 h-3" />
                           </button>

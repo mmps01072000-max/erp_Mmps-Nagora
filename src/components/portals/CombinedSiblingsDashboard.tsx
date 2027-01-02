@@ -38,6 +38,12 @@ import {
 } from '../../lib/mediaUtils';
 import { DEFAULT_MP_SCHOOL_HOLIDAYS, isSundayOrHoliday } from '../../lib/academicAutoGenerators';
 import { printElementWithStyles, saveElementToJpeg, saveElementToPdf } from '../../lib/printUtils';
+import {
+  DEFAULT_ONLINE_RESULT_CONFIG,
+  evaluateStudentPortalResultAccess,
+  getLiveOnlineResultUrl,
+  normalizeOnlineResultConfig,
+} from '../../lib/onlineResultUtils';
 import { getPrimarySiblingMobile, normalizeValidFamilyId } from '../../lib/siblingUtils';
 import { HomeworkAttachmentList, HomeworkTextDisplay } from '../HomeworkAttachmentList';
 import { StudentOnlineFeePayCard } from './StudentOnlineFeePayCard';
@@ -72,6 +78,7 @@ interface ChildSummaryRow {
   latestExamTitle: string;
   latestExamPct: number | null;
   latestExamGrade: string;
+  canViewPortalResult: boolean;
   homeworkCount: number;
   receipts: Array<{
     record: FeeRecord;
@@ -338,7 +345,16 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
       );
       const balanceDue = Math.max(0, netPayableTotal - totalPaid);
 
-      // 3. Latest Exam Result %
+      // 3. Latest Exam Result % (Only exposed on Student Portal if Admin explicitly allowed)
+      const onlineResultConfig = academicOps.onlineResultConfig
+        ? normalizeOnlineResultConfig(academicOps.onlineResultConfig)
+        : DEFAULT_ONLINE_RESULT_CONFIG;
+      const canViewPortalResult = evaluateStudentPortalResultAccess(
+        stuId,
+        balanceDue,
+        onlineResultConfig
+      ).canViewOnPortal;
+
       const matchingExams = academicOps.exams.filter(
         (ex) =>
           ex.className.trim().toLowerCase() === stu.className.trim().toLowerCase() ||
@@ -347,7 +363,7 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
       const latestExam = matchingExams[matchingExams.length - 1] || null;
       let latestExamPct: number | null = null;
       let latestExamGrade = '—';
-      if (latestExam) {
+      if (canViewPortalResult && latestExam) {
         const marks = academicOps.examMarks.filter(
           (m) => m.examId === latestExam.id && m.studentId === stuId
         );
@@ -385,6 +401,7 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
         latestExamTitle: latestExam?.name || '—',
         latestExamPct,
         latestExamGrade,
+        canViewPortalResult,
         homeworkCount,
         receipts,
       };
@@ -721,13 +738,22 @@ export const CombinedSiblingsDashboard: React.FC<CombinedSiblingsDashboardProps>
                     <div className="flex flex-wrap items-center justify-between gap-2 mt-2 text-[11px] text-slate-600">
                       <span>
                         🏆 {lang === 'hi' ? 'नवीनतम रिजल्ट:' : 'Latest Result:'}{' '}
-                        <strong className="text-[#0B1D51]">
-                          {row.latestExamPct !== null
-                            ? `${row.latestExamPct}% (${row.latestExamGrade})`
-                            : lang === 'hi'
-                            ? 'अंक प्रतीक्षित'
-                            : 'Pending'}
-                        </strong>
+                        {row.canViewPortalResult ? (
+                          <strong className="text-[#0B1D51]">
+                            {row.latestExamPct !== null
+                              ? `${row.latestExamPct}% (${row.latestExamGrade})`
+                              : lang === 'hi'
+                              ? 'अंक प्रतीक्षित'
+                              : 'Pending'}
+                          </strong>
+                        ) : (
+                          <a
+                            href={getLiveOnlineResultUrl()}
+                            className="font-extrabold text-[#0018A8] underline decoration-dotted hover:text-[#D90429]"
+                          >
+                            {lang === 'hi' ? 'ऑनलाइन रिजल्ट पोर्टल पर देखें' : 'View on Online Result Portal'}
+                          </a>
+                        )}
                       </span>
                       <span>
                         📚 {lang === 'hi' ? 'गृहकार्य:' : 'Homework:'}{' '}

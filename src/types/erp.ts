@@ -1258,6 +1258,12 @@ export interface SchoolBellConfig {
 
 export interface OnlineResultConfig {
   isPortalEnabled: boolean;
+  /** When true (default), ONLY students explicitly allowed by Admin in allowStudentIds can view results on Online Result Portal */
+  strictAdminAllowOnly?: boolean;
+  /** When true, allowed students can also view Result & Marksheet inside Student Portal (default false: directed to Online Result Portal) */
+  allowStudentPortalResult?: boolean;
+  /** Per-student Admin allow-list for viewing Result & Marksheet inside Student Portal */
+  studentPortalAllowIds?: string[];
   requireFeesClear: boolean;
   requireIdentityCheck: boolean;
   publishedExamIds: string[];

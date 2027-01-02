@@ -19,6 +19,7 @@ import {
   Eye,
   FileCheck2,
   FileText,
+  Globe,
   GraduationCap,
   IdCard,
   Image as ImageIcon,
@@ -86,7 +87,13 @@ import {
   getBrowserRouteSegments,
   setBrowserRoute,
 } from '../../lib/routeUtils';
-import { getGradeFromPercent } from '../../lib/onlineResultUtils';
+import {
+  DEFAULT_ONLINE_RESULT_CONFIG,
+  evaluateStudentPortalResultAccess,
+  getGradeFromPercent,
+  getLiveOnlineResultUrl,
+  normalizeOnlineResultConfig,
+} from '../../lib/onlineResultUtils';
 import {
   MARKSHEET_DESIGN_OPTIONS,
   MarksheetDesignId,
@@ -1266,6 +1273,29 @@ export const StudentPortalView: React.FC = () => {
       isPass,
     };
   }, [currentStudent, activeExam, academicOps.examSchedules, academicOps.examMarks, coreDirectory.subjects]);
+
+  // Admin permission check: Student Portal Result & Marksheet visibility
+  const onlineResultConfig = useMemo(
+    () =>
+      academicOps.onlineResultConfig
+        ? normalizeOnlineResultConfig(academicOps.onlineResultConfig)
+        : DEFAULT_ONLINE_RESULT_CONFIG,
+    [academicOps.onlineResultConfig]
+  );
+
+  const portalResultAccess = useMemo(() => {
+    if (!currentStudent) {
+      return { canViewOnPortal: false, reason: 'PORTAL_RESTRICTED' as const };
+    }
+    return evaluateStudentPortalResultAccess(
+      currentStudent.id,
+      feeStats.balanceDue,
+      onlineResultConfig
+    );
+  }, [currentStudent, feeStats.balanceDue, onlineResultConfig]);
+
+  const canViewPortalResult = portalResultAccess.canViewOnPortal;
+  const onlineResultPortalUrl = getLiveOnlineResultUrl();
 
   // Homework, Timetable & Notices for Student's Class
   const classHomework = useMemo(() => {
@@ -2524,11 +2554,17 @@ export const StudentPortalView: React.FC = () => {
                     className="mmps-stitched-kpi text-center px-2.5 py-2.5 text-white cursor-pointer bg-gradient-to-b from-[#8b40c9] to-[#632499]"
                   >
                     <div className="text-[10.5px] font-bold text-white/90 flex items-center justify-center gap-1 whitespace-nowrap truncate">
-                      <span>🏆</span>
+                      <span>{canViewPortalResult ? '🏆' : '🔒'}</span>
                       <span className="truncate">{lang === 'hi' ? 'परीक्षा रिजल्ट' : 'Exam Result'}</span>
                     </div>
                     <div className="text-sm sm:text-base font-black font-mono tabular-nums tracking-tight mt-0.5 truncate">
-                      {examData.percentage > 0 ? `${examData.percentage}% (${examData.grade})` : '—'}
+                      {canViewPortalResult
+                        ? examData.percentage > 0
+                          ? `${examData.percentage}% (${examData.grade})`
+                          : '—'
+                        : lang === 'hi'
+                        ? 'ऑनलाइन पोर्टल'
+                        : 'Online Portal'}
                     </div>
                   </button>
 
@@ -3047,32 +3083,54 @@ export const StudentPortalView: React.FC = () => {
                           3. एग्जाम रिजल्ट / Result
                         </span>
                         <span className="w-8 h-8 rounded-lg bg-rose-600 text-white flex items-center justify-center shrink-0">
-                          <Award className="w-4 h-4" />
+                          {canViewPortalResult ? <Award className="w-4 h-4" /> : <Globe className="w-4 h-4" />}
                         </span>
                       </div>
-                      <div className="mt-2.5 flex items-baseline justify-between">
-                        <div className="text-2xl font-black font-mono tabular-nums text-[#0B1D51]">
-                          {examData.percentage > 0 ? `${examData.percentage}%` : '—'}
+                      {canViewPortalResult ? (
+                        <>
+                          <div className="mt-2.5 flex items-baseline justify-between">
+                            <div className="text-2xl font-black font-mono tabular-nums text-[#0B1D51]">
+                              {examData.percentage > 0 ? `${examData.percentage}%` : '—'}
+                            </div>
+                            <span className="text-xs font-extrabold text-rose-800 font-mono">
+                              {lang === 'hi' ? 'ग्रेड:' : 'Grade:'} {examData.grade}
+                            </span>
+                          </div>
+                          <div className="w-full h-2 bg-rose-200/75 rounded-full overflow-hidden mt-2">
+                            <div
+                              className="h-full bg-rose-600 rounded-full transition-all"
+                              style={{ width: `${Math.min(100, examData.percentage)}%` }}
+                            />
+                          </div>
+                          <p className="text-[10.5px] text-slate-600 font-semibold mt-1 truncate">
+                            {activeExam?.name || (lang === 'hi' ? 'वार्षिक परीक्षा परिणाम' : 'Annual Exam Result')}
+                          </p>
+                        </>
+                      ) : (
+                        <div className="mt-3 space-y-1.5">
+                          <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-black">
+                            <Lock className="w-3 h-3 shrink-0" />
+                            <span>
+                              {lang === 'hi' ? 'ऑनलाइन रिजल्ट पोर्टल पर उपलब्ध' : 'Online Result Portal Only'}
+                            </span>
+                          </div>
+                          <p className="text-[10.5px] text-slate-600 font-semibold leading-snug">
+                            {lang === 'hi'
+                              ? 'परिणाम व मार्कशीट आधिकारिक ऑनलाइन रिजल्ट पोर्टल से देखें।'
+                              : 'Check your exam result & marksheet on the official Online Result Portal.'}
+                          </p>
                         </div>
-                        <span className="text-xs font-extrabold text-rose-800 font-mono">
-                          {lang === 'hi' ? 'ग्रेड:' : 'Grade:'} {examData.grade}
-                        </span>
-                      </div>
-                      <div className="w-full h-2 bg-rose-200/75 rounded-full overflow-hidden mt-2">
-                        <div
-                          className="h-full bg-rose-600 rounded-full transition-all"
-                          style={{ width: `${Math.min(100, examData.percentage)}%` }}
-                        />
-                      </div>
-                      <p className="text-[10.5px] text-slate-600 font-semibold mt-1 truncate">
-                        {activeExam?.name || (lang === 'hi' ? 'वार्षिक परीक्षा परिणाम' : 'Annual Exam Result')}
-                      </p>
+                      )}
                     </div>
                     <div className="mt-3 pt-2 border-t border-rose-100 flex items-center justify-between text-xs font-extrabold text-[#D90429]">
                       <span>
-                        {lang === 'hi'
-                          ? 'रिपोर्ट कार्ड व प्रवेश पत्र देखें'
-                          : 'View Report & Admit Card'}
+                        {canViewPortalResult
+                          ? lang === 'hi'
+                            ? 'रिपोर्ट कार्ड व प्रवेश पत्र देखें'
+                            : 'View Report & Admit Card'
+                          : lang === 'hi'
+                          ? 'ऑनलाइन रिजल्ट पोर्टल खोलें'
+                          : 'Open Online Result Portal'}
                       </span>
                       <ArrowRight className="w-3.5 h-3.5" />
                     </div>
@@ -4441,6 +4499,100 @@ export const StudentPortalView: React.FC = () => {
             {/* TAB 5: PROGRESS REPORT CARD (प्रगति पत्रक / रिजल्ट) */}
             {activeTab === 'student_report_card' && (
               <div id="stu-sub-result_marks" className="space-y-4">
+                {!canViewPortalResult ? (
+                  <div className="bg-white border-2 border-[#dfc79c] rounded-2xl shadow-sm overflow-hidden">
+                    <div className="bg-gradient-to-r from-[#0B1D51] via-[#0018A8] to-[#1E3A8A] px-6 py-5 text-white">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-2xl bg-amber-400/20 border border-amber-300/60 flex items-center justify-center shrink-0">
+                          <Globe className="w-6 h-6 text-amber-300" />
+                        </div>
+                        <div>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-400 text-[#0B1D51] text-[10px] font-black uppercase">
+                            <Lock className="w-3 h-3" />
+                            <span>
+                              {lang === 'hi' ? 'ऑनलाइन रिजल्ट पोर्टल पर देखें' : 'Online Result Portal'}
+                            </span>
+                          </span>
+                          <h3 className="text-base sm:text-lg font-black mt-1">
+                            {lang === 'hi'
+                              ? 'परीक्षा परिणाम व मार्कशीट आधिकारिक ऑनलाइन रिजल्ट पोर्टल पर उपलब्ध है'
+                              : 'Exam Result & Marksheet Available on Official Online Result Portal'}
+                          </h3>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="p-6 space-y-5">
+                      <div className="p-4 rounded-xl bg-amber-50 border border-amber-300 text-xs sm:text-sm text-amber-950 font-semibold leading-relaxed">
+                        {lang === 'hi'
+                          ? 'स्टूडेंट पोर्टल पर रिजल्ट एवं मार्कशीट / रिपोर्ट कार्ड केवल विद्यालय प्रशासन (Admin) द्वारा Allow किए गए छात्रों को ही दिखाई जाती है। बाकी सभी विद्यार्थी अपना परीक्षा परिणाम देखने व PDF / HD JPEG में डाउनलोड करने के लिए नीचे दिए गए आधिकारिक ऑनलाइन रिजल्ट पोर्टल पर जाएं।'
+                          : 'Result and Marksheet / Report Card inside the Student Portal are shown only when explicitly allowed by School Admin. All other students can check and download their result (PDF / HD JPEG) on the official Online Result Portal below.'}
+                      </div>
+
+                      {/* Quick Student Reference Details for Online Result Portal */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs bg-slate-50 border border-slate-200 rounded-xl p-4">
+                        <div>
+                          <span className="text-slate-500 font-bold block">
+                            {lang === 'hi' ? 'विद्यार्थी का नाम' : 'Student Name'}
+                          </span>
+                          <strong className="text-[#0B1D51] text-sm font-black">
+                            {currentStudent.firstName} {currentStudent.lastName}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-bold block">
+                            {lang === 'hi' ? 'रोल नंबर / प्रवेश संख्या' : 'Roll No. / Admission No.'}
+                          </span>
+                          <strong className="font-mono text-[#D90429] text-sm font-black">
+                            {currentStudent.rollNo || '—'} / {currentStudent.admissionNo || '—'}
+                          </strong>
+                        </div>
+                        <div>
+                          <span className="text-slate-500 font-bold block">
+                            {lang === 'hi' ? 'कक्षा व सेक्शन' : 'Class & Section'}
+                          </span>
+                          <strong className="text-[#0018A8] text-sm font-black">
+                            {currentStudent.className}
+                            {currentStudent.section ? ` - ${currentStudent.section}` : ''}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-3">
+                        <a
+                          href={onlineResultPortalUrl}
+                          className="mmps-btn-3d-sm mmps-no-3d inline-flex items-center gap-2 px-6 py-3 rounded-full bg-gradient-to-b from-[#38bdf8] via-[#2563eb] to-[#1e3a8a] text-white border border-sky-200/80 text-xs sm:text-sm font-black shadow-md"
+                        >
+                          <Globe className="w-4 h-4" />
+                          <span>
+                            {lang === 'hi'
+                              ? 'आधिकारिक ऑनलाइन रिजल्ट पोर्टल खोलें'
+                              : 'Open Official Online Result Portal'}
+                          </span>
+                          <ExternalLink className="w-4 h-4" />
+                        </a>
+
+                        {coreDirectory.settings.phone && (
+                          <a
+                            href={buildWhatsAppUrl(
+                              coreDirectory.settings.phone,
+                              `नमस्ते ${coreDirectory.settings.schoolName || 'School'}, मैं ${currentStudent.firstName} ${currentStudent.lastName} (कक्षा ${currentStudent.className}, रोल नं. ${currentStudent.rollNo}) के ऑनलाइन रिजल्ट अनुमति के संबंध में संपर्क कर रहा/रही हूँ।`
+                            )}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black"
+                          >
+                            <MessageCircle className="w-4 h-4" />
+                            <span>
+                              {lang === 'hi' ? 'विद्यालय कार्यालय से संपर्क करें' : 'Contact School Office'}
+                            </span>
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <>
                 <div id="stu-sub-result_print" className="bg-white border-2 border-[#dfc79c] rounded-2xl p-4 space-y-3 shadow-2xs no-print">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -4601,6 +4753,8 @@ export const StudentPortalView: React.FC = () => {
                     />
                   </div>
                 </div>
+                  </>
+                )}
               </div>
             )}
 

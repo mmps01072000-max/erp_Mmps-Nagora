@@ -1285,6 +1285,10 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                               ? lang === 'hi'
                                 ? 'परिणाम खुला है, परंतु विद्यालय प्रशासन द्वारा विषयवार अंक छिपाए (Blur) गए हैं।'
                                 : 'Result opened — Subject-wise marks are hidden/blurred by School Admin.'
+                              : lookupResult.accessReason === 'ADMIN_APPROVAL_REQUIRED'
+                              ? lang === 'hi'
+                                ? 'विद्यालय प्रशासन (Admin) द्वारा अभी इस विद्यार्थी का ऑनलाइन रिजल्ट Allow (अनलॉक) नहीं किया गया है।'
+                                : 'Online result has not been allowed for this student by School Admin yet.'
                               : lang === 'hi'
                               ? 'परिणाम खुला है, परंतु बकाया फीस के कारण विषयवार अंक छिपाए (Blur) गए हैं।'
                               : 'Result opened — Subject-wise marks are blurred due to pending school fees.'}
@@ -1515,6 +1519,22 @@ export const PublicResultPortal: React.FC<PublicResultPortalProps> = ({
                                       {lang === 'hi'
                                         ? 'पूर्ण विषयवार अंक व मार्कशीट PDF देखने के लिए कृपया विद्यालय कार्यालय में फीस जमा करें या Admin से अनुमति प्राप्त करें।'
                                         : 'Please clear pending fees at the school office or request Admin approval to view full subject-wise marks & download PDF.'}
+                                    </p>
+                                  </div>
+                                ) : lookupResult.accessReason === 'ADMIN_APPROVAL_REQUIRED' ? (
+                                  <div className="space-y-1">
+                                    {lookupResult.feeSummary.pendingTotal > 0 && (
+                                      <p className="text-[11px] font-bold text-amber-900 bg-amber-50 border border-amber-300 rounded-lg px-3 py-1.5 inline-block">
+                                        {lang === 'hi' ? 'बकाया स्कूल फीस:' : 'Pending School Fees:'}{' '}
+                                        <strong className="font-mono text-rose-700 text-sm">
+                                          {formatCurrency(lookupResult.feeSummary.pendingTotal)}
+                                        </strong>
+                                      </p>
+                                    )}
+                                    <p className="text-[11px] text-slate-600 font-semibold leading-relaxed">
+                                      {lang === 'hi'
+                                        ? 'विद्यालय प्रशासन (Admin) द्वारा अभी इस विद्यार्थी का ऑनलाइन रिजल्ट Allow (अनलॉक) नहीं किया गया है। कृपया रिजल्ट देखने की अनुमति के लिए विद्यालय कार्यालय से संपर्क करें।'
+                                        : 'Online result access has not been allowed for this student by School Admin yet. Please contact the school office for approval.'}
                                     </p>
                                   </div>
                                 ) : (

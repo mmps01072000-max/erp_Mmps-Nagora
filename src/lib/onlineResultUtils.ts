@@ -11,6 +11,9 @@ import {
 
 export const DEFAULT_ONLINE_RESULT_CONFIG: OnlineResultConfig = {
   isPortalEnabled: true,
+  strictAdminAllowOnly: true,
+  allowStudentPortalResult: false,
+  studentPortalAllowIds: [],
   requireFeesClear: true,
   requireIdentityCheck: true,
   publishedExamIds: [],
@@ -61,6 +64,15 @@ export function normalizeOnlineResultConfig(raw: unknown): OnlineResultConfig {
       typeof obj.isPortalEnabled === 'boolean'
         ? obj.isPortalEnabled
         : DEFAULT_ONLINE_RESULT_CONFIG.isPortalEnabled,
+    strictAdminAllowOnly:
+      typeof obj.strictAdminAllowOnly === 'boolean'
+        ? obj.strictAdminAllowOnly
+        : DEFAULT_ONLINE_RESULT_CONFIG.strictAdminAllowOnly,
+    allowStudentPortalResult:
+      typeof obj.allowStudentPortalResult === 'boolean'
+        ? obj.allowStudentPortalResult
+        : DEFAULT_ONLINE_RESULT_CONFIG.allowStudentPortalResult,
+    studentPortalAllowIds: strArr(obj.studentPortalAllowIds),
     requireFeesClear:
       typeof obj.requireFeesClear === 'boolean'
         ? obj.requireFeesClear
@@ -292,7 +304,8 @@ export type ResultAccessReason =
   | 'ADMIN_ALLOWED'
   | 'FEE_GATE_OFF'
   | 'FEE_DUE'
-  | 'ADMIN_BLOCKED';
+  | 'ADMIN_BLOCKED'
+  | 'ADMIN_APPROVAL_REQUIRED';
 
 export function evaluateStudentResultAccess(
   studentId: string,
@@ -307,6 +320,10 @@ export function evaluateStudentResultAccess(
   if (isAllowed) {
     return { canView: true, reason: 'ADMIN_ALLOWED' };
   }
+  // Strict Admin Allow-Only Mode (default true): ONLY explicitly Admin-allowed students can view results online
+  if (config.strictAdminAllowOnly !== false) {
+    return { canView: false, reason: 'ADMIN_APPROVAL_REQUIRED' };
+  }
   if (!config.requireFeesClear) {
     return { canView: true, reason: 'FEE_GATE_OFF' };
   }
@@ -314,6 +331,39 @@ export function evaluateStudentResultAccess(
     return { canView: true, reason: 'FEE_CLEAR' };
   }
   return { canView: false, reason: 'FEE_DUE' };
+}
+
+export type StudentPortalResultReason =
+  | 'PORTAL_ADMIN_ALLOWED'
+  | 'PORTAL_GLOBAL_ALLOWED'
+  | 'ADMIN_BLOCKED'
+  | 'PORTAL_RESTRICTED';
+
+/**
+ * Evaluates whether a student is allowed to see Result & Marksheet / Report Card
+ * directly inside the Student Portal (and Combined Siblings Dashboard).
+ * Default is FALSE (restricted — students are directed to Online Result Portal).
+ */
+export function evaluateStudentPortalResultAccess(
+  studentId: string,
+  feePending: number,
+  config: OnlineResultConfig
+): { canViewOnPortal: boolean; reason: StudentPortalResultReason } {
+  const isBlocked = (config.blockStudentIds || []).includes(studentId);
+  if (isBlocked) {
+    return { canViewOnPortal: false, reason: 'ADMIN_BLOCKED' };
+  }
+  const isExplicitlyPortalAllowed = (config.studentPortalAllowIds || []).includes(studentId);
+  if (isExplicitlyPortalAllowed) {
+    return { canViewOnPortal: true, reason: 'PORTAL_ADMIN_ALLOWED' };
+  }
+  if (config.allowStudentPortalResult === true) {
+    const onlineAccess = evaluateStudentResultAccess(studentId, feePending, config);
+    if (onlineAccess.canView) {
+      return { canViewOnPortal: true, reason: 'PORTAL_GLOBAL_ALLOWED' };
+    }
+  }
+  return { canViewOnPortal: false, reason: 'PORTAL_RESTRICTED' };
 }
 
 export function isExamPublishedOnline(
