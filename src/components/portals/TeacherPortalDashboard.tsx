@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { getStudentAddressLabel } from '../../lib/studentDisplayUtils';
 import {
   Award,
   BookOpen,
@@ -2996,8 +2997,9 @@ export const TeacherPortalDashboard: React.FC<TeacherPortalDashboardProps> = ({ 
                             ({st.className}-{st.section})
                           </span>
                         </p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          पिता: {st.fatherName || '—'} · हाजिरी:{' '}
+                        <p className="text-[11px] text-slate-600 truncate">
+                          पिता: {st.fatherName || '—'}
+                          {getStudentAddressLabel(st) ? ` · 📍 ${getStudentAddressLabel(st)}` : ''} · हाजिरी:{' '}
                           <strong
                             className={`font-mono ${
                               stPct >= 75 ? 'text-emerald-700' : 'text-amber-700'

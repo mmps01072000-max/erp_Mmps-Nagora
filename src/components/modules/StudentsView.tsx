@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { QRCodeSVG } from 'qrcode.react';
+import { formatStudentOptionLabel, getStudentAddressLabel } from '../../lib/studentDisplayUtils';
 import {
   UserPlus,
   Search,
@@ -3992,8 +3993,7 @@ export const StudentsView: React.FC = () => {
                       <option value="">-- छात्र का नाम चुनें (Select Student Name) --</option>
                       {classFilteredCandidates.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.firstName} {s.lastName} ({s.className}-{s.section} • Adm:{' '}
-                          {s.admissionNo}) — 📞 {s.guardianPhone || 'No Mobile'}
+                          {formatStudentOptionLabel(s, { includePhone: true })}
                         </option>
                       ))}
                     </select>
@@ -5068,7 +5068,7 @@ export const StudentsView: React.FC = () => {
               >
                 {studentsData.students.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.firstName} {s.lastName} ({s.className}-{s.section} · {s.admissionNo})
+                    {formatStudentOptionLabel(s, { includeRoll: true })}
                   </option>
                 ))}
               </select>
@@ -5316,10 +5316,16 @@ export const StudentsView: React.FC = () => {
                             )
                           }
                         />
-                        <span className="font-semibold text-slate-900">
-                          {s.firstName} {s.lastName}
-                        </span>
-                        <span className="font-mono text-slate-500">({s.admissionNo})</span>
+                        <div>
+                          <span className="font-semibold text-slate-900">
+                            {s.firstName} {s.lastName}
+                          </span>{' '}
+                          <span className="font-mono text-slate-500">({s.admissionNo})</span>
+                          <div className="text-[11px] text-slate-600">
+                            पिता (F): {s.fatherName || '—'}
+                            {getStudentAddressLabel(s) ? ` · 📍 ${getStudentAddressLabel(s)}` : ''}
+                          </div>
+                        </div>
                       </div>
                       <span className="font-semibold text-[#0018A8]">{getStudentVillage(s)}</span>
                     </label>
@@ -5508,7 +5514,11 @@ export const StudentsView: React.FC = () => {
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] font-mono text-slate-500">
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            पिता: <span className="font-semibold text-slate-800">{s.fatherName || '—'}</span>
+                            {getStudentAddressLabel(s) ? ` · 📍 ${getStudentAddressLabel(s)}` : ''}
+                          </div>
+                          <div className="text-[10.5px] font-mono text-slate-500">
                             {s.className}-{s.section} · {s.admissionNo}
                           </div>
                         </td>

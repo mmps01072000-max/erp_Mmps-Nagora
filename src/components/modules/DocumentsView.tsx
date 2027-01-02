@@ -23,6 +23,7 @@ import {
   LayoutTemplate,
 } from 'lucide-react';
 import { useErp } from '../../context/ErpContext';
+import { formatStudentOptionLabel, getStudentAddressLabel } from '../../lib/studentDisplayUtils';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import {
@@ -3114,7 +3115,7 @@ export const DocumentsView: React.FC = () => {
                     ) : (
                       filteredStudentsForPicker.map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.firstName} {s.lastName} ({s.className} · {s.admissionNo})
+                          {formatStudentOptionLabel(s, { includeRoll: true })}
                         </option>
                       ))
                     )}
@@ -4774,8 +4775,9 @@ export const DocumentsView: React.FC = () => {
                           <p className="font-extrabold text-slate-900 truncate">
                             {s.firstName} {s.lastName}
                           </p>
-                          <p className="text-[10px] text-slate-500 truncate">
-                            {s.className}-{s.section} · {s.fatherName || '—'}
+                          <p className="text-[10px] text-slate-600 truncate">
+                            {s.className}-{s.section} · पिता: {s.fatherName || '—'}
+                            {getStudentAddressLabel(s) ? ` · 📍 ${getStudentAddressLabel(s)}` : ''}
                           </p>
                         </div>
                         <div className="flex items-center gap-1 shrink-0">

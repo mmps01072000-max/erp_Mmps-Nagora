@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { formatStudentOptionLabel } from '../../lib/studentDisplayUtils';
 import {
   ArrowDown,
   ArrowUp,
@@ -2554,7 +2555,7 @@ export const DocumentMasterSettingsPanel: React.FC<DocumentMasterSettingsPanelPr
                   {students.length > 0 ? (
                     students.slice(0, 60).map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.firstName} {s.lastName} ({s.className})
+                        {formatStudentOptionLabel(s, { includeAdm: false })}
                       </option>
                     ))
                   ) : (

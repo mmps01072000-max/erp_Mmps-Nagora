@@ -26,6 +26,7 @@ import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import { AttendanceStatus, HolidayCategory, SchoolHoliday } from '../../types/erp';
+import { getStudentAddressLabel } from '../../lib/studentDisplayUtils';
 import {
   DEFAULT_SCHOOL_CREST,
   generateId,
@@ -1145,13 +1146,20 @@ export const AttendanceView: React.FC = () => {
         String(a.rollNo || '').localeCompare(String(b.rollNo || ''), undefined, { numeric: true }) ||
         `${a.firstName} ${a.lastName}`.localeCompare(`${b.firstName} ${b.lastName}`)
       )
-      .map((s, idx) => ({
-        id: s.id,
-        code: String(s.rollNo || idx + 1),
-        name: `${s.firstName} ${s.lastName}`.trim(),
-        subLabel: s.fatherName ? `S/D/o ${s.fatherName}` : undefined,
-        extraLabel: s.admissionNo || undefined,
-      }));
+      .map((s, idx) => {
+        const addr = getStudentAddressLabel(s);
+        const subParts = [
+          s.fatherName ? `पिता: ${s.fatherName}` : '',
+          addr ? `📍 ${addr}` : '',
+        ].filter(Boolean);
+        return {
+          id: s.id,
+          code: String(s.rollNo || idx + 1),
+          name: `${s.firstName} ${s.lastName}`.trim(),
+          subLabel: subParts.length > 0 ? subParts.join(' · ') : undefined,
+          extraLabel: s.admissionNo || undefined,
+        };
+      });
   }, [classStudents]);
 
   const staffRegisterRows = useMemo<AttendanceRegisterRowItem[]>(() => {
@@ -2474,12 +2482,22 @@ export const AttendanceView: React.FC = () => {
                             {s.rollNo || '—'}
                           </td>
                           <td className="py-2.5 px-4 font-medium text-slate-900">
-                            {s.firstName} {s.lastName}
-                            {isDraftModified && (
-                              <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
-                                {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
-                              </span>
-                            )}
+                            <div>
+                              {s.firstName} {s.lastName}
+                              {isDraftModified && (
+                                <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                                  {lang === 'hi' ? 'असहेजा (Unsaved)' : 'Unsaved'}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] font-normal text-slate-600 mt-0.5">
+                              पिता (F): <span className="font-semibold text-slate-800">{s.fatherName || '—'}</span>
+                              {getStudentAddressLabel(s) && (
+                                <span className="text-slate-500">
+                                  {' '}· 📍 {getStudentAddressLabel(s)}
+                                </span>
+                              )}
+                            </div>
                           </td>
                           <td className="py-2.5 px-4 font-mono text-xs text-slate-500">{s.admissionNo}</td>
                           <td className="py-2.5 px-4 text-right">
@@ -2636,7 +2654,10 @@ export const AttendanceView: React.FC = () => {
                           {st ? `${st.firstName} ${st.lastName}` : a.studentId}
                         </p>
                         <p className="text-slate-500">
-                          {a.className}-{a.section} · {a.method || 'REGISTER'}
+                          {a.className}-{a.section}
+                          {st?.fatherName ? ` · पिता: ${st.fatherName}` : ''}
+                          {st && getStudentAddressLabel(st) ? ` · 📍 ${getStudentAddressLabel(st)}` : ''}
+                          {' '}· {a.method || 'REGISTER'}
                         </p>
                       </div>
                       <div className="text-right font-mono">

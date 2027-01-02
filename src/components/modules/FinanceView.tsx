@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
+import { formatStudentOptionLabel, getStudentAddressLabel } from '../../lib/studentDisplayUtils';
 import {
   IndianRupee,
   Plus,
@@ -3567,9 +3568,11 @@ export const FinanceView: React.FC = () => {
                       const l = studentLedgerMap.get(s.id);
                       return (
                         <option key={s.id} value={s.id}>
-                          {s.firstName} {s.lastName} ({s.className} •{' '}
-                          {l?.villageCategory || 'Nagora'}) • Due: ₹
-                          {l ? l.pendingTotal.toLocaleString('en-IN') : 0}
+                          {formatStudentOptionLabel(s, {
+                            includeRoll: true,
+                            villageFallback: l?.villageCategory || 'Nagora',
+                            extraSuffix: `• Due: ₹${l ? l.pendingTotal.toLocaleString('en-IN') : 0}`,
+                          })}
                         </option>
                       );
                     })}
@@ -3590,7 +3593,8 @@ export const FinanceView: React.FC = () => {
                       </span>
                     </p>
                     <p className="text-[11px] text-blue-200">
-                      Father: {selectedStudentLedger.student.fatherName || '-'} •
+                      पिता (Father): {selectedStudentLedger.student.fatherName || '-'} •
+                      पता: {getStudentAddressLabel(selectedStudentLedger.student) || selectedStudentLedger.villageCategory} •
                       Adm: {selectedStudentLedger.student.admissionNo}
                     </p>
                   </div>
@@ -3797,8 +3801,8 @@ export const FinanceView: React.FC = () => {
                         <span className="font-black text-slate-900">
                           {item.student.firstName} {item.student.lastName}
                         </span>{' '}
-                        <span className="text-slate-500">
-                          ({item.student.className} • {item.villageCategory})
+                        <span className="text-slate-600">
+                          (पिता: {item.student.fatherName || '-'} • पता: {getStudentAddressLabel(item.student) || item.villageCategory} • {item.student.className})
                         </span>
                         <div className="text-[11px] font-bold text-[#D90429]">
                           निर्धारित फीस: ₹{item.netAnnualPayable.toLocaleString('en-IN')} | जमा हो गई: ₹{item.totalPaid.toLocaleString('en-IN')} (अतिरिक्त: ₹{(item.totalPaid - item.netAnnualPayable).toLocaleString('en-IN')})
@@ -4484,8 +4488,10 @@ export const FinanceView: React.FC = () => {
                           const l = studentLedgerMap.get(s.id);
                           return (
                             <option key={s.id} value={s.id}>
-                              {s.firstName} {s.lastName} ({s.className} • Adm: {s.admissionNo} •{' '}
-                              {l?.villageCategory || 'Nagora'}) — 📞 {s.guardianPhone || 'No Phone'}
+                              {formatStudentOptionLabel(s, {
+                                includePhone: true,
+                                villageFallback: l?.villageCategory || 'Nagora',
+                              })}
                             </option>
                           );
                         })}
@@ -5295,8 +5301,16 @@ export const FinanceView: React.FC = () => {
                         <p className="font-bold text-slate-900">
                           {st.firstName} {st.lastName}
                         </p>
-                        <p className="text-[11px] text-slate-500">
-                          Adm: {st.admissionNo} • F: {st.fatherName || '-'}
+                        <p className="text-[11px] text-slate-600">
+                          पिता (F): <span className="font-semibold text-slate-800">{st.fatherName || '-'}</span>
+                          {(getStudentAddressLabel(st) || item.villageCategory) && (
+                            <span className="text-slate-500">
+                              {' '}· 📍 {getStudentAddressLabel(st) || item.villageCategory}
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[10px] font-mono text-slate-400">
+                          Adm: {st.admissionNo}{st.rollNo ? ` • Roll: ${st.rollNo}` : ''}
                         </p>
                       </td>
 

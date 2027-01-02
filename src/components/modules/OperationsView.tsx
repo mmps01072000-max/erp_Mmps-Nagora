@@ -21,6 +21,7 @@ import {
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
+import { formatStudentOptionLabel } from '../../lib/studentDisplayUtils';
 import {
   compressImageToDataUri,
   DEFAULT_SCHOOL_CREST,
@@ -1150,7 +1151,9 @@ export const OperationsView: React.FC = () => {
               <select required value={issueBorrowerId} onChange={(e) => setIssueBorrowerId(e.target.value)} className="w-full h-9 px-2.5 text-xs border border-slate-200 rounded-lg bg-white">
                 <option value="">-- Select Student --</option>
                 {studentsData.students.map((s) => (
-                  <option key={s.id} value={s.id}>{s.firstName} {s.lastName} ({s.className})</option>
+                  <option key={s.id} value={s.id}>
+                    {formatStudentOptionLabel(s, { includeRoll: true })}
+                  </option>
                 ))}
               </select>
               <input type="date" value={issueDueDate} onChange={(e) => setIssueDueDate(e.target.value)} className="w-full h-9 px-3 text-xs font-mono border border-slate-200 rounded-lg" />
@@ -1651,7 +1654,7 @@ export const OperationsView: React.FC = () => {
                   <option value="">-- छात्र चुनें (Select Student) --</option>
                   {studentsData.students.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.firstName} {s.lastName} ({s.className}) — पिता: {s.fatherName}
+                      {formatStudentOptionLabel(s, { includeRoll: true })}
                     </option>
                   ))}
                 </select>

@@ -27,6 +27,7 @@ import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
 import { Exam, ExamAttendanceRecord, ExamScheduleItem, Student } from '../../types/erp';
+import { formatStudentOptionLabel, getStudentAddressLabel } from '../../lib/studentDisplayUtils';
 import {
   DEFAULT_SCHOOL_CREST,
   formatDateDMY,
@@ -2397,10 +2398,17 @@ export const ExamsView: React.FC = () => {
                               <td className="py-2.5 px-4 font-mono font-bold text-[#0018A8]">{stu.rollNo}</td>
                               <td className="py-2.5 px-3 font-mono text-slate-600">{stu.admissionNo}</td>
                               <td className="py-2.5 px-3 font-bold text-slate-900">
-                                {stu.firstName} {stu.lastName}
-                                <span className="block text-[10px] font-normal text-slate-500">
-                                  F: {stu.fatherName}
-                                </span>
+                                <div>
+                                  {stu.firstName} {stu.lastName}
+                                </div>
+                                <div className="text-[10.5px] font-medium text-slate-600 mt-0.5">
+                                  पिता (F): {stu.fatherName || '—'}
+                                  {getStudentAddressLabel(stu) && (
+                                    <span className="text-slate-500">
+                                      {' '}· 📍 {getStudentAddressLabel(stu)}
+                                    </span>
+                                  )}
+                                </div>
                               </td>
                               <td className="py-2.5 px-3">
                                 <div className="inline-flex items-center gap-1">
@@ -2557,9 +2565,15 @@ export const ExamsView: React.FC = () => {
                           key={stu.id}
                           className="p-1.5 rounded bg-white border border-slate-200 text-[11px] flex items-center justify-between gap-1"
                         >
-                          <span className="font-bold text-slate-900 truncate">
-                            {stu.firstName} {stu.lastName}
-                          </span>
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-900 truncate block">
+                              {stu.firstName} {stu.lastName}
+                            </span>
+                            <span className="text-[9.5px] text-slate-500 truncate block">
+                              F: {stu.fatherName || '—'}
+                              {getStudentAddressLabel(stu) ? ` · ${getStudentAddressLabel(stu)}` : ''}
+                            </span>
+                          </div>
                           <span className="px-1.5 py-0.5 rounded bg-red-50 text-[#D90429] font-mono font-bold text-[10px] shrink-0">
                             Roll {stu.rollNo}
                           </span>
@@ -2851,12 +2865,25 @@ export const ExamsView: React.FC = () => {
                       >
                         <td className="py-2.5 px-4 font-mono font-bold text-[#0018A8]">{s.rollNo}</td>
                         <td className="py-2.5 px-3 font-bold text-slate-900">
-                          {s.firstName} {s.lastName}
-                          {draft && (
-                            <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
-                              Unsaved
-                            </span>
-                          )}
+                          <div>
+                            {s.firstName} {s.lastName}
+                            {draft && (
+                              <span className="ml-2 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[10px] font-extrabold">
+                                Unsaved
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] font-medium text-slate-600 mt-0.5">
+                            पिता (F): <span className="font-semibold text-slate-800">{s.fatherName || '—'}</span>
+                            {getStudentAddressLabel(s) && (
+                              <span className="text-slate-500">
+                                {' '}· 📍 {getStudentAddressLabel(s)}
+                              </span>
+                            )}
+                            {s.admissionNo && (
+                              <span className="text-slate-400 font-mono"> · Adm: {s.admissionNo}</span>
+                            )}
+                          </div>
                         </td>
                         <td className="py-2.5 px-3">
                           {isAbs ? (
@@ -2967,8 +2994,18 @@ export const ExamsView: React.FC = () => {
                   {studentBroadsheetRows.map((row) => (
                     <tr key={row.student.id} className="hover:bg-slate-50">
                       <td className="py-2 px-3 font-mono font-bold text-[#0018A8]">{row.student.rollNo}</td>
-                      <td className="py-2 px-3 font-bold text-slate-900 whitespace-nowrap">
-                        {row.student.firstName} {row.student.lastName}
+                      <td className="py-2 px-3 font-bold text-slate-900 min-w-[200px]">
+                        <div className="whitespace-nowrap">
+                          {row.student.firstName} {row.student.lastName}
+                        </div>
+                        <div className="text-[10px] font-medium text-slate-600 leading-snug mt-0.5">
+                          पिता: <span className="font-semibold text-slate-800">{row.student.fatherName || '—'}</span>
+                          {getStudentAddressLabel(row.student) && (
+                            <span className="text-slate-500">
+                              {' '}· 📍 {getStudentAddressLabel(row.student)}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       {visibleSubjectsForActiveExam.map((sub) => {
                         const existing = academicOps.examMarks.find(
@@ -3401,9 +3438,16 @@ export const ExamsView: React.FC = () => {
                         <div className="text-[10px] text-slate-500">{row.student.admissionNo}</div>
                       </td>
                       <td className="py-2.5 px-3 font-bold text-slate-900">
-                        {row.student.firstName} {row.student.lastName}
-                        <span className="block text-[10px] font-normal text-slate-500">
-                          F: {row.student.fatherName}
+                        <div>
+                          {row.student.firstName} {row.student.lastName}
+                        </div>
+                        <span className="block text-[10.5px] font-medium text-slate-600 mt-0.5">
+                          पिता (F): {row.student.fatherName || '—'}
+                          {getStudentAddressLabel(row.student) && (
+                            <span className="text-slate-500">
+                              {' '}· 📍 {getStudentAddressLabel(row.student)}
+                            </span>
+                          )}
                         </span>
                       </td>
                       {row.subjectCells.map((cell) => (
@@ -3584,7 +3628,7 @@ export const ExamsView: React.FC = () => {
               <option value="">-- Choose Student --</option>
               {studentsData.students.map((s) => (
                 <option key={s.id} value={s.id}>
-                  {s.admissionNo} · {s.firstName} {s.lastName} ({s.className})
+                  {formatStudentOptionLabel(s, { includeRoll: true })}
                 </option>
               ))}
             </select>

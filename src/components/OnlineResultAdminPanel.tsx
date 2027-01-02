@@ -21,6 +21,7 @@ import { useErp } from '../context/ErpContext';
 import { OnlineResultConfig } from '../types/erp';
 import { formatCurrency } from '../lib/mediaUtils';
 import { buildWhatsAppUrl } from '../lib/whatsappUtils';
+import { getStudentAddressLabel } from '../lib/studentDisplayUtils';
 import {
   computeExamMarksheetSummary,
   computeStudentFeeSummary,
@@ -1029,9 +1030,10 @@ export const OnlineResultAdminPanel: React.FC<OnlineResultAdminPanelProps> = () 
                       <div className="font-bold text-slate-900">
                         {student.firstName} {student.lastName}
                       </div>
-                      <div className="text-[11px] text-slate-500">
+                      <div className="text-[11px] text-slate-600">
                         {student.className}
-                        {student.section ? `-${student.section}` : ''} · {student.fatherName || '—'}
+                        {student.section ? `-${student.section}` : ''} · पिता: {student.fatherName || '—'}
+                        {getStudentAddressLabel(student) ? ` · 📍 ${getStudentAddressLabel(student)}` : ''}
                       </div>
                     </td>
                     <td className="py-2.5 px-3 font-mono">

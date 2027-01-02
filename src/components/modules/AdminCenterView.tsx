@@ -12,6 +12,7 @@ import {
 } from '../../types/erp';
 import { sanitizeMobile10 } from '../../lib/validationUtils';
 import { getLinkedSiblingsForStudent, getPrimarySiblingMobile } from '../../lib/siblingUtils';
+import { formatStudentOptionLabel } from '../../lib/studentDisplayUtils';
 import {
   DEFAULT_DOCUMENT_CREST_LOGO,
   DEFAULT_SCHOOL_CREST,
@@ -2401,7 +2402,7 @@ export const AdminCenterView: React.FC = () => {
                     <option value="">-- छात्र चुनें (Select Student to Auto-Link) --</option>
                     {studentsData.students.map((s) => (
                       <option key={s.id} value={s.id}>
-                        {s.firstName} {s.lastName} ({s.className}-{s.section} · Mob: {s.guardianPhone || s.admissionNo})
+                        {formatStudentOptionLabel(s, { includePhone: true })}
                       </option>
                     ))}
                   </select>

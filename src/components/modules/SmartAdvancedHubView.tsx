@@ -23,6 +23,7 @@ import {
   BookOpen,
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
+import { formatStudentOptionLabel } from '../../lib/studentDisplayUtils';
 import { useErp } from '../../context/ErpContext';
 import { useReportActiveSubTab } from '../../lib/erpNavigation';
 import { getRoyalGlossyTabClass, playRoyalTabSound } from '../../lib/royalGlossyTabs';
@@ -1410,8 +1411,7 @@ export const SmartAdvancedHubView: React.FC = () => {
                       )
                       .map((s) => (
                         <option key={s.id} value={s.id}>
-                          {s.firstName} {s.lastName} ({s.className} • Adm: {s.admissionNo} • Father:{' '}
-                          {s.fatherName || '—'} • 📞 {s.guardianPhone || '—'})
+                          {formatStudentOptionLabel(s, { includePhone: true })}
                         </option>
                       ))}
                   </select>
@@ -2069,7 +2069,7 @@ export const SmartAdvancedHubView: React.FC = () => {
                 >
                   {filteredCertStudents.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.firstName} {s.lastName} ({s.admissionNo} • {s.className} • Father: {s.fatherName})
+                      {formatStudentOptionLabel(s, { includeRoll: true })}
                     </option>
                   ))}
                 </select>
@@ -2883,7 +2883,7 @@ export const SmartAdvancedHubView: React.FC = () => {
                 >
                   {activeStudents.map((s) => (
                     <option key={s.id} value={s.id}>
-                      {s.firstName} {s.lastName} ({s.className} • Adm: {s.admissionNo})
+                      {formatStudentOptionLabel(s, { includeRoll: true })}
                     </option>
                   ))}
                 </select>
